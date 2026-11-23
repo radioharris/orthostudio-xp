@@ -490,13 +490,17 @@ function drawChecks(status) {
       t(c.mesh_found ? "checks.mesh" : noMesh("checks.mesh_missing", c), { path: names }), !c.mesh_found);
   }
   add(c.region_ready ? "done" : "info", t(c.region_ready ? "checks.region" : "checks.region_todo"));
-  // the user's own tiles: X-Plane shows them, and Live leaves their squares alone
-  const own = (c.own_tiles || []).map(([lat, lon]) => tileName(lat, lon));
+  // the user's own tiles: X-Plane shows them, and Live leaves their squares alone; a mesh without
+  // its photos apart, which X-Plane stops on
+  const owned = c.own_tiles || [];
+  const own = owned.filter((x) => x[3] !== "mesh").map(([lat, lon]) => tileName(lat, lon));
   if (own.length) {
     add("done", t("checks.own_tiles", {
       tiles: own.length <= 4 ? own.join(", ") : t("checks.own_squares", { n: number(own.length) }),
     }));
   }
+  const meshes = [...new Set(owned.filter((x) => x[3] === "mesh").map((x) => x[2]))];
+  if (meshes.length) add("warn", t("checks.own_mesh", { packs: meshes.join(", ") }));
   const others = c.ortho_streamers || [];
   add(others.length ? "failed" : "done", others.length ? streamersRunning(others) : t("checks.streamers"));
   if (c.plugin === "ready") add("done", t("checks.plugin"));

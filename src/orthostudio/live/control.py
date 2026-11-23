@@ -29,7 +29,7 @@ import threading
 import time
 import traceback
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -176,17 +176,19 @@ def _osxp_simbrief() -> str | None:
         return None
 
 
-_own: tuple[float, tuple[str, float, str], dict[tuple[int, int], str]] = (0.0, ("", -1.0, ""), {})
+OwnTiles = dict[tuple[int, int], tuple[str, str]]
+_own: tuple[float, tuple[str, float, str], OwnTiles] = (0.0, ("", -1.0, ""), {})
 
 
-def own_tiles(xp: Path, choice: str = "first") -> dict[tuple[int, int], str]:
-    """``{(lat, lon): pack}``: the squares X-Plane takes from the user's own scenery (a tile
-    OrthoStudio XP built, one imported from Ortho4XP, another ortho), Live stopped or not
-    (:func:`orthostudio.live.covered.own_squares`, ``choice`` the setting own_tiles). Looked for
-    again when X-Plane's list of packs or the choice changes, else every OWN_S: about 0.1 s each
-    time, where the checks are every 3 s."""
+def own_tiles(xp: Path, choice: str = "first") -> OwnTiles:
+    """``{(lat, lon): (pack, kind)}``: the squares X-Plane takes from the user's own scenery (a
+    tile OrthoStudio XP built, one imported from Ortho4XP, another ortho, a mesh without its
+    photos), Live stopped or not (:func:`orthostudio.live.covered.own_squares`, ``choice`` the
+    setting own_tiles), each pack with who made it (:func:`made_by`). Looked for again when
+    X-Plane's list of packs or the choice changes, else every OWN_S: about 0.1 s each time, where
+    the checks are every 3 s."""
     global _own
-    from orthostudio.live.covered import own_squares
+    from orthostudio.live.covered import own_squares, without_photos
     from orthostudio.live.scenery import _ini
 
     try:
@@ -197,18 +199,23 @@ def own_tiles(xp: Path, choice: str = "first") -> dict[tuple[int, int], str]:
     if was == seen and time.monotonic() - at < OWN_S:
         return got
     try:
-        got = own_squares(xp, LINK_NAME, choice)
+        squares = own_squares(xp, LINK_NAME, choice)
+        meshes = without_photos(xp, LINK_NAME, set(squares.values()), choice)
     except OSError:
-        got = {}
+        squares, meshes = {}, frozenset()
+    got = {square: (pack, made_by(pack, meshes)) for square, pack in squares.items()}
     _own = (time.monotonic(), seen, got)
     return got
 
 
-def made_by(pack: str) -> str:
-    """Who made a pack of the user's: "osxp" (a tile OrthoStudio XP built), "ortho4xp" (one
-    imported from Ortho4XP), "other" (another scenery's ground)."""
+def made_by(pack: str, meshes: Collection[str] = ()) -> str:
+    """Who made a pack of the user's: "mesh" (one of ``meshes``, a mesh without its photos,
+    ``covered.without_photos``: X-Plane stops on it), "osxp" (a tile OrthoStudio XP built),
+    "ortho4xp" (one imported from Ortho4XP), "other" (another scenery's ground)."""
     from orthostudio.install.scenery_packs import IMPORTED_PACK_PREFIX, ORTHO_PREFIX
 
+    if pack in meshes:
+        return "mesh"
     if pack.startswith(ORTHO_PREFIX):
         return "osxp"
     return "ortho4xp" if pack.startswith(IMPORTED_PACK_PREFIX) else "other"
@@ -296,8 +303,8 @@ def gather_checks() -> dict[str, Any]:
         installed=is_installed(xp, LINK_NAME),
         # the squares X-Plane takes from the user's own tiles: Live downloads nothing there
         own_tiles=[
-            [lat, lon, pack]
-            for (lat, lon), pack in sorted(own_tiles(xp, load_settings().own_tiles).items())
+            [lat, lon, pack, kind]
+            for (lat, lon), (pack, kind) in sorted(own_tiles(xp, load_settings().own_tiles).items())
         ],
     )
     return out
@@ -835,8 +842,10 @@ class LiveControl:
         if not xp:
             return []
         return [
-            {"lat": lat, "lon": lon, "pack": pack, "kind": made_by(pack)}
-            for (lat, lon), pack in sorted(own_tiles(Path(xp), self._settings().own_tiles).items())
+            {"lat": lat, "lon": lon, "pack": pack, "kind": kind}
+            for (lat, lon), (pack, kind) in sorted(
+                own_tiles(Path(xp), self._settings().own_tiles).items()
+            )
         ]
 
     def other_found(self) -> OtherMeshes:

@@ -397,6 +397,11 @@ Another photo scenery listed above Live's line (Orbx TrueEarth, a regional one) 
 squares with either setting, and Live downloads nothing there. To see Live's photos there instead,
 move Live's line above it, by hand or with xOrganizer: it stays there.
 
+A mesh in AutoOrtho's format put in `Custom Scenery` itself, AutoOrtho not running, shows nothing:
+its terrain files name photos only AutoOrtho makes, and X-Plane stops when it reads it. Live leaves
+its squares alone there too, and its checks, its map and `LogLive.txt` say so: move it out of
+`Custom Scenery` and add its folder under "Other meshes" (below), where Live lays its photos on it.
+
 **Live's place in X-Plane's scenery list.** The first time, Live lists its scenery at the bottom,
 right above the first mesh: under your tiles, simHeaven X-World, the airports and any other photo
 scenery, which X-Plane then draws over or instead of Live's ("Live everywhere": above your tiles).

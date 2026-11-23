@@ -544,8 +544,9 @@ def own_ground(
     """Live's line in X-Plane's list of sceneries (:func:`orthostudio.live.scenery.list_live`:
     checked where it is listed, never moved), and the squares whose ground X-Plane takes from the
     packs listed above it then (``{(lat, lon): pack}``): at a start, and again between two flights
-    when that list changed (:func:`follow`)."""
-    from orthostudio.live.covered import covered_squares
+    when that list changed (:func:`follow`). A mesh of them without its photos is said apart:
+    X-Plane stops on it (``covered.without_photos``)."""
+    from orthostudio.live.covered import covered_squares, without_photos
     from orthostudio.live.geo import dsf_tile_of
 
     list_live(xp_dir, pack_dir, options.own_tiles, log=log)
@@ -556,12 +557,22 @@ def own_ground(
         if (square := dsf_tile_of(str(dsf))) is not None
     }
     covered = covered_squares(xp_dir, LINK_NAME, region)
-    if covered:
-        packs = sorted(set(covered.values()))
+    meshes = without_photos(xp_dir, LINK_NAME, set(covered.values()))
+    tiles = [pack for pack in covered.values() if pack not in meshes]
+    if tiles:
+        packs = sorted(set(tiles))
         log(
-            f"your own scenery covers {len(covered)} squares ({', '.join(packs[:3])}"
+            f"your own scenery covers {len(tiles)} squares ({', '.join(packs[:3])}"
             + (f" and {len(packs) - 3} more" if len(packs) > 3 else "")
             + "): X-Plane shows it there, and Live downloads nothing there"
+        )
+    for mesh in sorted(meshes):
+        squares = sum(pack == mesh for pack in covered.values())
+        log(
+            f"{mesh}, above Live in X-Plane's list, covers {squares} squares: a mesh in "
+            "AutoOrtho's format, without its photos, and X-Plane stops when it reads it. To fly it "
+            "with Live, move it out of Custom Scenery and add its folder under Other meshes in "
+            "Live's Settings"
         )
     return covered
 

@@ -23,7 +23,7 @@ from orthostudio.install.scenery_packs import SceneryPackEntry, SceneryPacks
 
 from .filesystem import folder_identity
 from .geo import dsf_tile_of
-from .scenery import _ini, place_line
+from .scenery import _ini, _why_not_streamed, place_line
 
 
 def is_overlay(path: Path) -> bool:
@@ -91,6 +91,22 @@ def covered_squares(
         for square in squares:
             out.setdefault(square, entry.name)
     return out
+
+
+def without_photos(
+    xplane: Path, below: str, packs: Collection[str], own_tiles: str | None = None
+) -> frozenset[str]:
+    """Of ``packs`` (those :func:`covered_squares` found), the ones whose ground names photos they
+    do not hold (``scenery._why_not_streamed``): a mesh in AutoOrtho's format, whose photos
+    AutoOrtho makes while it runs. X-Plane stops when it reads one; Live lays its photos on it from
+    a folder under « Other meshes » in its Settings, out of X-Plane's list."""
+    if not packs:
+        return frozenset()
+    return frozenset(
+        entry.name
+        for entry, folder in lines_above(xplane, below, own_tiles)
+        if entry.name in packs and _why_not_streamed(folder) is None
+    )
 
 
 def own_squares(xplane: Path, below: str, own_tiles: str = "first") -> dict[tuple[int, int], str]:

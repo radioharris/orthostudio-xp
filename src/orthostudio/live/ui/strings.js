@@ -133,6 +133,8 @@ export const STRINGS = {
     "checks.mesh": "Regions installed: {path}",
     "checks.own_tiles": "Your own tiles: {tiles}. X-Plane shows them, and Live downloads nothing there.",
     "checks.own_squares": "{n} tiles",
+    "checks.own_mesh":
+      "{packs}: a mesh in AutoOrtho's format, without its photos, above Live in X-Plane's scenery list. X-Plane stops when it reads it. To fly it with Live, move it out of Custom Scenery and add its folder under Other meshes, in Settings.",
     "checks.mesh_missing": "No mesh yet: install the region you fly over.",
     "checks.mesh_missing_other": "No mesh yet: install the region you fly over, or choose another tool's mesh in Settings.",
     "checks.other_mesh_gone": "No mesh: a folder of another tool's mesh is not there. Is its disk unplugged?",
@@ -187,9 +189,12 @@ export const STRINGS = {
     "map.legend_own_osxp": "Your tiles",
     "map.legend_own_ortho4xp": "Your Ortho4XP tiles",
     "map.legend_own_other": "Other scenery",
+    "map.legend_own_mesh": "AutoOrtho mesh without photos",
     "map.own_osxp": "Your tile {pack}: X-Plane shows it here, and Live downloads nothing.",
     "map.own_ortho4xp": "Your Ortho4XP tile {pack}: X-Plane shows it here, and Live downloads nothing.",
     "map.own_other": "{pack}: X-Plane shows this scenery here, and Live downloads nothing.",
+    "map.own_mesh":
+      "{pack}: a mesh in AutoOrtho's format, without its photos. X-Plane stops here. To fly it with Live, move it out of Custom Scenery and add its folder under Other meshes, in Settings.",
     "map.legend_route": "Route",
     "map.legend_other_behind": "Other mesh, behind",
     "map.legend_other_front": "Other mesh, in front",
@@ -684,6 +689,8 @@ export const STRINGS = {
     "checks.mesh": "Régions installées : {path}",
     "checks.own_tiles": "Vos propres tuiles : {tiles}. X-Plane les affiche, et Live n'y télécharge rien.",
     "checks.own_squares": "{n} tuiles",
+    "checks.own_mesh":
+      "{packs} : un mesh au format d'AutoOrtho, sans ses photos, au-dessus de Live dans la liste des scènes de X-Plane. X-Plane s'arrête en le lisant. Pour le survoler avec Live, sortez-le de Custom Scenery et ajoutez son dossier dans Autres meshes, dans les Réglages.",
     "checks.mesh_missing": "Pas encore de mesh : installez la région que vous survolez.",
     "checks.mesh_missing_other": "Pas encore de mesh : installez la région que vous survolez, ou choisissez le mesh d'un autre outil dans les Réglages.",
     "checks.other_mesh_gone": "Pas de mesh : un dossier de mesh d'un autre outil est introuvable. Son disque est-il débranché ?",
@@ -738,9 +745,12 @@ export const STRINGS = {
     "map.legend_own_osxp": "Vos tuiles",
     "map.legend_own_ortho4xp": "Vos tuiles Ortho4XP",
     "map.legend_own_other": "Autre scène",
+    "map.legend_own_mesh": "Mesh AutoOrtho sans photos",
     "map.own_osxp": "Votre tuile {pack} : X-Plane l'affiche ici, et Live n'y télécharge rien.",
     "map.own_ortho4xp": "Votre tuile Ortho4XP {pack} : X-Plane l'affiche ici, et Live n'y télécharge rien.",
     "map.own_other": "{pack} : X-Plane affiche cette scène ici, et Live n'y télécharge rien.",
+    "map.own_mesh":
+      "{pack} : un mesh au format d'AutoOrtho, sans ses photos. X-Plane s'arrête ici. Pour le survoler avec Live, sortez-le de Custom Scenery et ajoutez son dossier dans Autres meshes, dans les Réglages.",
     "map.legend_route": "Route",
     "map.legend_other_behind": "Autre mesh, derrière",
     "map.legend_other_front": "Autre mesh, devant",
