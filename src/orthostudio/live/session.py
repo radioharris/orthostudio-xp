@@ -569,10 +569,9 @@ def own_ground(
     for mesh in sorted(meshes):
         squares = sum(pack == mesh for pack in covered.values())
         log(
-            f"{mesh}, above Live in X-Plane's list, covers {squares} squares: a mesh in "
-            "AutoOrtho's format, without its photos, and X-Plane stops when it reads it. To fly it "
-            "with Live, move it out of Custom Scenery and add its folder under Other meshes in "
-            "Live's Settings"
+            f"{mesh}, checked above Live in X-Plane's list, covers {squares} squares: a mesh in "
+            "AutoOrtho's format without its photos. X-Plane stops on it: uncheck it there or move "
+            "it out of Custom Scenery, and add its folder under Other meshes in Live's Settings"
         )
     return covered
 

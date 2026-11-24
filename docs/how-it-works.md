@@ -1081,8 +1081,9 @@ the region goes on from there the next time you click it. Where none is installe
 AutoOrtho's format, from folders listed in the same tab in an order
 (where two have a square, the higher one gives it), and on the squares clicked on its map, put in
 front of Live, that mesh instead of Live's own, with Live's photos. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads
-nothing there. A mesh in AutoOrtho's format left in `Custom Scenery` without AutoOrtho has no
-photos there, and X-Plane stops on it: Live says to add its folder under "Other meshes" instead.
+nothing there. A mesh in AutoOrtho's format checked in X-Plane's list without AutoOrtho has no
+photos there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other
+meshes" instead.
 
 What it keeps is in its own folder, `~/.orthostudio/live` unless its settings name another, apart
 from the data folder:

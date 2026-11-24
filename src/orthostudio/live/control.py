@@ -29,7 +29,7 @@ import threading
 import time
 import traceback
 from collections import deque
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -184,7 +184,9 @@ def own_tiles(xp: Path, choice: str = "first") -> OwnTiles:
     """``{(lat, lon): (pack, kind)}``: the squares X-Plane takes from the user's own scenery (a
     tile OrthoStudio XP built, one imported from Ortho4XP, another ortho, a mesh without its
     photos), Live stopped or not (:func:`orthostudio.live.covered.own_squares`, ``choice`` the
-    setting own_tiles), each pack with who made it (:func:`made_by`). Looked for again when
+    setting own_tiles), each pack with its kind: "mesh" for a mesh without its photos
+    (``covered.without_photos``: X-Plane stops on it), else who made it (:func:`made_by`). Looked
+    for again when
     X-Plane's list of packs or the choice changes, else every OWN_S: about 0.1 s each time, where
     the checks are every 3 s."""
     global _own
@@ -203,19 +205,19 @@ def own_tiles(xp: Path, choice: str = "first") -> OwnTiles:
         meshes = without_photos(xp, LINK_NAME, set(squares.values()), choice)
     except OSError:
         squares, meshes = {}, frozenset()
-    got = {square: (pack, made_by(pack, meshes)) for square, pack in squares.items()}
+    got = {
+        square: (pack, "mesh" if pack in meshes else made_by(pack))
+        for square, pack in squares.items()
+    }
     _own = (time.monotonic(), seen, got)
     return got
 
 
-def made_by(pack: str, meshes: Collection[str] = ()) -> str:
-    """Who made a pack of the user's: "mesh" (one of ``meshes``, a mesh without its photos,
-    ``covered.without_photos``: X-Plane stops on it), "osxp" (a tile OrthoStudio XP built),
-    "ortho4xp" (one imported from Ortho4XP), "other" (another scenery's ground)."""
+def made_by(pack: str) -> str:
+    """Who made a pack of the user's: "osxp" (a tile OrthoStudio XP built), "ortho4xp" (one
+    imported from Ortho4XP), "other" (another scenery's ground)."""
     from orthostudio.install.scenery_packs import IMPORTED_PACK_PREFIX, ORTHO_PREFIX
 
-    if pack in meshes:
-        return "mesh"
     if pack.startswith(ORTHO_PREFIX):
         return "osxp"
     return "ortho4xp" if pack.startswith(IMPORTED_PACK_PREFIX) else "other"
@@ -313,28 +315,20 @@ def gather_checks() -> dict[str, Any]:
 def _other_meshes_said(xp: Path | None) -> dict[str, Any] | None:
     """The folders of other tools' meshes as the Settings list them, top first, each as
     :func:`other_mesh_said` says it, with whether its meshes wait for Live's next start (not in
-    the pack yet) and its packs checked in X-Plane's list above Live's line, which X-Plane draws
-    itself without photos (``in_xplane``); how many of the squares put in front of Live no folder
-    there gives (``front_unseen``), which a folder not there may have given: its Remove leaves them
-    in front. None without a folder."""
-    from orthostudio.live.covered import listed_above_live
-
+    the pack yet); how many of the squares put in front of Live no folder there gives
+    (``front_unseen``), which a folder not there may have given: its Remove leaves them in front.
+    None without a folder. One of them left checked above Live in X-Plane's list is one of the
+    user's own tiles of the kind "mesh" (:func:`own_tiles`)."""
     found = other_mesh_found(xp, live_root())
     if not found.folders:
         return None
     in_pack = set(session._recorded_sources(default_pack_dir()))
-    packs = [one.found.packs for one in found.folders]
-    in_xplane: list[list[str]] = [[] for _ in packs]
-    if xp is not None and any(packs):
-        with contextlib.suppress(OSError):  # X-Plane's list unreadable: said at the next checks
-            in_xplane = listed_above_live(xp, packs, LINK_NAME, load_settings().own_tiles)
     folders = [
         {
             **other_mesh_said(one, found),
             "next_start": any(str(p) not in in_pack for p in one.found.meshes),
-            "in_xplane": lines,
         }
-        for one, lines in zip(found.folders, in_xplane, strict=True)
+        for one in found.folders
     ]
     return {
         "folders": folders,

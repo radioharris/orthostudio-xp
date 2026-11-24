@@ -11,6 +11,7 @@ import struct
 from pathlib import Path
 
 import pytest
+from tests.test_live_other_mesh import ground_dsf, mesh
 
 from live_helpers import NAMES, FakeDownloader, atom, make_source, make_xplane
 from orthostudio.install import dsf_head
@@ -114,19 +115,6 @@ def test_the_squares_the_users_own_tiles_cover(tmp_path: Path) -> None:
     assert covered_squares(xp, LINK_NAME, region={(44, 5)}) == {(44, 5): "Photo Lyon"}
 
 
-def ground_naming(pack: Path, square: tuple[int, int], photo: str, *, held: bool) -> None:
-    """A pack of ground over ``square`` whose terrain file names the photo ``photo``, held in its
-    ``textures`` folder or not: a tile with its photos, or a mesh in AutoOrtho's format."""
-    put_dsf(pack, square, dsf({"sim/west": str(square[1])}))
-    (pack / "terrain").mkdir(parents=True, exist_ok=True)
-    (pack / "terrain" / f"{photo}_sea_overlay.ter").write_text(
-        f"A\n800\nTERRAIN\n\nBASE_TEX_NOWRAP ../textures/{photo}.dds\n"
-    )
-    if held:
-        (pack / "textures").mkdir(exist_ok=True)
-        (pack / "textures" / f"{photo}.dds").write_bytes(b"DDS ")
-
-
 def test_a_mesh_without_its_photos_above_live(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -144,11 +132,9 @@ def test_a_mesh_without_its_photos_above_live(
         "SCENERY_PACK Custom Scenery/z_ao_alps/\n"
         f"SCENERY_PACK Custom Scenery/{LINK_NAME}/\n"
     )
-    ground_naming(scenery / "Photo Lyon", (45, 4), "47520_68208_BI17", held=True)
-    ground_naming(scenery / "z_ao_alps", (45, 6), "47520_68208_BI17", held=False)
-    put_dsf(scenery / "z_ao_alps", (46, 6), dsf({"sim/west": "6"}))
+    mesh(scenery / "Photo Lyon", photos=True, squares=((45, 4),), dsf=ground_dsf())
+    mesh(scenery / "z_ao_alps", squares=((45, 6), (46, 6)), dsf=ground_dsf())
     assert without_photos(xp, LINK_NAME, {"Photo Lyon", "z_ao_alps"}) == {"z_ao_alps"}
-    assert without_photos(xp, LINK_NAME, ()) == frozenset()
     # the start's log
     pack = tmp_path / "pack"
     for square in ((45, 4), (45, 6), (46, 6)):

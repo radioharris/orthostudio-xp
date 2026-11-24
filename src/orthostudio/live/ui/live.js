@@ -507,10 +507,6 @@ function drawChecks(status) {
   else if (c.plugin === "to_build") add("info", t("checks.plugin_build"));
   else add("warn", t("checks.plugin_missing"));
   if (status.state === "idle" && c.installed && !c.xplane_running) add("warn", t("checks.left_installed"));
-  // a folder of another tool's mesh also checked in X-Plane above Live: X-Plane draws it there
-  for (const folder of c.other_meshes?.folders || []) {
-    if (folder.in_xplane.length) add("warn", t("checks.other_mesh_in_xplane", { packs: folder.in_xplane.join(", ") }));
-  }
 
   const key = JSON.stringify(items);
   if (key === checksDrawn) return; // drawn again only when they change: a button keeps its click

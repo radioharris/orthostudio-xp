@@ -228,9 +228,10 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   /**
    * The user's own tiles, framed as OrthoStudio XP's Plan frames the tiles in X-Plane (a user
    * asked for the same, 2026-09-27): a line inside each square, green for a tile OrthoStudio XP
-   * built, violet for one imported from Ortho4XP, grey for another scenery's ground, over a dark
-   * one that keeps it seen on any photo. X-Plane shows the tile there, never Live's textures,
-   * which the engine leaves out of the map (mapdata.built_in).
+   * built, violet for one imported from Ortho4XP, grey for another scenery's ground, the warning
+   * colour for a mesh without its photos (X-Plane stops on it), over a dark one that keeps it seen
+   * on any photo. X-Plane reads that pack there, never Live's textures, which the engine leaves
+   * out of the map (mapdata.built_in).
    */
   function insetBox(box, px) {
     const nw = map.latLngToLayerPoint([box[1][0], box[0][1]]);
@@ -430,7 +431,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   function under(latlng) {
     const { lat, lng } = latlng;
     const mine = ownShown().find((x) => lat >= x.lat && lat < x.lat + 1 && lng >= x.lon && lng < x.lon + 1);
-    if (mine) return { key: `o:${mine.lat},${mine.lon}`, own: mine }; // X-Plane shows it there
+    if (mine) return { key: `o:${mine.lat},${mine.lon}`, own: mine }; // X-Plane reads it there
     let best = null;
     for (const r of shownTextures) {
       if (lat >= r[0] && lat < r[2] && lng >= r[1] && lng < r[3]) {

@@ -134,12 +134,9 @@ class OtherMesh:
     packs that has it: what the folder has, each square's mesh whose DSF wins there when it is in
     front of Live. What it gives, those no folder above it has, is :attr:`OtherMeshes.ground`,
     which Live's map draws (:func:`_given_by`)."""
-    packs: list[Path]
-    """Its packs of ground naming photos, copies left aside included: X-Plane draws any of them
-    without photos where its own list enables it above Live (``covered.listed_above_live``)."""
 
 
-NO_OTHER_MESH = OtherMesh([], [], [], {}, [])
+NO_OTHER_MESH = OtherMesh([], [], [], {})
 
 PACK_DEPTH = 3  # AutoOrtho's own, moved: <folder>/z_autoortho/scenery/z_ao_<region>
 
@@ -216,7 +213,6 @@ def _taken(
     refused: list[tuple[str, str]] = []
     overlays: list[tuple[Path, frozenset]] = []
     named: dict[Square, Path] = {}  # the squares of its ground naming photos, copies included
-    grounds: list[Path] = []  # its packs of ground naming photos, copies included
     mine = set(have)  # with the squares of the meshes kept before in this folder
     ahead = set(front)  # the squares put in front of Live no mesh kept has yet
     for pack in packs:
@@ -226,7 +222,6 @@ def _taken(
         if pack.kind != GROUND:
             refused.append((pack.path.name, pack.kind))
             continue
-        grounds.append(pack.path)
         for square in pack.squares:
             named.setdefault(square, pack.path)
         if pack.squares <= mine and not pack.squares & ahead:  # a copy of a region before it
@@ -236,7 +231,7 @@ def _taken(
             mine |= pack.squares
             ahead -= pack.squares
     roads = _roads_of(set(named), overlays) if meshes else []
-    return OtherMesh(meshes, roads, refused, named, grounds)
+    return OtherMesh(meshes, roads, refused, named)
 
 
 def _packs_in(folder: Path, depth: int) -> list[Path]:
