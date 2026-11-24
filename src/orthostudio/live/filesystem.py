@@ -24,6 +24,7 @@ import ctypes
 import errno
 import os
 import shutil
+import stat
 import struct
 import sys
 import threading
@@ -44,7 +45,6 @@ FSCTL_SET_ZERO_DATA = 0x000980C8
 FSCTL_QUERY_ALLOCATED_RANGES = 0x000940CF
 FSCTL_SET_COMPRESSION = 0x0009C040
 COMPRESSION_FORMAT_DEFAULT = 1
-FILE_ATTRIBUTE_COMPRESSED = 0x800
 GENERIC_READ_WRITE = 0x80000000 | 0x40000000
 FILE_SHARE_ALL = 0x7  # read, write, delete: X-Plane may hold the file open
 OPEN_EXISTING = 3
@@ -140,17 +140,6 @@ def _kernel32():
         ctypes.POINTER(wt.DWORD),
         ctypes.c_void_p,
     ]
-    kernel32.CreateFileW.restype = wt.HANDLE
-    kernel32.CreateFileW.argtypes = [
-        wt.LPCWSTR,
-        wt.DWORD,
-        wt.DWORD,
-        ctypes.c_void_p,
-        wt.DWORD,
-        wt.DWORD,
-        wt.HANDLE,
-    ]
-    kernel32.CloseHandle.argtypes = [wt.HANDLE]
     return kernel32
 
 
@@ -263,9 +252,23 @@ def compressed(path: str | Path) -> bool:
     """Whether NTFS compresses ``path``: a file's data, or a folder's new files
     (:func:`compress`)."""
     try:
-        return bool(getattr(os.stat(path), "st_file_attributes", 0) & FILE_ATTRIBUTE_COMPRESSED)
+        attributes = getattr(os.stat(path), "st_file_attributes", 0)
     except OSError:
         return False
+    return bool(attributes & stat.FILE_ATTRIBUTE_COMPRESSED)
+
+
+def compresses(probe: Path) -> bool:
+    """Whether the disk compresses a new file written at ``probe``, removed after: what
+    :func:`abilities` tries, for :func:`compress`."""
+    try:
+        probe.write_bytes(b"x")
+        return compress(probe)
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            probe.unlink()
 
 
 def compress(path: str | Path) -> bool:
@@ -282,18 +285,16 @@ def compress(path: str | Path) -> bool:
 
 
 def _windows_compress(path: str) -> bool:
-    kernel32 = _kernel32()
-    handle = kernel32.CreateFileW(
-        path, GENERIC_READ_WRITE, FILE_SHARE_ALL, None, OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS, None,
-    )  # fmt: skip
-    if handle is None or handle == ctypes.c_void_p(-1).value:
-        return False
+    import _winapi
+
+    handle = _winapi.CreateFile(
+        path, GENERIC_READ_WRITE, FILE_SHARE_ALL, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0
+    )
     try:
         mode = struct.pack("<H", COMPRESSION_FORMAT_DEFAULT)
         return _device_io(handle, FSCTL_SET_COMPRESSION, mode)
     finally:
-        kernel32.CloseHandle(handle)
+        _winapi.CloseHandle(handle)
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Windows: the night textures' folder compressed by NTFS (region.compress_nights), and their count
-in its 4 KB steps (evict.night_block)."""
+in its 4 KB steps (region.night_block)."""
 
 import json
 import os
@@ -117,10 +117,14 @@ def test_the_window_says_so_while_nights_made_before_wait(tmp_path, ntfs, monkey
     from orthostudio.live import session
 
     pack = night_pack(tmp_path)
-    options = session.Options(pack=pack)
+    options = session.Options(pack=pack, night=True)
     assert session.nights_due(options)
+    assert not session.nights_due(session.Options(pack=pack, night=False))  # taken away
     region.compress_nights(pack, lambda _: None)
     assert not session.nights_due(options)
+    empty = night_pack(tmp_path / "empty", names=())
+    (empty / NIGHT_FOLDER).mkdir()
+    assert not region.nights_to_compress(empty)  # marked at once: nothing to say
     monkeypatch.setattr(filesystem, "WINDOWS", False)
     assert not region.nights_to_compress(night_pack(tmp_path / "mac"))
 

@@ -214,10 +214,11 @@ def relayout_due(options: Options) -> bool:
 
 def nights_due(options: Options) -> bool:
     """Whether a start with ``options`` compresses the night textures made before it
-    (:func:`orthostudio.live.region.nights_to_compress`): the window says so while it does."""
+    (:func:`orthostudio.live.region.nights_to_compress`): the window says so while it does; not
+    while the start takes the night textures away, the lights turned off."""
     from orthostudio.live.region import nights_to_compress
 
-    return nights_to_compress(options.pack or default_pack_dir())
+    return options.night and nights_to_compress(options.pack or default_pack_dir())
 
 
 def imagery_bytes() -> int:

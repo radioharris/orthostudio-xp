@@ -183,19 +183,6 @@ def night_block(pack_dir: Path) -> int:
     return COMPRESSED_BLOCK if filesystem.compressed(pack_dir / NIGHT_FOLDER) else ALLOC_BLOCK
 
 
-def _compresses(folder: Path) -> bool:
-    """Whether the disk of ``folder`` compresses a file of its own there."""
-    probe = folder / f"{TEMP_PREFIX}probe-{os.getpid()}"
-    try:
-        probe.write_bytes(b"x")
-        return filesystem.compress(probe)
-    except OSError:
-        return False
-    finally:
-        with contextlib.suppress(OSError):
-            probe.unlink()
-
-
 def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
     """Windows: the night textures' folder compressed by NTFS, the files in it once. A night
     texture is black but for its lights, and NTFS gives a sparse file's data 64 KB at a time
@@ -208,9 +195,8 @@ def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
     if folder is None:
         return
     folder.mkdir(parents=True, exist_ok=True)
-    if not _compresses(folder):
-        (pack_dir / NIGHT_UNCOMPRESSED).parent.mkdir(parents=True, exist_ok=True)
-        (pack_dir / NIGHT_UNCOMPRESSED).write_text("", encoding="utf-8")
+    if not filesystem.compresses(folder / f"{TEMP_PREFIX}probe-{os.getpid()}"):  # swept if left
+        (pack_dir / NIGHT_UNCOMPRESSED).touch()
         log("night textures left uncompressed: the disk of Live's folder does not compress files")
         return
     t0, done, refused = time.monotonic(), 0, folder.name

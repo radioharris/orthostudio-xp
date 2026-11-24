@@ -691,7 +691,7 @@ export const STRINGS = {
     "checks.other_mesh_gone": "Pas de mesh : un dossier de mesh d'un autre outil est introuvable. Son disque est-il débranché ?",
     "checks.other_mesh_in_xplane":
       "{packs} : ce mesh d'un autre outil est aussi activé dans la liste des scènes de X-Plane, au-dessus de Live, et X-Plane l'y affiche lui-même, sans photos. Désactivez-le dans la liste des scènes de X-Plane.",
-    "checks.region": "Région préparée",
+    "checks.region": "Région mise en place",
     "checks.region_todo": "La région sera mise en place au prochain démarrage, une seule fois : ça peut prendre du temps",
     "flight.notice": "Pas de mesh ici : X-Plane affiche sa propre scène. Installez {region}.",
     "flight.notice_other": "Pas de mesh ici : X-Plane affiche sa propre scène. Installez {region}, ou choisissez le mesh d'un autre outil dans les Réglages.",
