@@ -101,19 +101,19 @@ def replace(src: str | Path, dst: str | Path) -> None:
 def _windows_ioctl(fd: int, code: int, payload: bytes = b"") -> bool:
     import msvcrt
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    returned = ctypes.c_ulong(0)
+    return _device_io(msvcrt.get_osfhandle(fd), code, payload)  # type: ignore[attr-defined]
+
+
+def _device_io(handle: int, code: int, payload: bytes = b"") -> bool:
+    """The control ``code`` sent to the file or folder of ``handle``, with ``payload`` and no
+    answer read: whether it was done."""
+    import ctypes.wintypes as wt
+
+    returned = wt.DWORD(0)
     buf = ctypes.create_string_buffer(payload) if payload else None
     return bool(
-        kernel32.DeviceIoControl(
-            ctypes.c_void_p(msvcrt.get_osfhandle(fd)),  # type: ignore[attr-defined]
-            ctypes.c_ulong(code),
-            buf,
-            ctypes.c_ulong(len(payload)),
-            None,
-            ctypes.c_ulong(0),
-            ctypes.byref(returned),
-            None,
+        _kernel32().DeviceIoControl(
+            handle, code, buf, len(payload), None, 0, ctypes.byref(returned), None
         )
     )
 
@@ -282,8 +282,6 @@ def compress(path: str | Path) -> bool:
 
 
 def _windows_compress(path: str) -> bool:
-    import ctypes.wintypes as wt
-
     kernel32 = _kernel32()
     handle = kernel32.CreateFileW(
         path, GENERIC_READ_WRITE, FILE_SHARE_ALL, None, OPEN_EXISTING,
@@ -292,13 +290,8 @@ def _windows_compress(path: str) -> bool:
     if handle is None or handle == ctypes.c_void_p(-1).value:
         return False
     try:
-        mode = ctypes.create_string_buffer(struct.pack("<H", COMPRESSION_FORMAT_DEFAULT), 2)
-        returned = wt.DWORD(0)
-        return bool(
-            kernel32.DeviceIoControl(
-                handle, FSCTL_SET_COMPRESSION, mode, 2, None, 0, ctypes.byref(returned), None
-            )
-        )
+        mode = struct.pack("<H", COMPRESSION_FORMAT_DEFAULT)
+        return _device_io(handle, FSCTL_SET_COMPRESSION, mode)
     finally:
         kernel32.CloseHandle(handle)
 

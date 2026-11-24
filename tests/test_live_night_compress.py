@@ -28,17 +28,18 @@ def night_pack(root: Path, night: bool = True, names=("a_LIT.dds", "b_LIT.dds"))
 
 @pytest.fixture
 def ntfs(monkeypatch):
-    """NTFS's compression: the files done, one for all of a file's names, those it refuses, and
-    every call in order."""
-    state = SimpleNamespace(done=set(), refuse=set(), calls=[])
+    """NTFS's compression: the files done, one for all of a file's names, those it refuses (all on
+    a disk that cannot), and every call in order but the disk's probe."""
+    state = SimpleNamespace(done=set(), refuse=set(), calls=[], disk=True)
 
     def key(path):
         st = os.stat(path)
         return st.st_dev, st.st_ino
 
     def compress(path):
-        state.calls.append(Path(path).name)
-        if Path(path).name in state.refuse:
+        if not Path(path).name.startswith(region.TEMP_PREFIX):
+            state.calls.append(Path(path).name)
+        if not state.disk or Path(path).name in state.refuse:
             return False
         state.done.add(key(path))
         return True
@@ -82,18 +83,25 @@ def test_a_file_refused_leaves_the_folder_unmarked_until_the_next_start(tmp_path
     assert filesystem.compressed(pack / NIGHT_FOLDER)
 
 
-def test_a_disk_that_cannot_compress_said_with_the_folder(tmp_path, ntfs):
-    pack = night_pack(tmp_path, names=())
-    ntfs.refuse.add(NIGHT_FOLDER)
+def test_a_disk_that_cannot_compress_said_once_and_never_tried_again(tmp_path, ntfs):
+    pack = night_pack(tmp_path)
+    ntfs.disk = False
     said = []
     region.compress_nights(pack, said.append)
-    assert (pack / NIGHT_FOLDER).is_dir() and "refused textures_night" in said[0]
+    assert said == [
+        "night textures left uncompressed: the disk of Live's folder does not compress files"
+    ]
+    assert ntfs.calls == [] and not list((pack / NIGHT_FOLDER).glob(region.TEMP_PREFIX + "*"))
+    assert not region.nights_to_compress(pack)  # the window says nothing at the next starts
+    region.compress_nights(pack, said.append)
+    assert len(said) == 1 and region.night_block(pack) == evict.ALLOC_BLOCK
 
 
 def test_a_new_pack_has_its_night_folder_made_compressed(tmp_path, ntfs):
     pack = night_pack(tmp_path, names=())
     region.compress_nights(pack, lambda _: None)
     assert filesystem.compressed(pack / NIGHT_FOLDER)
+    assert not region.nights_to_compress(pack)
 
 
 def test_nothing_without_windows_or_night(tmp_path, ntfs, monkeypatch):
@@ -104,8 +112,8 @@ def test_nothing_without_windows_or_night(tmp_path, ntfs, monkeypatch):
 
 
 def test_the_window_says_so_while_nights_made_before_wait(tmp_path, ntfs, monkeypatch):
-    """Under Starting, while the start compresses night textures made before (session.nights_due):
-    not for an empty folder, done at once, nor once marked."""
+    """Under Starting, while the start compresses night textures made before (session.nights_due),
+    not once marked."""
     from orthostudio.live import session
 
     pack = night_pack(tmp_path)
@@ -113,17 +121,16 @@ def test_the_window_says_so_while_nights_made_before_wait(tmp_path, ntfs, monkey
     assert session.nights_due(options)
     region.compress_nights(pack, lambda _: None)
     assert not session.nights_due(options)
-    assert not region.nights_to_compress(night_pack(tmp_path / "new", names=()))
     monkeypatch.setattr(filesystem, "WINDOWS", False)
     assert not region.nights_to_compress(night_pack(tmp_path / "mac"))
 
 
 def test_nights_in_a_compressed_folder_counted_in_its_4_kb_steps(tmp_path, ntfs):
-    """A far night: 128 KB on NTFS, 8 KB compressed (a Windows 11 PC, 2026-11-24)."""
+    """A far night: 128 KB in NTFS's 64 KB steps, 8 KB in a compressed folder's 4 KB ones."""
     pack = night_pack(tmp_path)
-    assert evict.night_block(pack) == evict.ALLOC_BLOCK
+    assert region.night_block(pack) == evict.ALLOC_BLOCK
     region.compress_nights(pack, lambda _: None)
-    block = evict.night_block(pack)
+    block = region.night_block(pack)
     assert block == evict.COMPRESSED_BLOCK
     assert (evict.night_bytes(4, 65536), evict.night_bytes(4, block)) == (131_072, 8_192)
     lit = {"a.dds": 0, "b.dds": 4}
@@ -133,6 +140,22 @@ def test_nights_in_a_compressed_folder_counted_in_its_4_kb_steps(tmp_path, ntfs)
     # within the space so counted: none made black; in NTFS's 64 KB steps, over it
     assert evict.pick({}, {}, lambda n: True, counted, lit=lit, night_block=block) == []
     assert evict.pick({}, {}, lambda n: True, counted, lit=lit, night_block=65536) != []
+
+
+def test_the_window_and_the_streamer_count_them_so(tmp_path, ntfs):
+    """Live's space, Live stopped (control._textures_bytes) and streaming (Streamer.disk_used):
+    the night textures in the folder's steps."""
+    from orthostudio.live import control
+    from orthostudio.live.pack import save_built
+    from orthostudio.live.streamer import Streamer
+
+    pack = night_pack(tmp_path)
+    region.compress_nights(pack, lambda _: None)
+    save_built(pack, {"textures": {}, "lit": {"a.dds": 0}})
+    assert control._textures_bytes(pack) == evict.night_bytes(0, evict.COMPRESSED_BLOCK)
+    s = SimpleNamespace(built={}, top_of=lambda n: 0, copied_up=set(), night_block=4096)
+    s._lit, s._water_now = (lambda: {"a.dds": 0}), dict
+    assert Streamer.disk_used(s) == evict.night_bytes(0, 4096)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="NTFS")

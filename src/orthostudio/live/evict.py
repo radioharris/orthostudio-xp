@@ -45,11 +45,10 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import cache
-from pathlib import Path
 
-from . import dds, filesystem
+from . import dds
 from .geo import Texture
-from .region import NEUTRAL_LEVEL, NIGHT_FOLDER
+from .region import NEUTRAL_LEVEL
 
 EVICT_SAFE_KM = 300.0  # beyond: a 256 px texture may go back to the neutral clone
 # X-Plane's window of DSF tiles (the module's docstring), and how far past where it moves it may be
@@ -125,14 +124,8 @@ space at nightfall, the review of 2026-11-11); APFS and ext4 4 KB."""
 
 COMPRESSED_BLOCK = 4096
 """The step of a file NTFS compresses: its clusters. Counted so, a night texture is counted as if
-its data did not compress: never less than its file takes (orthostudio.live.region.compress_nights).
+its data did not compress: never less than its file takes (orthostudio.live.region.night_block).
 """
-
-
-def night_block(pack_dir: Path) -> int:
-    """The disk's step for the pack's night textures: :data:`COMPRESSED_BLOCK` where NTFS compresses
-    their folder, else :data:`ALLOC_BLOCK`."""
-    return COMPRESSED_BLOCK if filesystem.compressed(pack_dir / NIGHT_FOLDER) else ALLOC_BLOCK
 
 
 def file_bytes(top: int, first: int, block: int = ALLOC_BLOCK) -> int:
@@ -167,7 +160,7 @@ def texture_bytes(level: int, top: int = 0) -> int:
 def night_bytes(level: int, block: int = ALLOC_BLOCK) -> int:
     """Disk a night texture made from ``level`` (counted from its file's top, as
     orthostudio.live.nightwork makes it: a 1024 px one for a file's sharpest level, its larger
-    levels a hole) takes, in steps of ``block`` (:func:`night_block`)."""
+    levels a hole) takes, in steps of ``block`` (orthostudio.live.region.night_block)."""
     from .region import NIGHT_TOP
 
     return file_bytes(NIGHT_TOP, NIGHT_TOP + max(0, level), block)
@@ -206,7 +199,7 @@ def usage(
     of 2026-11-11). ``water``: the level each water photo holds a photo from, as ``lit``, a stale
     texture's too (orthostudio.live.waterphoto): 5.6 MB for a sharp one, with every water body
     masked 6,111 in a ten-minute flight at Stockholm (2026-11-17). ``night_block``: the disk's
-    step for the night textures (:func:`night_block`)."""
+    step for the night textures (orthostudio.live.region.night_block)."""
     lit, copied = lit or {}, frozenset(copied)  # looked up by name: in a list, 2.5 s a count
     nights = sum(night_bytes(level, night_block) for level in lit.values())
     tops = top_of or (lambda _: 0)

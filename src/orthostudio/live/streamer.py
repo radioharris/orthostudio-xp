@@ -56,16 +56,7 @@ from pathlib import Path
 
 from . import dds, evict, machine, pools, writes
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
-from .evict import (
-    EVICT_SAFE_KM,
-    TARGET,
-    XPlaneWindow,
-    night_block,
-    pick,
-    tiles_of,
-    usage,
-    xplane_tiles,
-)
+from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
 from .flightplan import MOVING_MS, FlightPlan, last_plan
 from .geo import bearing_deg, haversine_m, parse_texture_name
 from .look import DEFAULT_LOOKS, Look
@@ -90,6 +81,7 @@ from .region import (
     ensure_neutral,
     front_of_pack,
     neutral_file,
+    night_block,
     night_on,
     region_version,
     sources_of_pack,

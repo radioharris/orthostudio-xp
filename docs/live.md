@@ -109,9 +109,7 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
    and every two minutes).
 
 The first start after a region is installed or updated prepares it for X-Plane, once: it can take
-a while, and Live's state says so under Starting. On Windows, the first start of a version that
-compresses the night textures does so for those already made, once (6,000 in 16 s on a PC), and
-says so there too.
+a while, and Live's state says so under Starting.
 
 ## A flight, step by step
 
@@ -309,12 +307,10 @@ night.
   seventh at most), up to a quarter at ZL15 and half at ZL14 (on a start at LSGG, every night
   texture lit: 11 % on a Mac; the sea and the forests take nothing). On Windows the disk (NTFS)
   gives a far texture's file 128 KB whatever it holds, a night one as a photo: Live keeps its
-  night textures in a folder Windows compresses, those there before compressed once at its next
-  start (6,000 in 16 s on a Windows PC), and counts them as on a Mac, never less than they take.
-  Night starts over Paris on that PC, X-Plane loading the flight at night: 0.11 GB of night
-  textures instead of 1.27 GB (4 % of what Live kept instead of 33 %), the start's wait and
-  X-Plane's frames alike; at Geneva, with the photos compressed too, X-Plane had 7 to 9 frames
-  over 50 ms a flight, so they are not (2026-11-24). With the same night textures on a tile of Nice, flown three times each way at
+  night textures in a folder Windows compresses, about eleven times less space, the start's wait
+  and X-Plane's frames alike (night starts over Paris, 2026-11-24); those made before are
+  compressed once, at a start whose state says so. Live counts them as on a Mac, never less than
+  they take. The photos are not compressed: X-Plane then had more stutters. With the same night textures on a tile of Nice, flown three times each way at
   2704 x 1756 on an M4 Pro, frame times did not change beyond their spread from one flight to the
   next. On a Windows PC (16 GB), two pairs of night flights at Nice with the lights on and off took
   0.6 to 0.9 ms more a frame with them (3 to 5 %), and Live about 0.6 of a core more in flight,

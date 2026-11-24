@@ -143,18 +143,28 @@ def ensure_night_neutral(pack_dir: Path) -> Path:
     return path
 
 
+NIGHT_UNCOMPRESSED = Path("_live") / "night-uncompressed"
+"""Written where the disk would not compress a file of its own in the night textures' folder (a
+disk that cannot: NTFS of clusters over 4 KB, ReFS): not tried again in that pack."""
+
+
 def _night_folder_unmarked(pack_dir: Path) -> Path | None:
     """The night textures' folder where :func:`compress_nights` has work: on Windows, the night
-    on, the folder not marked yet."""
+    on, the folder not marked yet, its disk not found unable."""
     folder = pack_dir / NIGHT_FOLDER
-    if filesystem.WINDOWS and night_on(pack_dir) and not filesystem.compressed(folder):
+    if (
+        filesystem.WINDOWS
+        and night_on(pack_dir)
+        and not filesystem.compressed(folder)
+        and not (pack_dir / NIGHT_UNCOMPRESSED).exists()
+    ):
         return folder
     return None
 
 
 def nights_to_compress(pack_dir: Path) -> bool:
     """Whether a start compresses night textures made before (:func:`compress_nights`), read from
-    the disk each time asked: what Live's window says while it does, some seconds once."""
+    the disk each time asked: what Live's window says while it does."""
     folder = _night_folder_unmarked(pack_dir)
     if folder is None:
         return False
@@ -165,19 +175,44 @@ def nights_to_compress(pack_dir: Path) -> bool:
         return False
 
 
+def night_block(pack_dir: Path) -> int:
+    """The disk's step for the pack's night textures (evict.night_bytes): its clusters' 4 KB where
+    :func:`compress_nights` marked their folder, else evict.ALLOC_BLOCK."""
+    from .evict import ALLOC_BLOCK, COMPRESSED_BLOCK
+
+    return COMPRESSED_BLOCK if filesystem.compressed(pack_dir / NIGHT_FOLDER) else ALLOC_BLOCK
+
+
+def _compresses(folder: Path) -> bool:
+    """Whether the disk of ``folder`` compresses a file of its own there."""
+    probe = folder / f"{TEMP_PREFIX}probe-{os.getpid()}"
+    try:
+        probe.write_bytes(b"x")
+        return filesystem.compress(probe)
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            probe.unlink()
+
+
 def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
     """Windows: the night textures' folder compressed by NTFS, the files in it once. A night
     texture is black but for its lights, and NTFS gives a sparse file's data 64 KB at a time
-    (evict.ALLOC_BLOCK): the nights took up to half Live's disk there. Compressed, eleven times
-    less, the start and X-Plane's frames alike (night starts over Paris on a Windows 11 PC,
-    2026-11-24: 1.27 GB, then 0.11 GB). Not the photos: compressed, they cost X-Plane 7 to 9
-    frames over 50 ms a flight. The folder is marked last, once every file in it is: its mark says
-    its nights are counted in 4 KB steps (evict.night_block). A file refused (a disk that cannot),
-    it stays as it was until the next start."""
+    (evict.ALLOC_BLOCK); compressed, it takes a few KB. Not the photos, which X-Plane would read
+    unpacked as it flies. The folder is marked last, once every file in it is: its mark says its
+    nights are counted in 4 KB steps (:func:`night_block`). A disk that cannot compress is said
+    once and recorded (:data:`NIGHT_UNCOMPRESSED`); a file refused (held open), the folder stays as
+    it was until the next start."""
     folder = _night_folder_unmarked(pack_dir)
     if folder is None:
         return
     folder.mkdir(parents=True, exist_ok=True)
+    if not _compresses(folder):
+        (pack_dir / NIGHT_UNCOMPRESSED).parent.mkdir(parents=True, exist_ok=True)
+        (pack_dir / NIGHT_UNCOMPRESSED).write_text("", encoding="utf-8")
+        log("night textures left uncompressed: the disk of Live's folder does not compress files")
+        return
     t0, done, refused = time.monotonic(), 0, folder.name
     with os.scandir(folder) as entries:
         for entry in entries:

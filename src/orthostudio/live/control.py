@@ -9,8 +9,9 @@ keeps for the page what the terminal would have shown: the state, the figures of
 The states:
 
 - ``idle``: nothing streams;
-- ``starting``: the checks, the region set up (seconds, the first time), the pack and the plugin
-  put in X-Plane;
+- ``starting``: the checks, the region set up (installed, updated or changed: once each), on
+  Windows the night textures made before compressed (once), the pack and the plugin put in
+  X-Plane;
 - ``streaming``: following X-Plane;
 - ``stopping``: asked to stop, the builder finishing its textures;
 - ``leaving``: stopped while X-Plane still runs; it reads its textures from the pack, whose line
@@ -37,7 +38,7 @@ from orthostudio.decals import DECALS
 from orthostudio.errors import OsxpError
 from orthostudio.install.xplane import other_xplane_dirs
 from orthostudio.live import aoregions, osxpregions, session, supported
-from orthostudio.live.evict import night_block, usage
+from orthostudio.live.evict import usage
 from orthostudio.live.meshmap import REGION_NAMES, squares_of
 from orthostudio.live.pack import (
     LINK_NAME,
@@ -48,7 +49,7 @@ from orthostudio.live.pack import (
     live_root,
     load_built,
 )
-from orthostudio.live.region import file_tops, night_on
+from orthostudio.live.region import file_tops, night_block, night_on
 from orthostudio.live.scenery import (
     Meshes,
     OtherMeshes,
