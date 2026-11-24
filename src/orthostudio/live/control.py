@@ -75,7 +75,7 @@ from orthostudio.live.settings import (
     saved_with,
 )
 
-API = 2  # the page's /api/live answers, as the page reads them
+API = 3  # the page's /api/live answers, as the page reads them
 CHECKS_S = 3.0  # the checks are looked at again this often: pgrep and disks, not every second
 CATALOG_S = (
     600.0  # the list of OrthoStudio XP's regions asked for again this often (the host: hourly)
@@ -176,17 +176,20 @@ def _osxp_simbrief() -> str | None:
         return None
 
 
-_own: tuple[float, tuple[str, float, str], dict[tuple[int, int], str]] = (0.0, ("", -1.0, ""), {})
+OwnTiles = dict[tuple[int, int], tuple[str, str]]
+_own: tuple[float, tuple[str, float, str], OwnTiles] = (0.0, ("", -1.0, ""), {})
 
 
-def own_tiles(xp: Path, choice: str = "first") -> dict[tuple[int, int], str]:
-    """``{(lat, lon): pack}``: the squares X-Plane takes from the user's own scenery (a tile
-    OrthoStudio XP built, one imported from Ortho4XP, another ortho), Live stopped or not
-    (:func:`orthostudio.live.covered.own_squares`, ``choice`` the setting own_tiles). Looked for
-    again when X-Plane's list of packs or the choice changes, else every OWN_S: about 0.1 s each
-    time, where the checks are every 3 s."""
+def own_tiles(xp: Path, choice: str = "first") -> OwnTiles:
+    """``{(lat, lon): (pack, kind)}``: the squares X-Plane takes from the user's own scenery (a
+    tile OrthoStudio XP built, one imported from Ortho4XP, another ortho, a mesh without its
+    photos), Live stopped or not (:func:`orthostudio.live.covered.own_squares`, ``choice`` the
+    setting own_tiles), each pack with its kind: "mesh" for a mesh without its photos
+    (``covered.without_photos``: X-Plane stops on it), else who made it (:func:`made_by`). Looked
+    for again when X-Plane's list of packs or the choice changes, else every OWN_S: about 0.1 s
+    each time, where the checks are every 3 s."""
     global _own
-    from orthostudio.live.covered import own_squares
+    from orthostudio.live.covered import own_squares, without_photos
     from orthostudio.live.scenery import _ini
 
     try:
@@ -197,9 +200,14 @@ def own_tiles(xp: Path, choice: str = "first") -> dict[tuple[int, int], str]:
     if was == seen and time.monotonic() - at < OWN_S:
         return got
     try:
-        got = own_squares(xp, LINK_NAME, choice)
+        squares = own_squares(xp, LINK_NAME, choice)
+        meshes = without_photos(xp, LINK_NAME, set(squares.values()), choice)
     except OSError:
-        got = {}
+        squares, meshes = {}, frozenset()
+    got = {
+        square: (pack, "mesh" if pack in meshes else made_by(pack))
+        for square, pack in squares.items()
+    }
     _own = (time.monotonic(), seen, got)
     return got
 
@@ -296,8 +304,8 @@ def gather_checks() -> dict[str, Any]:
         installed=is_installed(xp, LINK_NAME),
         # the squares X-Plane takes from the user's own tiles: Live downloads nothing there
         own_tiles=[
-            [lat, lon, pack]
-            for (lat, lon), pack in sorted(own_tiles(xp, load_settings().own_tiles).items())
+            [lat, lon, pack, kind]
+            for (lat, lon), (pack, kind) in sorted(own_tiles(xp, load_settings().own_tiles).items())
         ],
     )
     return out
@@ -306,28 +314,20 @@ def gather_checks() -> dict[str, Any]:
 def _other_meshes_said(xp: Path | None) -> dict[str, Any] | None:
     """The folders of other tools' meshes as the Settings list them, top first, each as
     :func:`other_mesh_said` says it, with whether its meshes wait for Live's next start (not in
-    the pack yet) and its packs checked in X-Plane's list above Live's line, which X-Plane draws
-    itself without photos (``in_xplane``); how many of the squares put in front of Live no folder
-    there gives (``front_unseen``), which a folder not there may have given: its Remove leaves them
-    in front. None without a folder."""
-    from orthostudio.live.covered import listed_above_live
-
+    the pack yet); how many of the squares put in front of Live no folder there gives
+    (``front_unseen``), which a folder not there may have given: its Remove leaves them in front.
+    None without a folder. One of them left checked above Live in X-Plane's list is one of the
+    user's own tiles of the kind "mesh" (:func:`own_tiles`)."""
     found = other_mesh_found(xp, live_root())
     if not found.folders:
         return None
     in_pack = set(session._recorded_sources(default_pack_dir()))
-    packs = [one.found.packs for one in found.folders]
-    in_xplane: list[list[str]] = [[] for _ in packs]
-    if xp is not None and any(packs):
-        with contextlib.suppress(OSError):  # X-Plane's list unreadable: said at the next checks
-            in_xplane = listed_above_live(xp, packs, LINK_NAME, load_settings().own_tiles)
     folders = [
         {
             **other_mesh_said(one, found),
             "next_start": any(str(p) not in in_pack for p in one.found.meshes),
-            "in_xplane": lines,
         }
-        for one, lines in zip(found.folders, in_xplane, strict=True)
+        for one in found.folders
     ]
     return {
         "folders": folders,
@@ -830,13 +830,15 @@ class LiveControl:
 
     def own_tiles(self) -> list[dict]:
         """The squares X-Plane takes from the user's own tiles, for the map: each with its pack and
-        who made it (:func:`made_by`). None without X-Plane."""
+        its kind (:func:`own_tiles`). None without X-Plane."""
         xp = self.checks().get("xplane")
         if not xp:
             return []
         return [
-            {"lat": lat, "lon": lon, "pack": pack, "kind": made_by(pack)}
-            for (lat, lon), pack in sorted(own_tiles(Path(xp), self._settings().own_tiles).items())
+            {"lat": lat, "lon": lon, "pack": pack, "kind": kind}
+            for (lat, lon), (pack, kind) in sorted(
+                own_tiles(Path(xp), self._settings().own_tiles).items()
+            )
         ]
 
     def other_found(self) -> OtherMeshes:

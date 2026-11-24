@@ -23,12 +23,19 @@ from tests.test_live_other_mesh import mesh
 from tests.test_live_overlays import xplane
 from tests.test_live_regions import _another_disk
 
-from live_helpers import NAMES, make_source, other_meshes, save_settings, under_x_plane
+from live_helpers import (
+    NAMES,
+    fake_dsf,
+    make_source,
+    other_meshes,
+    save_settings,
+    under_x_plane,
+)
 from orthostudio.config.store import toml_dumps
 from orthostudio.live import api as api_module
 from orthostudio.live import control, filesystem, scenery, session, settings_file
 from orthostudio.live import settings as settings_module
-from orthostudio.live.covered import listed_above_live
+from orthostudio.live.covered import own_squares, without_photos
 from orthostudio.live.filesystem import folder_link
 from orthostudio.live.names import RegionTextures
 from orthostudio.live.pack import LINK_NAME
@@ -256,7 +263,7 @@ def test_the_folder_s_squares_and_those_in_front(tmp_path: Path) -> None:
     copy = mesh(folder / "z_ao_alps_copy", squares=(COURCHEVEL,))
     with_copy = other_meshes([folder], [live], {COURCHEVEL})
     found = with_copy.folders[0].found
-    assert found.refused == [("z_ao_alps_copy", "already")] and found.packs == [alps, copy]
+    assert found.refused == [("z_ao_alps_copy", "already")] and copy not in found.meshes
     assert with_copy.front == {COURCHEVEL: alps}
 
 
@@ -678,16 +685,15 @@ def test_a_click_changes_its_square_alone(tmp_path: Path, monkeypatch) -> None:
     assert saved.other_mesh_front == ["+45+006"] and saved.disk_gb == 60
 
 
-def test_the_folder_s_packs_checked_above_live_in_x_plane(tmp_path: Path) -> None:
-    """Any pack of the folder's ground checked in X-Plane's list above Live's line, a copy as the
-    first, whatever its line's name (a link to it, another case on a Mac's disk): X-Plane draws it
-    there itself, without photos. Below Live's line, unchecked, or another pack of that name
-    elsewhere: nothing to say."""
+def test_a_mesh_checked_above_live_in_x_plane(tmp_path: Path) -> None:
+    """A mesh of a folder of Other meshes left checked in X-Plane's list above Live's line, a copy
+    as the first, whatever its line's name (a link to it, another case on a Mac's disk): X-Plane
+    stops on it without its photos, said as such (``covered.without_photos``). Below Live's line
+    or unchecked: nothing to say."""
     live = f"SCENERY_PACK Custom Scenery/{LINK_NAME}/"
     folder = tmp_path / "Alps"
-    alps = mesh(folder / "z_ao_alps", squares=(COURCHEVEL,))
-    mesh(folder / "z_ao_alps_copy", squares=(COURCHEVEL,))
-    packs = other_meshes([folder]).folders[0].found.packs
+    alps = mesh(folder / "z_ao_alps", squares=(COURCHEVEL,), dsf=fake_dsf(()))
+    mesh(folder / "z_ao_alps_copy", squares=(COURCHEVEL,), dsf=fake_dsf(()))
     for name, lines, said in [
         ("a", ["SCENERY_PACK Custom Scenery/z_ao_alps/", live], ["z_ao_alps"]),
         ("b", [live, "SCENERY_PACK Custom Scenery/z_ao_alps/"], []),
@@ -702,24 +708,23 @@ def test_the_folder_s_packs_checked_above_live_in_x_plane(tmp_path: Path) -> Non
         xp = xplane(tmp_path / name, lines)
         folder_link(alps, xp / "Custom Scenery" / "z_ao_alps")
         folder_link(alps, xp / "Custom Scenery" / "My Alps")
-        assert listed_above_live(xp, [packs, []], LINK_NAME) == [said, []], name
-    namesake = mesh(tmp_path / "elsewhere" / "z_ao_alps", squares=(COURCHEVEL,))
-    assert listed_above_live(tmp_path / "a" / "X-Plane 12", [[namesake]], LINK_NAME) == [[]]
+        found = own_squares(xp, LINK_NAME)
+        assert without_photos(xp, LINK_NAME, set(found.values())) == set(said), name
 
 
 def test_what_the_window_says_and_draws(tmp_path: Path, monkeypatch) -> None:
     """A line under the setting for each folder: how many squares it gives, not those a folder
-    above it has, those of them in front, whether they wait for Live's next start, its pack
-    checked above Live in X-Plane; the map: every square of the folders, those in front told
-    apart, each with the folder that gives it; under the list, how many squares in front no
-    folder there gives."""
+    above it has, those of them in front, whether they wait for Live's next start; its pack left
+    checked above Live in X-Plane, a mesh without its photos among the user's own tiles; the map:
+    every square of the folders, those in front told apart, each with the folder that gives it;
+    under the list, how many squares in front no folder there gives."""
     monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
     folder = tmp_path / "X-Plane 12" / "Custom Scenery"
     xp = xplane(
         tmp_path,
         ["SCENERY_PACK Custom Scenery/z_ao_alps/", f"SCENERY_PACK Custom Scenery/{LINK_NAME}/"],
     )
-    mesh(folder / "z_ao_alps", squares=(COURCHEVEL, BESIDE))
+    mesh(folder / "z_ao_alps", squares=(COURCHEVEL, BESIDE), dsf=fake_dsf(()))
     pyrenees = tmp_path / "Pyrenees"
     mesh(pyrenees / "z_ao_pyr", squares=(COURCHEVEL, PYRENEES))
     chosen = [str(folder), str(pyrenees)]
@@ -728,9 +733,10 @@ def test_what_the_window_says_and_draws(tmp_path: Path, monkeypatch) -> None:
     assert said is not None and said["front_unseen"] == 0  # both given by a folder there
     first, second = said["folders"]
     assert first["name"] == "Custom Scenery" and first["squares"] == 2
-    assert first["front"] == ["+45+006", "+46+002"] and first["in_xplane"] == ["z_ao_alps"]
+    assert first["front"] == ["+45+006", "+46+002"]
     assert second["name"] == "Pyrenees" and second["squares"] == 1 and second["front"] == []
     live = control.LiveControl(checks=lambda: {"xplane": str(xp)}, echo=quiet)
+    assert {(t["pack"], t["kind"]) for t in live.own_tiles()} == {("z_ao_alps", "mesh")}
     assert live.other_squares() == [
         {"lat": 42, "lon": 0, "front": False, "folder": "Pyrenees"},
         {"lat": 45, "lon": 6, "front": True, "folder": "Custom Scenery"},
@@ -892,7 +898,7 @@ def test_the_box_of_each_folder_in_both_languages() -> None:
     said plainly, not as a warning; a folder not there, or giving no mesh, a warning; the packs
     left aside the pilot may have meant (a tile with its photos), the others (a region Live has
     already) only in the name's hover, with the meshes and roads it gives."""
-    there = {"next_start": False, "overlays": [], "refused": [], "in_xplane": [], "front": []}
+    there = {"next_start": False, "overlays": [], "refused": [], "front": []}
     already = [{"name": "z_ao_pyr", "why": "already"}]
     photos = [{"name": "zOrtho4XP_+45+006", "why": "photos"}, *already]
     eur = {"meshes": ["z_ao_eur"], "overlays": ["yAutoOrtho_Overlays"], "next_start": True}

@@ -9,7 +9,7 @@ import { applyStatic, countryName, detectLanguage, language, setLanguage, t } fr
 
 const POLL_MS = 1000;
 const MAP_DETAILS_KEY = "osxp.live.mapDetails"; // the bar over the map, shown or hidden
-const API_LEVEL = 2; // orthostudio/live/control.py API
+const API_LEVEL = 3; // orthostudio/live/control.py API
 const SHARP_ZOOM = 16; // a source stopping below it shows blurrier ortho up close
 
 const $ = (id) => document.getElementById(id);
@@ -490,23 +490,23 @@ function drawChecks(status) {
       t(c.mesh_found ? "checks.mesh" : noMesh("checks.mesh_missing", c), { path: names }), !c.mesh_found);
   }
   add(c.region_ready ? "done" : "info", t(c.region_ready ? "checks.region" : "checks.region_todo"));
-  // the user's own tiles: X-Plane shows them, and Live leaves their squares alone
-  const own = (c.own_tiles || []).map(([lat, lon]) => tileName(lat, lon));
+  // the user's own tiles: X-Plane shows them, and Live leaves their squares alone; a mesh without
+  // its photos apart, which X-Plane stops on
+  const owned = c.own_tiles || [];
+  const own = owned.filter((x) => x[3] !== "mesh").map(([lat, lon]) => tileName(lat, lon));
   if (own.length) {
     add("done", t("checks.own_tiles", {
       tiles: own.length <= 4 ? own.join(", ") : t("checks.own_squares", { n: number(own.length) }),
     }));
   }
+  const meshes = [...new Set(owned.filter((x) => x[3] === "mesh").map((x) => x[2]))];
+  if (meshes.length) add("warn", t("checks.own_mesh", { packs: meshes.join(", ") }));
   const others = c.ortho_streamers || [];
   add(others.length ? "failed" : "done", others.length ? streamersRunning(others) : t("checks.streamers"));
   if (c.plugin === "ready") add("done", t("checks.plugin"));
   else if (c.plugin === "to_build") add("info", t("checks.plugin_build"));
   else add("warn", t("checks.plugin_missing"));
   if (status.state === "idle" && c.installed && !c.xplane_running) add("warn", t("checks.left_installed"));
-  // a folder of another tool's mesh also checked in X-Plane above Live: X-Plane draws it there
-  for (const folder of c.other_meshes?.folders || []) {
-    if (folder.in_xplane.length) add("warn", t("checks.other_mesh_in_xplane", { packs: folder.in_xplane.join(", ") }));
-  }
 
   const key = JSON.stringify(items);
   if (key === checksDrawn) return; // drawn again only when they change: a button keeps its click

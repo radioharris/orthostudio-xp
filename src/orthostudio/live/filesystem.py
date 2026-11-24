@@ -365,8 +365,7 @@ def folder_identity(folder: str | Path) -> tuple | None:
     to compare: its disk and its number there (``st_dev``, ``st_ino``), or, where the disk gives
     none (``st_ino`` 0), its real path as the system compares names
     (``normcase(realpath)``); None for one not there. The one test of the same folder on the disk
-    (the folders of other tools' meshes added twice, ``settings._same_folder``; their packs in
-    X-Plane's list, ``covered.listed_above_live``)."""
+    (the folders of other tools' meshes added twice, ``settings._same_folder``)."""
     try:
         st = os.stat(folder)
     except (OSError, ValueError):  # not there (its disk unplugged), a name no disk takes

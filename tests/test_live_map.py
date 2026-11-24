@@ -201,6 +201,7 @@ def test_the_map_s_legend_is_osxp_s_laid_on_the_map() -> None:
         "own-osxp",
         "own-ortho4xp",
         "own-other",
+        "own-mesh",
         "other-behind",
         "other-front",
         "route",

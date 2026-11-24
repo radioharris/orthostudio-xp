@@ -11,13 +11,20 @@ import struct
 from pathlib import Path
 
 import pytest
+from tests.test_live_other_mesh import mesh
 
-from live_helpers import NAMES, FakeDownloader, atom, make_source, make_xplane
+from live_helpers import NAMES, FakeDownloader, atom, fake_dsf, make_source, make_xplane
 from orthostudio.install import dsf_head
 from orthostudio.install.scenery_packs import IMPORTED_PACK_PREFIX, ORTHO_PREFIX
 from orthostudio.live import session
 from orthostudio.live.cache import ChunkCache
-from orthostudio.live.covered import covered_squares, dsf_properties, is_overlay, own_squares
+from orthostudio.live.covered import (
+    covered_squares,
+    dsf_properties,
+    is_overlay,
+    own_squares,
+    without_photos,
+)
 from orthostudio.live.geo import parse_texture_name
 from orthostudio.live.pack import LINK_NAME
 from orthostudio.live.region import setup_region
@@ -106,6 +113,45 @@ def test_the_squares_the_users_own_tiles_cover(tmp_path: Path) -> None:
         (44, 5): "Photo Lyon",
     }
     assert covered_squares(xp, LINK_NAME, region={(44, 5)}) == {(44, 5): "Photo Lyon"}
+
+
+def test_a_mesh_without_its_photos_above_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mesh in AutoOrtho's format in Custom Scenery, AutoOrtho not running: X-Plane stops when
+    it reads it. Live leaves its squares alone as it does any pack above it, and says to take it to
+    Other meshes, never that X-Plane shows it."""
+    from orthostudio.live import control
+
+    xp = tmp_path / "X-Plane 12"
+    scenery = xp / "Custom Scenery"
+    scenery.mkdir(parents=True)
+    (scenery / "scenery_packs.ini").write_text(
+        "I\n1000 Version\nSCENERY\n\n"
+        "SCENERY_PACK Custom Scenery/Photo Lyon/\n"
+        "SCENERY_PACK Custom Scenery/z_ao_alps/\n"
+        f"SCENERY_PACK Custom Scenery/{LINK_NAME}/\n"
+    )
+    mesh(scenery / "Photo Lyon", photos=True, squares=((45, 4),), dsf=fake_dsf(()))
+    mesh(scenery / "z_ao_alps", squares=((45, 6), (46, 6)), dsf=fake_dsf(()))
+    assert without_photos(xp, LINK_NAME, {"Photo Lyon", "z_ao_alps"}) == {"z_ao_alps"}
+    # the start's log
+    pack = tmp_path / "pack"
+    for square in ((45, 4), (45, 6), (46, 6)):
+        put_dsf(pack, square, dsf({"sim/west": str(square[1])}))
+    lines: list[str] = []
+    covered = session.own_ground(xp, pack, session.Options(xplane=xp, pack=pack), lines.append)
+    assert covered == {(45, 4): "Photo Lyon", (45, 6): "z_ao_alps", (46, 6): "z_ao_alps"}
+    assert any(line.startswith("your own scenery covers 1 squares (Photo Lyon)") for line in lines)
+    said = [line for line in lines if line.startswith("z_ao_alps")]
+    assert len(said) == 1 and "covers 2 squares" in said[0] and "Other meshes" in said[0]
+    # the window's checks and map: the same packs, each with its kind
+    monkeypatch.setattr(control, "_own", (0.0, ("", -1.0, ""), {}))
+    assert control.own_tiles(xp) == {
+        (45, 4): ("Photo Lyon", "other"),
+        (45, 6): ("z_ao_alps", "mesh"),
+        (46, 6): ("z_ao_alps", "mesh"),
+    }
 
 
 def test_the_users_tiles_while_live_is_stopped(tmp_path: Path) -> None:

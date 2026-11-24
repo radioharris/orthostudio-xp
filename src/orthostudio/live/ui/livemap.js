@@ -48,7 +48,7 @@ const LEGEND_SHOW_KEY = "osxp.live.mapLegendShow";
 const LEGEND_SHARP_KEY = "osxp.live.mapLegendSharp";
 // + a layer's name (LAYERS): "0" while its box under "Show" is unticked, else shown
 const SHOWN_KEY = "osxp.live.mapShown.";
-const LAYERS = ["regions", "own-osxp", "own-ortho4xp", "own-other", "other-behind", "other-front", "route", "borders", "airports"];
+const LAYERS = ["regions", "own-osxp", "own-ortho4xp", "own-other", "own-mesh", "other-behind", "other-front", "route", "borders", "airports"];
 
 export function photoColour(zoom) {
   return PHOTO_COLOURS[Math.min(19, zoom)] || PHOTO_COLOURS.coarser;
@@ -228,9 +228,10 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   /**
    * The user's own tiles, framed as OrthoStudio XP's Plan frames the tiles in X-Plane (a user
    * asked for the same, 2026-09-27): a line inside each square, green for a tile OrthoStudio XP
-   * built, violet for one imported from Ortho4XP, grey for another scenery's ground, over a dark
-   * one that keeps it seen on any photo. X-Plane shows the tile there, never Live's textures,
-   * which the engine leaves out of the map (mapdata.built_in).
+   * built, violet for one imported from Ortho4XP, grey for another scenery's ground, the warning
+   * colour for a mesh without its photos (X-Plane stops on it), over a dark one that keeps it seen
+   * on any photo. X-Plane reads that pack there, never Live's textures, which the engine leaves
+   * out of the map (mapdata.built_in).
    */
   function insetBox(box, px) {
     const nw = map.latLngToLayerPoint([box[1][0], box[0][1]]);
@@ -412,6 +413,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     if (owned.has("osxp")) lines.push(toggle("own-osxp", "legend-installed", t("map.legend_own_osxp")));
     if (owned.has("ortho4xp")) lines.push(toggle("own-ortho4xp", "legend-ortho4xp", t("map.legend_own_ortho4xp")));
     if (owned.has("other")) lines.push(toggle("own-other", "legend-own-other", t("map.legend_own_other")));
+    if (owned.has("mesh")) lines.push(toggle("own-mesh", "legend-own-mesh", t("map.legend_own_mesh")));
     if (others.has("other-behind")) lines.push(toggle("other-behind", "legend-other-mesh", t("map.legend_other_behind")));
     if (others.has("other-front")) lines.push(toggle("other-front", "legend-other-mesh is-front", t("map.legend_other_front")));
     lines.push(toggle("route", "legend-route", t("map.legend_route")));
@@ -429,7 +431,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   function under(latlng) {
     const { lat, lng } = latlng;
     const mine = ownShown().find((x) => lat >= x.lat && lat < x.lat + 1 && lng >= x.lon && lng < x.lon + 1);
-    if (mine) return { key: `o:${mine.lat},${mine.lon}`, own: mine }; // X-Plane shows it there
+    if (mine) return { key: `o:${mine.lat},${mine.lon}`, own: mine }; // X-Plane reads it there
     let best = null;
     for (const r of shownTextures) {
       if (lat >= r[0] && lat < r[2] && lng >= r[1] && lng < r[3]) {

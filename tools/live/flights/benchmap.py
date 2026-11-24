@@ -191,12 +191,11 @@ def own_tiles(xp: Path | None) -> list[dict[str, Any]]:
     """The squares X-Plane takes from the user's own tiles, framed on the map as Live does."""
     if xp is None:
         return []
-    from orthostudio.live.control import made_by
     from orthostudio.live.control import own_tiles as own
 
     return [
-        {"lat": lat, "lon": lon, "pack": pack, "kind": made_by(pack)}
-        for (lat, lon), pack in sorted(own(xp).items())
+        {"lat": lat, "lon": lon, "pack": pack, "kind": kind}
+        for (lat, lon), (pack, kind) in sorted(own(xp).items())
     ]
 
 

@@ -41,10 +41,13 @@ def overlay_dsf(agent: str | None) -> bytes:
 XPLANE_MADE = "X-Plane Scenery Creator 0.9a"  # X-Plane's own overlays, AutoOrtho's and Live's
 
 
-def mesh(pack: Path, ter: bytes = PHOTO_TER, photos: bool = False, squares=(A,)) -> Path:
-    """A pack of AutoOrtho's format: ground DSFs, a terrain file naming a photo, a water mask."""
+def mesh(
+    pack: Path, ter: bytes = PHOTO_TER, photos: bool = False, squares=(A,), dsf=b"XPLNEDSF"
+) -> Path:
+    """A pack of AutoOrtho's format: ground DSFs (``dsf``), a terrain file naming a photo, a water
+    mask."""
     for square in squares:
-        put(pack, square)
+        put(pack, square, dsf)
     (pack / "terrain").mkdir(parents=True, exist_ok=True)
     (pack / "terrain" / "24528_38224_BI16.ter").write_bytes(ter)
     (pack / "textures").mkdir(exist_ok=True)
@@ -309,7 +312,6 @@ def test_the_setting_and_what_the_window_says(
         "squares": 1,
         "front": [],
         "unused": None,
-        "in_xplane": [],
     }
     gone = said["folders"][1]
     assert gone["unused"] == "gone" and gone["meshes"] == [] and gone["name"] == "unplugged"

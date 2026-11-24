@@ -309,6 +309,24 @@ def write_track(path: Path, points: list[tuple[float, float]]) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
+def test_the_users_own_tiles_on_the_test_flights_map(tmp_path: Path, monkeypatch) -> None:
+    """Each square X-Plane takes from a pack above Live, with its kind as Live's window gets it."""
+    import benchmap
+    from tests.test_live_other_mesh import mesh
+    from tests.test_live_overlays import xplane
+
+    from live_helpers import fake_dsf
+    from orthostudio.live import control
+    from orthostudio.live.pack import LINK_NAME
+
+    monkeypatch.setattr(control, "_own", (0.0, ("", -1.0, ""), {}))
+    lines = ["SCENERY_PACK Custom Scenery/z_ao_alps/", f"SCENERY_PACK Custom Scenery/{LINK_NAME}/"]
+    xp = xplane(tmp_path, lines)
+    mesh(xp / "Custom Scenery" / "z_ao_alps", squares=((45, 6),), dsf=fake_dsf(()))
+    assert benchmap.own_tiles(xp) == [{"lat": 45, "lon": 6, "pack": "z_ao_alps", "kind": "mesh"}]
+    assert benchmap.own_tiles(None) == []
+
+
 def test_the_aircraft_and_its_heading_from_the_last_frames(tmp_path: Path) -> None:
     import benchmap
 
