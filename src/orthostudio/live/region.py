@@ -146,12 +146,12 @@ def ensure_night_neutral(pack_dir: Path) -> Path:
 def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
     """Windows: the night textures' folder compressed by NTFS, the files in it once. A night
     texture is black but for its lights, and NTFS gives a sparse file's data 64 KB at a time
-    (evict.ALLOC_BLOCK): the nights took up to half Live's disk there. Compressed, twelve times
-    less, X-Plane's frames alike (night starts at Geneva on a Windows 11 PC, 2026-11-24: 0.87 GB,
-    then 0.07 GB). Not the photos: compressed, they cost X-Plane 7 to 9 frames over 50 ms a
-    flight. The folder is marked last, once every file in it is: its mark says its nights are
-    counted in 4 KB steps (evict.night_block). A file refused (a disk that cannot), it stays as it
-    was until the next start."""
+    (evict.ALLOC_BLOCK): the nights took up to half Live's disk there. Compressed, eleven times
+    less, the start and X-Plane's frames alike (night starts over Paris on a Windows 11 PC,
+    2026-11-24: 1.27 GB, then 0.11 GB). Not the photos: compressed, they cost X-Plane 7 to 9
+    frames over 50 ms a flight. The folder is marked last, once every file in it is: its mark says
+    its nights are counted in 4 KB steps (evict.night_block). A file refused (a disk that cannot),
+    it stays as it was until the next start."""
     if not filesystem.WINDOWS or not night_on(pack_dir):
         return
     folder = pack_dir / NIGHT_FOLDER
