@@ -42,6 +42,13 @@ FALLOC_FL_KEEP_SIZE, FALLOC_FL_PUNCH_HOLE = 1, 2  # <linux/falloc.h>
 FSCTL_SET_SPARSE = 0x000900C4  # <winioctl.h>
 FSCTL_SET_ZERO_DATA = 0x000980C8
 FSCTL_QUERY_ALLOCATED_RANGES = 0x000940CF
+FSCTL_SET_COMPRESSION = 0x0009C040
+COMPRESSION_FORMAT_DEFAULT = 1
+FILE_ATTRIBUTE_COMPRESSED = 0x800
+GENERIC_READ_WRITE = 0x80000000 | 0x40000000
+FILE_SHARE_ALL = 0x7  # read, write, delete: X-Plane may hold the file open
+OPEN_EXISTING = 3
+FILE_FLAG_BACKUP_SEMANTICS = 0x02000000  # what opens a folder
 ERROR_MORE_DATA = 234
 ERROR_TOO_MANY_LINKS = 1142  # what NTFS answers past 1,023 names a file
 NTFS_LINK_MAX = 1023
@@ -133,6 +140,17 @@ def _kernel32():
         ctypes.POINTER(wt.DWORD),
         ctypes.c_void_p,
     ]
+    kernel32.CreateFileW.restype = wt.HANDLE
+    kernel32.CreateFileW.argtypes = [
+        wt.LPCWSTR,
+        wt.DWORD,
+        wt.DWORD,
+        ctypes.c_void_p,
+        wt.DWORD,
+        wt.DWORD,
+        wt.HANDLE,
+    ]
+    kernel32.CloseHandle.argtypes = [wt.HANDLE]
     return kernel32
 
 
@@ -239,6 +257,50 @@ def _windows_allocated(path: str | Path) -> int:
         return total
     finally:
         os.close(fd)
+
+
+def compressed(path: str | Path) -> bool:
+    """Whether NTFS compresses ``path``: a file's data, or a folder's new files
+    (:func:`compress`)."""
+    try:
+        return bool(getattr(os.stat(path), "st_file_attributes", 0) & FILE_ATTRIBUTE_COMPRESSED)
+    except OSError:
+        return False
+
+
+def compress(path: str | Path) -> bool:
+    """``path`` compressed by NTFS, as Windows' « Compress contents » does: a file's data written
+    smaller, read back as it was by any program; a folder's files made in it from then on. False
+    where it failed: not Windows, a disk that cannot (not NTFS, or clusters over 4 KB), a file
+    refused."""
+    if not WINDOWS:
+        return False
+    try:
+        return _windows_compress(str(path))
+    except (OSError, AttributeError, ImportError):
+        return False
+
+
+def _windows_compress(path: str) -> bool:
+    import ctypes.wintypes as wt
+
+    kernel32 = _kernel32()
+    handle = kernel32.CreateFileW(
+        path, GENERIC_READ_WRITE, FILE_SHARE_ALL, None, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS, None,
+    )  # fmt: skip
+    if handle is None or handle == ctypes.c_void_p(-1).value:
+        return False
+    try:
+        mode = ctypes.create_string_buffer(struct.pack("<H", COMPRESSION_FORMAT_DEFAULT), 2)
+        returned = wt.DWORD(0)
+        return bool(
+            kernel32.DeviceIoControl(
+                handle, FSCTL_SET_COMPRESSION, mode, 2, None, 0, ctypes.byref(returned), None
+            )
+        )
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 @dataclass(frozen=True)

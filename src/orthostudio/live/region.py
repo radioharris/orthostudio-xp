@@ -36,7 +36,7 @@ from pathlib import Path
 from orthostudio.install.library import tile_from_name
 from orthostudio.textures.ter import NIGHT_FOLDER
 
-from . import dds
+from . import dds, filesystem
 from .clone import same_disk
 from .filesystem import (
     folder_link,
@@ -141,6 +141,38 @@ def ensure_night_neutral(pack_dir: Path) -> Path:
         black = neutral_levels(smallest, rgb=(0, 0, 0), file_top=NIGHT_TOP)
         write_sparse(path, smallest, black, file_top=NIGHT_TOP)
     return path
+
+
+def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
+    """Windows: the night textures' folder compressed by NTFS, the files in it once. A night
+    texture is black but for its lights, and NTFS gives a sparse file's data 64 KB at a time
+    (evict.ALLOC_BLOCK): the nights took up to half Live's disk there. Compressed, twelve times
+    less, X-Plane's frames alike (night starts at Geneva on a Windows 11 PC, 2026-11-24: 0.87 GB,
+    then 0.07 GB). Not the photos: compressed, they cost X-Plane 7 to 9 frames over 50 ms a
+    flight. The folder is marked last, once every file in it is: its mark says its nights are
+    counted in 4 KB steps (evict.night_block). A file refused (a disk that cannot), it stays as it
+    was until the next start."""
+    if not filesystem.WINDOWS or not night_on(pack_dir):
+        return
+    folder = pack_dir / NIGHT_FOLDER
+    if filesystem.compressed(folder):
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    t0, done, refused = time.monotonic(), 0, folder.name
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if not entry.is_file(follow_symlinks=False) or filesystem.compressed(entry.path):
+                continue  # another name of a file done (the black one's)
+            if not filesystem.compress(entry.path):
+                refused = entry.name
+                break
+            done += 1
+        else:
+            if filesystem.compress(folder):
+                s = time.monotonic() - t0
+                log(f"night textures' folder compressed, {done} files in it in {s:.0f} s")
+                return
+    log(f"night textures left uncompressed, Windows refused {refused}: tried at the next start")
 
 
 def region_layout(pack_dir: Path) -> tuple[Zooms, int]:

@@ -288,6 +288,7 @@ def prepare(options: Options, log: Log) -> Prepared:
     from orthostudio.live.region import (
         LAYOUT_FIXED,
         Zooms,
+        compress_nights,
         needs_relayout,
         pack_to_redo,
         region_layout,
@@ -427,6 +428,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         left = remove_temps(pack_dir)  # before anything writes there
         if left:
             log(f"{left} unfinished files a stopped Live left among the textures removed")
+        compress_nights(pack_dir, log)
         laid_out, layout = region_layout(pack_dir)
         if (laid_out, layout) != (zooms, LAYOUT_FIXED):  # each texture at its new size
             if xplane_running() and needs_relayout(pack_dir, zooms):

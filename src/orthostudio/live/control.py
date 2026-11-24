@@ -37,7 +37,7 @@ from orthostudio.decals import DECALS
 from orthostudio.errors import OsxpError
 from orthostudio.install.xplane import other_xplane_dirs
 from orthostudio.live import aoregions, osxpregions, session, supported
-from orthostudio.live.evict import usage
+from orthostudio.live.evict import night_block, usage
 from orthostudio.live.meshmap import REGION_NAMES, squares_of
 from orthostudio.live.pack import (
     LINK_NAME,
@@ -230,7 +230,8 @@ def _textures_bytes(pack: Path) -> int:
     lit = lit if isinstance(lit, dict) and night_on(pack) else {}  # lights off: their files gone
     water = meta.get("water")
     water = water if isinstance(water, dict) else {}
-    return usage(meta.get("textures", {}), file_tops(pack), lit, copies_in(meta), water)
+    textures = meta.get("textures", {})
+    return usage(textures, file_tops(pack), lit, copies_in(meta), water, night_block(pack))
 
 
 def gather_checks() -> dict[str, Any]:
