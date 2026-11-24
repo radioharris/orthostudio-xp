@@ -192,7 +192,7 @@ export const STRINGS = {
     "map.own_ortho4xp": "Your Ortho4XP tile {pack}: X-Plane shows it here, and Live downloads nothing.",
     "map.own_other": "{pack}: X-Plane shows this scenery here, and Live downloads nothing.",
     "map.own_mesh":
-      "{pack}: a mesh in AutoOrtho's format without its photos. X-Plane stops here: add its folder under Other meshes, out of X-Plane's list.",
+      "{pack}: a mesh in AutoOrtho's format without its photos. X-Plane stops here: uncheck it in X-Plane's scenery list or move it out of Custom Scenery, and add its folder under Other meshes.",
     "map.legend_route": "Route",
     "map.legend_other_behind": "Other mesh, behind",
     "map.legend_other_front": "Other mesh, in front",
@@ -746,7 +746,7 @@ export const STRINGS = {
     "map.own_ortho4xp": "Votre tuile Ortho4XP {pack} : X-Plane l'affiche ici, et Live n'y télécharge rien.",
     "map.own_other": "{pack} : X-Plane affiche cette scène ici, et Live n'y télécharge rien.",
     "map.own_mesh":
-      "{pack} : un mesh au format d'AutoOrtho sans ses photos. X-Plane s'arrête ici : ajoutez son dossier dans Autres meshes, hors de la liste de X-Plane.",
+      "{pack} : un mesh au format d'AutoOrtho sans ses photos. X-Plane s'arrête ici : décochez-le dans la liste des scènes de X-Plane ou sortez-le de Custom Scenery, et ajoutez son dossier dans Autres meshes.",
     "map.legend_route": "Route",
     "map.legend_other_behind": "Autre mesh, derrière",
     "map.legend_other_front": "Autre mesh, devant",

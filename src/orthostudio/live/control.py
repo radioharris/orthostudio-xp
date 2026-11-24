@@ -75,7 +75,7 @@ from orthostudio.live.settings import (
     saved_with,
 )
 
-API = 2  # the page's /api/live answers, as the page reads them
+API = 3  # the page's /api/live answers, as the page reads them
 CHECKS_S = 3.0  # the checks are looked at again this often: pgrep and disks, not every second
 CATALOG_S = (
     600.0  # the list of OrthoStudio XP's regions asked for again this often (the host: hourly)
@@ -186,9 +186,8 @@ def own_tiles(xp: Path, choice: str = "first") -> OwnTiles:
     photos), Live stopped or not (:func:`orthostudio.live.covered.own_squares`, ``choice`` the
     setting own_tiles), each pack with its kind: "mesh" for a mesh without its photos
     (``covered.without_photos``: X-Plane stops on it), else who made it (:func:`made_by`). Looked
-    for again when
-    X-Plane's list of packs or the choice changes, else every OWN_S: about 0.1 s each time, where
-    the checks are every 3 s."""
+    for again when X-Plane's list of packs or the choice changes, else every OWN_S: about 0.1 s
+    each time, where the checks are every 3 s."""
     global _own
     from orthostudio.live.covered import own_squares, without_photos
     from orthostudio.live.scenery import _ini
@@ -831,7 +830,7 @@ class LiveControl:
 
     def own_tiles(self) -> list[dict]:
         """The squares X-Plane takes from the user's own tiles, for the map: each with its pack and
-        who made it (:func:`made_by`). None without X-Plane."""
+        its kind (:func:`own_tiles`). None without X-Plane."""
         xp = self.checks().get("xplane")
         if not xp:
             return []

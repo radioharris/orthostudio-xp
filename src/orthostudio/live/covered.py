@@ -95,7 +95,8 @@ def without_photos(
     xplane: Path, below: str, packs: Collection[str], own_tiles: str | None = None
 ) -> frozenset[str]:
     """Of ``packs`` (those :func:`covered_squares` found), the ones whose ground names photos they
-    do not hold (``scenery._why_not_streamed``): a mesh in AutoOrtho's format, whose photos
+    do not hold (``scenery._why_not_streamed``; OrthoStudio XP's and Ortho4XP's tiles hold theirs,
+    not read): a mesh in AutoOrtho's format, whose photos
     AutoOrtho makes while it runs, a folder of « Other meshes » left checked included. X-Plane
     stops when it reads one; Live lays its photos on it from a folder under « Other meshes », out
     of X-Plane's list."""
@@ -104,7 +105,7 @@ def without_photos(
     return frozenset(
         entry.name
         for entry, folder in lines_above(xplane, below, own_tiles)
-        if entry.name in packs and _why_not_streamed(folder) is None
+        if entry.name in packs and not entry.is_ortho and _why_not_streamed(folder) is None
     )
 
 

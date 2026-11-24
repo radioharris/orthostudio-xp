@@ -41,11 +41,6 @@ def overlay_dsf(agent: str | None) -> bytes:
 XPLANE_MADE = "X-Plane Scenery Creator 0.9a"  # X-Plane's own overlays, AutoOrtho's and Live's
 
 
-def ground_dsf() -> bytes:
-    """A ground DSF's head, as X-Plane reads it: no ``sim/overlay``."""
-    return b"XPLNEDSF" + struct.pack("<i", 1) + atom(b"HEAD", atom(b"PROP", b"sim/west\x000\x00"))
-
-
 def mesh(
     pack: Path, ter: bytes = PHOTO_TER, photos: bool = False, squares=(A,), dsf=b"XPLNEDSF"
 ) -> Path:

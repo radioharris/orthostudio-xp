@@ -9,7 +9,7 @@ import { applyStatic, countryName, detectLanguage, language, setLanguage, t } fr
 
 const POLL_MS = 1000;
 const MAP_DETAILS_KEY = "osxp.live.mapDetails"; // the bar over the map, shown or hidden
-const API_LEVEL = 2; // orthostudio/live/control.py API
+const API_LEVEL = 3; // orthostudio/live/control.py API
 const SHARP_ZOOM = 16; // a source stopping below it shows blurrier ortho up close
 
 const $ = (id) => document.getElementById(id);

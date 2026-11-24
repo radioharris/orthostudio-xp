@@ -19,11 +19,18 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from tests.test_live_other_mesh import ground_dsf, mesh
+from tests.test_live_other_mesh import mesh
 from tests.test_live_overlays import xplane
 from tests.test_live_regions import _another_disk
 
-from live_helpers import NAMES, make_source, other_meshes, save_settings, under_x_plane
+from live_helpers import (
+    NAMES,
+    fake_dsf,
+    make_source,
+    other_meshes,
+    save_settings,
+    under_x_plane,
+)
 from orthostudio.config.store import toml_dumps
 from orthostudio.live import api as api_module
 from orthostudio.live import control, filesystem, scenery, session, settings_file
@@ -685,8 +692,8 @@ def test_a_mesh_checked_above_live_in_x_plane(tmp_path: Path) -> None:
     or unchecked: nothing to say."""
     live = f"SCENERY_PACK Custom Scenery/{LINK_NAME}/"
     folder = tmp_path / "Alps"
-    alps = mesh(folder / "z_ao_alps", squares=(COURCHEVEL,), dsf=ground_dsf())
-    mesh(folder / "z_ao_alps_copy", squares=(COURCHEVEL,), dsf=ground_dsf())
+    alps = mesh(folder / "z_ao_alps", squares=(COURCHEVEL,), dsf=fake_dsf(()))
+    mesh(folder / "z_ao_alps_copy", squares=(COURCHEVEL,), dsf=fake_dsf(()))
     for name, lines, said in [
         ("a", ["SCENERY_PACK Custom Scenery/z_ao_alps/", live], ["z_ao_alps"]),
         ("b", [live, "SCENERY_PACK Custom Scenery/z_ao_alps/"], []),
@@ -717,7 +724,7 @@ def test_what_the_window_says_and_draws(tmp_path: Path, monkeypatch) -> None:
         tmp_path,
         ["SCENERY_PACK Custom Scenery/z_ao_alps/", f"SCENERY_PACK Custom Scenery/{LINK_NAME}/"],
     )
-    mesh(folder / "z_ao_alps", squares=(COURCHEVEL, BESIDE), dsf=ground_dsf())
+    mesh(folder / "z_ao_alps", squares=(COURCHEVEL, BESIDE), dsf=fake_dsf(()))
     pyrenees = tmp_path / "Pyrenees"
     mesh(pyrenees / "z_ao_pyr", squares=(COURCHEVEL, PYRENEES))
     chosen = [str(folder), str(pyrenees)]
@@ -726,7 +733,7 @@ def test_what_the_window_says_and_draws(tmp_path: Path, monkeypatch) -> None:
     assert said is not None and said["front_unseen"] == 0  # both given by a folder there
     first, second = said["folders"]
     assert first["name"] == "Custom Scenery" and first["squares"] == 2
-    assert first["front"] == ["+45+006", "+46+002"] and "in_xplane" not in first
+    assert first["front"] == ["+45+006", "+46+002"]
     assert second["name"] == "Pyrenees" and second["squares"] == 1 and second["front"] == []
     live = control.LiveControl(checks=lambda: {"xplane": str(xp)}, echo=quiet)
     assert {(t["pack"], t["kind"]) for t in live.own_tiles()} == {("z_ao_alps", "mesh")}

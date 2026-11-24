@@ -17,6 +17,7 @@ import contextlib
 import json
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -557,21 +558,22 @@ def own_ground(
         if (square := dsf_tile_of(str(dsf))) is not None
     }
     covered = covered_squares(xp_dir, LINK_NAME, region)
-    meshes = without_photos(xp_dir, LINK_NAME, set(covered.values()))
-    tiles = [pack for pack in covered.values() if pack not in meshes]
-    if tiles:
-        packs = sorted(set(tiles))
+    squares = Counter(covered.values())  # each pack's squares
+    meshes = without_photos(xp_dir, LINK_NAME, set(squares))
+    packs = sorted(pack for pack in squares if pack not in meshes)
+    if packs:
         log(
-            f"your own scenery covers {len(tiles)} squares ({', '.join(packs[:3])}"
+            f"your own scenery covers {sum(squares[p] for p in packs)} squares "
+            f"({', '.join(packs[:3])}"
             + (f" and {len(packs) - 3} more" if len(packs) > 3 else "")
             + "): X-Plane shows it there, and Live downloads nothing there"
         )
     for mesh in sorted(meshes):
-        squares = sum(pack == mesh for pack in covered.values())
         log(
-            f"{mesh}, checked above Live in X-Plane's list, covers {squares} squares: a mesh in "
-            "AutoOrtho's format without its photos. X-Plane stops on it: uncheck it there or move "
-            "it out of Custom Scenery, and add its folder under Other meshes in Live's Settings"
+            f"{mesh}, checked above Live in X-Plane's list, covers {squares[mesh]} squares: a mesh "
+            "in AutoOrtho's format without its photos. X-Plane stops on it: uncheck it there or "
+            "move it out of Custom Scenery, and add its folder under Other meshes in Live's "
+            "Settings"
         )
     return covered
 

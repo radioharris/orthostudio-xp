@@ -11,9 +11,9 @@ import struct
 from pathlib import Path
 
 import pytest
-from tests.test_live_other_mesh import ground_dsf, mesh
+from tests.test_live_other_mesh import mesh
 
-from live_helpers import NAMES, FakeDownloader, atom, make_source, make_xplane
+from live_helpers import NAMES, FakeDownloader, atom, fake_dsf, make_source, make_xplane
 from orthostudio.install import dsf_head
 from orthostudio.install.scenery_packs import IMPORTED_PACK_PREFIX, ORTHO_PREFIX
 from orthostudio.live import session
@@ -132,8 +132,8 @@ def test_a_mesh_without_its_photos_above_live(
         "SCENERY_PACK Custom Scenery/z_ao_alps/\n"
         f"SCENERY_PACK Custom Scenery/{LINK_NAME}/\n"
     )
-    mesh(scenery / "Photo Lyon", photos=True, squares=((45, 4),), dsf=ground_dsf())
-    mesh(scenery / "z_ao_alps", squares=((45, 6), (46, 6)), dsf=ground_dsf())
+    mesh(scenery / "Photo Lyon", photos=True, squares=((45, 4),), dsf=fake_dsf(()))
+    mesh(scenery / "z_ao_alps", squares=((45, 6), (46, 6)), dsf=fake_dsf(()))
     assert without_photos(xp, LINK_NAME, {"Photo Lyon", "z_ao_alps"}) == {"z_ao_alps"}
     # the start's log
     pack = tmp_path / "pack"
