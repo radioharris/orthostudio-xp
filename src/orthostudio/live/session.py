@@ -184,12 +184,16 @@ def _recorded_sources(pack: Path) -> list[str]:
 
 def region_ready(pack: Path, meshes: Meshes) -> bool:
     """Whether ``pack`` holds the meshes a start sets it up from already (``meshes``: the regions
-    in their order, the squares in front of Live): set up, nothing more to clone."""
-    from orthostudio.live.region import front_changed
+    in their order, the squares in front of Live): set up from them, nothing to set up again
+    (:func:`orthostudio.live.region.pack_to_redo`: a region updated, the squares in front
+    changed). Else the start sets it up, and the window says so while it does."""
+    from orthostudio.live.region import pack_to_redo
 
     wanted = [str(s) for s in meshes.sources]
     return (
-        bool(wanted) and _recorded_sources(pack) == wanted and not front_changed(pack, meshes.front)
+        bool(wanted)
+        and _recorded_sources(pack) == wanted
+        and not pack_to_redo(meshes.sources, pack, meshes.front)
     )
 
 
@@ -207,6 +211,15 @@ def relayout_due(options: Options) -> bool:
         Zooms(options.max_zoom, options.max_zoom_airports),
         LAYOUT_FIXED,
     )
+
+
+def nights_due(options: Options) -> bool:
+    """Whether a start with ``options`` compresses the night textures made before it
+    (:func:`orthostudio.live.region.nights_to_compress`): the window says so while it does; not
+    while the start takes the night textures away, the lights turned off."""
+    from orthostudio.live.region import nights_to_compress
+
+    return options.night and nights_to_compress(options.pack or default_pack_dir())
 
 
 def imagery_bytes() -> int:
@@ -289,6 +302,7 @@ def prepare(options: Options, log: Log) -> Prepared:
     from orthostudio.live.region import (
         LAYOUT_FIXED,
         Zooms,
+        compress_nights,
         needs_relayout,
         pack_to_redo,
         region_layout,
@@ -428,6 +442,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         left = remove_temps(pack_dir)  # before anything writes there
         if left:
             log(f"{left} unfinished files a stopped Live left among the textures removed")
+        compress_nights(pack_dir, log)
         laid_out, layout = region_layout(pack_dir)
         if (laid_out, layout) != (zooms, LAYOUT_FIXED):  # each texture at its new size
             if xplane_running() and needs_relayout(pack_dir, zooms):

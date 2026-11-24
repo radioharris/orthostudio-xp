@@ -122,6 +122,11 @@ ALLOC_BLOCK = 65536 if sys.platform == "win32" else 4096
 64 KB at a time (a far night texture 128 KB on the user's Shadow, counted 7 KB: Live went past its
 space at nightfall, the review of 2026-11-11); APFS and ext4 4 KB."""
 
+COMPRESSED_BLOCK = 4096
+"""The step of a file NTFS compresses: its clusters. Counted so, a night texture is counted as if
+its data did not compress: never less than its file takes (orthostudio.live.region.night_block).
+"""
+
 
 def file_bytes(top: int, first: int, block: int = ALLOC_BLOCK) -> int:
     """Disk a texture file whose sharpest level is ``top`` takes with its levels from ``first``
@@ -152,13 +157,13 @@ def texture_bytes(level: int, top: int = 0) -> int:
 
 
 @cache
-def night_bytes(level: int) -> int:
+def night_bytes(level: int, block: int = ALLOC_BLOCK) -> int:
     """Disk a night texture made from ``level`` (counted from its file's top, as
     orthostudio.live.nightwork makes it: a 1024 px one for a file's sharpest level, its larger
-    levels a hole) takes."""
+    levels a hole) takes, in steps of ``block`` (orthostudio.live.region.night_block)."""
     from .region import NIGHT_TOP
 
-    return file_bytes(NIGHT_TOP, NIGHT_TOP + max(0, level))
+    return file_bytes(NIGHT_TOP, NIGHT_TOP + max(0, level), block)
 
 
 @cache
@@ -181,6 +186,7 @@ def usage(
     lit: Mapping[str, int] | None = None,
     copied: Collection[str] = (),
     water: Mapping[str, int] | None = None,
+    night_block: int = ALLOC_BLOCK,
 ) -> int:
     """The disk of the textures built and of the night textures, as their files hold them;
     ``top_of``: each one's file size (its sharpest level), 4096 px for all when not given;
@@ -192,9 +198,10 @@ def usage(
     night counted with its built texture only, a season's change left them all out (the reviews
     of 2026-11-11). ``water``: the level each water photo holds a photo from, as ``lit``, a stale
     texture's too (orthostudio.live.waterphoto): 5.6 MB for a sharp one, with every water body
-    masked 6,111 in a ten-minute flight at Stockholm (2026-11-17)."""
+    masked 6,111 in a ten-minute flight at Stockholm (2026-11-17). ``night_block``: the disk's
+    step for the night textures (orthostudio.live.region.night_block)."""
     lit, copied = lit or {}, frozenset(copied)  # looked up by name: in a list, 2.5 s a count
-    nights = sum(night_bytes(level) for level in lit.values())
+    nights = sum(night_bytes(level, night_block) for level in lit.values())
     tops = top_of or (lambda _: 0)
     waters = sum(water_bytes(level, tops(n)) for n, level in (water or {}).items())
     if top_of is None and not copied:
@@ -211,6 +218,7 @@ def held_bytes(
     lit: Mapping[str, int] | None = None,
     copied: Collection[str] = (),
     water: Mapping[str, int] | None = None,
+    night_block: int = ALLOC_BLOCK,
 ) -> int:
     """Disk the file of ``name`` takes, built from ``level``, and its night texture and its water
     photo, as :func:`usage` counts them: a copy only where the file is built from its 4096 px
@@ -220,7 +228,7 @@ def held_bytes(
     day = texture_bytes(-1 if level == 0 and name in copied else level, top)
     return (
         day
-        + (0 if night is None else night_bytes(night))
+        + (0 if night is None else night_bytes(night, night_block))
         + (0 if wet is None else water_bytes(wet, top))
     )
 
@@ -241,16 +249,17 @@ def pick(
     lit: Mapping[str, int] | None = None,
     copied: Collection[str] = (),
     water: Mapping[str, int] | None = None,
+    night_block: int = ALLOC_BLOCK,
 ) -> list[tuple[str, int]]:
     """[(texture, new level)] bringing ``built`` to 90 % of ``budget``, or as close as it can:
     sharp textures ``coarsen`` allows back to 256 px, then 256 px ones ``neutral`` allows (the same
     when not given) back to the neutral clone, and the night textures ``lit`` counts on their own
     (made black, NEUTRAL_LEVEL); those ``behind`` the aircraft first, then the least recently
-    seen. ``top_of``, ``lit``, ``copied``, ``water``: what each file holds, as
+    seen. ``top_of``, ``lit``, ``copied``, ``water``, ``night_block``: what each file holds, as
     :func:`usage` takes them; a texture made coarser has its night black, its copy gone and its
     water photo made from its new level (orthostudio.live.waterphoto.follow)."""
     lit, copied, water = lit or {}, frozenset(copied), water or {}
-    total = usage(built, top_of, lit, copied, water)
+    total = usage(built, top_of, lit, copied, water, night_block)
     if total <= budget:
         return []
     neutral = coarsen if neutral is None else neutral
@@ -264,7 +273,7 @@ def pick(
     for name in sharp:
         top = top_of(name)
         coarse = texture_bytes(4, top) + (water_bytes(4, top) if name in water else 0)
-        total -= held_bytes(name, built[name], top, lit, copied, water) - coarse
+        total -= held_bytes(name, built[name], top, lit, copied, water, night_block) - coarse
         out.append((name, 4))
         if total <= target:
             return out
@@ -272,9 +281,9 @@ def pick(
     small += [n for n in lit if n not in built]
     for name in sorted((n for n in small if neutral(n)), key=first):
         if name in built:
-            total -= held_bytes(name, 4, top_of(name), lit, copied, water)
+            total -= held_bytes(name, 4, top_of(name), lit, copied, water, night_block)
         else:
-            total -= night_bytes(lit[name])
+            total -= night_bytes(lit[name], night_block)
         out.append((name, NEUTRAL_LEVEL))
         if total <= target:
             break

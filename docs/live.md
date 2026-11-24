@@ -108,8 +108,8 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
    at each flight's start, and while Live's window is open (as it opens, when you come back to it,
    and every two minutes).
 
-The first start then prepares the region for X-Plane, once, in a few seconds (up to a minute on a
-slow disk).
+The first start after a region is installed or updated prepares it for X-Plane, once: it can take
+a while, and Live's state says so under Starting.
 
 ## A flight, step by step
 
@@ -304,10 +304,13 @@ night.
   made take a part of it, those with lights only (none is made by day; those made stay on the
   disk), and X-Plane's roads kept for them 5 % of it, 1 GB at most. On a Mac and on Linux the
   night textures take about a tenth of what Live keeps at its usual zooms (ZL16 and above, a
-  seventh at most), up to a quarter at ZL15 and half at ZL14; on Windows up to half,
-  where the disk (NTFS) gives a far texture's file 128 KB whatever it holds, a night one as a
-  photo (on a start at LSGG, every night texture lit: 11 % on a Mac, 44 % on Windows; the sea
-  and the forests take nothing). With the same night textures on a tile of Nice, flown three times each way at
+  seventh at most), up to a quarter at ZL15 and half at ZL14 (on a start at LSGG, every night
+  texture lit: 11 % on a Mac; the sea and the forests take nothing). On Windows the disk (NTFS)
+  gives a far texture's file 128 KB whatever it holds, a night one as a photo: Live keeps its
+  night textures in a folder Windows compresses, about eleven times less space, the start's wait
+  and X-Plane's frames alike (night starts over Paris, 2026-11-24); those made before are
+  compressed once, at a start whose state says so. Live counts them as on a Mac, never less than
+  they take. The photos are not compressed: X-Plane then had more stutters. With the same night textures on a tile of Nice, flown three times each way at
   2704 x 1756 on an M4 Pro, frame times did not change beyond their spread from one flight to the
   next. On a Windows PC (16 GB), two pairs of night flights at Nice with the lights on and off took
   0.6 to 0.9 ms more a frame with them (3 to 5 %), and Live about 0.6 of a core more in flight,

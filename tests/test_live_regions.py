@@ -61,6 +61,21 @@ def test_two_regions_in_one_pack(tmp_path: Path) -> None:
     assert not session.region_ready(pack, Meshes([eur], {}))
 
 
+def test_a_region_updated_is_not_ready(tmp_path: Path) -> None:
+    """The window says the start sets the region up for a region updated too, not only the
+    first time."""
+    eur, na = two_regions(tmp_path)
+    pack = tmp_path / "pack"
+    setup_region([eur, na], pack, log=quiet)
+    assert session.region_ready(pack, Meshes([eur, na], {}))
+    nav = eur / "Earth nav data"
+    later = nav.stat().st_mtime_ns + 10**9
+    os.utime(nav, ns=(later, later))  # put in place: the region changed
+    assert not session.region_ready(pack, Meshes([eur, na], {}))
+    setup_region([eur, na], pack, log=quiet)
+    assert session.region_ready(pack, Meshes([eur, na], {}))
+
+
 def test_two_regions_each_with_its_list(tmp_path: Path) -> None:
     """Europe and North America in one pack, each region's textures kept in a list of its own:
     North America added later is the only one listed then, each texture with its region. Both

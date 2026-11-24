@@ -24,6 +24,7 @@ import ctypes
 import errno
 import os
 import shutil
+import stat
 import struct
 import sys
 import threading
@@ -42,6 +43,12 @@ FALLOC_FL_KEEP_SIZE, FALLOC_FL_PUNCH_HOLE = 1, 2  # <linux/falloc.h>
 FSCTL_SET_SPARSE = 0x000900C4  # <winioctl.h>
 FSCTL_SET_ZERO_DATA = 0x000980C8
 FSCTL_QUERY_ALLOCATED_RANGES = 0x000940CF
+FSCTL_SET_COMPRESSION = 0x0009C040
+COMPRESSION_FORMAT_DEFAULT = 1
+GENERIC_READ_WRITE = 0x80000000 | 0x40000000
+FILE_SHARE_ALL = 0x7  # read, write, delete: X-Plane may hold the file open
+OPEN_EXISTING = 3
+FILE_FLAG_BACKUP_SEMANTICS = 0x02000000  # what opens a folder
 ERROR_MORE_DATA = 234
 ERROR_TOO_MANY_LINKS = 1142  # what NTFS answers past 1,023 names a file
 NTFS_LINK_MAX = 1023
@@ -94,19 +101,19 @@ def replace(src: str | Path, dst: str | Path) -> None:
 def _windows_ioctl(fd: int, code: int, payload: bytes = b"") -> bool:
     import msvcrt
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    returned = ctypes.c_ulong(0)
+    return _device_io(msvcrt.get_osfhandle(fd), code, payload)  # type: ignore[attr-defined]
+
+
+def _device_io(handle: int, code: int, payload: bytes = b"") -> bool:
+    """The control ``code`` sent to the file or folder of ``handle``, with ``payload`` and no
+    answer read: whether it was done."""
+    import ctypes.wintypes as wt
+
+    returned = wt.DWORD(0)
     buf = ctypes.create_string_buffer(payload) if payload else None
     return bool(
-        kernel32.DeviceIoControl(
-            ctypes.c_void_p(msvcrt.get_osfhandle(fd)),  # type: ignore[attr-defined]
-            ctypes.c_ulong(code),
-            buf,
-            ctypes.c_ulong(len(payload)),
-            None,
-            ctypes.c_ulong(0),
-            ctypes.byref(returned),
-            None,
+        _kernel32().DeviceIoControl(
+            handle, code, buf, len(payload), None, 0, ctypes.byref(returned), None
         )
     )
 
@@ -239,6 +246,55 @@ def _windows_allocated(path: str | Path) -> int:
         return total
     finally:
         os.close(fd)
+
+
+def compressed(path: str | Path) -> bool:
+    """Whether NTFS compresses ``path``: a file's data, or a folder's new files
+    (:func:`compress`)."""
+    try:
+        attributes = getattr(os.stat(path), "st_file_attributes", 0)
+    except OSError:
+        return False
+    return bool(attributes & stat.FILE_ATTRIBUTE_COMPRESSED)
+
+
+def compresses(probe: Path) -> bool:
+    """Whether the disk compresses a new file written at ``probe``, removed after: what
+    :func:`abilities` tries, for :func:`compress`."""
+    try:
+        probe.write_bytes(b"x")
+        return compress(probe)
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            probe.unlink()
+
+
+def compress(path: str | Path) -> bool:
+    """``path`` compressed by NTFS, as Windows' « Compress contents » does: a file's data written
+    smaller, read back as it was by any program; a folder's files made in it from then on. False
+    where it failed: not Windows, a disk that cannot (not NTFS, or clusters over 4 KB), a file
+    refused."""
+    if not WINDOWS:
+        return False
+    try:
+        return _windows_compress(str(path))
+    except (OSError, AttributeError, ImportError):
+        return False
+
+
+def _windows_compress(path: str) -> bool:
+    import _winapi
+
+    handle = _winapi.CreateFile(
+        path, GENERIC_READ_WRITE, FILE_SHARE_ALL, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0
+    )
+    try:
+        mode = struct.pack("<H", COMPRESSION_FORMAT_DEFAULT)
+        return _device_io(handle, FSCTL_SET_COMPRESSION, mode)
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 @dataclass(frozen=True)

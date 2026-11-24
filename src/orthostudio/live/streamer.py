@@ -81,6 +81,7 @@ from .region import (
     ensure_neutral,
     front_of_pack,
     neutral_file,
+    night_block,
     night_on,
     region_version,
     sources_of_pack,
@@ -410,6 +411,8 @@ class Streamer:
         ``looks``: each season's colours (``orthostudio.live.look``); ``season``: the one the
         textures are built in, until :meth:`choose_season` changes it."""
         self.pack_dir = pack_dir
+        # the disk's step for the night textures, set at the start (region.compress_nights)
+        self.night_block = night_block(pack_dir)
         self.cache = cache
         self.downloader_factory = downloader_factory
         self.downloader = None
@@ -1771,6 +1774,7 @@ class Streamer:
             lit=self._lit(),
             copied=self.copied_up,
             water=self._water_now(),
+            night_block=self.night_block,
         )
         for name, level in picks[:EVICT_BATCH]:
             if name not in self.built:
@@ -1864,6 +1868,7 @@ class Streamer:
             self._lit(),
             self.copied_up,
             self._water_now(),
+            self.night_block,
         )
 
     def save(self) -> None:

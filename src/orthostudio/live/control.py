@@ -9,8 +9,9 @@ keeps for the page what the terminal would have shown: the state, the figures of
 The states:
 
 - ``idle``: nothing streams;
-- ``starting``: the checks, the region set up (seconds, the first time), the pack and the plugin
-  put in X-Plane;
+- ``starting``: the checks, the region set up (installed, updated or changed: once each), on
+  Windows the night textures made before compressed (once), the pack and the plugin put in
+  X-Plane;
 - ``streaming``: following X-Plane;
 - ``stopping``: asked to stop, the builder finishing its textures;
 - ``leaving``: stopped while X-Plane still runs; it reads its textures from the pack, whose line
@@ -48,7 +49,7 @@ from orthostudio.live.pack import (
     live_root,
     load_built,
 )
-from orthostudio.live.region import file_tops, night_on
+from orthostudio.live.region import file_tops, night_block, night_on
 from orthostudio.live.scenery import (
     Meshes,
     OtherMeshes,
@@ -238,7 +239,8 @@ def _textures_bytes(pack: Path) -> int:
     lit = lit if isinstance(lit, dict) and night_on(pack) else {}  # lights off: their files gone
     water = meta.get("water")
     water = water if isinstance(water, dict) else {}
-    return usage(meta.get("textures", {}), file_tops(pack), lit, copies_in(meta), water)
+    textures = meta.get("textures", {})
+    return usage(textures, file_tops(pack), lit, copies_in(meta), water, night_block(pack))
 
 
 def gather_checks() -> dict[str, Any]:
@@ -533,7 +535,8 @@ class LiveControl:
             "api": API,
             "state": state,
             "busy": self.busy(),  # a stream or a region's install: what quitting Live stops
-            "relayout": state == STARTING and self._relayout_due(),
+            "relayout": state == STARTING and self._starting(session.relayout_due),
+            "nights": state == STARTING and self._starting(session.nights_due),
             "error": error,
             "stream": report,
             "log_seq": seq,
@@ -546,14 +549,14 @@ class LiveControl:
             "regions": self.regions(),
         }
 
-    def _relayout_due(self) -> bool:
-        """Whether the start under way is laying the pack out for a new zoom, read from the pack
-        each time asked: done, it says so at once."""
+    def _starting(self, due: Callable[[session.Options], bool]) -> bool:
+        """Whether the start under way does the work ``due`` reads from the pack each time asked
+        (``session.relayout_due``, ``session.nights_due``): done, it says so at once."""
         options = self._starting_with
         if options is None:
             return False
         try:
-            return session.relayout_due(options)
+            return due(options)
         except Exception:  # the pack unreadable this second: the start says the rest
             return False
 
