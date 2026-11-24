@@ -534,7 +534,8 @@ class LiveControl:
             "api": API,
             "state": state,
             "busy": self.busy(),  # a stream or a region's install: what quitting Live stops
-            "relayout": state == STARTING and self._relayout_due(),
+            "relayout": state == STARTING and self._starting(session.relayout_due),
+            "nights": state == STARTING and self._starting(session.nights_due),
             "error": error,
             "stream": report,
             "log_seq": seq,
@@ -547,14 +548,14 @@ class LiveControl:
             "regions": self.regions(),
         }
 
-    def _relayout_due(self) -> bool:
-        """Whether the start under way is laying the pack out for a new zoom, read from the pack
-        each time asked: done, it says so at once."""
+    def _starting(self, due: Callable[[session.Options], bool]) -> bool:
+        """Whether the start under way does the work ``due`` reads from the pack each time asked
+        (``session.relayout_due``, ``session.nights_due``): done, it says so at once."""
         options = self._starting_with
         if options is None:
             return False
         try:
-            return session.relayout_due(options)
+            return due(options)
         except Exception:  # the pack unreadable this second: the start says the rest
             return False
 

@@ -1139,12 +1139,14 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> None:
-    """While Live starts: the region set up the first time, the textures set to the size of a
-    new zoom (the status's relayout), else the pack put in X-Plane. It said the last while it set
-    the textures to a new zoom, 16 s on 2026-10-09 (the user: fix it)."""
+    """While Live starts: the region installed or updated set up, the night textures compressed on
+    Windows (the status's nights), the textures set to the size of a new zoom (its relayout), else
+    the pack put in X-Plane. It said the last while it set the textures to a new zoom, 16 s on
+    2026-10-09 (the user: fix it); the nights, once, 16 s too (the user, 2026-11-24: say it)."""
     starting = {"state": "starting", "checks": {"region_ready": True}, "relayout": False}
     statuses = [
         {**starting, "checks": {"region_ready": False}},
+        {**starting, "nights": True},
         {**starting, "relayout": True},
         starting,
     ]
@@ -1161,7 +1163,9 @@ def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> 
         check=True,
     )
     assert json.loads(out.stdout) == [
-        "Préparation de la région, une seule fois : quelques secondes.",
+        "Installation de la région téléchargée, une seule fois : ça peut prendre du temps.",
+        "Compression des textures de nuit pour qu'elles prennent moins de place, une seule fois : "
+        "une vingtaine de secondes, ou plus.",
         "Mise des textures au nouveau zoom, une seule fois : quelques secondes, "
         "rien à télécharger.",
         "Installation du pack et du plugin dans X-Plane.",

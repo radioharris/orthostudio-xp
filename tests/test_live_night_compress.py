@@ -103,6 +103,21 @@ def test_nothing_without_windows_or_night(tmp_path, ntfs, monkeypatch):
     assert ntfs.calls == []
 
 
+def test_the_window_says_so_while_nights_made_before_wait(tmp_path, ntfs, monkeypatch):
+    """Under Starting, while the start compresses night textures made before (session.nights_due):
+    not for an empty folder, done at once, nor once marked."""
+    from orthostudio.live import session
+
+    pack = night_pack(tmp_path)
+    options = session.Options(pack=pack)
+    assert session.nights_due(options)
+    region.compress_nights(pack, lambda _: None)
+    assert not session.nights_due(options)
+    assert not region.nights_to_compress(night_pack(tmp_path / "new", names=()))
+    monkeypatch.setattr(filesystem, "WINDOWS", False)
+    assert not region.nights_to_compress(night_pack(tmp_path / "mac"))
+
+
 def test_nights_in_a_compressed_folder_counted_in_its_4_kb_steps(tmp_path, ntfs):
     """A far night: 128 KB on NTFS, 8 KB compressed (a Windows 11 PC, 2026-11-24)."""
     pack = night_pack(tmp_path)

@@ -183,13 +183,20 @@ def _recorded_sources(pack: Path) -> list[str]:
 
 def region_ready(pack: Path, meshes: Meshes) -> bool:
     """Whether ``pack`` holds the meshes a start sets it up from already (``meshes``: the regions
-    in their order, the squares in front of Live): set up, nothing more to clone."""
-    from orthostudio.live.region import front_changed
+    in their order, the squares in front of Live): set up from them, none changed since, and no
+    update of Live's regions waiting to take its place. Else the start sets it up, and the window
+    says so while it does: it said so only the first time, not for a region updated or added
+    (the user, 2026-11-24: « on voit pas assez »)."""
+    from orthostudio.live import osxpregions
+    from orthostudio.live.region import changed_regions, front_changed
 
     wanted = [str(s) for s in meshes.sources]
-    return (
-        bool(wanted) and _recorded_sources(pack) == wanted and not front_changed(pack, meshes.front)
-    )
+    if not wanted or _recorded_sources(pack) != wanted or front_changed(pack, meshes.front):
+        return False
+    if changed_regions(meshes.sources, pack):
+        return False
+    root = live_root()
+    return not any(osxpregions.staged_whole(root, one) for one in osxpregions.installed(root))
 
 
 def relayout_due(options: Options) -> bool:
@@ -206,6 +213,15 @@ def relayout_due(options: Options) -> bool:
         Zooms(options.max_zoom, options.max_zoom_airports),
         LAYOUT_FIXED,
     )
+
+
+def nights_due(options: Options) -> bool:
+    """Whether a start with ``options`` compresses the night textures made before it
+    (:func:`orthostudio.live.region.nights_to_compress`): the window says so while it does, once,
+    about 16 s for 6,000 of them on a Windows PC (the user, 2026-11-24: say it under Starting)."""
+    from orthostudio.live.region import nights_to_compress
+
+    return nights_to_compress(options.pack or default_pack_dir())
 
 
 def imagery_bytes() -> int:

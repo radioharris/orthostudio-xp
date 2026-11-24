@@ -146,10 +146,12 @@ function drawFigures(box, figures, { lines = false } = {}) {
 export function headline(status) {
   const { state, stream, checks } = status;
   if (state === "starting") {
-    // the region set up the first time; the textures at the size of a new zoom (status.relayout,
-    // some seconds); else the pack and the plugin put in X-Plane
+    // the region set up the first time; on Windows the night textures made before compressed,
+    // once (status.nights); the textures at the size of a new zoom (status.relayout); some seconds
+    // each; else the pack and the plugin put in X-Plane
     let lead = "state.starting_install";
     if (!checks.region_ready) lead = "state.starting_region";
+    else if (status.nights) lead = "state.starting_nights";
     else if (status.relayout) lead = "state.starting_zoom";
     return [t("state.starting"), t(lead), "running"];
   }

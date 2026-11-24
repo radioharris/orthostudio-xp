@@ -143,6 +143,28 @@ def ensure_night_neutral(pack_dir: Path) -> Path:
     return path
 
 
+def _night_folder_unmarked(pack_dir: Path) -> Path | None:
+    """The night textures' folder where :func:`compress_nights` has work: on Windows, the night
+    on, the folder not marked yet."""
+    folder = pack_dir / NIGHT_FOLDER
+    if filesystem.WINDOWS and night_on(pack_dir) and not filesystem.compressed(folder):
+        return folder
+    return None
+
+
+def nights_to_compress(pack_dir: Path) -> bool:
+    """Whether a start compresses night textures made before (:func:`compress_nights`), read from
+    the disk each time asked: what Live's window says while it does, some seconds once."""
+    folder = _night_folder_unmarked(pack_dir)
+    if folder is None:
+        return False
+    try:
+        with os.scandir(folder) as entries:
+            return next(entries, None) is not None
+    except OSError:
+        return False
+
+
 def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
     """Windows: the night textures' folder compressed by NTFS, the files in it once. A night
     texture is black but for its lights, and NTFS gives a sparse file's data 64 KB at a time
@@ -152,10 +174,8 @@ def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
     frames over 50 ms a flight. The folder is marked last, once every file in it is: its mark says
     its nights are counted in 4 KB steps (evict.night_block). A file refused (a disk that cannot),
     it stays as it was until the next start."""
-    if not filesystem.WINDOWS or not night_on(pack_dir):
-        return
-    folder = pack_dir / NIGHT_FOLDER
-    if filesystem.compressed(folder):
+    folder = _night_folder_unmarked(pack_dir)
+    if folder is None:
         return
     folder.mkdir(parents=True, exist_ok=True)
     t0, done, refused = time.monotonic(), 0, folder.name

@@ -108,8 +108,10 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
    at each flight's start, and while Live's window is open (as it opens, when you come back to it,
    and every two minutes).
 
-The first start then prepares the region for X-Plane, once, in a few seconds (up to a minute on a
-slow disk).
+The first start after a region is installed or updated prepares it for X-Plane, once: it can take
+a while, and Live's state says so under Starting. On Windows, the first start of a version that
+compresses the night textures does so for those already made, once (6,000 in 16 s on a PC), and
+says so there too.
 
 ## A flight, step by step
 
