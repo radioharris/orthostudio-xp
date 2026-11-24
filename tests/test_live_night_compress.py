@@ -83,18 +83,20 @@ def test_a_file_refused_leaves_the_folder_unmarked_until_the_next_start(tmp_path
     assert filesystem.compressed(pack / NIGHT_FOLDER)
 
 
-def test_a_disk_that_cannot_compress_said_once_and_never_tried_again(tmp_path, ntfs):
+def test_a_disk_that_does_not_compress_said_once_and_tried_again(tmp_path, ntfs):
     pack = night_pack(tmp_path)
     ntfs.disk = False
     said = []
     region.compress_nights(pack, said.append)
-    assert said == [
-        "night textures left uncompressed: the disk of Live's folder does not compress files"
-    ]
+    assert said == ["night textures left uncompressed: the disk of Live's folder does not compress"]
     assert ntfs.calls == [] and not list((pack / NIGHT_FOLDER).glob(region.TEMP_PREFIX + "*"))
     assert not region.nights_to_compress(pack)  # the window says nothing at the next starts
     region.compress_nights(pack, said.append)
     assert len(said) == 1 and region.night_block(pack) == evict.ALLOC_BLOCK
+    ntfs.disk = True  # a refusal of a moment (a scanner holding the file): done at a later start
+    region.compress_nights(pack, said.append)
+    assert region.night_block(pack) == evict.COMPRESSED_BLOCK
+    assert not (pack / region.NIGHT_UNCOMPRESSED).exists()
 
 
 def test_a_new_pack_has_its_night_folder_made_compressed(tmp_path, ntfs):
