@@ -114,6 +114,33 @@ def _tile(lat: float, lon: float, zoom: int) -> tuple[int, int]:
 
 @unittest.skipIf(np is None, "needs numpy, Pillow and ispc_texcomp")
 class ImagingTest(unittest.TestCase):
+    def test_a_see_through_piece_is_no_imagery(self):
+        """USGS answers a PNG with nothing in it at sea and over Edwards Air Force Base, and one
+        partly empty on the edge: both are "no imagery"."""
+
+        def encoded(im, fmt="PNG"):
+            out = io.BytesIO()
+            im.save(out, format=fmt)
+            return out.getvalue()
+
+        usgs = registry()["USGS"]
+        empty = encoded(Image.new("RGBA", (256, 256), (0, 0, 0, 0)))
+        edge = Image.new("RGBA", (256, 256), (90, 80, 60, 255))
+        edge.paste((0, 0, 0, 0), (0, 0, 40, 256))
+        palette = Image.new("P", (256, 256), 1)
+        palette.info["transparency"] = 0
+        palette.paste(0, (0, 0, 1, 1))
+        for body in (empty, encoded(edge), encoded(palette), encoded(edge, "WEBP")):
+            self.assertTrue(no_imagery(usgs, {"Content-Type": "image/png"}, body))
+        photo = Image.new("RGB", (256, 256), (90, 80, 60))
+        for body in (
+            encoded(photo, "JPEG"),
+            encoded(photo),
+            encoded(photo.convert("RGBA")),  # an alpha channel, every pixel shown
+            empty[: len(empty) // 2],  # cut short: the image's own checks say so
+        ):
+            self.assertFalse(no_imagery(usgs, {}, body))
+
     def test_decode_piece(self):
         from orthostudio.live.imaging import decode_piece
 

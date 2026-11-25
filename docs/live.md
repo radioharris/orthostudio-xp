@@ -381,7 +381,9 @@ Netherlands' PDOK...), and the sources you added in OrthoStudio XP's Plan; plus 
 offers, Esri's Firefly (the same photos as Esri, softer colours) and NAIP (the United States).
 Google, Yandex and Apple are not offered: their terms forbid taking their photos outside their own
 applications. A country's source has nothing past its border: there, and wherever it has no
-imagery, Live takes Bing Maps. The source's credit and licence are at the foot of the map.
+imagery, Live takes Bing Maps. A piece the source sends fully or partly see-through, as USGS does
+at sea and over some military bases, counts as no imagery. The source's credit and licence are at
+the foot of the map.
 Textures already built keep their photos: deleting them (the trash after Live's buttons, the photos
 kept) builds them all again with a new source.
 
