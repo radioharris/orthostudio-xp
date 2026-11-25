@@ -62,7 +62,7 @@ def zone_cells(
     thousand cells at ``mesh_zl`` 19, and the page draws one outline. A zone whose count is 0
     raises nothing: the zones above it take every cell it covers.
 
-    ``ZONE_INVALID`` (a level above the source's or above ``mesh_zl``) and ``ZONE_TOO_MANY`` are
+    ``ZONE_INVALID`` (a level above ``mesh_zl``) and ``ZONE_TOO_MANY`` are
     raised as the build raises them, from :func:`orthostudio.zones.zones_for_tile`.
     """
     taken: dict[str, list[geometry.Polygon]] = {zone.id: [] for zone in zones}

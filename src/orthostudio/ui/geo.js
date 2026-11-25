@@ -420,7 +420,6 @@ export function zoneProblem(zone, ids, providers) {
     if (Array.isArray(providers)) {
       const p = providers.find((x) => x.code === zone.provider);
       if (!p) return `provider ${zone.provider} is not in the registry`;
-      if (zone.zl > p.max_zl) return `zl ${zone.zl} is above the maximum of ${p.code} (${p.max_zl})`;
     }
   }
   if (!Array.isArray(zone.polygon)) return "polygon: a list of [lon, lat] pairs";

@@ -305,12 +305,6 @@ class Zone(BaseModel):
             provider = _context_registry(info).get(zone.provider)
             if provider is None:
                 raise zone_invalid(zone.id, f"provider {zone.provider} is not in the registry")
-            if zone.zl > provider.max_zl:
-                raise zone_invalid(
-                    zone.id,
-                    f"zoom level {zone.zl} is above {provider.max_zl}, the maximum of "
-                    f"provider {provider.code}",
-                )
             if provider.extent_bounds is not None:
                 west, south, east, north = zone.shape.bounds
                 lon0, lat0, lon1, lat1 = provider.extent_bounds
@@ -988,24 +982,16 @@ def _entries(parts: Sequence[Polygon], zl: int, provider: str) -> tuple[list[Zon
     return [(ring, zl, provider) for ring in rings], holes
 
 
-def _check_level(
+def _level(
     zone: Zone,
     code: str,
     tile: TileRef,
     registry: Mapping[str, Provider],
     mesh_zl: int | None,
-) -> None:
-    if mesh_zl is not None and zone.zl > mesh_zl:
-        raise OsxpError(
-            "ZONE_INVALID",
-            context={
-                "zone": zone.id,
-                "reason": f"zoom level {zone.zl} is above mesh_zl {mesh_zl} of tile {tile.name}",
-                "tile": tile.name,
-            },
-            remedy=f"Lower the zone to ZL{mesh_zl}, or raise the tile's mesh_zl to {zone.zl} "
-            "(an expert setting: the mesh caps the zoom level of its textures).",
-        )
+) -> int:
+    """The level ``zone`` is built at on ``tile`` with the source ``code``: its own, or the
+    source's finest when it asks for more (the photos are the same, a zone drawn sharper than a
+    source turned out to hold keeps building); above ``mesh_zl`` it is ``ZONE_INVALID``."""
     provider = registry.get(code)
     if provider is None:
         if zone.provider is None:
@@ -1016,13 +1002,19 @@ def _check_level(
                 message=f"Provider {code!r} of tile {tile.name} is not in the registry ({known}).",
             )
         raise zone_invalid(zone.id, f"provider {code} is not in the registry", tile=tile.name)
-    if zone.zl > provider.max_zl:
-        raise zone_invalid(
-            zone.id,
-            f"zoom level {zone.zl} is above {provider.max_zl}, the maximum of provider {code} "
-            f"(tile {tile.name})",
-            tile=tile.name,
+    level = min(zone.zl, provider.max_zl)
+    if mesh_zl is not None and level > mesh_zl:
+        raise OsxpError(
+            "ZONE_INVALID",
+            context={
+                "zone": zone.id,
+                "reason": f"zoom level {level} is above mesh_zl {mesh_zl} of tile {tile.name}",
+                "tile": tile.name,
+            },
+            remedy=f"Lower the zone to ZL{mesh_zl}, or raise the tile's mesh_zl to {level} "
+            "(an expert setting: the mesh caps the zoom level of its textures).",
         )
+    return level
 
 
 def zones_for_tile(
@@ -1038,10 +1030,10 @@ def zones_for_tile(
     Each part above :data:`MIN_PART_AREA` becomes ``([lat0, lon0, ..., lat0, lon0], zl,
     provider)`` with the zone's provider or else ``provider`` (the tile's); the parts of one
     zone are adjacent, so index 0 still wins (M4). Holes are dropped (Ortho4XP fills exterior
-    rings, M6) and logged. A zoom level above the provider's ``max_zl``, or above ``mesh_zl``
-    when it is given (the DSF gives every mesh cell one texture: a finer zone would be
-    stretched over the cell), is ``ZONE_INVALID``; more than 254 entries is
-    ``ZONE_TOO_MANY``. An empty list when no zone touches the tile.
+    rings, M6) and logged. A zone sharper than its provider holds is built at the provider's
+    ``max_zl``; a level above ``mesh_zl`` when it is given (the DSF gives every mesh cell one
+    texture: a finer zone would be stretched over the cell) is ``ZONE_INVALID``; more than 254
+    entries is ``ZONE_TOO_MANY``. An empty list when no zone touches the tile.
     """
     reg = _registry(registry)
     cell = _cell(tile)
@@ -1056,8 +1048,7 @@ def zones_for_tile(
         if not parts:
             continue
         code = zone.provider if zone.provider is not None else provider
-        _check_level(zone, code, tile, reg, mesh_zl)
-        part_entries, part_holes = _entries(parts, zone.zl, code)
+        part_entries, part_holes = _entries(parts, _level(zone, code, tile, reg, mesh_zl), code)
         entries.extend(part_entries)
         holes += part_holes
     if len(entries) > MAX_TILE_ENTRIES:

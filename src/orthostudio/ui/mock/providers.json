@@ -10,5 +10,5 @@
   {"code": "PDOK20", "name": "PDOK 2020", "max_zl": 19, "attribution": "Beeldmateriaal Nederland 2020 via PDOK (CC BY 4.0)", "terms_url": "", "alive": null, "extent": "Netherlands", "extent_bounds": [3.06, 50.72, 7.26, 53.76], "same_as": null, "custom": false},
   {"code": "SP", "name": "PNOA (IGN)", "max_zl": 19, "attribution": "PNOA, Instituto Geografico Nacional de Espana (CC BY 4.0 scne.es)", "terms_url": "", "alive": null, "extent": "Spain", "extent_bounds": [-18.42, 27.4, 4.62, 44.02], "same_as": null, "custom": false},
   {"code": "JP", "name": "GSI", "max_zl": 18, "attribution": "Geospatial Information Authority of Japan (GSI) orthophoto tiles", "terms_url": "", "alive": false, "extent": "Japan", "extent_bounds": [122.9, 20.4, 154.0, 45.6], "same_as": null, "custom": false},
-  {"code": "USGS", "name": "USGS The National Map", "max_zl": 19, "attribution": "USGS The National Map, USGS Imagery Only (public domain)", "terms_url": "", "alive": null, "extent": "United States", "extent_bounds": [-180.0, 17.5, -64.0, 71.5], "same_as": null, "custom": false}
+  {"code": "USGS", "name": "USGS The National Map", "max_zl": 16, "attribution": "USGS The National Map, USGS Imagery Only (public domain)", "terms_url": "", "alive": null, "extent": "United States", "extent_bounds": [-180.0, 17.5, -64.0, 71.5], "same_as": null, "custom": false}
 ]

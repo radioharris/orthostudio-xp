@@ -118,7 +118,6 @@ def test_a_zone_is_normalised_closing_vertex_dropped_and_nine_decimals() -> None
         ({"zl": 10}, "zl"),
         ({"zl": 21}, "zl"),
         ({"provider": "NOPE"}, "provider NOPE is not in the registry"),
-        ({"provider": "JP", "zl": 19}, "above 18, the maximum of provider JP"),
         ({"id": "a b"}, "id"),
         ({"id": "x" * 65}, "id"),
         ({"name": "n" * 81}, "name"),
@@ -153,9 +152,10 @@ def test_document_limits_ids_and_format() -> None:
     assert err.context["zone"] == "" and "format" in err.context["reason"]
     assert _refused("ZONE_INVALID", [zone]).context["zone"] == ""
     # the registry the zones are checked against can be another one
-    registry = {"BI": load_registry()["BI"].model_copy(update={"max_zl": 17})}
-    doc = {"zones": [{**zone, "zl": 18, "provider": "BI"}]}
-    assert "above 17" in _refused("ZONE_INVALID", doc, registry=registry).context["reason"]
+    registry = {"Mine": load_registry()["BI"].model_copy(update={"code": "Mine"})}
+    doc = {"zones": [{**zone, "provider": "BI"}]}
+    assert "BI is not" in _refused("ZONE_INVALID", doc, registry=registry).context["reason"]
+    assert parse_zones_document({"zones": [{**zone, "provider": "Mine"}]}, registry=registry)
 
 
 def test_save_is_atomic_keeps_a_bak_and_load_round_trips(tmp_path: Path) -> None:
@@ -470,13 +470,15 @@ def test_more_than_254_entries_for_one_tile_is_zone_too_many() -> None:
     assert err.context["count"] == 255 and "254" in err.message
 
 
-def test_zoom_level_above_the_tile_provider_is_refused_when_planned() -> None:
-    zone = _zone("z20", LSGG, zl=20)  # provider null: accepted in the document
+def test_a_zone_sharper_than_its_source_is_built_at_the_source_finest() -> None:
+    """A source found to stop lower than thought (USGS: ZL16, 2026-11-25) leaves zones saved
+    sharper: they build at its finest, the same photos, rather than stopping the build."""
+    zone = _zone("z20", LSGG, zl=20)  # provider null: the tile's
     assert zones_for_tile([zone], GENEVA, "Lux")[0][1] == 20  # Lux serves ZL20
-    with pytest.raises(OsxpError) as info:
-        zones_for_tile([zone], GENEVA, "BI")
-    assert info.value.code == "ZONE_INVALID" and info.value.context["zone"] == "z20"
-    assert "maximum of provider BI" in info.value.context["reason"]
+    assert zones_for_tile([zone], GENEVA, "BI")[0][1] == 19  # Bing stops at ZL19
+    own = parse_zones_document({"zones": [{"id": "eox", "zl": 18, "provider": "EOX",
+                                           "polygon": LSGG}]}).zones[0]  # fmt: skip
+    assert tuple(zones_for_tile([own], GENEVA, "BI")[0][1:]) == (14, "EOX")  # EOX stops at 14
     with pytest.raises(OsxpError) as info:
         zones_for_tile([zone], GENEVA, "NOPE")
     assert info.value.code == "CFG_PROVIDER_UNKNOWN"
@@ -486,6 +488,7 @@ def test_zoom_level_above_the_tile_provider_is_refused_when_planned() -> None:
     assert info.value.code == "ZONE_INVALID" and "above mesh_zl 19" in info.value.message
     assert "mesh_zl to 20" in info.value.remedy
     assert zones_for_tile([zone], GENEVA, "Lux", mesh_zl=20)[0][1] == 20
+    assert zones_for_tile([zone], GENEVA, "BI", mesh_zl=19)[0][1] == 19  # the level it builds at
 
 
 def test_tiles_touched_ignore_a_contact_along_an_edge() -> None:

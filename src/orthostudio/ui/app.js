@@ -570,8 +570,8 @@ async function mockCheckZones(zones) {
 async function mockZonesDocument() {
   const doc = await mockFile("zones");
   if (MOCK_FAIL !== "zone-problem") return doc;
-  const zone = { id: "berre-19", name: "Étang de Berre", zl: 19, provider: "USGS", polygon: [[5.05, 43.45], [5.2, 43.45], [5.2, 43.55], [5.05, 43.55]] };
-  const { reason } = validateZonesDocument({ format: ZONES_FORMAT, zones: [zone] }, await mockFile("providers")) || { reason: "zl 19 is above the maximum of USGS (18)" };
+  const zone = { id: "berre-19", name: "Étang de Berre", zl: 19, provider: "Gone", polygon: [[5.05, 43.45], [5.2, 43.45], [5.2, 43.55], [5.05, 43.55]] };
+  const { reason } = validateZonesDocument({ format: ZONES_FORMAT, zones: [zone] }, await mockFile("providers")) || { reason: "provider Gone is not in the registry" };
   doc.zones.push(zone);
   const unreadable = doc.zones.length;
   doc.problems = [

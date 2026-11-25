@@ -110,8 +110,10 @@ async def test_an_invalid_polygon_refuses_the_whole_document(home: Path) -> None
         assert r.status_code == 422 and r.json()["error"]["code"] == "ZONE_TOO_MANY"
         r = await c.put("/api/zones", json=[ZONE])
         assert r.status_code == 422 and r.json()["error"]["code"] == "ZONE_INVALID"
-        r = await c.put("/api/zones", json=_document({**ZONE, "zl": 20, "provider": "BI"}))
-        assert r.status_code == 422 and "maximum of provider BI" in r.json()["error"]["message"]
+        r = await c.put("/api/zones", json=_document({**ZONE, "provider": "NOPE"}))
+        assert (
+            r.status_code == 422 and "NOPE is not in the registry" in r.json()["error"]["message"]
+        )
         assert (await c.get("/api/zones")).json() == _answer(home / "zones.json", ZONE)
 
 
@@ -256,10 +258,10 @@ async def test_the_plan_with_the_lsgg_zone_counts_more_textures(app: FastAPI) ->
         assert zoned["compute"]["textures"] == plain["compute"]["textures"] + extra
         assert zoned["network"]["requests"] == plain["network"]["requests"] + 256 * extra
         assert zoned["specs"] == plain["specs"]
-        # a zone above what the tile's provider serves is refused when the build is planned
+        # a zone sharper than the tile's provider serves is built at its finest: Bing's ZL19
         r = await c.post("/api/plan", json={**body, "zones": [{**ZONE, "zl": 20}]})
-        assert r.json()["error"]["code"] == "ZONE_INVALID"
-        assert r.json()["error"]["context"]["zone"] == "lsgg-18"
+        finest = await c.post("/api/plan", json={**body, "zones": [{**ZONE, "zl": 19}]})
+        assert r.status_code == 200 and r.json()["tiles"] == finest.json()["tiles"], r.text
         r = await c.post("/api/plan", json={**body, "zones": [{**ZONE, "polygon": LSGG[:2]}]})
         assert r.json()["error"]["code"] == "ZONE_INVALID"
 
@@ -338,7 +340,8 @@ async def test_a_saved_file_that_is_not_json_is_one_problem_and_refuses_builds_w
 def test_a_square_may_carry_its_own_detail_level(home: Path, xplane: Path) -> None:
     """A flight plan gives its departure and arrival one level and the squares along the route
     another (a user, 2026-09-22): ``tiles_zl`` names the squares that differ, the others take
-    ``zoom_level``. A level above what the source gives is refused like ``zoom_level``."""
+    ``zoom_level``. A level above what the source gives is built at its finest, like
+    ``zoom_level``: a build saved before USGS was found to stop at ZL16 still runs."""
     settings = config.Settings()
     req = PlanRequest.model_validate(
         {
@@ -356,12 +359,9 @@ def test_a_square_may_carry_its_own_detail_level(home: Path, xplane: Path) -> No
         ("+44+006", 14),
     ]
     too_sharp = PlanRequest.model_validate(
-        {**req.model_dump(), "provider": "EOX", "tiles_zl": {"+46+006": 17}}  # EOX stops at ZL14
+        {**req.model_dump(), "provider": "EOX", "zoom_level": 16}  # EOX stops at ZL14
     )
-    with pytest.raises(OsxpError) as exc:
-        make_specs(too_sharp, settings=settings)
-    assert exc.value.code == "CFG_VALUE_INVALID"
-    assert exc.value.context["name"] == "tiles_zl[+46+006]"
+    assert {s.zl for s in make_specs(too_sharp, settings=settings)} == {14}
     with pytest.raises(ValidationError):  # a level is a whole number from 10 to 19
         PlanRequest.model_validate({"tiles": ["+46+006"], "tiles_zl": {"+46+006": 42}})
 

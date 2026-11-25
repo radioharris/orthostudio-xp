@@ -432,19 +432,23 @@ def test_mock_zones_follow_the_document_format() -> None:
         assert 3 <= len(ring) <= 2000 and ring[0] != ring[-1], zone["id"]
         for lon, lat in ring:
             assert -180 <= lon <= 180 and -85 <= lat <= 85, zone["id"]
-    # The page's own validator (used by the mock PUT) accepts it; a zone above its source's
-    # maximum and a crossing ring are refused, as the engine refuses them.
+    # The page's own validator (used by the mock PUT) accepts it, and a zone sharper than its
+    # source (built at its finest); a source it does not know and a crossing ring are refused,
+    # as the engine refuses them.
     square = [[0, 0], [1, 0], [1, 1], [0, 1]]
     bow_tie = [[0, 0], [1, 1], [0, 1], [1, 0]]
-    too_fine = {"id": "a", "name": "", "zl": 19, "provider": "JP", "polygon": square}
+    unknown = {"id": "a", "name": "", "zl": 18, "provider": "NOPE", "polygon": square}
     crossing = {"id": "b", "name": "", "zl": 18, "provider": None, "polygon": bow_tie}
-    docs = [doc, *({"format": "osxp-zones-1", "zones": [z]} for z in (too_fine, crossing))]
+    too_fine = {"id": "c", "name": "", "zl": 19, "provider": "JP", "polygon": square}
+    zones = (unknown, crossing, too_fine)
+    docs = [doc, *({"format": "osxp-zones-1", "zones": [z]} for z in zones)]
     registry = json.dumps(list(providers.values()))
     calls = ", ".join(f"m.validateZonesDocument({json.dumps(d)}, {registry})" for d in docs)
     problems = _node_json("geo.js", f"[{calls}]")
     assert problems[0] is None
-    assert problems[1]["zone"] == "a" and "JP" in problems[1]["reason"]
+    assert problems[1]["zone"] == "a" and "NOPE" in problems[1]["reason"]
     assert problems[2]["zone"] == "b"
+    assert problems[3] is None
 
 
 POINTS = [  # (lat, lon, zl): airports, both hemispheres, a coarse and the finest level
@@ -8544,7 +8548,13 @@ def test_the_map_shows_the_squares_each_zone_takes() -> None:
     assert 'pane: "osxpZoneAreas"' in areas and "osxp-zone-area zl-${z.zl}" in areas
     # a zone that only recolours draws no area: its colours follow the outline (2026-10-11)
     assert "if (!a || !sharpens(z, selectedTiles)) continue;" in areas
-    assert "return !Number.isInteger(level) || z.zl > level;" in body("sharpens")
+    assert "return !Number.isInteger(level) || builtZl(z) > level;" in body("sharpens")
+    # a zone counts, sharpens and is warned about at the level it is built at: its source's
+    # finest when it asks for more (USGS stops at ZL16, zones.py `_level`)
+    assert "Math.min(z.zl, p.max_zl)" in body("builtZl")
+    assert "zoneTextureKeys(z.polygon, zl, tile)" in body("zoneKeys")
+    assert "builtZl(z) === ctx.tileZl(tile)" in body("addsNothingOn")
+    assert "if (usableZl(z.zl) && builtZl(z) < z.zl && own) {" in body("zoneItem")
     item = body("zoneItem")
     assert "const area = sharpens(z, selectedTiles) ? zs.areas.get(z.id) : null;" in item
     assert 't("zones.takes_none")' in item and 't("zones.cells", { n: fmtInt(area.count) })' in item

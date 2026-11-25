@@ -432,14 +432,22 @@ export function createPlanMap(ctx) {
     return tiles;
   }
 
+  /** The level a zone is built at: its own, or its source's finest when it asks for more, as the
+   * engine builds it (zones.py `_level`): USGS stops at ZL16, and a zone saved at ZL18 builds. */
+  function builtZl(z) {
+    const p = providerByCode(z.provider || ctx.planProvider?.() || "");
+    return p && Number.isInteger(p.max_zl) && usableZl(z.zl) ? Math.min(z.zl, p.max_zl) : z.zl;
+  }
+
   function zoneKeys(z, tile) {
     let byLevel = keysCache.get(z.polygon);
     if (!byLevel) {
       byLevel = new Map();
       keysCache.set(z.polygon, byLevel);
     }
-    const k = `${z.zl}|${tile}`;
-    if (!byLevel.has(k)) byLevel.set(k, zoneTextureKeys(z.polygon, z.zl, tile));
+    const zl = builtZl(z);
+    const k = `${zl}|${tile}`;
+    if (!byLevel.has(k)) byLevel.set(k, zoneTextureKeys(z.polygon, zl, tile));
     return byLevel.get(k);
   }
 
@@ -447,7 +455,7 @@ export function createPlanMap(ctx) {
    * Asked per tile since a flight plan may give its ends and its route two levels (2026-09-22). */
   function addsNothingOn(z, tile) {
     const source = ctx.planProvider();
-    return z.zl === ctx.tileZl(tile) && (z.provider || source) === source;
+    return builtZl(z) === ctx.tileZl(tile) && (z.provider || source) === source;
   }
 
   /** A zone the zones above it in the list cover whole, by the engine's answer (``zone_cells``):
@@ -480,7 +488,7 @@ export function createPlanMap(ctx) {
       for (const z of zs.zones) {
         if (!usableZl(z.zl) || addsNothingOn(z, tile) || !zoneTiles(z).includes(tile)) continue;
         if (takesNone(z, selectedTiles)) continue;
-        for (const k of zoneKeys(z, tile)) keys.add(`${z.provider || source}|${z.zl}|${k}`);
+        for (const k of zoneKeys(z, tile)) keys.add(`${z.provider || source}|${builtZl(z)}|${k}`);
       }
       extra += keys.size;
     }
@@ -2208,7 +2216,7 @@ export function createPlanMap(ctx) {
    * squares: an area drawn around it said the colours would spread (2026-10-11). */
   function sharpens(z, selectedTiles) {
     const level = tilesZlOf(z, selectedTiles);
-    return !Number.isInteger(level) || z.zl > level;
+    return !Number.isInteger(level) || builtZl(z) > level;
   }
 
   /** The squares each zone takes, under its outline: the sharp area as it will be built, which
@@ -2784,12 +2792,14 @@ export function createPlanMap(ctx) {
     }
     // the level of the chosen squares this zone falls in, which a flight plan may vary
     const tilesZl = tilesZlOf(z, selectedTiles);
-    if (usableZl(z.zl) && Number.isInteger(tilesZl) && z.zl < tilesZl) {
+    if (usableZl(z.zl) && Number.isInteger(tilesZl) && builtZl(z) < tilesZl) {
       // Less sharp than the tiles: the area comes out blurrier than the rest of the tile.
       notes.append(h("span", { class: "zone-hint zone-hint-warn" }, t("zones.below_tiles", { level: detailName(tilesZl) })));
     }
-    if (!z.provider && source && Number.isInteger(source.max_zl) && z.zl > source.max_zl) {
-      notes.append(h("span", { class: "zone-hint zone-hint-warn" }, t("zones.above_source", { provider: source.name || source.code, level: detailName(source.max_zl) })));
+    // sharper than its source holds: built at the source's finest (zones.py `_level`)
+    const own = z.provider ? providerByCode(z.provider) : source;
+    if (usableZl(z.zl) && builtZl(z) < z.zl && own) {
+      notes.append(h("span", { class: "zone-hint zone-hint-warn" }, t("zones.above_source", { provider: own.name || own.code, level: detailName(builtZl(z)) })));
     }
     const area = sharpens(z, selectedTiles) ? zs.areas.get(z.id) : null;
     if (area && area.count === 0) {
