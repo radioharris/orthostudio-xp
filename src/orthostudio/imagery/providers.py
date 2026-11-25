@@ -137,6 +137,12 @@ class Provider(BaseModel):
                 raise ValueError("extent_bounds must be (lon_min, lat_min, lon_max, lat_max)")
         return value
 
+    def built_level(self, zl: int) -> int:
+        """The level a texture asked at ``zl`` is built at: ``zl``, or this source's finest when
+        it asks for more. The photos are the same, and a level saved before a source was found to
+        stop lower keeps building (USGS stops at ZL16, 2026-11-25)."""
+        return min(zl, self.max_zl)
+
     def covers(self, lat: int, lon: int) -> bool:
         """Whether the 1-degree tile ``(lat, lon)`` meets the imagery's bounds (a rectangle around
         the country, so a tile near a border may still lack imagery); always true without them."""

@@ -369,12 +369,17 @@ export function createPlanMap(ctx) {
     return p ? p.name || p.code : code;
   }
 
-  /** The highest level a zone of ``provider`` may take; a zone "as the tiles" takes the tiles'
-   * source's. It offered every level up to ZL19 over EOX tiles, which stop at ZL14, and the build
-   * then refused the zone (2026-10-29). */
-  function maxZlFor(provider) {
+  /** The source a zone of ``provider`` is built from: its own, else the tiles' (step 1). */
+  function zoneSource(provider) {
     const code = provider || ctx.planProvider?.() || null;
-    const p = code ? providerByCode(code) : null;
+    return code ? providerByCode(code) : null;
+  }
+
+  /** The highest level a zone of ``provider`` may take; a zone "as the tiles" takes the tiles'
+   * source's. It offered every level up to ZL19 over EOX tiles, which stop at ZL14: the build
+   * refused the zone then (2026-10-29), and builds it at ZL14 since 2026-11-25. */
+  function maxZlFor(provider) {
+    const p = zoneSource(provider);
     return p && Number.isInteger(p.max_zl) ? Math.min(ZONE_ZL_OFFERED, p.max_zl) : ZONE_ZL_OFFERED;
   }
 
@@ -435,7 +440,7 @@ export function createPlanMap(ctx) {
   /** The level a zone is built at: its own, or its source's finest when it asks for more, as the
    * engine builds it (zones.py `_level`): USGS stops at ZL16, and a zone saved at ZL18 builds. */
   function builtZl(z) {
-    const p = providerByCode(z.provider || ctx.planProvider?.() || "");
+    const p = zoneSource(z.provider);
     return p && Number.isInteger(p.max_zl) && usableZl(z.zl) ? Math.min(z.zl, p.max_zl) : z.zl;
   }
 
@@ -2703,9 +2708,8 @@ export function createPlanMap(ctx) {
       const saved = captureFocus(list);
       clear(list);
       const selectedTiles = new Set(ctx.tiles());
-      const source = providerByCode(ctx.planProvider());
       const rows = listed();
-      rows.forEach((z, i) => list.append(zoneItem(z, i, rows.length, selectedTiles, source)));
+      rows.forEach((z, i) => list.append(zoneItem(z, i, rows.length, selectedTiles)));
       restoreFocus(list, saved);
     } finally {
       listRendering = false;
@@ -2713,7 +2717,7 @@ export function createPlanMap(ctx) {
     renderListHead();
   }
 
-  function zoneItem(z, index, count, selectedTiles, source) {
+  function zoneItem(z, index, count, selectedTiles) {
     const label = z.name || t("zones.unnamed");
     const key = (part) => ({ focusKey: `${z.id}:${part}` });
     const disabled = !zs.loaded;
@@ -2797,8 +2801,8 @@ export function createPlanMap(ctx) {
       notes.append(h("span", { class: "zone-hint zone-hint-warn" }, t("zones.below_tiles", { level: detailName(tilesZl) })));
     }
     // sharper than its source holds: built at the source's finest (zones.py `_level`)
-    const own = z.provider ? providerByCode(z.provider) : source;
-    if (usableZl(z.zl) && builtZl(z) < z.zl && own) {
+    if (builtZl(z) < z.zl) {
+      const own = zoneSource(z.provider);
       notes.append(h("span", { class: "zone-hint zone-hint-warn" }, t("zones.above_source", { provider: own.name || own.code, level: detailName(builtZl(z)) })));
     }
     const area = sharpens(z, selectedTiles) ? zs.areas.get(z.id) : null;

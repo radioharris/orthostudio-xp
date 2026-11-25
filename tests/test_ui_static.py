@@ -8137,8 +8137,9 @@ def test_the_tiles_picked_are_built_again_as_the_plan_would_build_them() -> None
     ]
     assert got["q"]["title"] == "Build 5 tile(s) again?"
     assert got["q"]["body"] == [
-        "Each tile keeps its imagery source, zoom level and night textures; zones, colours and "
-        "settings are today's, as in the Plan. What the data folder already holds is reused.",
+        "Each tile keeps its imagery source, zoom level (at most what its source provides) and "
+        "night textures; zones, colours and settings are today's, as in the Plan. What the data "
+        "folder already holds is reused.",
         "To download: 1.22 GB. On disk: about 4.5 GB to write, 200 GB free.",
         "3 tile(s) in X-Plane stay in it, updated; the others do not go in.",
     ]
@@ -8554,7 +8555,8 @@ def test_the_map_shows_the_squares_each_zone_takes() -> None:
     assert "Math.min(z.zl, p.max_zl)" in body("builtZl")
     assert "zoneTextureKeys(z.polygon, zl, tile)" in body("zoneKeys")
     assert "builtZl(z) === ctx.tileZl(tile)" in body("addsNothingOn")
-    assert "if (usableZl(z.zl) && builtZl(z) < z.zl && own) {" in body("zoneItem")
+    assert "if (builtZl(z) < z.zl) {" in body("zoneItem")
+    assert "const p = zoneSource(z.provider);" in body("builtZl")
     item = body("zoneItem")
     assert "const area = sharpens(z, selectedTiles) ? zs.areas.get(z.id) : null;" in item
     assert 't("zones.takes_none")' in item and 't("zones.cells", { n: fmtInt(area.count) })' in item
@@ -9075,7 +9077,8 @@ def test_a_zone_as_the_tiles_offers_no_level_above_the_tiles_source() -> None:
         assert match is not None, name
         return match.group(0)
 
-    assert "const code = provider || ctx.planProvider?.() || null;" in body("maxZlFor")
+    assert "const p = zoneSource(provider);" in body("maxZlFor")
+    assert "const code = provider || ctx.planProvider?.() || null;" in body("zoneSource")
     assert 'const source = provider || ctx.planProvider?.() || "";' in body("clampZl")
     assert "renderToolOptions();" in code.split("planChanged() {", 1)[1][:200]
 

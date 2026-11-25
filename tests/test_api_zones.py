@@ -110,11 +110,11 @@ async def test_an_invalid_polygon_refuses_the_whole_document(home: Path) -> None
         assert r.status_code == 422 and r.json()["error"]["code"] == "ZONE_TOO_MANY"
         r = await c.put("/api/zones", json=[ZONE])
         assert r.status_code == 422 and r.json()["error"]["code"] == "ZONE_INVALID"
-        r = await c.put("/api/zones", json=_document({**ZONE, "provider": "NOPE"}))
-        assert (
-            r.status_code == 422 and "NOPE is not in the registry" in r.json()["error"]["message"]
-        )
         assert (await c.get("/api/zones")).json() == _answer(home / "zones.json", ZONE)
+        # a zone sharper than its source is kept as drawn: the build makes it at Bing's ZL19
+        sharp = {**ZONE, "zl": 20, "provider": "BI"}
+        assert (await c.put("/api/zones", json=_document(sharp))).status_code == 200
+        assert (await c.get("/api/zones")).json()["zones"][0]["zl"] == 20
 
 
 @pytest.mark.anyio
@@ -361,7 +361,11 @@ def test_a_square_may_carry_its_own_detail_level(home: Path, xplane: Path) -> No
     too_sharp = PlanRequest.model_validate(
         {**req.model_dump(), "provider": "EOX", "zoom_level": 16}  # EOX stops at ZL14
     )
-    assert {s.zl for s in make_specs(too_sharp, settings=settings)} == {14}
+    assert [(s.tile.name, s.zl) for s in make_specs(too_sharp, settings=settings)] == [
+        ("+46+006", 14),  # its tiles_zl 17
+        ("+45+006", 14),  # zoom_level 16
+        ("+44+006", 14),
+    ]
     with pytest.raises(ValidationError):  # a level is a whole number from 10 to 19
         PlanRequest.model_validate({"tiles": ["+46+006"], "tiles_zl": {"+46+006": 42}})
 

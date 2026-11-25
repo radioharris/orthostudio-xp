@@ -297,12 +297,11 @@ def make_specs(
             "CFG_PROVIDER_OUT_OF_COVERAGE",
             context={"provider": provider, "extent": source.extent, "tiles": " ".join(uncovered)},
         )
-    # a level finer than the source holds is built at its finest: the photos are the same, and a
-    # build saved before a source was found to stop lower still runs (USGS stops at ZL16). A square
-    # may carry its own level: a route's ends sharper than the squares along it.
-    zl = min(zl, source.max_zl)
+    # at most the source's finest (Provider.built_level); a square may carry its own level: a
+    # route's ends sharper than the squares along it
+    zl = source.built_level(zl)
     levels = {
-        name: min(own, source.max_zl)
+        name: source.built_level(own)
         for name, own in (getattr(req, "tiles_zl", None) or {}).items()
     }
     config: dict[str, Any] = {}

@@ -479,6 +479,8 @@ def test_a_zone_sharper_than_its_source_is_built_at_the_source_finest() -> None:
     own = parse_zones_document({"zones": [{"id": "eox", "zl": 18, "provider": "EOX",
                                            "polygon": LSGG}]}).zones[0]  # fmt: skip
     assert tuple(zones_for_tile([own], GENEVA, "BI")[0][1:]) == (14, "EOX")  # EOX stops at 14
+    edwards = _zone("kedw", _square(-117.9, 34.9, -117.85, 34.95), zl=18, provider="USGS")
+    assert tuple(zones_for_tile([edwards], TileRef(34, -118), "BI")[0][1:]) == (16, "USGS")
     with pytest.raises(OsxpError) as info:
         zones_for_tile([zone], GENEVA, "NOPE")
     assert info.value.code == "CFG_PROVIDER_UNKNOWN"

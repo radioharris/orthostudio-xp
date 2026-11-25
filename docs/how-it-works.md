@@ -455,8 +455,9 @@ other sources are a country's (the Netherlands, Spain, Luxembourg, Japan, the Un
 list puts first those that cover the tiles you chose, and a source that misses a tile says so,
 since its server has no image there. The United States' USGS has nothing sharper than ZL16
 (measured 2026-11-25), so the Plan offers it up to ZL16. Whatever the source, a level or a zone
-sharper than it holds, from a build saved earlier or a zone drawn over another source's tiles, is
-built at the source's finest: the photos are the same, without the extra size. *My sources…* adds a source OrthoStudio XP does not ship,
+sharper than it holds, kept in your settings or zones from before, a tile built again from the
+Library, or a zone drawn over another source's tiles, is built at the source's finest: the photos
+are the same, without the extra size. *My sources…* adds a source OrthoStudio XP does not ship,
 from the address of one of its tiles, tried on one tile first: you add it yourself, and its terms
 of use apply to you. It is kept in `sources.toml` in OrthoStudio XP's folder, where you may also
 give it `server_req_per_s = 3`: small servers often serve a few images and then block a caller

@@ -990,8 +990,8 @@ def _level(
     mesh_zl: int | None,
 ) -> int:
     """The level ``zone`` is built at on ``tile`` with the source ``code``: its own, or the
-    source's finest when it asks for more (the photos are the same, a zone drawn sharper than a
-    source turned out to hold keeps building); above ``mesh_zl`` it is ``ZONE_INVALID``."""
+    source's finest when it asks for more (:meth:`Provider.built_level`); above ``mesh_zl`` it
+    is ``ZONE_INVALID``."""
     provider = registry.get(code)
     if provider is None:
         if zone.provider is None:
@@ -1002,7 +1002,7 @@ def _level(
                 message=f"Provider {code!r} of tile {tile.name} is not in the registry ({known}).",
             )
         raise zone_invalid(zone.id, f"provider {code} is not in the registry", tile=tile.name)
-    level = min(zone.zl, provider.max_zl)
+    level = provider.built_level(zone.zl)
     if mesh_zl is not None and level > mesh_zl:
         raise OsxpError(
             "ZONE_INVALID",

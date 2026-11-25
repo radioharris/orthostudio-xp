@@ -513,15 +513,18 @@ function mockCheckXplane() {
   throw new ApiError(422, { error: { code: "XP_DIR_NOT_FOUND", severity: "blocking", action: "settings", message: "X-Plane 12 was not found on this computer. OrthoStudio XP takes the relief, roads, forests and buildings from it, and adds the tiles to it.", remedy: "Choose the X-Plane 12 folder in Settings.", context: { path: "<not detected>" } } });
 }
 
-/** Textures the zones add to the selected tiles, counted like the page's sizes (map.js). */
-function mockZoneTextures(zones, tiles, provider, zl) {
+/** Textures the zones add to the selected tiles, counted like the page's sizes (map.js), each
+ * zone at the level it is built at: at most its source's finest (`builtZl`). */
+function mockZoneTextures(zones, tiles, provider, zl, providers) {
+  const finest = (code) => providers.find((p) => p.code === code)?.max_zl ?? Infinity;
   let n = 0;
   for (const tile of tiles) {
     const keys = new Set();
     for (const z of zones || []) {
       const source = z.provider || provider;
-      if (z.zl === zl && source === provider) continue;
-      for (const k of zoneTextureKeys(z.polygon, z.zl, tile)) keys.add(`${source}|${z.zl}|${k}`);
+      const built = Math.min(z.zl, finest(source));
+      if (built === zl && source === provider) continue;
+      for (const k of zoneTextureKeys(z.polygon, built, tile)) keys.add(`${source}|${built}|${k}`);
     }
     n += keys.size;
   }
@@ -1446,7 +1449,7 @@ export async function mockApi(method, path, body, options = {}) {
     for (const key of ["requests", "mb", "seconds_low", "seconds_high"]) plan.network[key] *= k;
     for (const key of ["seconds", "textures", "cached"]) plan.compute[key] *= k;
     plan.disk.dds_gb *= k;
-    const extra = mockZoneTextures(body.zones, tiles, body.provider, body.zoom_level);
+    const extra = mockZoneTextures(body.zones, tiles, body.provider, body.zoom_level, await mockFile("providers"));
     plan.compute.textures += extra;
     plan.compute.seconds += extra * 0.2;
     plan.network.requests += extra * 256;

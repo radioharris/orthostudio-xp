@@ -167,6 +167,7 @@ def _build_specs(
     zones: Path | None = None,
     memory: str = "medium",
 ) -> list:
+    from orthostudio.imagery.providers import load_registry
     from orthostudio.install import custom_scenery_dir
     from orthostudio.model import TileRef
     from orthostudio.pipeline.build import MEMORY_SHARES, BuildSpec, resolve_global_scenery
@@ -192,6 +193,9 @@ def _build_specs(
     # the relief, the map data and the work folder go there whatever --out, --store and --chunks say
     require_data_root()
     config = _parse_sets(sets)
+    # at most the source's finest, as its zones and the page's builds (Provider.built_level)
+    if (known := load_registry().get(provider)) is not None:
+        zl = known.built_level(zl)
     zone_lists = _zone_lists(zones, tiles, provider, config) if zones is not None else {}
     drawn = _zones_of(zones) if zones is not None else []
     xp = _resolve_xplane(xplane) if (install or xplane is not None) else None

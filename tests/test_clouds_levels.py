@@ -121,7 +121,9 @@ def test_one_reading_has_one_code() -> None:
     registry = load_registry()
     coarse = sources.resolve("Arc:11", registry)
     assert coarse is not None and coarse.max_zl == 11 and coarse.code == "Arc"  # its pieces
-    assert sources.resolve("EOX:14", registry) is None  # its finest is EOX itself
+    assert sources.resolve("EOX:14", registry) is registry["EOX"]  # its finest: EOX itself
+    # a code saved when USGS was thought to reach ZL19 reads it at its finest, ZL16
+    assert sources.resolve("USGS:17", registry) is registry["USGS"]
     assert sources.resolve("Arc:10", registry) is None
     assert sources.resolve("Nope:11", registry) is None
     tex = [TextureId(1, 1, 16, "Arc"), TextureId(2, 2, 11, "Arc")]

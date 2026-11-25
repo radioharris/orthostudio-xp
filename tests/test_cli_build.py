@@ -257,3 +257,20 @@ def test_the_memory_for_building_is_a_command_line_choice(home: Path, tmp_path: 
     assert specs("medium")[0].build_memory == "medium"
     with pytest.raises(typer.BadParameter):
         specs("all")
+
+
+def test_a_level_above_the_source_is_built_at_its_finest(home: Path, tmp_path: Path) -> None:
+    """``--zl`` above what the source holds builds at its finest, as the page and the zones do:
+    USGS stops at ZL16, and ``--zl 18`` built its ZL16 photos at 16 times the size."""
+    from orthostudio.cli import _build_specs
+
+    def level(provider: str, zl: int) -> int:
+        (spec,) = _build_specs(
+            tiles=["+34-118"], provider=provider, zl=zl, out=tmp_path / "out", install=False,
+            xplane=None, global_scenery=None, store=None, chunks=None, workers=None,
+            sets=[], overlay=False, xp12_rasters=False, creation_agent="osxp",
+            link=True, encoder="auto",
+        )  # fmt: skip
+        return int(spec.zl)
+
+    assert (level("USGS", 18), level("USGS", 15), level("BI", 18)) == (16, 15, 18)
