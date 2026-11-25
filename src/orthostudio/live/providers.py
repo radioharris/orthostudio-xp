@@ -12,13 +12,15 @@ not ship. Live adds two things a stream needs:
 - **Bing Maps beyond a country's source.** A source that covers one country (Spain's PNOA, the
   Netherlands' PDOK...) has nothing past its border, and a flight crosses borders: a texture
   without imagery would stay the neutral colour, green-grey. Outside the source's bounds, and
-  wherever it answers "no imagery", the piece is Bing's (:func:`fallback_for`).
+  wherever it answers "no imagery", the piece is Bing's (:func:`fallback_for`). A piece it sends
+  see-through counts as "no imagery" (:func:`no_imagery`).
 - **Its own place in the imagery cache** (:func:`cache_key`): the source's, which a source of the
   user's makes out of its address, and Bing's beside it for a country's source (``SP+BI``).
 """
 
 from __future__ import annotations
 
+import io
 import math
 from collections.abc import Mapping
 from functools import cache
@@ -79,8 +81,31 @@ def tile_url(p: Provider, x: int, y: int, zoom: int, shift: int = 0) -> str:
 
 
 def no_imagery(p: Provider, headers: Mapping[str, str], body: bytes = b"") -> bool:
-    """Whether an answer is the source's word that it has no imagery there."""
-    return is_placeholder(p, headers, body) is not None
+    """Whether an answer is the source's word that it has no imagery there: its placeholder, or a
+    piece with a pixel that shows nothing (:func:`_see_through`)."""
+    return is_placeholder(p, headers, body) is not None or _see_through(body)
+
+
+def _see_through(body: bytes) -> bool:
+    """Whether ``body`` is an image with a fully transparent pixel: a source's way of saying it has
+    no photo there, in the whole piece or in part of it. USGS answers so at sea and over Edwards Air
+    Force Base, which was taken for a photo and flown as black ground (2026-11-25); its pieces on
+    the edge of those areas are partly see-through. A JPEG has no transparency and is not opened;
+    an image that cannot be read is left to its own checks. Bing completes such a piece where it
+    completes the source (:func:`fallback_for`). Live only: OrthoStudio XP's own rule
+    (``is_placeholder``) is unchanged, since in a build a texture without any piece fails the tile.
+    """
+    if body[:3] == b"\xff\xd8\xff":  # a JPEG
+        return False
+    from PIL import Image  # for a piece that is not a JPEG only, which most sources never send
+
+    try:
+        with Image.open(io.BytesIO(body)) as im:
+            if not im.has_transparency_data:
+                return False
+            return im.convert("RGBA").getchannel("A").getextrema()[0] == 0
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return False
 
 
 def _lat(y: int, zoom: int) -> float:

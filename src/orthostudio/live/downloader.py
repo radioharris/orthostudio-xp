@@ -10,7 +10,8 @@ needs it: nothing waits for a whole batch.
 
 A 429 or 503 pauses every request to the provider for its Retry-After (5 s when it names none);
 transport errors and other 5xx are retried after 0.5, 1, 2 s; "no imagery here" (the provider's
-placeholder answer, 204 or 404) is reported as such, and so is a piece that failed every attempt.
+placeholder answer, a see-through piece, 204 or 404: :func:`.providers.no_imagery`) is reported as
+such, and so is a piece that failed every attempt.
 A source whose server answers nothing but 403 refuses this computer (:meth:`Downloader.refusing`),
 which the Live window and the log say; so is a chosen source that answers nothing at all
 (:meth:`Downloader.unanswered`). The window says too when downloads fail now
