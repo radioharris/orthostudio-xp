@@ -53,6 +53,34 @@ class ProvidersTest(unittest.TestCase):
         self.assertTrue(no_imagery(bi, {"x-ve-tile-info": "no-tile"}))
         self.assertFalse(no_imagery(bi, {"Content-Type": "image/jpeg"}, b"a photo"))
 
+    def test_a_see_through_piece_is_no_imagery(self):
+        """USGS answers a PNG with nothing in it over Edwards Air Force Base, and one partly empty
+        on its edge: both are "no imagery", which Bing Maps completes."""
+
+        def encoded(im, fmt="PNG"):
+            out = io.BytesIO()
+            im.save(out, format=fmt)
+            return out.getvalue()
+
+        usgs = registry()["USGS"]
+        empty = encoded(Image.new("RGBA", (256, 256), (0, 0, 0, 0)))
+        edge = Image.new("RGBA", (256, 256), (90, 80, 60, 255))
+        edge.paste((0, 0, 0, 0), (0, 0, 40, 256))
+        palette = Image.new("P", (256, 256), 1)
+        palette.info["transparency"] = 0
+        palette.paste(0, (0, 0, 1, 1))
+        for body in (empty, encoded(edge), encoded(palette)):
+            self.assertTrue(no_imagery(usgs, {"Content-Type": "image/png"}, body))
+        photo = Image.new("RGB", (256, 256), (90, 80, 60))
+        for body in (
+            encoded(photo, "JPEG"),
+            encoded(photo),
+            encoded(photo.convert("RGBA")),  # an alpha channel, every pixel shown
+            empty[: len(empty) // 2],  # cut short: the image's own checks say so
+        ):
+            self.assertFalse(no_imagery(usgs, {}, body))
+        self.assertIsNotNone(fallback_for(usgs))  # Bing Maps completes it
+
     def test_osxp_sources_and_bing_beyond_a_country(self):
         sources = registry()
         self.assertEqual(next(iter(sources)), "BI")  # OrthoStudio XP's order: Bing Maps first

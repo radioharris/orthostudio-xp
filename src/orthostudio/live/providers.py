@@ -12,13 +12,15 @@ not ship. Live adds two things a stream needs:
 - **Bing Maps beyond a country's source.** A source that covers one country (Spain's PNOA, the
   Netherlands' PDOK...) has nothing past its border, and a flight crosses borders: a texture
   without imagery would stay the neutral colour, green-grey. Outside the source's bounds, and
-  wherever it answers "no imagery", the piece is Bing's (:func:`fallback_for`).
+  wherever it answers "no imagery", the piece is Bing's (:func:`fallback_for`). A piece it sends
+  see-through counts as "no imagery" (:func:`no_imagery`).
 - **Its own place in the imagery cache** (:func:`cache_key`): the source's, which a source of the
   user's makes out of its address, and Bing's beside it for a country's source (``SP+BI``).
 """
 
 from __future__ import annotations
 
+import io
 import math
 from collections.abc import Mapping
 from functools import cache
@@ -79,8 +81,29 @@ def tile_url(p: Provider, x: int, y: int, zoom: int, shift: int = 0) -> str:
 
 
 def no_imagery(p: Provider, headers: Mapping[str, str], body: bytes = b"") -> bool:
-    """Whether an answer is the source's word that it has no imagery there."""
-    return is_placeholder(p, headers, body) is not None
+    """Whether an answer is the source's word that it has no imagery there: its placeholder, or a
+    piece with a pixel that shows nothing (:func:`_see_through`)."""
+    return is_placeholder(p, headers, body) is not None or _see_through(body)
+
+
+def _see_through(body: bytes) -> bool:
+    """Whether ``body`` is a PNG with a fully transparent pixel: a source's way of saying it has no
+    photo there, in the whole piece or in part of it. USGS answers so over Edwards Air Force Base,
+    which was taken for a photo and flown as black ground (2026-11-25); its pieces on the edge of
+    the area are partly see-through. Only a PNG is read: a JPEG has no transparency, and one that
+    cannot be read is left to the image's own checks. Live only: a build has no Bing to complete it
+    with."""
+    if not body.startswith(b"\x89PNG\r\n\x1a\n"):
+        return False
+    from PIL import Image  # read for a PNG only, which most sources never send
+
+    try:
+        with Image.open(io.BytesIO(body)) as im:
+            if "A" not in im.getbands() and "transparency" not in im.info:
+                return False
+            return im.convert("RGBA").getchannel("A").getextrema()[0] == 0
+    except (OSError, SyntaxError, ValueError):
+        return False
 
 
 def _lat(y: int, zoom: int) -> float:
