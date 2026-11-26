@@ -1226,10 +1226,17 @@ def set_water(
 
 
 def _own_dsfs(pack_dir: Path) -> list[Path]:
-    """The pack's DSFs of Live's own mesh (``names.own_mesh``), never one seen through a folder
-    that is a link to a region's (``filesystem.in_linked_folder``): soft banks chosen take them
-    out, each going back square by square (``names.Names.make``)."""
+    """The pack's DSFs of Live's own mesh (``names.own_mesh``): soft banks chosen take them out,
+    each going back square by square (``names.Names.make``)."""
     from .names import own_mesh
+
+    return [dsf for source, dsf in _dsfs_by_owner(pack_dir) if own_mesh(source)]
+
+
+def _dsfs_by_owner(pack_dir: Path) -> list[tuple[Path, Path]]:
+    """Each DSF of the pack with the region it came from (:func:`owners`, as the pack was set up:
+    the regions it holds, what Live's own held, the squares in front), never one seen through a
+    folder that is a link to a region's (``filesystem.in_linked_folder``)."""
     from .overlays import squares_of
 
     sources = sources_of_pack(pack_dir)
@@ -1237,9 +1244,24 @@ def _own_dsfs(pack_dir: Path) -> list[Path]:
     out = []
     for square, dsf in squares_of(pack_dir).items():
         i = owner.get(square)
-        if i is not None and own_mesh(sources[i]) and not in_linked_folder(dsf):
-            out.append(dsf)
+        if i is not None and not in_linked_folder(dsf):
+            out.append((sources[i], dsf))
     return out
+
+
+def drop_dsfs_of(pack_dir: Path, source: Path) -> int:
+    """The pack's DSFs that ``source`` gave deleted: a region of Live's own mesh deleted
+    (« Supprimer »), its squares come again as they are flown. Its DSFs come into the pack square
+    by square, after the start that took its fingerprint (:func:`_fingerprints`): left there, a
+    start counted its squares' mesh as there and was ready at once, its textures all « Late »
+    (2026-11-26). A square in front of Live keeps its other mesh's. Returns how many."""
+    gone = 0
+    for owner, dsf in _dsfs_by_owner(pack_dir):
+        if owner == source:
+            with contextlib.suppress(FileNotFoundError):
+                dsf.unlink()
+                gone += 1
+    return gone
 
 
 def _drop_water(pack_dir: Path) -> int:

@@ -49,7 +49,7 @@ from orthostudio.live.pack import (
     live_root,
     load_built,
 )
-from orthostudio.live.region import file_tops, night_block, night_on
+from orthostudio.live.region import drop_dsfs_of, file_tops, night_block, night_on
 from orthostudio.live.scenery import (
     Meshes,
     OtherMeshes,
@@ -1224,6 +1224,9 @@ class LiveControl:
             except osxpregions.InstallError as e:  # held open: nothing deleted
                 raise session.RefusedError(str(e)) from e
             meshstore.forget_waiting(root, region_id)
+            gone = drop_dsfs_of(default_pack_dir(), meshstore.mesh_dir(root, region_id))
+            if gone:
+                self.log(f"  {gone} squares of {region_id} taken out of Live's pack")
             with self._lock:  # its last download's failure goes with it
                 self._failed.pop(region_id, None)
 

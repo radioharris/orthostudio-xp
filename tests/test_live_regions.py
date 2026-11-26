@@ -741,3 +741,32 @@ def test_no_start_on_a_mesh_changed_while_xplane_runs(
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     session.prepare(switched, log=quiet)  # X-Plane closed: set up again from the other folder
     assert sources_of_pack(pack) == [old]
+
+
+def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: Path) -> None:
+    """« Supprimer » on a region of Live's own mesh: the pack's DSFs that region gave go with it,
+    those its squares brought in flight too, which no fingerprint taken at a start holds; left,
+    the next start counted their mesh as there and was ready at once, every texture « Late »
+    (2026-11-26). A square in front of Live keeps its other mesh's DSF, another region its own."""
+    from orthostudio.live.region import REGION_MARKER, drop_dsfs_of
+
+    pack = tmp_path / "pack"
+    eur = tmp_path / "regions" / "z_osxp_eur"  # deleted already: its folder gone
+    ao = tmp_path / "ao" / "z_ao_eur"
+    (ao / "Earth nav data" / "+40+000").mkdir(parents=True)
+    (ao / "Earth nav data" / "+40+000" / "+46+007.dsf").write_bytes(b"ao")
+    (pack / REGION_MARKER).parent.mkdir(parents=True)
+    marker = {
+        "sources": [str(eur), str(ao)],
+        "held": {str(eur): ["+45+005", "+45+006"]},
+        "front": {"+45+006": {"source": str(ao), "size": 2, "mtime_ns": 0}},
+    }
+    (pack / REGION_MARKER).write_text(json.dumps(marker))
+    tens = pack / "Earth nav data" / "+40+000"
+    tens.mkdir(parents=True)
+    for name in ("+45+005", "+45+006", "+46+007"):
+        (tens / f"{name}.dsf").write_bytes(b"XPLNEDSF")
+    assert drop_dsfs_of(pack, eur) == 1
+    assert not (tens / "+45+005.dsf").exists()  # Live's own, its region deleted
+    assert (tens / "+45+006.dsf").exists() and (tens / "+46+007.dsf").exists()
+    assert drop_dsfs_of(pack, eur) == 0
