@@ -225,6 +225,7 @@ export function holdText(start, mbs) {
       awaited: number(awaited),
       s_come: come > 1 ? "s" : "",
       s_awaited: awaited > 1 ? "s" : "",
+      mbs: number(mbs, 1),
       seconds,
     });
   }

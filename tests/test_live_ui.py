@@ -988,15 +988,15 @@ def test_the_start_s_line_says_the_squares_once_every_texture_is_built() -> None
         "3 textures à construire · 5,2 Mo/s · 2 s",
         "7 textures de nuit à construire · 17 s",
         "0 textures à construire · 5,2 Mo/s · 3 s",
-        "Mesh : 7 carrés sur 12 · 9 s",
-        "Mesh : 1 carré sur 12 · 4 s",
+        "Mesh : 7 carrés sur 12 · 5,2 Mo/s · 9 s",
+        "Mesh : 1 carré sur 12 · 5,2 Mo/s · 4 s",
         "40 textures à construire · 5,2 Mo/s · 20 s",
     ]
     assert said["en"][:2] == [
         "Preparing the ground: 36 squares · 12 s",
         "Preparing the ground: 1 square · 14 s",
     ]
-    assert said["en"][5] == "Mesh: 7 of 12 squares · 9 s"
+    assert said["en"][5] == "Mesh: 7 of 12 squares · 5.2 MB/s · 9 s"
 
 
 def _streaming(**streamer: object) -> dict:

@@ -191,15 +191,15 @@ class NamesTest(unittest.TestCase):
         # Live's mesh of X-Plane's window coming: said first (mesh=)
         self.assertEqual(
             lines("LSGG piste 04", 40, 0, 0.0, 9, "fr", squares=5, mesh=(7, 12))[1],
-            "Mesh : 7 carrés sur 12  -  9 s",
+            "Mesh : 7 carrés sur 12  -  0,0 Mo/s  -  9 s",
         )
         self.assertEqual(
             lines("LSGG piste 04", 0, 0, 0.0, 9, "fr", squares=11, mesh=(1, 12))[1],
-            "Mesh : 1 carré sur 12  -  9 s",
+            "Mesh : 1 carré sur 12  -  0,0 Mo/s  -  9 s",
         )
         self.assertEqual(
             lines("LSGG runway 04", 40, 0, 0.0, 9, "en", squares=5, mesh=(7, 12))[1],
-            "Mesh: 7 of 12 squares  -  9 s",
+            "Mesh: 7 of 12 squares  -  0.0 MB/s  -  9 s",
         )
         self.assertEqual(  # the mesh all there: the textures
             lines("LSGG runway 04", 40, 0, 0.0, 9, "en", mesh=(12, 12))[1],

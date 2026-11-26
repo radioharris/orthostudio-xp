@@ -43,7 +43,7 @@ export const STRINGS = {
     "hold.night": "{left} night textures to build · {seconds} s",
     "hold.ground": "Preparing the ground: {n} squares · {seconds} s",
     "hold.ground_one": "Preparing the ground: 1 square · {seconds} s",
-    "hold.mesh": "Mesh: {come} of {awaited} square{s_awaited} · {seconds} s",
+    "hold.mesh": "Mesh: {come} of {awaited} square{s_awaited} · {mbs} MB/s · {seconds} s",
 
     "action.start": "Start Live",
     "action.stop": "Stop",
@@ -548,7 +548,7 @@ export const STRINGS = {
     "hold.night": "{left} textures de nuit à construire · {seconds} s",
     "hold.ground": "Préparation du sol : {n} carrés · {seconds} s",
     "hold.ground_one": "Préparation du sol : 1 carré · {seconds} s",
-    "hold.mesh": "Mesh : {come} carré{s_come} sur {awaited} · {seconds} s",
+    "hold.mesh": "Mesh : {come} carré{s_come} sur {awaited} · {mbs} Mo/s · {seconds} s",
 
     "action.start": "Démarrer Live",
     "action.stop": "Arrêter",

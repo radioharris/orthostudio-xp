@@ -362,23 +362,27 @@ static int preparing_ground(const struct state *st) { return st->left == 0 && st
    bring, which went back up at each square come (Geneva, 2026-11-26). */
 static int mesh_coming(const struct state *st) { return st->mesh_in < st->mesh; }
 
-/* One line: while Live's mesh of the window is coming, the squares come of those awaited; then the
+/* One line: while Live's mesh of the window is coming, the squares come of those awaited and the
+   download rate; then the
    textures left, then the download rate, or once every photo they wait for is in (all of them being
    built: b= reaches n=), that instead of a rate of 0.0, which read as stuck while the count went
    down (the user's Shadow, 2026-10-11). Once none is left, the squares whose files are being
    made. */
 static void show(const struct state *st) {
-    char what[200], progress[120];
+    char what[200], progress[120], rate[48], *dot;
     int photos_in = st->left > 0 && st->building >= st->left;
     int nights_only = st->night > 0 && st->night >= st->left; /* the photos built: the night left */
     snprintf(what, sizeof what, french ? "Chargement de l'ortho autour de %s" : "Loading the ortho around %s",
              st->where);
+    /* everything Live downloads, its photos and its mesh */
+    snprintf(rate, sizeof rate, french ? "%.1f Mo/s" : "%.1f MB/s", st->mbs);
+    if (french && (dot = strchr(rate, '.')) != NULL) *dot = ','; /* 15,2 Mo/s */
     if (french && mesh_coming(st)) {
-        snprintf(progress, sizeof progress, "Mesh : %d carré%s sur %d  -  %d s", st->mesh_in,
-                 st->mesh_in > 1 ? "s" : "", st->mesh, st->secs);
+        snprintf(progress, sizeof progress, "Mesh : %d carré%s sur %d  -  %s  -  %d s", st->mesh_in,
+                 st->mesh_in > 1 ? "s" : "", st->mesh, rate, st->secs);
     } else if (mesh_coming(st)) {
-        snprintf(progress, sizeof progress, "Mesh: %d of %d square%s  -  %d s", st->mesh_in, st->mesh,
-                 st->mesh > 1 ? "s" : "", st->secs);
+        snprintf(progress, sizeof progress, "Mesh: %d of %d square%s  -  %s  -  %d s", st->mesh_in,
+                 st->mesh, st->mesh > 1 ? "s" : "", rate, st->secs);
     } else if (french && preparing_ground(st)) {
         snprintf(progress, sizeof progress, "Préparation du sol : %d carré%s  -  %d s", st->squares,
                  st->squares > 1 ? "s" : "", st->secs);
@@ -392,14 +396,9 @@ static void show(const struct state *st) {
         snprintf(progress, sizeof progress, "%d night textures to build  -  %d s", st->left,
                  st->secs);
     } else if (french) {
-        char rate[48], *dot;
-        snprintf(rate, sizeof rate, "%.1f Mo/s", st->mbs);
-        if ((dot = strchr(rate, '.')) != NULL) *dot = ','; /* 15,2 Mo/s */
         snprintf(progress, sizeof progress, "%d textures à construire  -  %s  -  %d s", st->left,
                  photos_in ? "photos reçues, construction en cours" : rate, st->secs);
     } else {
-        char rate[48];
-        snprintf(rate, sizeof rate, "%.1f MB/s", st->mbs);
         snprintf(progress, sizeof progress, "%d textures to build  -  %s  -  %d s", st->left,
                  photos_in ? "every photo in, building" : rate, st->secs);
     }

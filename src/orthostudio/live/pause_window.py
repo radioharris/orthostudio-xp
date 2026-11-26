@@ -38,7 +38,7 @@ WORDS = {  # live_gate.c's show(), and "preparing the files" before the textures
         "preparing the files",
         "{} night textures to build",
         "Preparing the ground: {} square{}",
-        "Mesh: {come} of {awaited} square{s_awaited}",
+        "Mesh: {come} of {awaited} square{s_awaited}  -  {rate}",
     ),
     "fr": (
         "Chargement de l'ortho autour de {}",
@@ -48,7 +48,7 @@ WORDS = {  # live_gate.c's show(), and "preparing the files" before the textures
         "préparation des fichiers",
         "{} textures de nuit à construire",
         "Préparation du sol : {} carré{}",
-        "Mesh : {come} carré{s_come} sur {awaited}",
+        "Mesh : {come} carré{s_come} sur {awaited}  -  {rate}",
     ),
 }
 
@@ -73,6 +73,7 @@ def lines(
         lang, WORDS["en"]
     )
     headline = around.format(where)
+    speed = rate.format(mbs).replace(".", ",") if lang == "fr" else rate.format(mbs)
     come, awaited = mesh
     if come < awaited:
         said = of_mesh.format(
@@ -80,6 +81,7 @@ def lines(
             awaited=awaited,
             s_come="s" if come > 1 else "",
             s_awaited="s" if awaited > 1 else "",
+            rate=speed,
         )
         return headline, f"{said}  -  {seconds:.0f} s"
     if left == 0:
@@ -87,9 +89,7 @@ def lines(
         return headline, f"{said}  -  {seconds:.0f} s"
     if 0 < left <= night:  # the night textures alone left (streamer.Arrival.count)
         return headline, f"{nights.format(left)}  -  {seconds:.0f} s"
-    said = photos if left > 0 and building >= left else rate.format(mbs)
-    if lang == "fr":
-        said = said.replace(".", ",")
+    said = photos if left > 0 and building >= left else speed
     return headline, f"{to_build.format(left)}  -  {said}  -  {seconds:.0f} s"
 
 

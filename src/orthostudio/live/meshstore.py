@@ -199,10 +199,11 @@ def answers(c, url: str) -> bool:
 
 
 def _get(
-    c, url: str, expected: File | None = None, on_bytes: Callable[[], None] | None = None
+    c, url: str, expected: File | None = None, on_bytes: Callable[[int], None] | None = None
 ) -> bytes:
     """A file of the host, whole: its size and SHA-256 checked when the list gives them;
-    ``on_bytes`` told each time some of it comes (a start waits while its squares' mesh comes,
+    ``on_bytes`` told how many each time some of it comes (a start waits while its squares' mesh
+    comes, the download rate counts them,
     ``Streamer.squares_left``)."""
     chunks = []
     with c.stream("GET", url) as r:
@@ -210,7 +211,7 @@ def _get(
         for chunk in r.iter_bytes():
             chunks.append(chunk)
             if on_bytes is not None:
-                on_bytes()
+                on_bytes(len(chunk))
     data = b"".join(chunks)
     if expected is not None and (
         len(data) != expected.size or hashlib.sha256(data).hexdigest() != expected.sha256
@@ -492,7 +493,7 @@ def fetch(
     kinds: Iterable[str],
     c,
     url: str,
-    on_bytes: Callable[[], None] | None = None,
+    on_bytes: Callable[[int], None] | None = None,
 ) -> Came:
     """A square's due files downloaded (:func:`due`), each whole and checked, ``on_bytes`` told as
     their bytes come (:func:`_get`). A file the square has

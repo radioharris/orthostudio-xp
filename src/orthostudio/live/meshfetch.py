@@ -99,6 +99,7 @@ class MeshFetcher:
         self.target: list[Square] = []
         self.failing: dict[Square, Backoff] = {}  # the squares waiting alone (_fell)
         self._bytes_at: dict[Square, float] = {}  # when bytes of a square last came (came_at)
+        self.bytes = 0  # every byte of the mesh come since the start (_bytes_came)
         self.outage: Outage | None = None  # every download waiting (_fell)
         self.now = time.monotonic  # the clock of every wait (a test's own)
         self._cond = threading.Condition()
@@ -198,6 +199,12 @@ class MeshFetcher:
         squares = self._marker(self.region_of(square) or "").get("squares") or {}
         return "rivers" not in squares.get(tile_name(*square), {})
 
+    def _bytes_came(self, square: Square, n: int) -> None:
+        """``n`` bytes of ``square``'s files came: when (:meth:`came_at`), and how many in all
+        (:attr:`bytes`, which the download rate counts with the photos')."""
+        self._bytes_at[square] = time.time()
+        self.bytes += n
+
     def came_at(self, square: Square) -> float:
         """When bytes of ``square``'s files last came (``time.time``), 0 if none ever: a start
         waits for its squares' mesh while it comes (``Streamer.squares_left``)."""
@@ -292,7 +299,7 @@ class MeshFetcher:
                     [kind],
                     self.client,
                     self.url,
-                    on_bytes=lambda: self._bytes_at.__setitem__(square, time.time()),
+                    on_bytes=lambda n: self._bytes_came(square, n),
                 )
                 came.placed.extend(got.placed)
                 came.kept.extend(got.kept)

@@ -2585,7 +2585,9 @@ def run(
             if now - last_between >= BETWEEN_S:
                 last_between = now
                 between()
-            mbs = rate.mbs(now, getattr(streamer.downloader, "bytes", 0))
+            # everything Live downloads: the photos and its mesh
+            mesh = streamer.fetcher.bytes if streamer.fetcher is not None else 0
+            mbs = rate.mbs(now, getattr(streamer.downloader, "bytes", 0) + mesh)
             if streamer.night is not None:  # its night textures, X-Plane running or not yet
                 streamer.night.pump()
             # X-Plane flying, no start pending: the encoders leave it its cores (submit_ready)
