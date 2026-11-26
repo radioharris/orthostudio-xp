@@ -29,6 +29,9 @@ from live_helpers import (
     make_source,
     other_meshes,
     save_settings,
+    set_up,
+    textures,
+    to_redo,
     under_x_plane,
 )
 from orthostudio.config.store import toml_dumps
@@ -37,15 +40,12 @@ from orthostudio.live import control, filesystem, scenery, session, settings_fil
 from orthostudio.live import settings as settings_module
 from orthostudio.live.covered import own_squares, without_photos
 from orthostudio.live.filesystem import folder_link
-from orthostudio.live.names import RegionTextures
 from orthostudio.live.pack import LINK_NAME
 from orthostudio.live.region import (
     REGION_MARKER,
     front_of_pack,
     held_now,
     owners,
-    pack_to_redo,
-    setup_region,
 )
 from orthostudio.live.scenery import NOTHING_READ, Meshes, default_meshes
 from orthostudio.live.settings import (
@@ -126,13 +126,13 @@ def test_a_square_in_front_takes_the_other_mesh_s_dsf(tmp_path: Path) -> None:
     another order: set up again. The one place this rule is tested."""
     live, alps = live_and_alps(tmp_path)
     pack = tmp_path / "pack"
-    setup_region([live, alps], pack, log=quiet)
+    set_up([live, alps], pack, log=quiet)
     assert (pack / DSF).read_bytes() == (live / DSF).read_bytes()  # behind Live: Live's
     lines: list[str] = []
     front = {COURCHEVEL: alps}
-    assert pack_to_redo([live, alps], pack, front)
+    assert to_redo([live, alps], pack, front)
     assert not session.region_ready(pack, Meshes([live, alps], front))
-    setup_region([live, alps], pack, log=lines.append, front=front)
+    set_up([live, alps], pack, log=lines.append, front=front)
     assert any("1 squares in front of Live" in line for line in lines)
     assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' own elevation"
     other = pack / "Earth nav data" / "+40+000" / "+45+006.dsf"
@@ -140,14 +140,14 @@ def test_a_square_in_front_takes_the_other_mesh_s_dsf(tmp_path: Path) -> None:
     recorded = json.loads((pack / REGION_MARKER).read_text())["front"]
     assert recorded["+46+002"]["source"] == str(alps)
     assert front_of_pack(pack) == front
-    assert not pack_to_redo([live, alps], pack, front)
+    assert not to_redo([live, alps], pack, front)
     assert session.region_ready(pack, Meshes([live, alps], front))
     lines.clear()
-    setup_region([live, alps], pack, log=lines.append, front=front)
+    set_up([live, alps], pack, log=lines.append, front=front)
     assert lines == []  # nothing to do
-    assert pack_to_redo([alps, live], pack, front)  # a square's DSF another's
-    assert pack_to_redo([live, alps], pack, {})  # back behind Live
-    setup_region([live, alps], pack, log=quiet)
+    assert to_redo([alps, live], pack, front)  # a square's DSF another's
+    assert to_redo([live, alps], pack, {})  # back behind Live
+    set_up([live, alps], pack, log=quiet)
     assert (pack / DSF).read_bytes() == (live / DSF).read_bytes()
     assert front_of_pack(pack) == {}
 
@@ -161,7 +161,7 @@ def test_a_start_refused_says_a_disk_only_for_a_mesh_gone(tmp_path: Path, monkey
     live, alps = live_and_alps(tmp_path)
     pyrenees = make_source(tmp_path / "pyrenees", tile=PYRENEES, textures=NAMES)
     pack = tmp_path / "pack"
-    setup_region([live, pyrenees], pack, log=quiet)
+    set_up([live, pyrenees], pack, log=quiet)
     options = under_x_plane(tmp_path, monkeypatch, pack)
 
     def refused(meshes: Meshes) -> str:
@@ -175,7 +175,7 @@ def test_a_start_refused_says_a_disk_only_for_a_mesh_gone(tmp_path: Path, monkey
         "those of before. Quit X-Plane, then start again"
     )
     assert refused(Meshes([live, alps, pyrenees], {COURCHEVEL: alps})) == said
-    setup_region([live, alps, pyrenees], pack, log=quiet, front={COURCHEVEL: alps})
+    set_up([live, alps, pyrenees], pack, log=quiet, front={COURCHEVEL: alps})
     assert refused(Meshes([live, pyrenees], {})) == said
     alps.rename(tmp_path / "unplugged")
     assert refused(Meshes([live, pyrenees], {})) == said.replace(
@@ -189,24 +189,24 @@ def test_a_dsf_in_front_edited_again_is_taken(tmp_path: Path) -> None:
     live, alps = live_and_alps(tmp_path)
     pack = tmp_path / "pack"
     front = {COURCHEVEL: alps}
-    setup_region([live, alps], pack, log=quiet, front=front)
-    assert not pack_to_redo([live, alps], pack, front)
+    set_up([live, alps], pack, log=quiet, front=front)
+    assert not to_redo([live, alps], pack, front)
     edited = alps / DSF.with_suffix(".new")  # as an editor saves it: a new file in its place
     edited.write_bytes(b"XPLNEDSF the Alps' relief, fixed again")
     later = (alps / DSF).stat().st_mtime_ns + 5_000_000_000
     os.utime(edited, ns=(later, later))
     os.replace(edited, alps / DSF)
-    assert pack_to_redo([live, alps], pack, front)
-    setup_region([live, alps], pack, log=quiet, front=front)
+    assert to_redo([live, alps], pack, front)
+    set_up([live, alps], pack, log=quiet, front=front)
     assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' relief, fixed again"
-    assert not pack_to_redo([live, alps], pack, front)
+    assert not to_redo([live, alps], pack, front)
 
 
 def as_an_app_of_before(pack: Path, regions: list[Path]) -> None:
     """The pack set up again by an app of before, which knows nothing of the squares in front:
     its regions' DSFs everywhere, the record of the front kept as it was."""
     marker = json.loads((pack / REGION_MARKER).read_text())
-    setup_region(regions, pack, log=quiet, force=True)
+    set_up(regions, pack, log=quiet, force=True)
     meta = json.loads((pack / REGION_MARKER).read_text())
     (pack / REGION_MARKER).write_text(json.dumps({**meta, "front": marker["front"]}))
 
@@ -220,14 +220,14 @@ def test_a_pack_an_app_of_before_set_up_again(tmp_path: Path, theirs: str) -> No
     live, alps = live_and_alps(tmp_path)
     pack = tmp_path / "pack"
     front = {COURCHEVEL: alps}
-    setup_region([live, alps], pack, log=quiet, front=front)
+    set_up([live, alps], pack, log=quiet, front=front)
     as_an_app_of_before(pack, [live] if theirs == "added" else [live, alps])
     assert (pack / DSF).read_bytes() == (live / DSF).read_bytes()
-    assert pack_to_redo([live, alps], pack, front)
+    assert to_redo([live, alps], pack, front)
     assert not session.region_ready(pack, Meshes([live, alps], front))
-    setup_region([live, alps], pack, log=quiet, front=front)
+    set_up([live, alps], pack, log=quiet, front=front)
     assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' own elevation"
-    owner = RegionTextures([live, alps], front=front_of_pack(pack)).owner(COURCHEVEL)
+    owner = textures([live, alps], front=front_of_pack(pack)).owner(COURCHEVEL)
     assert owner == 1  # the files Live makes there: the other mesh's, as its DSF names them
 
 
@@ -240,7 +240,7 @@ def test_a_square_in_front_writes_nothing_into_a_region_on_another_disk(
     _another_disk(monkeypatch, (live, alps))
     pack = tmp_path / "pack"
     before = (live / DSF).read_bytes()
-    setup_region([live, alps], pack, log=quiet, front={COURCHEVEL: alps})
+    set_up([live, alps], pack, log=quiet, front={COURCHEVEL: alps})
     assert (live / DSF).read_bytes() == before
     assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' own elevation"
     assert not (pack / "Earth nav data").is_symlink()
@@ -564,11 +564,13 @@ def test_a_click_reads_no_folder_again(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(scenery, "read_packs", counted)
     root = tmp_path / "live"
-    assert scenery.other_mesh_found(None, root).front == {}
+    assert scenery.other_mesh_found(None, root, held=scenery.live_held(root)).front == {}
     flip_front("+46+002")
-    assert scenery.other_mesh_found(None, root).front == {COURCHEVEL: folder / "z_ao_alps"}
+    assert scenery.other_mesh_found(None, root, held=scenery.live_held(root)).front == {
+        COURCHEVEL: folder / "z_ao_alps"
+    }
     put_in_front(["+46+002"], False)
-    assert scenery.other_mesh_found(None, root).front == {}
+    assert scenery.other_mesh_found(None, root, held=scenery.live_held(root)).front == {}
     assert read == [folder]
 
 
@@ -768,9 +770,9 @@ def test_no_start_on_a_new_front_while_x_plane_runs(tmp_path: Path, monkeypatch,
     live, alps = live_and_alps(tmp_path)
     pack = tmp_path / "pack"
     if why == "new":
-        setup_region([live, alps], pack, log=quiet)
+        set_up([live, alps], pack, log=quiet)
     else:
-        setup_region([live, alps], pack, log=quiet, front={COURCHEVEL: alps})
+        set_up([live, alps], pack, log=quiet, front={COURCHEVEL: alps})
         as_an_app_of_before(pack, [live, alps])
     options = under_x_plane(tmp_path, monkeypatch, pack)
     save_settings(LiveSettings(other_meshes=[str(alps.parent)], other_mesh_front=["+46+002"]))

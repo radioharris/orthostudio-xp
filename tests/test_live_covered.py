@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from tests.test_live_other_mesh import mesh
 
-from live_helpers import NAMES, FakeDownloader, atom, fake_dsf, make_source, make_xplane
+from live_helpers import NAMES, FakeDownloader, atom, fake_dsf, make_source, make_xplane, set_up
 from orthostudio.install import dsf_head
 from orthostudio.install.scenery_packs import IMPORTED_PACK_PREFIX, ORTHO_PREFIX
 from orthostudio.live import session
@@ -27,7 +27,6 @@ from orthostudio.live.covered import (
 )
 from orthostudio.live.geo import parse_texture_name
 from orthostudio.live.pack import LINK_NAME
-from orthostudio.live.region import setup_region
 from orthostudio.live.scenery import move_live
 from orthostudio.live.streamer import Fix, Streamer
 
@@ -220,7 +219,7 @@ def test_one_dsf_read_a_pack_and_only_its_start(
 
 def test_live_leaves_the_users_squares_alone(tmp_path: Path) -> None:
     pack = tmp_path / "pack"
-    setup_region(
+    set_up(
         make_source(tmp_path, tile=(46, 2), textures=(*NAMES, STRADDLING)), pack, log=lambda _: None
     )
     south, west, *_ = parse_texture_name(f"{NAMES[0]}.dds").bounds

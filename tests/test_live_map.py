@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 import test_api_fakes as fakes
+from live_helpers import set_up
 from orthostudio.live import mapdata
 from orthostudio.live.control import LiveControl
 from orthostudio.live.evict import texture_bytes
@@ -290,11 +291,10 @@ def test_the_map_reads_the_running_streamer(home: Path) -> None:
 def test_the_streamer_counts_its_changes(tmp_path: Path) -> None:
     from live_helpers import NAMES, FakeDownloader, make_source
     from orthostudio.live.cache import ChunkCache
-    from orthostudio.live.region import setup_region
     from orthostudio.live.streamer import Streamer
 
     pack = tmp_path / "pack"
-    setup_region(make_source(tmp_path, textures=NAMES), pack, log=lambda _: None)
+    set_up(make_source(tmp_path, textures=NAMES), pack, log=lambda _: None)
     s = Streamer(
         pack,
         ChunkCache(tmp_path / "c.sqlite"),

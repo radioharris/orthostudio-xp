@@ -15,14 +15,13 @@ from pathlib import Path
 import pytest
 
 import test_api_fakes as fakes
-from live_helpers import make_source
+from live_helpers import make_source, set_up
 from orthostudio import fsutil
 from orthostudio.live import session
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.control import LiveControl
 from orthostudio.live.names import built_files
 from orthostudio.live.pack import MARKER, load_built, save_built
-from orthostudio.live.region import setup_region
 from orthostudio.live.streamer import Streamer
 from orthostudio.live.web import create_live_app
 from test_api_fakes import client_for
@@ -92,7 +91,7 @@ def test_the_streamer_starts_on_a_record_found_empty_and_frees_what_it_named(
     nothing counted them nor took them away (the review of 2026-11-17)."""
     names = ("23296_33152_BI16", "23296_33168_BI16")
     pack = tmp_path / "pack"
-    setup_region(make_source(tmp_path, tile=(45, 6), textures=names), pack, log=lambda _: None)
+    set_up(make_source(tmp_path, tile=(45, 6), textures=names), pack, log=lambda _: None)
     built = pack / "textures" / f"{names[0]}.dds"
     neutral = next((pack / "_live").glob("neutral*.dds"))
     built.unlink(missing_ok=True)

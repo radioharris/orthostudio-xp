@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from live_helpers import FakeDownloader, make_source
+from live_helpers import FakeDownloader, make_source, set_up
 from orthostudio.live import flightplan
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.flightplan import ROUTE_KM, FlightPlan, last_plan, plan_of
 from orthostudio.live.geo import haversine_m, parse_texture_name
-from orthostudio.live.region import Zooms, setup_region
+from orthostudio.live.region import Zooms
 from orthostudio.live.route import KM_PER_DEG
 from orthostudio.live.settings import LiveSettings
 from orthostudio.live.streamer import Fix, Streamer
@@ -96,7 +96,7 @@ def test_the_route_after_a_turn_is_prepared(
     around the aircraft get their 8192 px. The plan reaches the row past the turn, as far as the
     track's look-ahead, and those textures get their 8192 px before X-Plane reads them."""
     pack = tmp_path / "pack"
-    setup_region(make_source(tmp_path, textures=ROW), pack, log=lambda _: None, zooms=Zooms(17, 18))
+    set_up(make_source(tmp_path, textures=ROW), pack, log=lambda _: None, zooms=Zooms(17, 18))
     s = Streamer(
         pack,
         ChunkCache(tmp_path / "c.sqlite"),

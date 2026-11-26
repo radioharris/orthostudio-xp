@@ -17,14 +17,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from live_helpers import fake_dsf, live_names, save_settings
+from live_helpers import fake_dsf, live_names, save_settings, set_up
 from orthostudio.live import control as control_module
 from orthostudio.live import dds, settings_file
 from orthostudio.live.names import MASK_RE, TER_KINDS, TERRAIN_LISTS, WaterPool, mask_name
 from orthostudio.live.region import (
     WaterRecord,
     set_water,
-    setup_region,
     water_record,
 )
 from orthostudio.live.settings import LiveSettings, load_settings
@@ -96,7 +95,7 @@ def live_region(root: Path, kinds: dict[str, int] = KINDS, rivers=(RIVER,)) -> P
 
 def live_pack(root: Path, **kwargs) -> Path:
     pack = root / "pack"
-    setup_region(live_region(root, **kwargs), pack, log=quiet)
+    set_up(live_region(root, **kwargs), pack, log=quiet)
     return pack
 
 
@@ -558,7 +557,7 @@ def test_a_square_of_a_region_of_before_or_of_autoortho_is_as_it_was(tmp_path: P
     ao.mkdir()
     src = make_source(ao, tile=TILE, textures=(SEA,))
     ao_pack = ao / "pack"
-    setup_region(src, ao_pack, log=quiet)
+    set_up(src, ao_pack, log=quiet)
     set_water(ao_pack, True, log=quiet)
     live_names(ao_pack, water=water_record(ao_pack)).make(TILE)
     for ter in (f"{SEA}.ter", f"{SEA}_water_overlay.ter"):
@@ -688,15 +687,15 @@ def test_a_region_given_its_river_masks_is_set_up_again(tmp_path: Path) -> None:
     pack = live_pack(tmp_path)
     src = tmp_path / "z_osxp_test"
     shutil.rmtree(src / "rivers")  # a region without river masks
-    setup_region(src, pack, log=quiet)
+    set_up(src, pack, log=quiet)
     lines: list[str] = []
-    setup_region(src, pack, log=lines.append)
+    set_up(src, pack, log=lines.append)
     assert lines == []
     assert len(_fingerprints([src])[str(src)]) == 2
     set_water(pack, True, log=quiet)
     (src / "rivers" / "textures").mkdir(parents=True)  # put in place
     (src / "rivers" / "textures" / mask_name(f"{RIVER}.dds")).write_bytes(mask_png())
-    setup_region(src, pack, log=lines.append)  # the next start
+    set_up(src, pack, log=lines.append)  # the next start
     assert any("changed since the pack was set up" in line for line in lines)
     assert len(json.loads((pack / REGION_MARKER).read_text())["fingerprints"][str(src)]) == 3
     live_names(pack, water=water_record(pack)).make(TILE)

@@ -9,6 +9,7 @@ import unittest
 
 import numpy as np
 
+from live_helpers import set_up
 from orthostudio.live import night
 
 
@@ -142,15 +143,12 @@ class PackTest(unittest.TestCase):
         from pathlib import Path
 
         from live_helpers import make_source
-        from orthostudio.live.region import setup_region
 
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.row = tuple(f"23296_{33152 + 16 * k}_BI16" for k in range(12))
         self.pack = root / "pack"
-        setup_region(
-            make_source(root, tile=(46, 2), textures=self.row), self.pack, log=lambda _: None
-        )
+        set_up(make_source(root, tile=(46, 2), textures=self.row), self.pack, log=lambda _: None)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -947,13 +945,12 @@ class PlanNightTest(unittest.TestCase):
         from live_helpers import NAMES, make_source
         from orthostudio.live.cache import ChunkCache
         from orthostudio.live.nightwork import NightWork
-        from orthostudio.live.region import setup_region
         from orthostudio.live.streamer import Streamer
 
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         pack = root / "stream_pack"
-        setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+        set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
         self.night = NightWork(pack, None, None, [], log=lambda _: None, make_pool=_Pool)
         self.cache = ChunkCache(root / "c.sqlite")
         self.s = Streamer(pack, self.cache, lambda on: None, workers=1, log=lambda _: None,

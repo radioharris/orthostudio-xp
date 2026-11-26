@@ -10,7 +10,7 @@ import unittest
 from concurrent.futures import Future
 from pathlib import Path
 
-from live_helpers import disk_clones, file_extents, make_source
+from live_helpers import disk_clones, file_extents, make_source, set_up
 from orthostudio.live import dds
 from orthostudio.live.cache import IMAGE, ChunkCache
 from orthostudio.live.evict import (
@@ -23,7 +23,7 @@ from orthostudio.live.evict import (
 )
 from orthostudio.live.filesystem import allocated
 from orthostudio.live.geo import Texture, parse_texture_name
-from orthostudio.live.region import NEUTRAL_FILE, NEUTRAL_LEVEL, setup_region
+from orthostudio.live.region import NEUTRAL_FILE, NEUTRAL_LEVEL
 from orthostudio.live.streamer import Fix, Streamer, camera_position
 from orthostudio.live.texture import downgrade, write_sparse
 
@@ -214,7 +214,7 @@ class ResetTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             built = pack / "textures" / f"{NAMES[0]}.dds"
             write_sparse(built, 0, levels_from(0), base=pack / NEUTRAL_FILE)
             marker = pack / "_live" / "ortho.json"
@@ -243,7 +243,7 @@ class StreamerTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.pack = root / "stream_pack"
-        setup_region(make_source(root, tile=(45, 6), textures=NAMES), self.pack, log=lambda _: None)
+        set_up(make_source(root, tile=(45, 6), textures=NAMES), self.pack, log=lambda _: None)
         self.cache = ChunkCache(root / "c.sqlite")
 
     def tearDown(self):

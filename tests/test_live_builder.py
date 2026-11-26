@@ -14,11 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from live_helpers import FakeDownloader, Image, make_source
+from live_helpers import FakeDownloader, Image, make_source, set_up
 from orthostudio.live import machine
 from orthostudio.live import streamer as streamer_module
 from orthostudio.live.cache import ChunkCache
-from orthostudio.live.region import setup_region
 from orthostudio.live.streamer import Streamer
 
 pytestmark = pytest.mark.skipif(Image is None, reason="needs the project's imaging libraries")
@@ -32,7 +31,7 @@ def flying_short_of_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> S
     may not be encoded, and the builder holds at most two textures' pieces."""
     monkeypatch.setattr(streamer_module, "HELD_PIECES", 100)
     pack = tmp_path / "pack"
-    setup_region(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
+    set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
     s = Streamer(
         pack,
         ChunkCache(tmp_path / "c.sqlite"),

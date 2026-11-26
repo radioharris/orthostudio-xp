@@ -219,18 +219,21 @@ def regions_installed(root: Path, installed: Collection[str]) -> dict[str, Any]:
     map to shade, ``{"eur": [[lat, lon], ...], ...}``: those whose mesh its marker holds
     (``meshstore.squares_of``); every square of a region a released Live installed whole, not read
     by square yet (``meshstore.unread``, :func:`orthostudio.live.meshmap.squares_of`)."""
+    from orthostudio.install.library import tile_from_name
     from orthostudio.live import meshstore
     from orthostudio.live.meshmap import squares_of
 
     out: dict[str, Any] = {}
     whole = set()
     for region in sorted(installed):
-        marker = meshstore.read_marker(meshstore.mesh_dir(root, region))
-        if meshstore.unread(marker):
+        folder = meshstore.mesh_dir(root, region)
+        if meshstore.unread(meshstore.read_marker(folder)):
             whole.add(region)
             continue
-        on_disk = marker.get("squares") or {}
-        out[region] = [[int(sq[:3]), int(sq[3:])] for sq, has in on_disk.items() if "mesh" in has]
+        tiles = (
+            tile_from_name(sq) for sq, has in meshstore.squares_of(folder).items() if "mesh" in has
+        )
+        out[region] = [list(tile) for tile in tiles if tile is not None]
     return {**out, **squares_of(whole)}
 
 

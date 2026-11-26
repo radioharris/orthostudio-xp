@@ -19,12 +19,11 @@ import pytest
 from pydantic import ValidationError
 
 import test_api_fakes as fakes
-from live_helpers import make_source, save_settings
+from live_helpers import make_source, save_settings, set_up
 from orthostudio.live import api as api_module
 from orthostudio.live import control as control_module
 from orthostudio.live import enabled, session, settings_file
 from orthostudio.live.control import IDLE, LEAVING, STREAMING, LiveControl
-from orthostudio.live.region import setup_region
 from orthostudio.live.settings import (
     LiveSettings,
     SettingsFileError,
@@ -534,7 +533,7 @@ def test_the_status_line_and_the_window_read_the_same_figures(tmp_path: Path) ->
 
     names = ("23296_33152_BI16",)
     pack = tmp_path / "pack"
-    setup_region(make_source(tmp_path, tile=(45, 6), textures=names), pack, log=lambda _: None)
+    set_up(make_source(tmp_path, tile=(45, 6), textures=names), pack, log=lambda _: None)
     cache = ChunkCache(tmp_path / "c.sqlite")
     try:
         s = Streamer(pack, cache, lambda on_piece: None, log=lambda _: None)

@@ -684,13 +684,15 @@ def held_now(sources: Sequence[Path]) -> dict[str, frozenset[Square]]:
     return {str(s): frozenset(squares_of(s)) | offered(s) for s in sources if own_mesh(s)}
 
 
-def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]] | None:
+def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]]:
     """What Live's own regions held as the pack was set up (:func:`setup_region` records it):
-    what a flight on it reads (``names.RegionTextures``, ``meshfetch``). None for a pack not set
-    up, or set up before it was recorded."""
+    what a flight on it reads (``names.RegionTextures``, ``meshfetch``). None recorded (a pack set
+    up before it was, or none set up): nothing held beyond the squares on their disks, the rule of
+    the Lives before, so that a start with X-Plane closed sets such a pack up again where Live's
+    lists move a square (:func:`_merges`)."""
     held = _marker(pack_dir).get("held")
     if not isinstance(held, dict):
-        return None
+        return {}
     return {
         key: frozenset(sq for name in names if (sq := tile_from_name(name)) is not None)
         for key, names in held.items()
@@ -703,8 +705,7 @@ def start_held(sources: Sequence[Path], pack_dir: Path, xplane_running: bool) ->
     and its flight reads: the one rule that a flight uses the claims its pack was set up with. With
     X-Plane running on a pack set up, what the pack recorded; else as now (:func:`held_now`), a
     change setting the pack up again where it moves a square's DSF (:func:`_merges`)."""
-    recorded = pack_held(pack_dir)
-    return recorded if xplane_running and recorded is not None else held_now(sources)
+    return pack_held(pack_dir) if xplane_running and _marker(pack_dir) else held_now(sources)
 
 
 def owners(
@@ -782,17 +783,13 @@ def _lacks(src: Path, dst: Path) -> bool:
 
 
 def _merge_dir(
-    src: Path,
-    dst: Path,
-    unlink: bool,
-    mine: Collection[Square] | None = None,
-    real: Collection[str] = (),
+    src: Path, dst: Path, unlink: bool, mine: Collection[Square], real: Collection[str] = ()
 ) -> int:
     """Put into ``dst`` what of ``src`` it lacks: a whole folder where ``dst`` has none of that
     name, file by file where both have one; clones or hard links on the same disk, from another
     disk a link to the folder, a link to each file in those named in ``real`` (a copy on Windows,
     where a file's link needs Developer Mode), a DSF only for a square of ``mine``, those ``src``'s
-    region owns (:func:`owners`; every one without). A linked folder of ``dst`` is made a real
+    region owns (:func:`owners`). A linked folder of ``dst`` is made a real
     one first (:func:`_unlink_dir`) where it lacks something or is named in ``real``, so that
     nothing is ever written into another region's own folder; never without ``unlink`` (X-Plane
     running, which may be reading through it): that waits for a start with X-Plane not running.
@@ -824,11 +821,11 @@ def _merge_dir(
     return done
 
 
-def _placed(name: str, mine: Collection[Square] | None) -> bool:
+def _placed(name: str, mine: Collection[Square]) -> bool:
     """Whether a file of a region's ``Earth nav data`` goes into the pack (:func:`_merge_dir`): a
     DSF of a square its region owns; any other file."""
     square = dsf_tile_of(name)
-    return mine is None or square is None or square in mine
+    return square is None or square in mine
 
 
 def _unlink_dir(link: Path) -> None:
@@ -975,14 +972,14 @@ def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
     name with soft banks, and squares made before must not keep X-Plane's water alone beside faded
     ones. Only where it has one, so that every pack of before keeps its fingerprints and is not set
     up again for nothing."""
-    from .meshstore import read_marker
+    from .meshstore import read_marker, unread
     from .names import RIVER_MASKS, terrain_folder
 
     out: dict[str, list[int] | dict] = {}
     for source in sources:
-        squares = read_marker(source).get("squares")
-        if isinstance(squares, dict) or not os.path.lexists(source):  # none yet: they come
-            out[str(source)] = squares if isinstance(squares, dict) else {}
+        marker = read_marker(source)
+        if (marker and not unread(marker)) or not os.path.lexists(source):  # none yet: they come
+            out[str(source)] = marker.get("squares") or {}
             continue
         times = []
         for sub in ("Earth nav data", terrain_folder(source).name):
@@ -1236,8 +1233,7 @@ def _own_dsfs(pack_dir: Path) -> list[Path]:
     from .overlays import squares_of
 
     sources = sources_of_pack(pack_dir)
-    held = pack_held(pack_dir)
-    owner = owners(sources, held_now(sources) if held is None else held, front_of_pack(pack_dir))
+    owner = owners(sources, pack_held(pack_dir), front_of_pack(pack_dir))
     out = []
     for square, dsf in squares_of(pack_dir).items():
         i = owner.get(square)
@@ -1330,7 +1326,8 @@ def pack_to_redo(
     sources: Sequence[Path],
     pack_dir: Path,
     front: Mapping[tuple[int, int], Path] | None = None,
-    held: Held | None = None,
+    *,
+    held: Held,
 ) -> bool:
     """Whether a start on ``sources`` and ``front`` sets the pack up again (:func:`setup_region`),
     its DSFs replaced: a region changed since (:func:`changed_regions`: updated, given its river
@@ -1338,19 +1335,17 @@ def pack_to_redo(
     up from, unless what they add merges in (:func:`_merges`): one read from another folder (a kept
     old mesh in its place or back, the Settings' Mesh), one deleted, one whose disk is not
     connected, the mesh of a folder coming or going with the squares put in front of Live, Live's
-    own mesh holding a square another region gave (``held``, :func:`start_held`: as now where none
-    is given); or those squares, or the DSF of one of them, changed, or not in the pack
-    (:func:`front_changed`). Never with X-Plane running, which may be reading the DSFs of before
-    (``session.prepare``, which says why). A pack not set up: no."""
+    own mesh holding a square another region gave (``held``, :func:`start_held`, against what the
+    pack recorded, :func:`pack_held`); or those squares, or the DSF of one of them, changed, or not
+    in the pack (:func:`front_changed`). Never with X-Plane running, which may be reading the DSFs
+    of before (``session.prepare``, which says why). A pack not set up: no."""
     had = sources_of(_marker(pack_dir))
     if not had:
         return False
     keys = [str(s) for s in sources]
-    now = held_now(sources) if held is None else held
-    was = pack_held(pack_dir)
     return (
         bool(changed_regions(sources, pack_dir))
-        or not _merges(had, now if was is None else was, keys, now)
+        or not _merges(had, pack_held(pack_dir), keys, held)
         or front_changed(pack_dir, front or {})
     )
 
@@ -1364,7 +1359,8 @@ def setup_region(
     xplane_running: Callable[[], bool] = lambda: False,
     lists: Path | None = None,
     front: Mapping[tuple[int, int], Path] | None = None,
-    held: Held | None = None,
+    *,
+    held: Held,
 ) -> dict:
     """Make ``pack_dir`` hold the AutoOrtho regions of ``source`` (one, or several: Europe, North
     America...): their DSFs, a square's the first's that has one but on the squares of ``front``,
@@ -1392,15 +1388,13 @@ def setup_region(
     had = sources_of(old)
     version = old.get("version", 1) if old else REGION_VERSION
     now = _fingerprints(sources)
-    if held is None:
-        held = start_held(sources, pack_dir, xplane_running())
     held_record = {key: sorted(tile_name(*sq) for sq in sqs) for key, sqs in sorted(held.items())}
     # set up again or merged into by the one rule a start reads too (pack_to_redo): a start with
     # X-Plane running on a pack to set up again is refused before (session.prepare)
     changed = changed_regions(sources, pack_dir)
     if changed:
         log(f"the region {changed[0].name} changed since the pack was set up: set up again")
-    redo = force or pack_to_redo(sources, pack_dir, front, held)
+    redo = force or pack_to_redo(sources, pack_dir, front, held=held)
     if old and not redo and had == keys:
         # what its regions are from now on: a pack of before's, squares added in a flight before,
         # what Live's own regions hold where that moves no square's DSF

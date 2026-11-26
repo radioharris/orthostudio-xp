@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from live_helpers import NAMES, FakeDownloader, make_source, make_squares, save_settings
+from live_helpers import NAMES, FakeDownloader, make_source, make_squares, save_settings, set_up
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.gate import read_flight_time
 from orthostudio.live.geo import parse_texture_name
@@ -33,7 +33,6 @@ from orthostudio.live.look import (
     sample_photo,
     season_on,
 )
-from orthostudio.live.region import setup_region
 from orthostudio.live.settings import LiveSettings
 from orthostudio.live.streamer import Fix, Streamer
 from orthostudio.textures.bcdecode import decode_blocks
@@ -246,7 +245,7 @@ def test_the_preview_shows_a_place_live_keeps(tmp_path: Path) -> None:
 def region(root: Path) -> Path:
     pack = root / "pack"
     source = make_source(root, tile=(45, 6), textures=NAMES)
-    setup_region(source, pack, log=quiet)
+    set_up(source, pack, log=quiet)
     make_squares(pack)
     return pack
 

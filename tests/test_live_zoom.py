@@ -23,6 +23,7 @@ from live_helpers import (
     make_source,
     make_squares,
     make_xplane,
+    set_up,
     square_of,
     unbuilt,
 )
@@ -44,7 +45,6 @@ from orthostudio.live.region import (
     region_zooms,
     relayout,
     set_zooms,
-    setup_region,
 )
 from orthostudio.live.streamer import Fix, Streamer
 from orthostudio.live.texture import (
@@ -80,7 +80,7 @@ def region(root: Path, zooms: Zooms | None = None, textures=(*NAMES, AIRPORT)) -
     """A pack set up, the files of its squares made as round the aircraft."""
     pack = root / "pack"
     source = make_source(root, tile=(45, 6), textures=textures)
-    setup_region(source, pack, log=quiet, zooms=zooms)
+    set_up(source, pack, log=quiet, zooms=zooms)
     make_squares(pack)
     return pack
 

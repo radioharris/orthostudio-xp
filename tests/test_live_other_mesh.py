@@ -219,7 +219,7 @@ def test_after_lives_and_autoortho_s_a_copy_left_aside(
     mesh(folder / "Mesh_Eur")  # the same squares as AutoOrtho's
     na = mesh(folder / "Mesh_Na", squares=(B,))
     monkeypatch.setattr(scenery, "other_mesh_folders", lambda settings=None: [folder])
-    found = scenery.other_mesh_found(xp, root, fresh=True)
+    found = scenery.other_mesh_found(xp, root, fresh=True, held=scenery.live_held(root))
     assert found.meshes == [na]
     assert found.folders[0].found.refused == [("Mesh_Eur", "already")]
     assert default_meshes(xp, root) == Meshes([theirs, na], {})
@@ -233,13 +233,22 @@ def test_the_folder_looked_at_again_after_a_while(
     root = tmp_path / "live"
     folder = tmp_path / "Other mesh"
     monkeypatch.setattr(scenery, "other_mesh_folders", lambda settings=None: [folder])
-    assert scenery.other_mesh_found(None, root).meshes == []  # its disk away
+    assert (
+        scenery.other_mesh_found(None, root, held=scenery.live_held(root)).meshes == []
+    )  # its disk away
     mesh(folder / "Mesh_Eur")
-    first = scenery.other_mesh_found(None, root)  # back: looked at at once
+    first = scenery.other_mesh_found(
+        None, root, held=scenery.live_held(root)
+    )  # back: looked at at once
     assert len(first.meshes) == 1
     mesh(folder / "Mesh_Na", squares=(B,))
-    assert scenery.other_mesh_found(None, root) == first  # the folder not read again
-    assert len(scenery.other_mesh_found(None, root, fresh=True).meshes) == 2
+    assert (
+        scenery.other_mesh_found(None, root, held=scenery.live_held(root)) == first
+    )  # the folder not read again
+    assert (
+        len(scenery.other_mesh_found(None, root, fresh=True, held=scenery.live_held(root)).meshes)
+        == 2
+    )
 
 
 def test_the_window_reads_the_folder_once_in_a_while(

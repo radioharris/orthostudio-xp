@@ -384,20 +384,24 @@ class FoldersRead(NamedTuple):
 NOTHING_READ = FoldersRead([], frozenset())
 
 
-def read_folders(
-    folders: Sequence[Path], given: Sequence[Path], held: dict | None = None
-) -> FoldersRead:
+def read_folders(folders: Sequence[Path], given: Sequence[Path], held: dict) -> FoldersRead:
     """The folders of other tools' meshes and the regions before them (``given``) read on the
     disk: a folder not there (its disk unplugged, :func:`other_mesh_there`) is not looked into.
-    ``held``: what Live's own regions hold for the start (``region.start_held``, with Live's pack
-    and X-Plane as they are where none is given)."""
+    ``held``: what Live's own regions hold for the start (:func:`live_held`)."""
+    packs = [read_packs(folder) if other_mesh_there(folder) else None for folder in folders]
+    return FoldersRead(packs, _regions_squares(given, packs, held))
+
+
+def live_held(root: Path, pack_dir: Path | None = None) -> dict:
+    """What Live's own regions (:func:`osxp_sources`) hold for a start on ``pack_dir``, Live's own
+    pack where none is named, with X-Plane as it is now (``region.start_held``): what a start sets
+    the pack up with, and what the folders' comparison reads, a start's, the window's and the
+    command line's alike."""
     from orthostudio.live.pack import default_pack_dir
     from orthostudio.live.region import start_held
 
-    packs = [read_packs(folder) if other_mesh_there(folder) else None for folder in folders]
-    if held is None:
-        held = start_held(given, default_pack_dir(), xplane_running())
-    return FoldersRead(packs, _regions_squares(given, packs, held))
+    pack = default_pack_dir() if pack_dir is None else pack_dir
+    return start_held(osxp_sources(root), pack, xplane_running())
 
 
 def _given_by(folders: Sequence[Path], read: FoldersRead, front: Collection[Square]) -> OtherMeshes:
@@ -472,7 +476,7 @@ _found: tuple[float, tuple, FoldersRead] = (0.0, (), NOTHING_READ)
 
 
 def other_mesh_found(
-    xplane: Path | None, root: Path, *, fresh: bool = False, held: dict | None = None
+    xplane: Path | None, root: Path, *, held: dict, fresh: bool = False
 ) -> OtherMeshes:
     """The folders chosen in the Settings and what Live takes there after the regions before them
     (:func:`base_sources`), with the squares put in front of Live as saved now (:func:`_given_by`):
@@ -536,7 +540,8 @@ def default_meshes(
     from orthostudio.live.pack import live_root
 
     root = live_root() if root is None else root
-    other = other_mesh_found(xplane, root) if other is None else other
+    if other is None:
+        other = other_mesh_found(xplane, root, held=live_held(root))
     return Meshes(base_sources(xplane, root) + other.meshes, dict(other.front))
 
 

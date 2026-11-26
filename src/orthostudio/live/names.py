@@ -45,7 +45,7 @@ from orthostudio.textures.ter import with_night as ter_with_night
 from .evict import tiles_of, xplane_tiles
 from .filesystem import BINARY, in_linked_folder, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name
-from .region import Held, held_now, owners
+from .region import Held, owners
 
 Square = tuple[int, int]
 
@@ -325,7 +325,8 @@ class RegionTextures:
         sources: Sequence[Path],
         lists: Path | None = None,
         front: Mapping[Square, Path] | None = None,
-        held: Held | None = None,
+        *,
+        held: Held,
     ):
         self.sources = list(sources)
         self._squares: list[dict[str, dict[str, int]]] = []  # each region's, in their order
@@ -333,10 +334,10 @@ class RegionTextures:
         self.others: list[dict[str, list[str]]] = []  # each region's, in their order
         self.listed: list[Path] = []
         self.keep_error: str | None = None
-        # what Live's own regions held as the pack was set up (region.pack_held), as now for a
-        # pack that recorded none: each square's owner once (region.owners), the run's whole, a
-        # square of Live's coming in flight on one none held taken in as it comes (grow)
-        self.held = held_now(self.sources) if held is None else held
+        # what Live's own regions held as the pack was set up (region.pack_held): each square's
+        # owner once (region.owners), the run's whole, a square of Live's coming in flight on one
+        # none held taken in as it comes (grow)
+        self.held = held
         self._owners = owners(self.sources, self.held, front)
         # held while a square's textures are worked out and kept, and while a region grows
         # (SquareTextures): never a square's kept from before a growth it missed

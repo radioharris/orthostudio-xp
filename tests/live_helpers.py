@@ -72,11 +72,11 @@ def live_names(
 
     from orthostudio.live.geo import parse_texture_name
     from orthostudio.live.names import Names, RegionTextures
-    from orthostudio.live.region import front_of_pack, region_zooms, sources_of_pack
+    from orthostudio.live.region import front_of_pack, pack_held, region_zooms, sources_of_pack
     from orthostudio.live.streamer import TextureIndex
 
     sources = sources_of_pack(pack)
-    region = RegionTextures(sources, front=front_of_pack(pack))
+    region = RegionTextures(sources, front=front_of_pack(pack), held=pack_held(pack))
     index = TextureIndex(region.entries())
     zooms = region_zooms(pack)
 
@@ -273,10 +273,40 @@ def other_meshes(folders, given=(), front=()):
     """The folders of other tools' meshes ``folders``, top first, read on the disk now, after the
     regions ``given``, with the squares put in front of Live ``front``: as Live finds them
     (``scenery.other_mesh_found``), neither its settings nor what it kept read."""
+    from orthostudio.live.region import start_held
     from orthostudio.live.scenery import _given_by, read_folders
 
-    folders = list(folders)
-    return _given_by(folders, read_folders(folders, list(given)), front)
+    folders, given = list(folders), list(given)
+    held = start_held(given, Path("no pack"), xplane_running=False)
+    return _given_by(folders, read_folders(folders, given, held), front)
+
+
+def set_up(source, pack: Path, **kw):
+    """``region.setup_region`` as a start calls it, with what Live's own regions hold for it
+    (``region.start_held``, X-Plane as ``xplane_running`` says, closed where not given)."""
+    from orthostudio.live.region import setup_region, start_held
+
+    sources = [source] if isinstance(source, Path) else list(source)
+    running = kw.get("xplane_running", lambda: False)()
+    return setup_region(sources, pack, held=start_held(sources, pack, running), **kw)
+
+
+def to_redo(sources, pack: Path, front=None) -> bool:
+    """``region.pack_to_redo`` for a start with X-Plane closed (``region.start_held``)."""
+    from orthostudio.live.region import pack_to_redo, start_held
+
+    sources = list(sources)
+    return pack_to_redo(sources, pack, front, held=start_held(sources, pack, False))
+
+
+def textures(sources, **kw):
+    """``names.RegionTextures`` as a start with X-Plane closed would hold Live's own regions
+    (``region.start_held``), no pack named."""
+    from orthostudio.live.names import RegionTextures
+    from orthostudio.live.region import start_held
+
+    sources = list(sources)
+    return RegionTextures(sources, held=start_held(sources, Path("no pack"), False), **kw)
 
 
 def under_x_plane(tmp_path: Path, monkeypatch, pack: Path):
@@ -321,12 +351,14 @@ def zipped(members: dict[str, bytes]) -> bytes:
 
 class MeshHost:
     """A stand-in for the Worker that serves Live's mesh (no network): files by path, the paths
-    asked, a switch to go down, a status to answer every request with, files to spoil."""
+    asked, a switch to go down, a status to answer every request with or some paths alone
+    (``answers``), files to spoil."""
 
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
         self.down = False
         self.status: int | None = None
+        self.answers: dict[str, int] = {}
         self.asked: list[str] = []
         self.agents: set[str] = set()
 
@@ -342,6 +374,8 @@ class MeshHost:
                 raise httpx.ConnectError("down", request=request)
             if self.status is not None:
                 return httpx.Response(self.status)
+            if request.url.path in self.answers:
+                return httpx.Response(self.answers[request.url.path])
             data = self.files.get(request.url.path.lstrip("/"))
             return httpx.Response(404) if data is None else httpx.Response(200, content=data)
 

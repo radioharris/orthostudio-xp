@@ -13,16 +13,24 @@ from pathlib import Path
 
 import pytest
 
-from live_helpers import NAMES, make_source, make_squares, make_xplane, under_x_plane
+from live_helpers import (
+    NAMES,
+    make_source,
+    make_squares,
+    make_xplane,
+    set_up,
+    textures,
+    to_redo,
+    under_x_plane,
+)
 from orthostudio import __version__
 from orthostudio.live import aoregions, session
 from orthostudio.live.filesystem import is_folder_link
-from orthostudio.live.names import RegionTextures, region_list_file
+from orthostudio.live.names import region_list_file
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import (
     REGION_MARKER,
     neutral_file,
-    setup_region,
     sources_of,
     sources_of_pack,
 )
@@ -45,9 +53,9 @@ def two_regions(root: Path) -> tuple[Path, Path]:
 def test_two_regions_in_one_pack(tmp_path: Path) -> None:
     eur, na = two_regions(tmp_path)
     pack = tmp_path / "pack"
-    meta = setup_region([eur, na], pack, log=quiet)
+    meta = set_up([eur, na], pack, log=quiet)
     assert sources_of(meta) == [str(eur), str(na)]
-    assert len(RegionTextures(sources_of_pack(pack))) == 4
+    assert len(textures(sources_of_pack(pack))) == 4
     nav = pack / "Earth nav data" / "+40+000"
     assert (nav / "+45+006.dsf").exists() and (nav / "+46+002.dsf").exists()
     # the files the DSFs name: none until their squares are made, round the aircraft
@@ -67,13 +75,13 @@ def test_a_region_updated_is_not_ready(tmp_path: Path) -> None:
     first time."""
     eur, na = two_regions(tmp_path)
     pack = tmp_path / "pack"
-    setup_region([eur, na], pack, log=quiet)
+    set_up([eur, na], pack, log=quiet)
     assert session.region_ready(pack, Meshes([eur, na], {}))
     nav = eur / "Earth nav data"
     later = nav.stat().st_mtime_ns + 10**9
     os.utime(nav, ns=(later, later))  # put in place: the region changed
     assert not session.region_ready(pack, Meshes([eur, na], {}))
-    setup_region([eur, na], pack, log=quiet)
+    set_up([eur, na], pack, log=quiet)
     assert session.region_ready(pack, Meshes([eur, na], {}))
 
 
@@ -83,12 +91,12 @@ def test_two_regions_each_with_its_list(tmp_path: Path) -> None:
     folders have one name here (z_ao_test), as AutoOrtho's and Live's copies of a region may."""
     eur, na = two_regions(tmp_path)
     pack, lists = tmp_path / "pack", tmp_path / "lists"
-    setup_region(eur, pack, log=quiet)
-    assert len(RegionTextures(sources_of_pack(pack), lists=lists)) == 2
-    setup_region([eur, na], pack, log=quiet)
-    both = RegionTextures(sources_of_pack(pack), lists=lists)
+    set_up(eur, pack, log=quiet)
+    assert len(textures(sources_of_pack(pack), lists=lists)) == 2
+    set_up([eur, na], pack, log=quiet)
+    both = textures(sources_of_pack(pack), lists=lists)
     assert both.listed == [na] and len(both) == 4  # Europe read from its list
-    again = RegionTextures(sources_of_pack(pack), lists=lists)
+    again = textures(sources_of_pack(pack), lists=lists)
     assert again.listed == [] and list(again.entries()) == list(both.entries())
     regions = {entry.name.removesuffix(".dds"): entry.masks for entry in again.entries()}
     assert regions == {**dict.fromkeys(NAMES, 0), **dict.fromkeys(OTHERS, 1)}
@@ -134,11 +142,11 @@ def test_the_regions_are_read_into_their_lists_before_any_start(
 def test_a_region_added_later_keeps_what_is_built(tmp_path: Path) -> None:
     eur, na = two_regions(tmp_path)
     pack = tmp_path / "pack"
-    setup_region(eur, pack, log=quiet)
+    set_up(eur, pack, log=quiet)
     built = pack / "textures" / f"{NAMES[0]}.dds"
     built.write_bytes(b"built for real")
     lines: list[str] = []
-    meta = setup_region([eur, na], pack, log=lines.append)
+    meta = set_up([eur, na], pack, log=lines.append)
     assert any(line.startswith("adding ") for line in lines)  # merged in, not set up again
     assert built.read_bytes() == b"built for real"
     make_squares(pack)
@@ -148,7 +156,7 @@ def test_a_region_added_later_keeps_what_is_built(tmp_path: Path) -> None:
     assert sources_of(meta) == [str(eur), str(na)]
     assert (pack / REGION_MARKER).exists()
     lines.clear()
-    setup_region([eur, na], pack, log=lines.append)
+    set_up([eur, na], pack, log=lines.append)
     assert lines == []  # nothing to do
 
 
@@ -248,7 +256,7 @@ def test_the_mesh_is_placed_file_by_file(tmp_path: Path) -> None:
     eur = make_source(tmp_path / "eur", tile=(45, 6), textures=NAMES)
     pack = tmp_path / "pack"
     lines: list[str] = []
-    setup_region(eur, pack, log=lines.append)
+    set_up(eur, pack, log=lines.append)
     for folder in ("terrain", "Earth nav data"):
         assert not (pack / folder).is_symlink()
     assert any("folders and files of its mesh placed" in line for line in lines)
@@ -294,7 +302,7 @@ def test_a_pack_on_another_disk_links_the_mesh(tmp_path: Path, monkeypatch) -> N
     _another_disk(monkeypatch, (eur,))
     pack = tmp_path / "pack"
     lines: list[str] = []
-    setup_region(eur, pack, log=lines.append)
+    set_up(eur, pack, log=lines.append)
     nav = pack / "Earth nav data"
     assert not is_folder_link(nav)
     tens = nav / "+40+000"
@@ -318,9 +326,9 @@ def test_a_region_added_on_another_disk_writes_nothing_into_the_first(
     eur, na = two_regions(tmp_path)
     _another_disk(monkeypatch, (eur, na))
     pack = tmp_path / "pack"
-    setup_region(eur, pack, log=quiet)
+    set_up(eur, pack, log=quiet)
     before = sorted(p.relative_to(eur) for p in eur.rglob("*"))
-    setup_region([eur, na], pack, log=quiet)
+    set_up([eur, na], pack, log=quiet)
     make_squares(pack)
     assert sorted(p.relative_to(eur) for p in eur.rglob("*")) == before  # AO's folder untouched
     assert not (pack / "Earth nav data").is_symlink()  # a real folder of links now
@@ -341,18 +349,18 @@ def test_a_region_changed_under_the_pack_sets_it_up_again(tmp_path: Path) -> Non
 
     eur = make_source(tmp_path / "eur", tile=(45, 6), textures=NAMES)
     pack = tmp_path / "pack"
-    setup_region(eur, pack, log=quiet)
+    set_up(eur, pack, log=quiet)
     lines: list[str] = []
-    setup_region(eur, pack, log=lines.append)
+    set_up(eur, pack, log=lines.append)
     assert lines == []  # nothing changed: nothing to do
     time.sleep(0.01)
     (eur / "terrain" / "extra.ter").write_text("A\n800\nTERRAIN\n")  # an update
     os.utime(eur / "terrain")
-    setup_region(eur, pack, log=lines.append)
+    set_up(eur, pack, log=lines.append)
     assert any("changed since the pack was set up" in line for line in lines)
     assert any("of its mesh placed" in line for line in lines)  # its DSFs placed again
     lines.clear()
-    setup_region(eur, pack, log=lines.append)
+    set_up(eur, pack, log=lines.append)
     assert lines == []
 
 
@@ -414,9 +422,9 @@ def test_a_region_put_before_the_others_takes_their_squares(tmp_path: Path) -> N
     dsf = Path("Earth nav data") / "+40+000" / "+46+002.dsf"
     (ours / dsf).write_bytes((ours / dsf).read_bytes() + b"ours")
     pack = tmp_path / "pack"
-    setup_region(theirs, pack, log=quiet)
+    set_up(theirs, pack, log=quiet)
     lines: list[str] = []
-    meta = setup_region([ours, theirs], pack, log=lines.append)
+    meta = set_up([ours, theirs], pack, log=lines.append)
     assert not any(line.startswith("adding ") for line in lines)
     assert sources_of(meta) == [str(ours), str(theirs)]
     assert (pack / dsf).read_bytes() == (ours / dsf).read_bytes()
@@ -515,7 +523,7 @@ def test_a_region_updated_drops_the_textures_no_square_names_any_more(tmp_path: 
 
     eur = make_source(tmp_path / "eur", tile=(46, 2), textures=NAMES)  # the textures' square
     pack = tmp_path / "pack"
-    setup_region(eur, pack, log=quiet)
+    set_up(eur, pack, log=quiet)
     textures, night = pack / "textures", pack / NIGHT_FOLDER
     night.mkdir(exist_ok=True)
     kept, gone, orphan = (f"{n}.dds" for n in (*NAMES, "23296_33184_BI16"))
@@ -540,7 +548,7 @@ def test_a_region_updated_drops_the_textures_no_square_names_any_more(tmp_path: 
         (eur / "terrain" / ter).unlink()
     os.utime(eur / "terrain")
     lines: list[str] = []
-    setup_region(eur, pack, log=lines.append, lists=tmp_path / "lists")
+    set_up(eur, pack, log=lines.append, lists=tmp_path / "lists")
     assert (textures / kept).exists() and (night / night_name(kept)).exists()
     assert not (textures / gone).exists() and not (night / night_name(gone)).exists()
     assert not (night / night_name(orphan)).exists()
@@ -560,11 +568,11 @@ def test_a_region_away_for_a_while_loses_nothing(tmp_path: Path) -> None:
     eur = make_source(tmp_path / "eur", tile=(46, 2), textures=NAMES)
     other = make_source(tmp_path / "other", tile=(45, 6), textures=("23968_33424_BI16",))
     pack = tmp_path / "pack"
-    setup_region([eur, other], pack, log=quiet)
+    set_up([eur, other], pack, log=quiet)
     kept = pack / "textures" / "23968_33424_BI16.dds"
     kept.write_bytes(b"built")
     save_built(pack, {"textures": {kept.name: 0}, "seen": {kept.name: 1}})
-    setup_region([eur], pack, log=quiet)  # the other one's disk unplugged
+    set_up([eur], pack, log=quiet)  # the other one's disk unplugged
     assert kept.read_bytes() == b"built"
     assert load_built(pack)["textures"] == {kept.name: 0}
 
@@ -578,7 +586,7 @@ def test_the_shared_files_follow_their_region(tmp_path: Path) -> None:
     na = make_source(tmp_path / "na", tile=(46, 2), textures=OTHERS)
     (na / "textures" / "water_transition.png").write_bytes(b"\x89PNG of the second region")
     pack = tmp_path / "pack"
-    setup_region([eur, na], pack, log=quiet)
+    set_up([eur, na], pack, log=quiet)
     shared = pack / "textures" / "water_transition.png"
     assert shared.read_bytes() == b"\x89PNG fake"
     time.sleep(0.01)
@@ -586,7 +594,7 @@ def test_the_shared_files_follow_their_region(tmp_path: Path) -> None:
     new.write_bytes(b"\x89PNG of the update")
     os.replace(new, eur / "textures" / "water_transition.png")  # unpacked, a file of its own
     os.utime(eur / "terrain")
-    setup_region([eur, na], pack, log=quiet)
+    set_up([eur, na], pack, log=quiet)
     assert shared.read_bytes() == b"\x89PNG of the update"
 
 
@@ -641,7 +649,7 @@ def test_a_region_updated_and_one_added_before_a_start(tmp_path: Path) -> None:
     regions.mkdir()
     eur = make_source(tmp_path / "a", tile=(45, 6)).rename(regions / "z_osxp_eur")
     pack = tmp_path / "pack"
-    setup_region([eur], pack, log=quiet)
+    set_up([eur], pack, log=quiet)
     dsf = "Earth nav data/+40+000/+45+006.dsf"
     update = make_source(tmp_path / "b", tile=(45, 6))
     (update / dsf).write_bytes(b"the update's DSF")
@@ -651,7 +659,7 @@ def test_a_region_updated_and_one_added_before_a_start(tmp_path: Path) -> None:
     os.utime(eur / "Earth nav data", (2_000_000_000, 2_000_000_000))
     na = make_source(tmp_path / "c", tile=(46, 7)).rename(regions / "z_osxp_na")
     lines: list[str] = []
-    setup_region([eur, na], pack, log=lines.append)
+    set_up([eur, na], pack, log=lines.append)
     assert (pack / dsf).read_bytes() == b"the update's DSF"
     assert (pack / "Earth nav data/+40+000/+46+007.dsf").exists()
     assert any("changed since the pack was set up" in line for line in lines)
@@ -700,14 +708,13 @@ def test_no_start_on_a_mesh_changed_while_xplane_runs(
     is, in plain words, the pack never set up again under it; with X-Plane closed, set up again.
     A region only added after the others is merged in, as before; one put first sets the pack up
     again."""
-    from orthostudio.live.region import pack_to_redo, setup_region
 
     new = make_source(tmp_path / "new", tile=(45, 6), textures=NAMES)
     old = make_source(tmp_path / "old", tile=(45, 6), textures=NAMES)
     pack = tmp_path / "pack"
-    setup_region([new], pack, log=quiet)
-    assert not pack_to_redo([new], pack) and not pack_to_redo([new, old], pack)  # added: merged
-    assert pack_to_redo([old], pack) and pack_to_redo([old, new], pack)  # another comes first
+    set_up([new], pack, log=quiet)
+    assert not to_redo([new], pack) and not to_redo([new, old], pack)  # added: merged
+    assert to_redo([old], pack) and to_redo([old, new], pack)  # another comes first
     switched = dataclasses.replace(under_x_plane(tmp_path, monkeypatch, pack), source=old)
     with pytest.raises(session.RefusedError, match="the meshes Live streams onto changed") as e:
         session.prepare(switched, log=quiet)

@@ -177,10 +177,10 @@ to the ground under it, its height in it, as X-Plane counts it to choose the tex
 SimBrief route while you fly it (or with "Show my
 SimBrief route"), and the textures already built, coloured by how sharp they are on the ground:
 ZL19 violet (about 20 cm a pixel), ZL18 blue (40 cm), ZL17 green (85 cm), ZL16 amber (1.7 m), ZL15
-orange, grey blurrier. Zoomed out, the regions installed are shaded. Point at a texture and a bar
-over the map says what it is: its photos, its tile, its pixels, its disk, when Live last had it in
-reach ("Details" hides the bar). Your own tiles are framed, as on the Plan. The squares of
-other tools' meshes are drawn too: see [In front of Live](#the-mesh-by-region). The legend lies on
+orange, grey blurrier. Zoomed out, the squares of Live's mesh on your disk are shaded. Point at a
+texture and a bar over the map says what it is: its photos, its tile, its pixels, its disk, when
+Live last had it in reach ("Details" hides the bar). Your own tiles are framed, as on the Plan.
+The squares of other tools' meshes are drawn too: see [In front of Live](#the-mesh-by-region). The legend lies on
 the map, as on the Plan: how sharp the textures are, then under "Show" a box for each layer (the
 regions installed, your tiles, other tools' meshes behind or in front of Live, the route, the
 borders, the airports) to hide it or show it again. The chevron of each group folds its lines
@@ -597,8 +597,9 @@ there (above).
 
 Where no mesh has a square, X-Plane shows its own scenery, without photos. Live's own mesh has
 every square of the map of OrthoStudio XP's regions (`meshmap.json`): over the open sea, where no
-region has any mesh, Live says nothing, and that is why the shade of the regions on the map leaves
-out squares of open sea.
+region has any mesh, Live says nothing. The map shades the squares of Live's mesh on your disk
+(every square of a region an older Live installed whole, until Live's next start with X-Plane
+closed reads it by square).
 
 ## What happens while you fly
 

@@ -14,9 +14,10 @@ from pathlib import Path
 import httpx
 import pytest
 
+from live_helpers import textures
 from orthostudio.live import aoregions
 from orthostudio.live.aoregions import AoRegion, Asset, Installer, catalog, installed
-from orthostudio.live.names import RegionTextures, region_list_file
+from orthostudio.live.names import region_list_file
 
 HOST = "https://github.test/"
 
@@ -165,7 +166,7 @@ def test_an_install_as_autoortho_s_own(
     # its textures listed as it installed: the first start reads their list, not the folder
     lists = aoregions.lists_dir(tmp_path)
     assert region_list_file(lists, mesh).exists()
-    first_start = RegionTextures([mesh], lists=lists)
+    first_start = textures([mesh], lists=lists)
     assert first_start.listed == [] and len(first_start) == 1
 
 

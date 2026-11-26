@@ -17,12 +17,13 @@ from live_helpers import (
     jpeg_body,
     make_source,
     make_squares,
+    set_up,
 )
 from orthostudio.live import dds
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.filesystem import allocated
 from orthostudio.live.geo import parse_texture_name
-from orthostudio.live.region import NEUTRAL_FILE, REGION_MARKER, REGION_VERSION, setup_region
+from orthostudio.live.region import NEUTRAL_FILE, REGION_MARKER, REGION_VERSION
 from orthostudio.live.streamer import Fix, Streamer, TextureIndex, ahead
 from orthostudio.live.texture import piece_keys
 
@@ -35,7 +36,7 @@ class RegionTest(unittest.TestCase):
             pack = root / "stream_pack"
             (pack / "textures").mkdir(parents=True)
             (pack / "textures" / f"{NAMES[0]}.dds").write_bytes(b"built already")
-            meta = setup_region(src, pack, log=lambda _: None)
+            meta = set_up(src, pack, log=lambda _: None)
             self.assertEqual(meta["version"], REGION_VERSION)
             self.assertTrue((pack / "Earth nav data" / "+40+000" / "+45+006.dsf").exists())
             self.assertTrue((pack / "textures" / "water_transition.png").exists())
@@ -48,7 +49,7 @@ class RegionTest(unittest.TestCase):
             self.assertEqual(neutral, (pack / NEUTRAL_FILE).read_bytes())
             self.assertEqual(len(neutral), dds.file_size())
             before = (pack / REGION_MARKER).stat().st_mtime_ns
-            setup_region(src, pack, log=lambda _: None)  # already done: nothing redone
+            set_up(src, pack, log=lambda _: None)  # already done: nothing redone
             self.assertEqual((pack / REGION_MARKER).stat().st_mtime_ns, before)
             # the neutral texture is complete: every level readable, none a hole (black)
             layout = dds.mip_layout()
@@ -63,7 +64,7 @@ class RegionTest(unittest.TestCase):
 
         src = make_source(root, tile=(45, 6), textures=NAMES)
         pack = root / "stream_pack"
-        setup_region(src, pack, log=lambda _: None)
+        set_up(src, pack, log=lambda _: None)
         make_squares(pack)
         if version == 1:
             write_sparse(pack / "textures" / f"{NAMES[1]}.dds", 4, neutral_levels(4))
@@ -84,7 +85,7 @@ class RegionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src, pack, built = self._pack_of_before(Path(tmp), 1)
             logged = []
-            setup_region(src, pack, log=logged.append)
+            set_up(src, pack, log=logged.append)
             self.assertTrue(any("never black" in line for line in logged))
             self.assertTrue(any("made per square" in line for line in logged))
             self.assertEqual(json.loads((pack / REGION_MARKER).read_text())["version"], 3)
@@ -108,7 +109,7 @@ class RegionTest(unittest.TestCase):
             src, pack, built = self._pack_of_before(Path(tmp), 2)
             other = pack / "textures" / f"{NAMES[1]}.dds"
             logged = []
-            setup_region(src, pack, log=logged.append, xplane_running=lambda: True)
+            set_up(src, pack, log=logged.append, xplane_running=lambda: True)
             self.assertTrue(any("while X-Plane runs" in line for line in logged))
             self.assertEqual(json.loads((pack / REGION_MARKER).read_text())["version"], 2)
             self.assertTrue(other.exists() and (pack / "terrain" / f"{NAMES[1]}.ter").exists())
@@ -117,7 +118,7 @@ class RegionTest(unittest.TestCase):
             self.assertIsNone(s.names)  # nothing made nor taken away: every file is there
             self.assertEqual(len(s.index), 2)
             cache.close()
-            setup_region(src, pack, log=lambda _: None)  # X-Plane has quit
+            set_up(src, pack, log=lambda _: None)  # X-Plane has quit
             self.assertEqual(json.loads((pack / REGION_MARKER).read_text())["version"], 3)
             self.assertFalse(other.exists())
             self.assertTrue(built.exists())
@@ -169,7 +170,7 @@ class CrashTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             logged = []
             s = Streamer(
                 pack,
@@ -202,7 +203,7 @@ class StreamerTest(unittest.TestCase):
             root = Path(tmp)
             src = make_source(root, tile=(45, 6), textures=NAMES)
             pack = root / "stream_pack"
-            setup_region(src, pack, log=lambda _: None)
+            set_up(src, pack, log=lambda _: None)
             xp = FakeXPlane()
             s = Streamer(
                 pack,
@@ -242,7 +243,7 @@ class NoHeadOfLineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             slow_tex, _fast_tex = (parse_texture_name(f"{n}.dds") for n in NAMES)
             slow_piece = piece_keys(slow_tex, 0)[0]
             made = []
@@ -299,7 +300,7 @@ class MissingPieceTest(unittest.TestCase):
 
     def streamer(self, root: Path, factory) -> Streamer:
         pack = root / "stream_pack"
-        setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+        set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
         return Streamer(
             pack,
             ChunkCache(root / "c.sqlite"),

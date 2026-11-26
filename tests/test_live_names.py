@@ -13,7 +13,16 @@ from pathlib import Path
 
 import pytest
 
-from live_helpers import NAMES, FakeDownloader, live_names, make_source, put, square_of
+from live_helpers import (
+    NAMES,
+    FakeDownloader,
+    live_names,
+    make_source,
+    put,
+    set_up,
+    square_of,
+    textures,
+)
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.names import (
     KEEP,
@@ -27,7 +36,7 @@ from orthostudio.live.names import (
     region_list_file,
     squares_round,
 )
-from orthostudio.live.region import neutral_file, setup_region, sources_of_pack
+from orthostudio.live.region import neutral_file, sources_of_pack
 from orthostudio.live.streamer import Arrival, Fix, Streamer, start_count
 
 # ZL16 textures in a row eastwards from NAMES[0]: ROW[10] lies on the squares (46, 2) and (46, 3)
@@ -41,7 +50,7 @@ def quiet(_: str) -> None:
 
 def region(root: Path, textures=ROW) -> Path:
     pack = root / "pack"
-    setup_region(make_source(root, tile=(46, 2), textures=textures), pack, log=quiet)
+    set_up(make_source(root, tile=(46, 2), textures=textures), pack, log=quiet)
     return pack
 
 
@@ -355,7 +364,7 @@ def test_a_regions_textures_are_read_from_its_list_at_the_next_start(
     kept and read back, the terrain folder not listed again."""
     pack = region(tmp_path)
     sources, lists = sources_of_pack(pack), tmp_path / "lists"
-    first = RegionTextures(sources, lists=lists)
+    first = textures(sources, lists=lists)
     assert first.listed == sources and first.keep_error is None
     assert region_list_file(lists, sources[0]).exists()
     real_scandir = os.scandir
@@ -365,7 +374,7 @@ def test_a_regions_textures_are_read_from_its_list_at_the_next_start(
         return real_scandir(path)
 
     monkeypatch.setattr(os, "scandir", no_terrain)
-    again = RegionTextures(sources, lists=lists)
+    again = textures(sources, lists=lists)
     assert again.listed == []
     assert list(again.entries()) == list(first.entries()) and len(again) == len(ROW)
     assert again.others == first.others
@@ -384,7 +393,7 @@ def test_a_start_works_out_where_textures_are_only_for_the_squares_it_makes(
 
     pack = region(tmp_path)
     sources, lists = sources_of_pack(pack), tmp_path / "lists"
-    first = RegionTextures(sources, lists=lists)  # listed, its list kept
+    first = textures(sources, lists=lists)  # listed, its list kept
     every = [e for e in first.entries() if (math.floor(e[1]), math.floor(e[2])) == HERE]
     worked_out: list[str] = []
     real = names_module.parse_texture_name
@@ -394,7 +403,7 @@ def test_a_start_works_out_where_textures_are_only_for_the_squares_it_makes(
         return real(name)
 
     monkeypatch.setattr(names_module, "parse_texture_name", counted)
-    again = RegionTextures(sources, lists=lists)
+    again = textures(sources, lists=lists)
     assert worked_out == [] and len(again) == len(ROW) and again.zooms == {16}
     squares = SquareTextures(again)
     here = squares.get(HERE)
@@ -408,26 +417,26 @@ def test_a_texture_in_two_regions_counts_once_and_takes_the_first_s_files(tmp_pa
     first's files alone; a texture only the second names, no DSF of the pack names: left out."""
     a = make_source(tmp_path / "a", tile=HERE, textures=ROW[:6])
     b = make_source(tmp_path / "b", tile=HERE, textures=ROW[4:8])
-    both = RegionTextures([a, b], lists=tmp_path / "lists")
+    both = textures([a, b], lists=tmp_path / "lists")
     assert len(both) == 8 and both.owner(HERE) == 0
     files = {e.name: (e.masks, e.files) for e in both.entries()}
     assert files[f"{ROW[4]}.dds"] == (0, {1: (0,), 2: (0,)})  # its plain and water overlay .ter
     assert sorted(files) == [f"{name}.dds" for name in ROW[:6]]  # ROW[6:8]: b's alone
-    swapped = RegionTextures([b, a])
+    swapped = textures([b, a])
     assert swapped.owner(HERE) == 0 and len(list(swapped.entries())) == 4  # ROW[4:8], b's
 
 
 def test_a_region_changed_is_listed_again(tmp_path: Path) -> None:
     pack = region(tmp_path, textures=ROW[:3])
     sources, lists = sources_of_pack(pack), tmp_path / "lists"
-    RegionTextures(sources, lists=lists)
+    textures(sources, lists=lists)
     terrain = sources[0] / "terrain"
     (terrain / f"{ROW[3]}.ter").write_text("A\n800\nTERRAIN\n")
     st = terrain.stat()  # its time moved, whatever the clock's step on this disk
     os.utime(terrain, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
-    changed = RegionTextures(sources, lists=lists)
+    changed = textures(sources, lists=lists)
     assert changed.listed == sources and len(changed) == 4
-    assert RegionTextures(sources, lists=lists).listed == []  # kept again, as it is now
+    assert textures(sources, lists=lists).listed == []  # kept again, as it is now
 
 
 def test_a_broken_list_is_made_again_and_one_that_cannot_be_written_stops_nothing(
@@ -437,14 +446,14 @@ def test_a_broken_list_is_made_again_and_one_that_cannot_be_written_stops_nothin
     sources, lists = sources_of_pack(pack), tmp_path / "lists"
     lists.mkdir()
     region_list_file(lists, sources[0]).write_text('{"version": 1, "folder"')
-    broken = RegionTextures(sources, lists=lists)
+    broken = textures(sources, lists=lists)
     assert broken.listed == sources and len(broken) == len(ROW)
-    assert RegionTextures(sources, lists=lists).listed == []
+    assert textures(sources, lists=lists).listed == []
     blocker = tmp_path / "a file"
     blocker.write_text("")
-    unkept = RegionTextures(sources, lists=blocker)
+    unkept = textures(sources, lists=blocker)
     assert unkept.listed == sources and unkept.keep_error and len(unkept) == len(ROW)
-    assert RegionTextures(sources).listed == sources  # no lists given: listed each time
+    assert textures(sources).listed == sources  # no lists given: listed each time
 
 
 def test_a_start_waits_for_the_list_being_made_never_listing_alongside(
@@ -473,7 +482,7 @@ def test_a_start_waits_for_the_list_being_made_never_listing_alongside(
     window.start()
     assert listing.wait(5)
     got: list[RegionTextures] = []
-    start = threading.Thread(target=lambda: got.append(RegionTextures(sources, lists=lists)))
+    start = threading.Thread(target=lambda: got.append(textures(sources, lists=lists)))
     start.start()
     time.sleep(0.2)
     assert start.is_alive()  # waiting for the window's list
@@ -787,7 +796,7 @@ def test_a_texture_two_regions_name_takes_the_files_of_both(tmp_path: Path) -> N
     region whose files mask most of its water, whichever comes first. One rule for every region:
     AutoOrtho's, whose files are copied, as Live's own."""
     asi, eur = _on_the_line(tmp_path)
-    regions = RegionTextures([asi, eur])  # Live's order: their folders' names
+    regions = textures([asi, eur])  # Live's order: their folders' names
     assert [(e.name, e.kinds, e.masks, e.files) for e in regions.entries_of((40, 27))] == [
         # Asia's land, sea and its mask, Europe's water
         ("24656_37680_BI16.dds", 1 | 2 | 4, 0, {1: (0, 1), 2: (1,), 4: (0,)})
@@ -795,13 +804,13 @@ def test_a_texture_two_regions_name_takes_the_files_of_both(tmp_path: Path) -> N
     assert [(e.name, e.kinds, e.masks) for e in regions.entries_of((39, 26))] == [
         ("99680_150720_BI18.dds", 1 | 2, 1)  # Europe's water, its masks Europe's
     ]
-    swapped = RegionTextures([eur, asi])
+    swapped = textures([eur, asi])
     assert [(e.kinds, e.masks, e.files) for e in swapped.entries_of((40, 27))] == [
         (1 | 2 | 4, 1, {1: (0, 1), 2: (0,), 4: (1,)})
     ]
     # AutoOrtho's region giving the square west of Asia's: its water file taken as Europe's was
     ao = make_source(tmp_path, tile=(40, 26), textures=("24656_37680_BI16",))
-    with_ao = RegionTextures([asi, ao])
+    with_ao = textures([asi, ao])
     assert with_ao.owner((40, 27)) == 0 and with_ao.owner((40, 26)) == 1
     assert [(e.kinds, e.masks, e.files) for e in with_ao.entries_of((40, 27))] == [
         (1 | 2 | 4, 0, {1: (0, 1), 2: (1,), 4: (0,)})
@@ -814,7 +823,7 @@ def test_a_region_whose_squares_another_gives_lends_no_file(tmp_path: Path) -> N
     built."""
     asi, eur = _on_the_line(tmp_path)
     ao = make_source(tmp_path, tile=(40, 27), textures=("24656_37680_BI16", "24656_37696_BI16"))
-    regions = RegionTextures([asi, eur, ao])
+    regions = textures([asi, eur, ao])
     assert {regions.owner((40, 26)), regions.owner((40, 27))} == {0, 1}
     assert [(e.name, e.kinds, e.files) for e in regions.entries_of((40, 27))] == [
         # Europe's water, not AutoOrtho's
@@ -828,7 +837,7 @@ def _names_of(pack: Path, sources: list[Path], front=None) -> Names:
 
     from orthostudio.live.streamer import TextureIndex
 
-    region = RegionTextures(sources, front=front)
+    region = textures(sources, front=front)
     for folder in ("terrain", "textures"):
         (pack / folder).mkdir(parents=True, exist_ok=True)
     return Names(
@@ -890,11 +899,11 @@ def test_a_square_in_front_of_live_beside_live_s_squares(tmp_path: Path, front) 
     )
     alps = _alps(tmp_path)
     sources = [live, alps]  # Live's own first, another tool's last: the order of every start
-    behind = RegionTextures(sources)
+    behind = textures(sources)
     assert [(e.kinds, e.files) for e in behind.entries_of((40, 27))] == [
         (1 | 2, {1: (0,), 2: (0,)})
     ]
-    ahead = RegionTextures(sources, front={front: alps})
+    ahead = textures(sources, front={front: alps})
     assert ahead.owner(front) == 1
     assert [(e.kinds, e.masks, e.files) for e in ahead.entries_of((40, 27))] == [
         (1 | 2 | 4, 1, {1: (0, 1), 2: (0,), 4: (1,)})  # the sea and its mask the other mesh's
@@ -930,7 +939,7 @@ def test_rare_terrain_files_come_from_every_owner(tmp_path: Path) -> None:
 
     east = region("east", ("_beach", "_rock"), (40, 27))
     west = region("west", ("_cliff", "_rock"), (40, 26))
-    [entry] = RegionTextures([east, west]).entries_of((40, 27))
+    [entry] = textures([east, west]).entries_of((40, 27))
     assert entry.files[OTHER] == (0, 1)
     pack = tmp_path / "pack"
     _names_of(pack, [east, west]).make((40, 27))

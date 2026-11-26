@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from live_helpers import NAMES, FakeDownloader, Image, make_source
+from live_helpers import NAMES, FakeDownloader, Image, make_source, set_up
 from orthostudio.live import gate as gate_module
 from orthostudio.live import plugin
 from orthostudio.live import streamer as streamer_module
@@ -32,7 +32,7 @@ from orthostudio.live.gate import Gate, read_last_start, start_position
 from orthostudio.live.geo import parse_texture_name
 from orthostudio.live.names import squares_round
 from orthostudio.live.pause import last_start
-from orthostudio.live.region import Zooms, setup_region
+from orthostudio.live.region import Zooms
 from orthostudio.live.streamer import Arrival, Fix, Streamer, run
 
 HERE = Path(__file__).resolve().parent
@@ -716,7 +716,7 @@ class FlightStartTest(unittest.TestCase):
         root = Path(self.tmp.name)
         pack = root / "stream_pack"
         source = make_source(root, tile=(45, 6), textures=NAMES)
-        setup_region(source, pack, log=lambda _: None, zooms=Zooms(16, 18))
+        set_up(source, pack, log=lambda _: None, zooms=Zooms(16, 18))
         self.cache = ChunkCache(root / "c.sqlite")
         self.port = free_port()
         self.gate = Gate(root / "X-Plane 12", lambda icao: None, port=self.port)
@@ -1396,7 +1396,7 @@ class EncodersTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             cache = ChunkCache(root / "c.sqlite")
             s = Streamer(
                 pack,
@@ -1417,7 +1417,7 @@ class EncodersTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             cache = ChunkCache(root / "c.sqlite")
             s = Streamer(
                 pack,
@@ -1444,7 +1444,7 @@ class EncodersTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             cache = ChunkCache(root / "c.sqlite")
             level = [machine.SHORT]
             said: list[str] = []
@@ -1483,7 +1483,7 @@ class ReachTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             cache = ChunkCache(root / "c.sqlite")
             lat, lon = parse_texture_name(f"{NAMES[0]}.dds").center
             away = Fix(lat - 0.3, lon)  # 33 km south of the texture
@@ -1516,7 +1516,7 @@ class ReachTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             cache = ChunkCache(root / "c.sqlite")
             s = Streamer(
                 pack,
@@ -1540,7 +1540,7 @@ class ReachTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             cache = ChunkCache(root / "c.sqlite")
             lat, lon = parse_texture_name(f"{NAMES[0]}.dds").center
             s = Streamer(pack, cache, lambda on_piece: None, log=lambda _: None)
@@ -1613,7 +1613,7 @@ class RunTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.pack = root / "stream_pack"
-        setup_region(make_source(root, tile=(45, 6), textures=NAMES), self.pack, log=lambda _: None)
+        set_up(make_source(root, tile=(45, 6), textures=NAMES), self.pack, log=lambda _: None)
         self.cache = ChunkCache(root / "c.sqlite")
         self.xplane = root / "X-Plane 12"
         self.prefs = self.xplane / "Output" / "preferences" / "Freeflight.prf"
@@ -2017,7 +2017,7 @@ class NoTimeLimitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pack = root / "stream_pack"
-            setup_region(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
+            set_up(make_source(root, tile=(45, 6), textures=NAMES), pack, log=lambda _: None)
             cache = ChunkCache(root / "c.sqlite")
             port = free_port()
             gate = Gate(root / "X-Plane 12", lambda icao: None, port=port)
