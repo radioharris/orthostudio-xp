@@ -299,7 +299,7 @@ def set_up(source, pack: Path, **kw):
     from orthostudio.live.region import setup_region, start_held
 
     sources = [source] if isinstance(source, Path) else list(source)
-    running = kw.get("xplane_running", lambda: False)()
+    running = kw.pop("xplane_running", lambda: False)()
     return setup_region(sources, pack, held=start_held(sources, pack, running), **kw)
 
 

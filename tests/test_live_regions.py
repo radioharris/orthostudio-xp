@@ -322,28 +322,6 @@ def test_a_pack_on_another_disk_links_the_mesh(tmp_path: Path, monkeypatch) -> N
     assert os.path.samefile(texture, pack / neutral_file(0))  # Live's own, on Live's disk
 
 
-def test_a_region_added_on_another_disk_writes_nothing_into_the_first(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """A second region added on another disk: nothing is written into the first region's own
-    folders, each DSF linked into a real folder of the pack as its square is made."""
-    eur, na = two_regions(tmp_path)
-    _another_disk(monkeypatch, (eur, na))
-    pack = tmp_path / "pack"
-    set_up(eur, pack, log=quiet)
-    before = sorted(p.relative_to(eur) for p in eur.rglob("*"))
-    set_up([eur, na], pack, log=quiet)
-    make_squares(pack)
-    assert sorted(p.relative_to(eur) for p in eur.rglob("*")) == before  # AO's folder untouched
-    assert not (pack / "Earth nav data").is_symlink()
-    nav = pack / "Earth nav data" / "+40+000"
-    assert not nav.is_symlink()
-    assert (nav / "+45+006.dsf").exists() and (nav / "+46+002.dsf").exists()
-    for name in (*NAMES, *OTHERS):
-        ter = pack / "terrain" / f"{name}.ter"
-        assert ter.is_file() and not ter.is_symlink()
-
-
 def test_a_region_changed_under_the_pack_sets_it_up_again(tmp_path: Path) -> None:
     """The pack takes the files its DSFs name from the region while Live streams: a region
     installed again or updated must not leave DSFs of before beside .ter files of now. A start

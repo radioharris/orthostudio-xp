@@ -456,7 +456,6 @@ def prepare(options: Options, log: Log) -> Prepared:
             pack_dir,
             log=log,
             zooms=zooms,
-            xplane_running=xplane_running,
             lists=aoregions.lists_dir(live_root()),
             front=front,
             held=held,
@@ -900,16 +899,13 @@ def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, in
     where none has one."""
     from orthostudio.live import overlays
     from orthostudio.live.geo import dsf_rel_path
-    from orthostudio.live.osxpregions import overlay_pack
 
     if options.overlays == "off":
         return lambda square: None
     drawn = set(overlays.other_overlays(prepared.xplane))
-    store = overlay_pack(live_root())  # there even before its first square comes
-    found = overlays.overlay_folders(
+    folders = overlays.overlay_folders(
         prepared.xplane, prepared.sources, live_root(), prepared.other_overlays
     )
-    folders = [store, *(f for f in found if f != store)]
 
     def overlay_of(square: tuple[int, int]) -> tuple[Path, Path] | None:
         if not overlays.gives(square, prepared.covered, drawn):

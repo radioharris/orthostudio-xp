@@ -285,8 +285,9 @@ def test_the_roads_go_with_the_mesh_of_the_start(tmp_path: Path) -> None:
     xp = xplane(tmp_path, ["SCENERY_PACK *GLOBAL_AIRPORTS*"])
     root = tmp_path / "live"
     found = roads(tmp_path / "Mesh_Overlays")
-    assert overlays.overlay_folders(xp, [], root, [found]) == [found]
-    assert overlays.overlay_folders(xp, [], root) == []
+    store = overlays.overlay_folders(xp, [], root)[0]  # Live's own, first, there or not yet
+    assert overlays.overlay_folders(xp, [], root, [found]) == [store, found]
+    assert overlays.overlay_folders(xp, [], root) == [store]
 
 
 def test_the_setting_and_what_the_window_says(

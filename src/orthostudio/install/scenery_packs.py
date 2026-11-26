@@ -259,7 +259,8 @@ class SceneryPacks:
 
     def is_mesh(self, entry: SceneryPackEntry) -> bool:
         """A base mesh, which tiles and Live's line go right above: AutoOrtho's or XPME's (by
-        their names: mounts), or a pack named as meshes are
+        their names: mounts), Live's own (by its name: its DSFs come in as its squares are made,
+        none at rest), or a pack named as meshes are
         (:attr:`SceneryPackEntry.named_as_mesh`) whose first DSF is ground (no ``sim/overlay
         1``). A library (no DSF) or overlays so named is not one: a library named ``z...`` above
         simHeaven X-World took Live's line above every X-World pack, whose buildings Live's
@@ -269,10 +270,8 @@ class SceneryPacks:
 
         from .dsf_head import dsf_properties
 
-        if entry.is_autoortho or entry.name.startswith("XPME_"):
-            return True  # a mount, never read through: its streamer would answer
-        if entry.name == LINK_NAME:
-            return True  # Live's pack: its DSFs come in as its squares are made, none at rest
+        if entry.is_autoortho or entry.name.startswith("XPME_") or entry.name == LINK_NAME:
+            return True  # by its name: a mount, never read through, or Live's, empty at rest
         if not entry.named_as_mesh:
             return False
         if self.root is None:

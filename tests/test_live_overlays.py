@@ -114,7 +114,11 @@ def test_a_region_of_another_live_folder_brings_its_own(tmp_path: Path) -> None:
     (mesh / aoregions.MARKER).write_text('{"release": "0.0.54"}')
     put(aoregions.overlays_dir(users, "eur"), A, b"eur overlay")
     cold = tmp_path / "flight" / "live"
-    assert overlays.overlay_folders(xp, [mesh], cold) == [aoregions.overlays_dir(users, "eur")]
+    store = aoregions.regions_dir(cold) / overlays.OSXP_OVERLAYS  # Live's own, first
+    assert overlays.overlay_folders(xp, [mesh], cold) == [
+        store,
+        aoregions.overlays_dir(users, "eur"),
+    ]
     pack = cold / "pack"
     put(pack, A)
     assert overlays.build(xp, pack, cold / "overlays", [mesh], cold, {}, log=lambda _: None) == 1
@@ -122,7 +126,7 @@ def test_a_region_of_another_live_folder_brings_its_own(tmp_path: Path) -> None:
     # AutoOrtho's own install, without Live's marker: its overlays are in yAutoOrtho_Overlays
     theirs = xp / "Custom Scenery" / "z_autoortho" / "scenery" / "z_ao_eur"
     put(theirs.with_name("y_ao_eur"), A)
-    assert overlays.overlay_folders(xp, [theirs], cold) == []
+    assert overlays.overlay_folders(xp, [theirs], cold) == [store]
 
 
 def test_listed_above_the_ortho_below_every_other_overlay(tmp_path: Path) -> None:

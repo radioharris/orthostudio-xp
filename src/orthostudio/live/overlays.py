@@ -86,14 +86,17 @@ def overlay_folders(
     ``yAutoOrtho_Overlays``, used here whether it is enabled or not; last, those of the folders of
     other tools' meshes chosen in the Settings, in their order, as Live's start found them
     (``others``, :attr:`orthostudio.live.scenery.OtherMeshes.overlays`), as their meshes."""
-    out = [aoregions.regions_dir(root) / OSXP_OVERLAYS]
+    out = []
     for source in sources:
         region = source.name.removeprefix("z_ao_")
         if source == aoregions.mesh_dir(root, region) or (source / aoregions.MARKER).is_file():
             out.append(source.with_name(f"y_ao_{region}"))
     out.append(custom_scenery_dir(xplane) / AUTOORTHO_OVERLAYS)
     out += others  # those of other tools' meshes, last
-    return [f for f in out if (f / "Earth nav data").is_dir()]
+    # Live's own first, there or not yet: squares of its mesh bring theirs in flight
+    return [aoregions.regions_dir(root) / OSXP_OVERLAYS] + [
+        f for f in out if (f / "Earth nav data").is_dir()
+    ]
 
 
 def overlay_source(square: Square, folders: Sequence[Path]) -> Path | None:
@@ -227,7 +230,7 @@ def build(
     whose = ["X-Plane's" if f.name == OSXP_OVERLAYS else f.name for f in folders]
     log(
         "roads, forests and buildings: with each square's ground as it is made, from "
-        + (", ".join(whose) if whose else "X-Plane's as they come with Live's mesh")
+        + ", ".join(whose)
         + (
             f"; none where {', '.join(sorted(set(drawn.values())))} draws them "
             f"({len(drawn)} squares)"

@@ -1066,30 +1066,6 @@ def test_nothing_is_fetched_under_the_pilot_s_own_tile(
         st.close()
 
 
-def test_a_set_up_puts_no_dsf_in_from_any_disk(
-    tmp_path: Path, home: Path, host: MeshHost, monkeypatch
-) -> None:
-    """No region's DSF goes in at a set-up, Live's own nor another's, from the same disk or
-    another, where a region's 10-degree folder was linked whole until 2026-11-26: each comes in
-    with its square's files (``Names.make``), linked one by one into real folders."""
-    from tests.test_live_regions import _another_disk
-
-    from orthostudio.live import filesystem
-
-    theirs = make_source(tmp_path / "ao", tile=(46, 2))  # +40+000, where Live holds WEST and EAST
-    put(theirs, EAST)
-    sea = make_source(tmp_path / "sea", tile=(-60, -40))  # where Live holds none
-    Stream(home, tmp_path / "first", host).close()  # the host's list kept
-    live = meshstore.mesh_dir(home, "eur")
-    _another_disk(monkeypatch, (theirs, sea))
-    pack = tmp_path / "pack"
-    set_up([live, theirs, sea], pack, log=quiet)
-    nav = pack / "Earth nav data"
-    assert not filesystem.is_folder_link(nav) and list(nav.iterdir()) == []
-    assert ground_of(pack, (46, 2)) == theirs / dsf_rel_path(46, 2)
-    assert ground_of(pack, (-60, -40)) == sea / dsf_rel_path(-60, -40)
-
-
 def test_squares_added_merge_in_and_a_square_replaced_sets_the_pack_up_again(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:

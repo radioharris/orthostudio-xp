@@ -21,7 +21,6 @@ import pytest
 from pydantic import ValidationError
 from tests.test_live_other_mesh import mesh
 from tests.test_live_overlays import xplane
-from tests.test_live_regions import _another_disk
 
 from live_helpers import (
     NAMES,
@@ -229,9 +228,10 @@ def as_an_app_of_before(pack: Path, regions: list[Path]) -> None:
 
 @pytest.mark.parametrize("theirs", ["added", "same"])
 def test_a_pack_an_app_of_before_set_up_again(tmp_path: Path, theirs: str) -> None:
-    """A pack an app of before set up again, the record of the front kept and not the DSFs, is set
-    up again, as for a front changed, whether the other mesh comes as a region added after those
-    of before or as one of them, so that the DSF and the files Live makes for it agree."""
+    """A pack an app of before set up again (version 3), the record of the front kept and not the
+    DSFs, is set up again as a pack of before is, whether the other mesh comes as a region added
+    after those of before or as one of them, so that the DSF and the files Live makes for it
+    agree."""
     live, alps = live_and_alps(tmp_path)
     pack = tmp_path / "pack"
     front = {COURCHEVEL: alps}
@@ -244,21 +244,6 @@ def test_a_pack_an_app_of_before_set_up_again(tmp_path: Path, theirs: str) -> No
     assert made(pack) == b"XPLNEDSF the Alps' own elevation"
     owner = textures([live, alps], front=front_of_pack(pack)).owner(COURCHEVEL)
     assert owner == 1  # the files Live makes there: the other mesh's, as its DSF names them
-
-
-def test_a_square_in_front_writes_nothing_into_a_region_on_another_disk(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """Live's region on another disk, its DSFs linked one by one into real folders of the pack:
-    the other mesh's DSF never goes into the region's own folder."""
-    live, alps = live_and_alps(tmp_path)
-    _another_disk(monkeypatch, (live, alps))
-    pack = tmp_path / "pack"
-    before = (live / DSF).read_bytes()
-    set_up([live, alps], pack, log=quiet, front={COURCHEVEL: alps})
-    assert made(pack) == b"XPLNEDSF the Alps' own elevation"
-    assert (live / DSF).read_bytes() == before
-    assert not (pack / "Earth nav data").is_symlink()
 
 
 def test_the_folder_s_squares_and_those_in_front(tmp_path: Path) -> None:

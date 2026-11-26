@@ -149,8 +149,8 @@ def test_the_record_makes_the_terrain_files_again_but_not_under_x_plane(tmp_path
 
 
 def test_a_new_pack_takes_its_record_at_once_with_x_plane_running(tmp_path: Path) -> None:
-    """A pack set up with X-Plane open (a new pilot): no terrain file and no DSF of Live's own to
-    take out, so its record is written at once, soft banks or not."""
+    """A pack set up with X-Plane open (a new pilot): no terrain file to take out, so its record is
+    written at once, soft banks or not."""
     for rivers in (False, True):
         pack = live_pack(tmp_path / str(rivers))
         set_water(pack, rivers, log=quiet, xplane_running=lambda: True)

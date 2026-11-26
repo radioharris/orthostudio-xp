@@ -408,21 +408,15 @@ def set_zooms(pack_dir: Path, zooms: Zooms, log: Callable[[str], None] = print) 
     (the user: « si j'ai 100000 textures ... il va appliquer aux 100000 », 2026-10-10).
 
     So that X-Plane reads none at its old size, the squares made before lose their terrain files
-    at once (their folder set aside, a rename, removed behind by a thread): they are made again
-    as X-Plane comes. The levels recorded as built stay those the files hold: a texture's are
-    lowered only when its file is set to the new size (``resize``, as its square is made).
+    at once, their DSFs first (:func:`_terrain_out`): they are made again as X-Plane comes. The
+    levels recorded as built stay those the files hold: a texture's are lowered only when its file
+    is set to the new size (``resize``, as its square is made).
     Lowering them all here forgot 8192 px levels the files still held, and a zoom set back had
     them downloaded and built again (29 textures at a start round Toulouse, 2026-10-10). Only
     while X-Plane does not run, as :func:`relayout`."""
-    import threading
-
     marker = pack_dir / REGION_MARKER
     meta = json.loads(marker.read_text())
-    terrain = pack_dir / "terrain"
-    _new_dir(pack_dir / "Earth nav data", log)  # the DSFs first: never one without its files
-    if terrain.is_dir() and not is_folder_link(terrain):
-        replace_file(terrain, pack_dir / f"{ASIDE_PREFIX}{time.time_ns()}")
-    terrain.mkdir(exist_ok=True)
+    _terrain_out(pack_dir, log)
     meta["zooms"] = asdict(zooms)
     meta["layout"] = LAYOUT_FIXED
     marker.write_text(json.dumps(meta))
@@ -430,9 +424,6 @@ def set_zooms(pack_dir: Path, zooms: Zooms, log: Callable[[str], None] = print) 
         f"zoom {zooms.max_zoom}/{zooms.max_zoom_airports}: each texture set to it as its square's "
         f"files are made, nothing to download"
     )
-    threading.Thread(
-        target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True
-    ).start()
 
 
 TEMP_PREFIX = ".live-tmp-"  # a file being written, renamed over its name once whole
@@ -561,24 +552,33 @@ def _to_squares(
             removed += 1
             if removed % 100_000 == 0:
                 log(f"  {removed} neutral textures and masks removed...")
-    terrain = _terrain_out(pack_dir, log)
+    _terrain_out(pack_dir, log)
     _forget_water(pack_dir)  # every water photo went with the neutral textures: made again
     nights = _drop_orphan_nights(pack_dir)
     log(
-        f"  {removed} neutral textures and masks, {terrain} terrain files, {nights} night "
-        f"textures of no texture removed in {time.monotonic() - t0:.0f} s; {len(built)} built "
-        "textures kept"
+        f"  {removed} neutral textures and masks, the terrain files, {nights} night textures of no "
+        f"texture removed in {time.monotonic() - t0:.0f} s; {len(built)} built textures kept"
     )
 
 
-def _terrain_out(pack_dir: Path, log: Callable[[str], None]) -> int:
+def _terrain_out(pack_dir: Path, log: Callable[[str], None]) -> None:
     """The pack's terrain files taken away, its DSFs first (:func:`_new_dir`): never a DSF without
     the files it names, each put back with its square's (``names.Names.make``). The one way the
-    terrain files go at once: a set-up, a decal, the night, the water. Returns how many went."""
+    terrain files go at once: a set-up, a new zoom, a decal, the night, the water. Their folder set
+    aside in one rename and removed behind by a thread (:func:`remove_aside`): a start waits for
+    none of them; a folder that is a link (a pack of before) loses the link alone."""
+    import threading
+
     _new_dir(pack_dir / "Earth nav data", log)
-    removed = _remove_tree(pack_dir / "terrain", log, "terrain files")
-    (pack_dir / "terrain").mkdir(exist_ok=True)
-    return removed
+    terrain = pack_dir / "terrain"
+    if is_folder_link(terrain):
+        remove_folder_link(terrain)
+    elif terrain.is_dir():
+        replace_file(terrain, pack_dir / f"{ASIDE_PREFIX}{time.time_ns()}")
+    terrain.mkdir(exist_ok=True)
+    threading.Thread(
+        target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True
+    ).start()
 
 
 def _drop_orphan_nights(pack_dir: Path) -> int:
@@ -890,10 +890,10 @@ def set_decal(
                 "made already keep theirs until Live's next start with X-Plane not running"
             )
             return
-        removed = _terrain_out(pack_dir, log)
+        _terrain_out(pack_dir, log)
         log(
-            f"the decal is {decal or 'none'}, on the photo over the water too: {removed} terrain "
-            "files made again as X-Plane comes"
+            f"the decal is {decal or 'none'}, on the photo over the water too: the terrain files "
+            "made again as X-Plane comes"
         )
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps({"decal": decal, "on_water": DECAL_ON_WATER}), encoding="utf-8")
@@ -935,11 +935,8 @@ def set_night(
                 "they are until Live's next start with X-Plane not running"
             )
             return
-        removed = _terrain_out(pack_dir, log)
-        log(
-            f"night lights {'on' if night else 'off'}: {removed} terrain files made again as "
-            "X-Plane comes"
-        )
+        _terrain_out(pack_dir, log)
+        log(f"night lights {'on' if night else 'off'}: terrain files made again as X-Plane comes")
     if not night:
         _drop_night(pack_dir, log)
     record.parent.mkdir(parents=True, exist_ok=True)
@@ -990,12 +987,11 @@ def water_record(pack_dir: Path) -> WaterRecord | None:
 
 def write_borders(pack_dir: Path) -> None:
     """The two borders of rivers and lakes in the pack's ``textures``, at each start, written only
-    where missing or not as they should be (orthostudio.live.waterphoto.borders). Never into a
-    folder that is a link: a pack of before's, the region's own."""
+    where missing or not as they should be (orthostudio.live.waterphoto.borders)."""
     from .waterphoto import borders
 
     textures = pack_dir / "textures"
-    if is_folder_link(textures) or not textures.is_dir():
+    if not textures.is_dir():
         return
     for name, data in borders().items():
         path = textures / name
@@ -1026,9 +1022,6 @@ def set_water(
     the disk with soft banks (``names.Names.make``). Deferred only where files X-Plane may be
     reading go: a pack with none (a new one) takes its record at once.
     The two borders are written at each start (:func:`write_borders`)."""
-    textures = pack_dir / "textures"
-    if is_folder_link(textures):  # a pack of before, not made per square yet: X-Plane was running
-        return
     write_borders(pack_dir)
     was = water_record(pack_dir)
     wanted = WaterRecord(rivers_fade=rivers_fade)
@@ -1047,8 +1040,8 @@ def set_water(
                 "start with X-Plane not running"
             )
             return
-        removed = _terrain_out(pack_dir, log)
-        log(f"{what}: {removed} terrain files made again as X-Plane comes")
+        _terrain_out(pack_dir, log)
+        log(f"{what}: the terrain files made again as X-Plane comes")
     gone = _drop_water(pack_dir)
     if gone:
         log(f"  {gone} water photos and masks deleted, made again with their squares")
@@ -1060,30 +1053,20 @@ def set_water(
     _forget_water(pack_dir)
 
 
-def _dsfs_by_owner(pack_dir: Path) -> list[tuple[Path, Path]]:
-    """Each DSF of the pack with the region it came from (:func:`owners`, as the pack was set up:
-    the regions it holds, what Live's own held, the squares in front)."""
-    from .overlays import squares_of
-
-    sources = sources_of_pack(pack_dir)
-    owner = owners(sources, pack_held(pack_dir), front_of_pack(pack_dir))
-    out = []
-    for square, dsf in squares_of(pack_dir).items():
-        i = owner.get(square)
-        if i is not None:
-            out.append((sources[i], dsf))
-    return out
-
-
 def drop_dsfs_of(pack_dir: Path, source: Path) -> int:
     """The pack's DSFs that ``source`` gave deleted: a region of Live's own mesh deleted
     (« Supprimer »), its squares come again as they are flown. Its DSFs come into the pack square
     by square, after the start that took its fingerprint (:func:`_fingerprints`): left there, a
     start counted its squares' mesh as there and was ready at once, its textures all « Late »
     (2026-11-26). A square in front of Live keeps its other mesh's. Returns how many."""
+    from .overlays import squares_of
+
+    sources = sources_of_pack(pack_dir)
+    owner = owners(sources, pack_held(pack_dir), front_of_pack(pack_dir))
     gone = 0
-    for owner, dsf in _dsfs_by_owner(pack_dir):
-        if owner == source:
+    for square, dsf in squares_of(pack_dir).items():
+        i = owner.get(square)
+        if i is not None and sources[i] == source:
             with contextlib.suppress(FileNotFoundError):
                 dsf.unlink()
                 gone += 1
@@ -1202,7 +1185,6 @@ def setup_region(
     force: bool = False,
     log: Callable[[str], None] = print,
     zooms: Zooms | None = None,
-    xplane_running: Callable[[], bool] = lambda: False,
     lists: Path | None = None,
     front: Mapping[tuple[int, int], Path] | None = None,
     *,
@@ -1215,9 +1197,10 @@ def setup_region(
     keep the textures already built. A region added where that changes no square's DSF is merged
     in, its record alone (:func:`_merges`); one taken away, one added before another on a square
     that one gave, a square of Live's own mesh put in place again or another ``front``
-    (:func:`front_changed`) set the pack up again. A pack of before, which had every square's
-    files or every region's DSFs, is laid out anew once (:func:`_to_squares`, its « Earth nav
-    data » emptied), not while X-Plane runs, which may be reading them. ``zooms``: what the
+    (:func:`front_changed`) set the pack up again, and so does a pack of before, which had every
+    square's files or every region's DSFs: its DSFs then its files taken away (:func:`_to_squares`);
+    a start with X-Plane running on a pack to set up again is refused before
+    (:func:`pack_to_redo`, ``session.prepare``). ``zooms``: what the
     textures are laid out for, the first time (:func:`relayout` after). A region changed since
     (:func:`changed_regions`) sets the pack up again, the textures built on its squares that no
     square names any more going too (:func:`_unnamed`, read from the lists kept in ``lists``:
@@ -1259,19 +1242,17 @@ def setup_region(
     else:
         log(f"setting up the region of {names_of} in {pack_dir} (once)")
         (pack_dir / "_live").mkdir(parents=True, exist_ok=True)
-        _new_dir(pack_dir / "Earth nav data", log)  # each DSF put in with its square's files
-        if old and not xplane_running():  # the files of before (refused while X-Plane runs)
+        if old:  # the files of before, its DSFs first: never while X-Plane runs (pack_to_redo)
             if version < 2:
                 _upgrade(pack_dir, log)
             forget = _unnamed(pack_dir, sources, changed, lists) if changed else set()
             _to_squares(pack_dir, log, forget)
+        else:
+            _new_dir(pack_dir / "Earth nav data", log)  # each DSF put in with its square's files
     if front:
         log(f"  {len(front)} squares in front of Live: their DSF from another tool's mesh")
 
-    terrain = pack_dir / "terrain"  # made per square (orthostudio.live.names)
-    if is_folder_link(terrain):
-        remove_folder_link(terrain)
-    terrain.mkdir(exist_ok=True)
+    (pack_dir / "terrain").mkdir(exist_ok=True)  # made per square (orthostudio.live.names)
     textures = pack_dir / "textures"
     textures.mkdir(exist_ok=True)
     placed, copied = _shared_files(sources, textures)

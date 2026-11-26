@@ -83,7 +83,6 @@ from .nightwork import ROADS_KEPT_MB, NightWork
 from .pack import copies_in, load_built, save_built
 from .region import (
     NEUTRAL_LEVEL,
-    REGION_VERSION,
     Zooms,
     ensure_neutral,
     front_of_pack,
@@ -91,7 +90,6 @@ from .region import (
     night_block,
     night_on,
     pack_held,
-    region_version,
     sources_of_pack,
     water_record,
 )
@@ -544,10 +542,9 @@ class Streamer:
         self.evicted = 0
         self.cache_freed = 0
         # the region's textures, from its regions' terrain folders: the pack makes their files per
-        # square round the aircraft (orthostudio.live.names). A pack of before, not made over yet
-        # (X-Plane was running), has every texture's file already.
+        # square round the aircraft (orthostudio.live.names)
         self.sources = sources_of_pack(pack_dir)
-        per_square = bool(self.sources) and region_version(pack_dir) >= REGION_VERSION
+        per_square = bool(self.sources)
         t0 = time.monotonic()
         region = (
             RegionTextures(

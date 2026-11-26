@@ -113,6 +113,12 @@ def test_a_first_tile_goes_above_the_mesh_not_a_library_named_z(tmp_path: Path) 
     p.body.insert(1, SceneryPackEntry("Custom Scenery/XPME_Europe/"))
     p.ensure("zOrthoStudio_+46+006", kind="ortho")
     assert _names(p)[:3] == ["z_library", "zOrthoStudio_+46+006", "XPME_Europe"]
+    # Live's pack, by its name: no DSF in it at rest, each comes in as its square is made
+    (scenery / "z_osxp_live" / "Earth nav data").mkdir(parents=True)
+    p = SceneryPacks.load(ini)
+    p.body.insert(1, SceneryPackEntry("Custom Scenery/z_osxp_live/"))
+    p.ensure("zOrthoStudio_+46+006", kind="ortho")
+    assert _names(p)[:3] == ["z_library", "zOrthoStudio_+46+006", "z_osxp_live"]
 
 
 def test_a_built_tile_goes_above_the_imported_tile_of_its_square() -> None:
