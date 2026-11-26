@@ -31,6 +31,7 @@ from orthostudio.live.pack import live_root
 from orthostudio.live.region import (
     REGION_MARKER,
     neutral_file,
+    owners,
     sources_of,
     sources_of_pack,
 )
@@ -665,36 +666,53 @@ def test_a_region_updated_and_one_added_before_a_start(tmp_path: Path) -> None:
     assert any("changed since the pack was set up" in line for line in lines)
 
 
-def test_a_region_switched_off_is_left_out_of_every_start(
+def test_autoortho_s_regions_put_in_front_through_other_meshes_are_counted_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """« Mesh de Live ici : non »: the region left out of what a start streams onto, on the disk or
-    not, the others as they were; switched back on, taken again. A kept old mesh a released Live
-    left is never taken for a region."""
+    """AutoOrtho's own folder in X-Plane chosen in « Other meshes » to keep its mesh: behind Live
+    its region stays at its place among the regions, Live's mesh first; its squares put in front of
+    Live (« All in front »), the region is taken once, at that place, the squares in front naming
+    it, so that they are AutoOrtho's, never Live's, whatever way the folder was written (a link to
+    it). A folder of its own (a copy elsewhere) stays a mesh of its own."""
+    from tests.test_live_other_mesh import mesh
+    from tests.test_live_overlays import xplane
+
     from live_helpers import save_settings
     from orthostudio.live.aoregions import MARKER, regions_dir
-    from orthostudio.live.settings import LiveSettings, save_region_switch
+    from orthostudio.live.filesystem import folder_link
+    from orthostudio.live.settings import LiveSettings
 
     monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
+    xp = xplane(tmp_path, ["SCENERY_PACK *GLOBAL_AIRPORTS*"])
+    ao_dir = xp / "Custom Scenery" / "z_autoortho" / "scenery"
+    alps, beside = (46, 2), (45, 6)
+    theirs = mesh(ao_dir / "z_ao_eur", squares=(alps, beside))
     live = tmp_path / "live"
-    xp = tmp_path / "X-Plane 12"
-    folders = {}
-    for name in ("z_osxp_eur", "z_osxp_na", ".z_osxp_eur.kept"):
-        folder = regions_dir(live) / name
-        (folder / "terrain-lists").mkdir(parents=True)
-        (folder / MARKER).write_text("{}")
-        folders[name] = folder
-    eur, na = folders["z_osxp_eur"], folders["z_osxp_na"]
-    save_settings(LiveSettings())
-    assert default_meshes(xp, live).sources == [eur, na]  # every region on, the default
-    assert save_region_switch("eur", on=False).regions_off == ["eur"]
-    assert default_meshes(xp, live).sources == [na]
-    assert save_region_switch("eur", on=False).regions_off == ["eur"]  # once
-    assert save_region_switch("eur", on=True).regions_off == []
-    assert default_meshes(xp, live).sources == [eur, na]
-    with pytest.raises(ValueError, match="not a region's id"):
-        LiveSettings(regions_off=["../eur"])
+    ours = mesh(regions_dir(live) / "z_osxp_eur", squares=(alps, beside))
+    (ours / MARKER).write_text("{}")
+    held = {str(ours): frozenset({alps, beside})}
+    names = ["+46+002", "+45+006"]
+
+    def owner_of(meshes: Meshes, square) -> Path:
+        return meshes.sources[owners(meshes.sources, held, meshes.front)[square]]
+
+    for chosen in (ao_dir, tmp_path / "through a link"):
+        if chosen != ao_dir:
+            folder_link(ao_dir, chosen)
+        save_settings(LiveSettings(other_meshes=[str(chosen)]))
+        behind = default_meshes(xp, live)
+        assert behind.sources == [ours, theirs] and behind.front == {}
+        assert owner_of(behind, alps) == ours
+        save_settings(LiveSettings(other_meshes=[str(chosen)], other_mesh_front=names))
+        ahead = default_meshes(xp, live)
+        assert ahead.sources == [ours, theirs]  # once
+        assert ahead.front == {alps: theirs, beside: theirs}
+        assert owner_of(ahead, alps) == owner_of(ahead, beside) == theirs
+    copy = mesh(tmp_path / "Copy" / "z_ao_eur", squares=(alps,))
+    save_settings(LiveSettings(other_meshes=[str(tmp_path / "Copy")], other_mesh_front=names[:1]))
+    elsewhere = default_meshes(xp, live)
+    assert elsewhere.sources == [ours, theirs, copy] and elsewhere.front == {alps: copy}
 
 
 def test_no_start_on_a_mesh_changed_while_xplane_runs(
@@ -716,10 +734,10 @@ def test_no_start_on_a_mesh_changed_while_xplane_runs(
     with pytest.raises(session.RefusedError, match="the meshes Live streams onto changed") as e:
         session.prepare(switched, log=quiet)
     said = str(e.value)
-    # the mesh of before on the disk: no disk to connect (test_live_front, a mesh gone)
+    # the folder of before on the disk: no disk to connect (test_live_front, a mesh gone)
     assert said.endswith("Quit X-Plane, then start again")
     assert "z_ao_test" not in said
     assert sources_of_pack(pack) == [new]  # the pack as X-Plane found it
     monkeypatch.setattr(session, "xplane_running", lambda: False)
-    session.prepare(switched, log=quiet)  # X-Plane closed: set up again from the old mesh
+    session.prepare(switched, log=quiet)  # X-Plane closed: set up again from the other folder
     assert sources_of_pack(pack) == [old]

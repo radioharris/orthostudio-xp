@@ -1085,14 +1085,14 @@ with X-Plane closed. A region clicked while another downloads waits in a queue a
 before ends. Stop, or quitting the app, stops the download and empties the queue; the region goes on
 from there the next time you click it. Live's own mesh comes first, on every square it has,
 downloaded or still to come; AutoOrtho's regions, then other tools' meshes in AutoOrtho's format,
-give the squares it lacks, and those of a region whose box **Live's mesh here** you untick, which
-deletes Live's squares there and downloads nothing more until you tick it again. Those other meshes
-come from folders listed in the same tab in an order (where two have a square, the higher one gives
-it), and on the squares clicked on its map, put in front of Live, that mesh instead of Live's own,
-with Live's photos. Your own tiles come first: where you built one, X-Plane shows it, and Live
-downloads nothing there. A mesh in AutoOrtho's format checked above Live's line in X-Plane's list
-without AutoOrtho has no photos there, and X-Plane stops on it: Live says to uncheck it and add its
-folder under "Other meshes" instead.
+give the squares it lacks. Those come from folders listed in the same tab in an order (where two
+have a square, the higher one gives it), and on the squares clicked on its map, put in front of
+Live, that mesh instead of Live's own, with Live's photos, Live downloading nothing there
+(AutoOrtho's own folder added, its regions all in front: AutoOrtho's mesh kept). Your own tiles come
+first: where you built one, X-Plane shows it, and Live downloads nothing there. A mesh in
+AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no photos
+there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
+instead.
 
 What it keeps is in its own folder, `~/.orthostudio/live` unless its settings name another, apart
 from the data folder:

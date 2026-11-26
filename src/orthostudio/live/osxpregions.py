@@ -83,7 +83,7 @@ STEP = ".live-install.json"  # a released Live's stage: zips unpacked so far, ke
 RIVERS = "rivers"  # a region's river masks, rivers/textures (orthostudio.live.names.RIVER_MASKS)
 RIVERS_STAGE = ".rivers.new"  # in the region's folder: river masks added alone, until all are there
 
-_SWAP = threading.Lock()  # one rename of a region at a time: an install's and a start's
+_SWAP = threading.Lock()  # one rename of a region at a time: a deletion's and a start's
 XPLANE_READS = "X-Plane is running and reads this region: quit X-Plane, then try again"
 """Why a region's folders are not deleted now: the one wording of every deletion's refusal."""
 
@@ -299,8 +299,7 @@ def overlay_pack(root: Path) -> Path:
 
 
 def download_dir(root: Path, region: str) -> Path:
-    """Where a region's zips are downloaded, kept until unpacked (an update's overlays until the
-    region is in place)."""
+    """Where a released Live downloaded a region's zips, which a start or a deletion takes away."""
     return regions_dir(root) / ".download" / f"osxp_{region}"
 
 
@@ -328,8 +327,8 @@ def _real(root: Path, region: str) -> Path:
 
 
 def stage_dir(root: Path, region: str) -> Path:
-    """Where the region is made whole before it takes its place: beside it, on its disk, hidden
-    (no ``z_osxp_`` name: no start takes it for a region)."""
+    """Where a released Live made an update whole before it took the region's place: beside it, on
+    its disk, hidden (no ``z_osxp_`` name: no start takes it for a region)."""
     real = _real(root, region)
     return real.with_name(f".{real.name}.new")
 
@@ -372,15 +371,6 @@ def _in_use(what: str, e: OSError) -> InstallError:
         f"another program holds {what} open{which}: close it, then try again "
         f"(the disk refused it: {e.strerror or e})"
     )
-
-
-def _settle_old(real: Path, beside: Path | None = None) -> None:
-    """The region of before a released Live's update left beside ``real`` once its successor took
-    its place, deleted (:func:`_discard`), kept or not as the pilot said then: Live streams onto
-    the host's latest mesh alone; the update's record then dropped. The lock held."""
-    _discard(_old_dir(real), beside)
-    with contextlib.suppress(OSError):  # a disk that answers otherwise: tried at the next settle
-        (real / STEP).unlink(missing_ok=True)
 
 
 ASIDE = re.compile(r"\..+\.(?:new|old|kept)\.\d+")
@@ -515,8 +505,9 @@ def _region_ids(root: Path) -> set[str]:
 def _repair(real: Path, log: Log, what: str) -> bool:
     """What a stop or a power cut left beside ``real`` in a released Live's update made right: the
     one of before renamed aside whose successor never took its place put back; one left beside its
-    successor deleted (:func:`_settle_old`). False where it could not be put back. The lock
-    held."""
+    successor deleted (:func:`_discard`), kept or not as the pilot said then (Live streams onto
+    the host's latest mesh alone), the update's record dropped. False where it could not be put
+    back. The lock held."""
     old = _old_dir(real)
     if not real.exists() and old.exists():
         try:
@@ -526,7 +517,10 @@ def _repair(real: Path, log: Log, what: str) -> bool:
             return False
         log(f"{what}: put back as it was before its update")
     elif real.exists():
-        _settle_old(real)
+        _discard(old)
+        # its record dropped; a disk that answers otherwise: tried at the next settle
+        with contextlib.suppress(OSError):
+            (real / STEP).unlink(missing_ok=True)
     return True
 
 

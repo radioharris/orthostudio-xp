@@ -73,7 +73,6 @@ from orthostudio.live.settings import (
     SettingsFileError,
     load_settings,
     save_language,
-    save_region_switch,
     saved_with,
 )
 
@@ -96,10 +95,6 @@ class Refusal(NamedTuple):
 
     why: str
     what: str
-
-
-SWITCHED_OFF = "the mesh of Live is switched off in this region: switch it on first"
-"""Why a region switched off is not downloaded (``LiveSettings.regions_off``)."""
 
 
 class Queued(NamedTuple):
@@ -456,8 +451,8 @@ class LiveControl:
         # the window's queue of regions to download (:meth:`download_region`): those waiting, and
         # the one taken from it whose download holds the place; and why each region's last
         # download failed, the one source the page reads (:meth:`_run_shown`, :meth:`_note_failed`),
-        # cleared where the region is asked again: queued again (:meth:`download_region`), switched
-        # off (:meth:`switch_region`), and at Live's start (:meth:`start`)
+        # cleared where the region is asked again: queued again (:meth:`download_region`), deleted
+        # (:meth:`remove_region`), and at Live's start (:meth:`start`)
         self._queue: list[Queued] = []
         self._turn: Queued | None = None
         self._failed: dict[str, str] = {}
@@ -904,17 +899,16 @@ class LiveControl:
 
     def regions(self, *, fetch: bool = False) -> dict[str, Any]:
         """Live's own mesh as the page lists it: the regions on the disk (:func:`our_regions`, how
-        many squares and their size, where), then every region of the host's entry: whether the
-        pilot switched it off (``off``, ``LiveSettings.regions_off``), what « Tout télécharger »
-        downloads (``meshstore.todo``, as the Settings take the overlays and the river masks):
-        ``download`` the bytes of all it lacks or has older, ``unpacked`` what the whole region
-        takes on the disk, ``missing`` its squares not on the disk, ``rivers_bytes`` what soft
-        banks would download for the squares on the disk, ``waiting`` whether files wait for
-        Live's next start with X-Plane not running, its place in the window's queue (``queued``:
-        1 for the next to start, None where it does not wait) and why its last download failed
-        (``failed``); whether this Live is too old for the host (``too_old``); the download under
-        way, for its progress or its stop. With ``fetch`` (the page's own request, not its
-        status), the host's entry is read again in the background when old."""
+        many squares and their size, where), then every region of the host's entry with what
+        « Tout télécharger » downloads (``meshstore.todo``, as the Settings take the overlays and
+        the river masks): ``download`` the bytes of all it lacks or has older, ``unpacked`` what the
+        whole region takes on the disk, ``rivers_bytes`` what soft banks would download for the
+        squares on the disk, ``waiting`` whether files wait for Live's next start with X-Plane not
+        running, its place in the window's queue (``queued``: 1 for the next to start, None where it
+        does not wait) and why its last download failed (``failed``); whether this Live is too old
+        for the host (``too_old``); the download under way, for its progress or its stop. With
+        ``fetch`` (the page's own request, not its status), the host's entry is read again in the
+        background when old."""
         with self._lock:
             reading = self._lists_thread is not None and self._lists_thread.is_alive()
             stale = time.monotonic() - self._lists_at > LISTS_S
@@ -928,8 +922,7 @@ class LiveControl:
             queued = [q.region for q in self._queue]
             failed = dict(self._failed)
         root = live_root()
-        settings = self._settings()
-        kinds = _takes(settings)
+        kinds = _takes(self._settings())
         ours = our_regions(root, lists)
         mine = {r["id"] for r in ours}
         listed = []
@@ -938,7 +931,6 @@ class LiveControl:
             if files is None and region_id not in mine:
                 continue
             item: dict[str, Any] = {"id": region_id, "installed": region_id in mine}
-            item["off"] = region_id in settings.regions_off
             item["waiting"] = meshstore.waiting(root, region_id) > 0
             item["queued"] = queued.index(region_id) + 1 if region_id in queued else None
             item["failed"] = failed.get(region_id)
@@ -971,7 +963,7 @@ class LiveControl:
             return kept[2]
         marker = meshstore.read_marker(folder)
         if meshstore.unread(marker):  # a released Live's, read by square at the next start
-            row = {"unread": True, "download": 0, "unpacked": 0, "missing": 0, "rivers_bytes": 0}
+            row = {"unread": True, "download": 0, "unpacked": 0, "rivers_bytes": 0}
             self._rows[region_id] = (key, files, row)
             return row
         todo = meshstore.todo(marker, files, kinds)
@@ -982,7 +974,6 @@ class LiveControl:
             "unpacked": sum(
                 f.unpacked for fs in files.values() for k, f in fs.items() if k in kinds
             ),
-            "missing": sum(1 for sq in files if sq not in on_disk),
             # what soft banks chosen would download for the squares on the disk: their river masks
             "rivers_bytes": sum(
                 files[sq]["rivers"].size
@@ -1017,18 +1008,15 @@ class LiveControl:
 
     def _may_download(self, region_id: str) -> dict:
         """The checks of a region's download, at its click and again at its turn in the queue: the
-        region in the host's entry and switched on (``LiveSettings.regions_off``), this Live not
-        too old for it, Live's folder fit (never a region on the computer's own disk while the disk
-        of Live's folder is unplugged), the region read by square. The region's list; refused
-        (:class:`session.RefusedError`) otherwise."""
+        region in the host's entry, this Live not too old for it, Live's folder fit (never a region
+        on the computer's own disk while the disk of Live's folder is unplugged), the region read by
+        square. The region's list; refused (:class:`session.RefusedError`) otherwise."""
         with self._lock:
             host, files = self._host, (self._lists or {}).get(region_id)
         if host is not None and host.too_old():
             raise session.RefusedError(meshstore.TOO_OLD)
         if files is None:
             raise session.RefusedError(f"no region {region_id!r} in the list of Live's mesh")
-        if region_id in self._settings().regions_off:
-            raise session.RefusedError(SWITCHED_OFF)
         root = live_root()
         problem = folder_problem(root, session.xplane_or_none(), create=True)
         if problem is not None:
@@ -1188,14 +1176,13 @@ class LiveControl:
 
     @contextlib.contextmanager
     def _deleting(self, region_id: str) -> Iterator[None]:
-        """The one rule of a region switched off, which deletes it from the disk: not while Live
-        streams, nor while the region is being downloaded or waits in the window's queue, whose
-        turn would download it again, nor while X-Plane runs, which reads the region's roads,
-        forests and buildings straight from it (:meth:`_may_settle`,
-        ``osxpregions.XPLANE_READS``); a start with X-Plane running on a mesh that changed is
-        refused (``region.pack_to_redo``). One check and one taking, as a download's: the
-        downloads' one place is held meanwhile where it is free, and given on after
-        (:meth:`_give_place`)."""
+        """The one rule of a region's deletion from the disk: not while Live streams, nor while the
+        region is being downloaded or waits in the window's queue, whose turn would download it
+        again, nor while X-Plane runs, which reads the region's roads, forests and buildings
+        straight from it (:meth:`_may_settle`, ``osxpregions.XPLANE_READS``); a start with X-Plane
+        running on a mesh that changed is refused (``region.pack_to_redo``). One check and one
+        taking, as a download's: the downloads' one place is held meanwhile where it is free, and
+        given on after (:meth:`_give_place`)."""
         with self._lock:
             running = self._download_thread
             if self._state != IDLE:
@@ -1222,37 +1209,27 @@ class LiveControl:
             if taken is not None:
                 self._give_place()  # a click meanwhile waited in the queue
 
-    def switch_region(self, region_id: str, on: bool) -> None:
-        """The window's « Mesh de Live ici » of a region of Live's own mesh. Off, by the rule of a
-        region switched off (:meth:`_deleting`): its squares deleted with its roads, forests and
-        buildings (``osxpregions.remove``) and its files kept for the next start, then saved
-        switched off (``LiveSettings.regions_off``): nothing of it downloaded again, in flight nor
-        by « Tout télécharger », until it is switched back on, the ground there AutoOrtho's,
-        another tool's or X-Plane's from Live's next start. On: saved at any time, its squares
-        coming as they are flown from Live's next start. Saved after the deletion: one refused (a
-        program holding it open) leaves it on, as it was."""
-        if region_id not in REGION_NAMES:
-            raise session.RefusedError(f"no region {region_id!r} of Live's mesh")
-        if on:
-            save_region_switch(region_id, on=True)
-            self.log(f"the mesh of Live switched on in {region_id}: from Live's next start")
-            self.checks_changed()
-            return
+    def remove_region(self, region_id: str) -> None:
+        """The window's « Supprimer » on a region of Live's own mesh, by the rule of a deletion
+        (:meth:`_deleting`): its squares deleted with their roads, forests and buildings
+        (``osxpregions.remove``), and its files kept for the next start
+        (``meshstore.forget_waiting``), freeing their room. Its squares come again as they are
+        flown, where Live's mesh gives the ground: never where another mesh is put in front of
+        Live (« Autres meshes »)."""
         root = live_root()
         with self._deleting(region_id):
-            if osxpregions.present(root, region_id) or meshstore.waiting(root, region_id):
-                squares = squares_of({region_id}).get(region_id, [])
-                try:
-                    osxpregions.remove(
-                        root, region_id, [(lat, lon) for lat, lon in squares], log=self.log
-                    )
-                except osxpregions.InstallError as e:  # held open: nothing deleted
-                    raise session.RefusedError(str(e)) from e
-                meshstore.forget_waiting(root, region_id)
+            if not osxpregions.present(root, region_id) and not meshstore.waiting(root, region_id):
+                raise session.RefusedError(f"the region {region_id!r} is not on the disk")
+            squares = squares_of({region_id}).get(region_id, [])
+            try:
+                osxpregions.remove(
+                    root, region_id, [(lat, lon) for lat, lon in squares], log=self.log
+                )
+            except osxpregions.InstallError as e:  # held open: nothing deleted
+                raise session.RefusedError(str(e)) from e
+            meshstore.forget_waiting(root, region_id)
             with self._lock:  # its last download's failure goes with it
                 self._failed.pop(region_id, None)
-            save_region_switch(region_id, on=False)
-            self.log(f"the mesh of Live switched off in {region_id}: from Live's next start")
 
     def wait_idle(self, timeout: float | None = None) -> bool:
         """The stream's thread waited for, then whatever holds the downloads' place, told to stop

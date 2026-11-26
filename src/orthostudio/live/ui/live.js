@@ -836,15 +836,15 @@ export function foldKept(text) {
 }
 
 /** Whether a list that folds is open: folded by default, open by itself while something needs the
- * pilot (`needs`, a word each: an update ready, a folder not there); once opened or folded, as
- * left (`kept`, foldKept), unless something needs the pilot that did not then. */
+ * pilot (`needs`, a word each: a download that failed, a folder not there); once opened or
+ * folded, as left (`kept`, foldKept), unless something needs the pilot that did not then. */
 export function foldOpen(kept, needs) {
   if (!kept) return needs.length > 0;
   return kept.open || needs.some((need) => !kept.seen.includes(need));
 }
 
 /** The choice kept, what needed the pilot then cut to what still does (`needs`, every word known):
- * a need gone then back (next month's update of the same region, a second failed install) opens
+ * a need gone then back (a second failed download of the same region, a folder gone again) opens
  * the list again. The same choice when nothing went. */
 export function foldSeen(kept, needs) {
   if (!kept || kept.seen.every((need) => needs.includes(need))) return kept;
@@ -929,11 +929,30 @@ function foldSection(name, words) {
 
 const REGION_ORDER = ["eur", "na", "sa", "afr", "asi", "aus_pac"];
 let regionsDrawn = ""; // what the list shows: drawn again only when it changes, keeping the focus
+let removeArmed = null; // the region whose Delete was clicked once: a second click deletes it
+let disarmTimer = null;
+const ARM_S = 5; // the armed Delete goes back to « Delete » after this, or at a click elsewhere
 
-function regionButton(label, onClick, { disabled = false, title = null } = {}) {
+/** A region's Delete clicked once: its button asks « Sure? » for ARM_S seconds, or until a click
+ * anywhere else (it had no way back but a reload, 2026-11-19). */
+function armRemove(id) {
+  removeArmed = id;
+  clearTimeout(disarmTimer);
+  disarmTimer = setTimeout(disarmRemove, ARM_S * 1000);
+  if (last) draw(last);
+}
+
+function disarmRemove() {
+  clearTimeout(disarmTimer);
+  if (removeArmed === null) return;
+  removeArmed = null;
+  if (last) draw(last);
+}
+
+function regionButton(label, onClick, { danger = false, disabled = false, title = null } = {}) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "btn";
+  button.className = danger ? "btn btn-danger" : "btn";
   button.textContent = label;
   button.disabled = disabled;
   if (title) { // a sign alone (↑, ↓), or a word that needs its why: said on hover and read out
@@ -965,9 +984,6 @@ async function regionAct(path, method = "POST", body = undefined) {
   }
 }
 
-/** A region's newer files waiting for Live's next start with X-Plane closed, the disk's word. */
-const updateReady = (r) => Boolean(r.waiting);
-
 /** A download its Stop stopped (meshstore.py Progress's phases): its row says so. A failure is
  * read from the region alone (r.failed: control.py _run_shown), never from the download. */
 const downloadCancelled = (progress) => progress?.phase === "cancelled";
@@ -979,11 +995,11 @@ const downloadRunning = (progress) =>
 
 /**
  * What the regions' title says beside it, folded or open, and what needs the pilot there, a word
- * each, which opens the list by itself (foldOpen): a download running or stopped, a region whose
- * download failed (r.failed), the list of regions not come or too new for this Live. Every word
- * known once the host's list came (`known`, foldSection: its regions say what they download). Its
- * badge: how many regions the pilot switched off (r.off), else all on; in the warning's colour
- * where the list did not come or a download failed.
+ * each, which opens the list by itself (foldOpen): a download running, stopped or failed
+ * (r.failed), the list of regions not come or too new for this Live. Every word known once the
+ * host's list came (`known`, foldSection: its regions say what they download). Its badge: how many
+ * regions have squares on the disk; in the warning's colour where the list did not come or a
+ * download failed.
  * {badges: [{text, kind}], needs, known}
  */
 export function regionsSummary(regions) {
@@ -995,26 +1011,25 @@ export function regionsSummary(regions) {
   else if (downloadCancelled(progress)) needs.push(`cancelled:${progress.region}`);
   const failed = (regions?.list || []).filter((r) => r.failed);
   needs.push(...failed.map((r) => `failed:${r.id}`));
-  const off = (regions?.list || []).filter((r) => r.off).length;
-  const text = off === 0 ? t("regions.badge_all_on") : off === 1 ? t("regions.badge_off_one")
-    : t("regions.badge_off", { n: number(off) });
+  const n = (regions?.ours || []).length;
+  const text = n === 0 ? t("regions.badge_none") : n === 1 ? t("regions.badge_one")
+    : t("regions.badge_disk", { n: number(n) });
   const badges = [{ text, kind: regions?.error || regions?.too_old || failed.length ? "warn" : null }];
   const known = (regions?.list || []).some((r) => r.download !== undefined);
   return { badges, needs, known };
 }
 
-/** What a region's row shows: its name and its squares on the disk, its state, its buttons, its
- * « Live's mesh here » box (`toggle`), and the line under it (the download's progress, its place in
- * the queue, or newer files waiting for Live's next start). Plain data: the rows are drawn again
- * only when it changes, so that a button under the pointer is not replaced while it is clicked (the
- * bytes of a download change every second: they go to the line, never to the row's shape).
- * « Download all » stays offered while another download runs, and while Live streams (a download
- * only adds files): the click queues the region (orthostudio/live/control.py download_region). A
- * region switched off (r.off) offers its box alone. `anyQueued`: regions wait in the queue, which
- * the running download's Stop empties too. */
+/** What a region's row shows: its name and its squares on the disk, its state, its buttons, and
+ * the line under it (the download's progress, its place in the queue, or newer files waiting for
+ * Live's next start, r.waiting). Plain data: the rows are drawn again only when it changes, so
+ * that a button under the pointer is not replaced while it is clicked (the bytes of a download
+ * change every second: they go to the line, never to the row's shape). « Download all » stays
+ * offered while another download runs, and while Live streams (a download only adds files): the
+ * click queues the region (orthostudio/live/control.py download_region). `anyQueued`: regions wait
+ * in the queue, which the running download's Stop empties too. */
 export function regionRow(id, mine, r, progress, running, idle, xplane, folder, anyQueued) {
   const busy = Boolean(progress) && progress.region === id;
-  const off = Boolean(r.off);
+  const name = t(`region.${id}`);
   const queued = r.queued || 0;
   let size = "";
   let state = "";
@@ -1024,26 +1039,33 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
   } else if (mine) {
     const sized = { n: number(mine.squares || 0), gb: gb(mine.size || 0) };
     size = t(mine.squares === 1 ? "regions.on_disk_one" : "regions.on_disk", sized);
-  } else if (r.download && !off) {
+    if (r.download !== undefined && !(busy && running)) { // its line says it all then
+      state = r.download ? t("regions.to_download", { gb: gb(r.download) }) : t("regions.installed");
+    }
+  } else if (r.download) {
     size = t("regions.sizes", { download: gb(r.download), disk: gb(r.unpacked) });
   }
-  if (off) state = t("regions.off");
-  else if (mine && !r.unread && r.download !== undefined && !(busy && running)) { // its line says it all then
-    state = r.download ? t("regions.to_download", { gb: gb(r.download) }) : t("regions.installed");
-  }
   const buttons = [];
+  // its Delete armed: a short « Sure? » on the button, what it deletes on a line under the row (the
+  // whole sentence on the button widened the buttons' column and moved every row, 2026-11-19)
+  const armed = Boolean(mine) && removeArmed === id;
+  const sure = armed ? t("regions.confirm_remove", { name }) : null;
+  // each Delete greyed by the rule of a deletion (Live stopped, no download running, X-Plane
+  // closed: control.py _deleting), and while the region is queued, which its line's Cancel ends
+  const deleteOff = !idle || running || xplane || Boolean(queued);
+  const deleteWhy = queued ? t("regions.queued_delete") : null;
   // Stop: on the download under way's row, which empties the queue too; on the first queued row
-  // where no download shows its own (the queue waits behind a switch turned off or the night grids)
+  // where no download shows its own (the queue waits behind a deletion or the night grids)
   if (busy && running) {
     buttons.push({ act: "cancel", label: t("regions.cancel"), title: anyQueued ? t("regions.cancel_all") : null });
-  } else if (!off) {
+  } else {
     if (queued === 1 && !running) buttons.push({ act: "cancel", label: t("regions.cancel"), title: t("regions.cancel_queue") });
     if (r.download && !queued && !r.unread) buttons.push({ act: "download", label: t("regions.download"), disabled: folder });
+    if (mine) {
+      buttons.push({ act: armed ? "remove" : "arm", danger: true, disabled: deleteOff, title: deleteWhy,
+        label: armed ? t("regions.remove_sure") : t("regions.remove") });
+    }
   }
-  // switched off by the rule of control.py _deleting (Live stopped, no download running, X-Plane
-  // closed, the region not queued: its line's Cancel ends that); switched on at any time
-  const offRefused = !idle || running || xplane || Boolean(queued);
-  const toggle = { on: !off, disabled: !off && offRefused, title: !off && queued ? t("regions.queued_delete") : null };
   // the line: the download of this region while it runs, its place in the queue with the button
   // that takes it out, why its download ended short (stopped by its Stop; failed, the region's own
   // word, r.failed), or newer files waiting for Live's next start. None once it is done
@@ -1053,61 +1075,21 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
       button: { act: "unqueue", label: t("regions.unqueue") } }
     : busy && downloadCancelled(progress) ? { text: t("regions.cancelled", { button: again }) }
     : r.failed ? { text: t("regions.failed", { error: r.failed, button: again }), warn: true }
-    : !off && updateReady(r) ? { text: t("regions.waiting") } : null;
-  return { id, size, state, buttons, toggle, line, bar: busy && running };
-}
-
-/** A region's question (the region-ask <dialog>, :func:`ask`): its title, its lines and its two
- * buttons, the first focused, the careful one. */
-function askRegion({ title, lines, yes, no, danger = false }) {
-  return ask($("region-ask"), () => {
-    $("region-ask-title").textContent = title;
-    paragraphs($("region-ask-text"), lines);
-    $("region-ask-no").textContent = no;
-    $("region-ask-yes").textContent = yes;
-    $("region-ask-yes").className = danger ? "btn btn-danger-solid" : "btn";
-  });
-}
-
-/** « Live's mesh here » turned: on at once; off asked first, as it deletes the region's squares
- * (orthostudio/live/control.py switch_region). The box put back where nothing was done. */
-async function switchRegion(id, on, box) {
-  if (!on) {
-    const mine = (last?.regions?.ours || []).find((x) => x.id === id);
-    const lines = [mine?.squares
-      ? t("regions.off_text_disk", { n: number(mine.squares), gb: gb(mine.size || 0) })
-      : t("regions.off_text"), t("regions.off_ground")];
-    const go = await askRegion({ title: t("regions.off_title", { of: t(`region_of.${id}`) }), lines,
-      yes: t("regions.off_yes"), no: t("regions.off_no"), danger: true });
-    if (go !== "yes") {
-      box.checked = true;
-      return;
-    }
-  }
-  if (!await regionAct(`regions/${id}/switch`, "POST", { on })) box.checked = !on;
+    : r.waiting ? { text: t("regions.waiting") } : null;
+  return { id, size, state, buttons, line, bar: busy && running, sure };
 }
 
 function regionAction(id, act) {
   if (act === "cancel") return () => regionAct("regions/cancel");
   if (act === "unqueue") return () => regionAct(`regions/${id}/queued`, "DELETE");
-  return () => regionAct(`regions/${id}/download`, "POST"); // "download"
-}
-
-/** A region's box « Live's mesh here » ({on, disabled, title}, regionRow): its click switches the
- * region (switchRegion). */
-function regionToggle(id, { on, disabled, title }) {
-  const label = document.createElement("label");
-  label.className = "live-check";
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.checked = on;
-  box.disabled = disabled;
-  box.addEventListener("change", () => switchRegion(id, box.checked, box));
-  const words = document.createElement("span");
-  words.textContent = t("regions.switch");
-  label.append(box, words);
-  if (title) label.title = title;
-  return label;
+  if (act === "download") return () => regionAct(`regions/${id}/download`, "POST");
+  if (act === "remove") {
+    return () => {
+      disarmRemove();
+      regionAct(`regions/${id}`, "DELETE");
+    };
+  }
+  return () => armRemove(id); // "arm": a second click deletes
 }
 
 /** A line under a region's row with its own button, {text, button}: its place in the queue with
@@ -1124,8 +1106,8 @@ function regionSubLine(id, { text, button: b }) {
   return line;
 }
 
-/** OrthoStudio XP's regions: each with what it downloads and takes on the disk, its box « Live's
- * mesh here », and the download under way with its bar. */
+/** OrthoStudio XP's regions: each with what it downloads and takes on the disk, its squares on the
+ * disk, and the download under way with its bar. */
 function drawRegions(status) {
   const regions = status.regions || { ours: [], list: [], progress: null };
   folds.regions?.draw(regionsSummary(regions));
@@ -1139,7 +1121,7 @@ function drawRegions(status) {
   $("regions-error").hidden = !regions.error && !regions.too_old;
   if (regions.too_old) $("regions-error").textContent = t("regions.too_old");
   else if (regions.error) $("regions-error").textContent = t("regions.error", { error: regions.error });
-  const xplane = Boolean(status.checks?.xplane_running); // switching off waits for it to quit: it reads the region
+  const xplane = Boolean(status.checks?.xplane_running); // deleting waits for it to quit: it reads the region
   const folder = Boolean(status.checks?.folder_problem); // Live's folder unfit: nothing to download into
   const anyQueued = [...listed.values()].some((r) => r.queued);
   const rows = ids.map((id) => regionRow(id, ours.get(id), listed.get(id) || { id, installed: ours.has(id) },
@@ -1175,10 +1157,20 @@ function drawRegions(status) {
       label.append(name, size, state);
       const actions = document.createElement("span");
       actions.className = "region-actions";
-      actions.append(...row.buttons.map((b) => regionButton(b.label, regionAction(row.id, b.act),
-        { disabled: b.disabled, title: b.title })), regionToggle(row.id, row.toggle));
+      actions.append(...row.buttons.map((b) => {
+        const button = regionButton(b.label, regionAction(row.id, b.act),
+          { danger: b.danger, disabled: b.disabled, title: b.title });
+        if (b.act === "remove") button.dataset.armed = ""; // its click deletes, never disarms
+        return button;
+      }));
       head.append(label, actions);
       li.append(head);
+      if (row.sure) {
+        const sure = document.createElement("p");
+        sure.className = "question-help";
+        sure.textContent = row.sure;
+        li.append(sure);
+      }
       if (row.line?.button) li.append(regionSubLine(row.id, row.line)); // its place in the queue
       else if (row.line) {
         const line = document.createElement("p");
@@ -1203,11 +1195,10 @@ function drawRegions(status) {
   }
   // "none installed" once the list came (or could not): not while it is asked for
   $("regions-ours-none").hidden = ids.length > 0 || !$("regions-loading").hidden;
-  // why the buttons and boxes are grey, by the rules of regionRow, download_region and _deleting
-  const on = rows.some((row) => row.toggle.on);
+  // why the buttons are grey, by the rules of regionRow, download_region and _deleting
   const why = folder ? t("checks.folder_problem", { problem: status.checks.folder_problem })
-    : on && !idle ? t("regions.wait_live")
-    : on && xplane ? t("regions.wait_xplane") : "";
+    : ours.size && !idle ? t("regions.wait_live")
+    : ours.size && xplane ? t("regions.wait_xplane") : "";
   if ($("regions-why").textContent !== why) $("regions-why").textContent = why;
   $("regions-why").hidden = !why;
   if (running && $("region-progress")) { // the download under way's progress, its end said by its row
@@ -2336,6 +2327,10 @@ function boot() {
   // before any other listener: the click is the text's, not the field's
   document.addEventListener("click", (ev) => {
     if (isTitleClick(ev.target)) ev.preventDefault();
+  }, true);
+  // seen before the button's own click: a click on the armed Delete deletes, any other disarms it
+  document.addEventListener("click", (ev) => {
+    if (removeArmed !== null && !ev.target.closest?.("[data-armed]")) disarmRemove();
   }, true);
   setLanguage(detectLanguage());
   $("lang-select").value = language();

@@ -11,7 +11,6 @@ they were read.
 from __future__ import annotations
 
 import os
-import re
 import threading
 import tomllib
 from collections.abc import Callable, Collection
@@ -135,12 +134,6 @@ class LiveSettings(BaseModel):
     (:func:`put_in_front`), those of a folder removed put back behind (:func:`remove_other_mesh`);
     never dropped otherwise: a square no folder gives is not taken. Taken at the next start with
     X-Plane not running, as every change of the mesh (``session.prepare``)."""
-    regions_off: list[str] = Field(default_factory=list)
-    """The regions of Live's own mesh switched off (« Mesh de Live ici : non », their ids, "eur"):
-    their squares deleted from the disk as the switch is turned (``LiveControl.switch_region``) and
-    never downloaded again until it is turned back, the ground there AutoOrtho's, another tool's
-    or X-Plane's (:func:`orthostudio.live.scenery.osxp_sources`). Every region on by default; taken
-    at the next start, as every change of the mesh (``session.prepare``)."""
     app_home: Literal["ask", "live", "build"] = "ask"
     """What the app opens at its start (orthostudio.live.app_start): the question the first time,
     then Live's window or OrthoStudio XP's, as chosen."""
@@ -263,15 +256,6 @@ class LiveSettings(BaseModel):
                 raise ValueError(f"not a square's name: {name!r}, such as +45+006")
             squares.add(square)
         return [tile_name(*square) for square in sorted(squares)]
-
-    @field_validator("regions_off")
-    @classmethod
-    def _region_ids(cls, ids: list[str]) -> list[str]:
-        """Each region once, in order: an id as the host's entry names it."""
-        for region in ids:
-            if not re.fullmatch(r"[a-z0-9_]+", region):
-                raise ValueError(f"not a region's id: {region!r}, such as eur")
-        return sorted(set(ids))
 
     @field_validator("decal")
     @classmethod
@@ -408,8 +392,8 @@ what the others saved."""
 def saved_with(change: Callable[[LiveSettings], dict[str, Any] | None]) -> LiveSettings:
     """The settings as saved now, ``change`` applied, saved, under :data:`SAVING`: the one way Live
     writes them (its page's Settings, its map's click, the buttons of the folders of other tools'
-    meshes, the language, the welcome page's answer, a region switched off or on), so that two at
-    once keep both. ``change`` gives the values that change, or None for none, nothing written. The
+    meshes, the language, the welcome page's answer), so that two at once keep
+    both. ``change`` gives the values that change, or None for none, nothing written. The
     file read as it is, never the defaults in its place: one that cannot be read or does not parse
     is left as it is, the :class:`OSError` or :class:`SettingsFileError` raised. Raises what
     ``change`` raises, or :class:`ValueError` for a value refused, nothing saved."""
@@ -433,18 +417,6 @@ def save_language(language: str) -> LiveSettings:
     :data:`SAVING`, so that two quick EN/FR switches end on the last one, nothing written when it
     is the same. Raises what :func:`saved_with` raises."""
     return saved_with(lambda now: None if now.language == language else {"language": language})
-
-
-def save_region_switch(region: str, on: bool) -> LiveSettings:
-    """A region of Live's own mesh switched on or off (:attr:`LiveSettings.regions_off`), as the
-    setting is saved now. The settings, as saved."""
-
-    def change(now: LiveSettings) -> dict[str, Any] | None:
-        off = set(now.regions_off)
-        wanted = off - {region} if on else off | {region}
-        return None if wanted == off else {"regions_off": sorted(wanted)}
-
-    return saved_with(change)
 
 
 class AlreadyListedError(ValueError):

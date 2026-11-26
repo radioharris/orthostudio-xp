@@ -108,15 +108,12 @@ def osxp_sources(root: Path) -> list[Path]:
     """Live's own mesh as a start streams onto it: each region of the host's entry as last read
     (``meshstore.kept_host``, unless this Live is older than its format asks), on the disk or not
     yet, its squares coming in flight (``orthostudio.live.meshfetch``), and each region on the disk
-    (:func:`osxp_regions`); but those the pilot switched off (``LiveSettings.regions_off``). The
-    one rule of which regions of Live's own mesh a start takes."""
+    (:func:`osxp_regions`). The one rule of which regions of Live's own mesh a start takes."""
     from orthostudio.live import meshstore
-    from orthostudio.live.settings import load_settings
 
     host = meshstore.kept_host(root)
     ids = set(host.lists) if host is not None and not host.too_old() else set()
     ids |= {p.name.removeprefix("z_osxp_") for p in osxp_regions(root)}
-    ids -= set(load_settings().regions_off)
     return [meshstore.mesh_dir(root, region) for region in sorted(ids)]
 
 
@@ -531,15 +528,26 @@ def default_meshes(
     """The meshes Live streams onto: :func:`base_sources`, then those of the folders of other
     tools' meshes chosen in the Settings, in their order (``other``, as found at a start; else as
     last looked at, :func:`other_mesh_found`), whose DSF wins on the squares put in front of Live
-    alone, the first folder's that has it (:func:`_given_by`). The one rule of what a start
-    sets the pack up from, which the window's checks, its map and the command line's setup read
-    too."""
+    alone, the first folder's that has it (:func:`_given_by`). A folder's mesh that is one of the
+    regions before it on the disk (AutoOrtho's own folder chosen, to put its regions in front of
+    Live) is that region, once, at its place: the squares put in front name it. The one rule of
+    what a start sets the pack up from, which the window's checks, its map and the command line's
+    setup read too."""
+    from orthostudio.live.filesystem import folder_identity
     from orthostudio.live.pack import default_pack_dir, live_root
 
     root = live_root() if root is None else root
     if other is None:
         other = other_mesh_found(xplane, root, pack=default_pack_dir())
-    return Meshes(base_sources(xplane, root) + other.meshes, dict(other.front))
+    base = base_sources(xplane, root)
+    known = {folder_identity(p): p for p in base}
+    known.pop(None, None)
+
+    def one(mesh: Path) -> Path:
+        return known.get(folder_identity(mesh), mesh)
+
+    sources = list(dict.fromkeys([*base, *(one(mesh) for mesh in other.meshes)]))
+    return Meshes(sources, {square: one(mesh) for square, mesh in other.front.items()})
 
 
 class StartMeshes(NamedTuple):

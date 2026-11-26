@@ -167,7 +167,7 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
   downloaded as X-Plane comes near it, a few megabytes. Download a whole region to fly without the
   internet. A square that changed in a new world is downloaded while you fly and takes its place
   at Live's next start with X-Plane closed; « Download all » brings a whole region up to date.
-  Untick « Live's mesh here » on a region to keep AutoOrtho's or another tool's mesh there.
+  To keep AutoOrtho's mesh, add its folder under « Other meshes », then « All in front ».
 - **Regions in a queue**: click the next region while one downloads: each starts as the one
   before ends.
 

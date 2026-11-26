@@ -100,8 +100,9 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
    [The mesh, by region](#the-mesh-by-region)). To fly without the internet, download a whole region
    first: Settings, first question, **Download all**. A region AutoOrtho's installer already put in
    X-Plane is found, and so is a mesh in AutoOrtho's format you keep elsewhere, once its folder is
-   chosen: Live's own mesh comes first where it has one, and theirs where you untick **Live's mesh
-   here** on a region, or on the squares you click on Live's map to put in front of Live's own.
+   chosen: Live's own mesh comes first where it has one, and theirs on the squares you put in front
+   of Live's own, one by one on Live's map or all at once (**All in front**, under « Other
+   meshes »).
 2. **Choose the photos and the zoom**, at the top of Live's tab: the photo source (Bing Maps by
    default), the zoom away from airports and the zoom around them (ZL16 and ZL18 by default).
 3. **Optionally, your SimBrief name** (Settings, Flight plan): Live then follows your plan in
@@ -454,7 +455,7 @@ squares »). Live's mesh comes first on every square it has, downloaded or still
 square has come, X-Plane shows what is under Live's scenery there. Nothing is downloaded where
 your own tiles give the ground, on a square you put in front of Live, or where the square is
 already on the disk and current. AutoOrtho's regions and other tools' meshes give the squares
-Live's mesh lacks, and those of a region you switched off (below). When Live's mesh starts covering a square another mesh gave (its list read for
+Live's mesh lacks. When Live's mesh starts covering a square another mesh gave (its list read for
 the first time, a new version of the mesh on the server), the change comes at Live's next start
 with X-Plane closed; a start with X-Plane open keeps the squares as they were.
 
@@ -472,7 +473,7 @@ server could not be reached): X-Plane shows its own scenery here »). Over the o
 region has any mesh, it says nothing.
 
 **A whole region.** To fly without the internet, download a region whole. The list folds away under
-its title, which says how many regions you switched off (« All on », « 1 off »): it opens by
+its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
 itself when something needs you (a download running, stopped or failed, the list not come), and
 otherwise stays as you left it; a search in the Settings opens it while you type. The panel lists
 the six, each with what it downloads and the room it takes (Europe: 16.3 GB to download, as much
@@ -487,13 +488,12 @@ the missing ones coming in flight; you may start Live and fly while it downloads
 forests and buildings come with it, unless "Roads, forests and buildings" says "No", and its
 masks of rivers and lakes once you chose Soft banks.
 
-**Live's mesh here.** Each region has a box, **Live's mesh here**, ticked by default. Untick it to
-keep another mesh there, AutoOrtho's or another tool's, or X-Plane's own scenery: Live asks first,
-saying how many squares of the region are on the disk and their size, then deletes them with their
-roads, forests and buildings, and downloads nothing more there, in flight or with **Download all**,
-until you tick it again. It takes effect at Live's next start, and like any deletion it waits for
-Live to be stopped and X-Plane to be closed, which reads the region's roads (the panel says so);
-ticking it again works at any time, the squares coming back as you fly from the next start.
+**Delete** (click twice, with Live stopped and X-Plane closed: X-Plane reads its roads, forests and
+buildings) deletes the region's squares and their roads, forests and buildings, freeing their room;
+they come again as you fly, where Live's mesh gives the ground. To keep AutoOrtho's mesh, or another
+tool's, where Live has its own, add its folder under « Other meshes » (for AutoOrtho, `Custom
+Scenery/z_autoortho/scenery` in X-Plane's folder), then **All in front** (below): Live downloads
+nothing on the squares put in front.
 
 **Updates.** When squares are made again on the server (a new world), Live always takes the
 server's latest: a square you fly over comes in its new version, and **Download all** brings the
@@ -501,7 +501,7 @@ whole region up to date, the region's line saying how much that downloads. A squ
 reading is never replaced while it runs: its new file waits, the panel saying "Update ready", and
 takes its place at Live's next start with X-Plane closed, the same for a square downloaded in
 flight. When the meshes Live streams onto changed since its last start (squares put in place
-again, a region switched off, another tool's mesh or an AutoOrtho region changed, a disk holding a
+again, a region deleted, another tool's mesh or an AutoOrtho region changed, a disk holding a
 mesh not connected), Live does not start while X-Plane is open, which may be reading those of
 before: quit X-Plane, or connect that disk, then start. On Windows, a file another program holds
 open cannot be replaced: that square waits for the next start, nothing else touched. A region may
@@ -550,7 +550,7 @@ same folder is not added twice: written another way (with `~`, a slash more), re
 link, or, on a Mac, in other capitals; a folder whose disk is unplugged is told apart by how it is
 written alone.
 
-Live's regions come first (but those you switched off), then AutoOrtho's in X-Plane, then these
+Live's regions come first, then AutoOrtho's in X-Plane, then these
 folders in the list's order, for the mesh and for the roads alike; only the mesh of the squares you
 put in front of Live comes first (below). Where two folders have the same square, the higher one in
 the list gives it, in front of Live or behind: **↑** and **↓** move a folder up or down. A folder
