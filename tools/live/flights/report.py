@@ -926,8 +926,16 @@ def report(folder: Path) -> str:
     loads: list[Load] = []
     if log.is_file():
         launched = str(run.get("xplane_start", "started")).startswith("started")
-        loads = scenery_loads(log.read_text(errors="replace").splitlines(), launched)
+        text = log.read_text(errors="replace").splitlines()
+        loads = scenery_loads(text, launched)
         lines += window_lines(loads, xplane_window_model())
+        errors = live_errors(text)
+        lines += ["", "## X-Plane's errors naming Live"]
+        if errors:
+            lines.append(f"- LIVE ERRORS IN X-PLANE'S LOG: {len(errors)}")
+            lines += [f"  - {ln}" for ln in errors[:20]]
+        else:
+            lines.append("- none")
     else:
         lines.append("- no Log.txt")
     during = load_lines(folder, loads, run)
@@ -951,6 +959,19 @@ def report(folder: Path) -> str:
     if shots:
         lines += ["", "## Screenshots", *(f"- {p.name}" for p in shots)]
     return "\n".join(lines) + "\n"
+
+
+LIVE_MARKS = ("z_osxp_live", "y_osxp_live_overlays", "OrthoStudio XP Live")
+"""What names Live in X-Plane's log: its pack, its overlay pack, its plugin."""
+XPLANE_ERROR = re.compile(r"\bE/[A-Z]{2,}|(?i:not found|could not|failed|unable|missing)")
+
+
+def live_errors(lines: Iterable[str]) -> list[str]:
+    """X-Plane's errors that name Live (:data:`LIVE_MARKS`): a file of its packs X-Plane could not
+    find or read, its plugin failing. Live must never cause one (the user, 2026-11-26)."""
+    return [
+        ln.strip() for ln in lines if XPLANE_ERROR.search(ln) and any(m in ln for m in LIVE_MARKS)
+    ]
 
 
 def main(argv: list[str]) -> int:

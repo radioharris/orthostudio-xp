@@ -1306,6 +1306,17 @@ def size_of(path: Path) -> int:
 # ---- the series ---------------------------------------------------------------------------------
 
 
+def crash_dumps(xp: Path) -> set[str]:
+    """X-Plane's crash reports (``Output/crash_reports``): one more after a series is a crash, which
+    Live must never cause (the user, 2026-11-26)."""
+    folder = xp / "Output" / "crash_reports"
+    return (
+        {str(p) for p in folder.rglob("*") if p.suffix in (".dmp", ".mdmp")}
+        if folder.is_dir()
+        else set()
+    )
+
+
 def summary_lines(folder: Path) -> list[str]:
     text = (folder / "report.md").read_text()
     keep = [
@@ -1316,6 +1327,7 @@ def summary_lines(folder: Path) -> list[str]:
         )
         or "OUTSIDE LIVE'S MODEL" in ln
         or "LOADED AGAIN" in ln
+        or "LIVE ERRORS" in ln
     ]
     # each load once: the report names it again in what X-Plane and the computer did during it
     loads = sum(1 for ln in text.splitlines() if ln.startswith("- **load ") and ", aircraft " in ln)
@@ -1340,6 +1352,7 @@ def run(a: argparse.Namespace) -> int:
         from orthostudio.live.pack import live_root
 
         winsearch.keep_out(live_root(), say)
+    dumps = crash_dumps(xp)  # X-Plane's crash reports before the series: any new one is a crash
     up = xplane_up()
     if up and READY not in log_text(xp):
         raise RefusedError("X-Plane runs without the test pilot: quit it, the series starts it")
@@ -1488,6 +1501,9 @@ def run(a: argparse.Namespace) -> int:
                 break
     finally:
         lines = [f"# Series of {datetime.now():%Y-%m-%d %H:%M}", ""]
+        crashed = sorted(crash_dumps(xp) - dumps)
+        if crashed:
+            lines += [f"**X-PLANE CRASHED: {len(crashed)} crash reports**", *crashed, ""]
         for name, folder, outcome in results:
             lines += [f"## {name}: {outcome}", *summary_lines(folder), ""]
         (out / "summary.md").write_text("\n".join(lines))
