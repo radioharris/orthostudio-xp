@@ -823,14 +823,14 @@ class Streamer:
         points = list(self._points.values())
         self.names.want(squares_round(points, RING), squares_round(points, KEEP), center)
         if self.fetcher is not None:
-            # the squares within LOAD_KM, those whose textures the planner wants: X-Plane's own
-            # window first, nearest first (nearest first alone, squares out of the window came
+            # the squares within PLACEHOLDER_KM, those whose textures the planner builds: X-Plane's
+            # own window first, nearest first (nearest first alone, squares out of the window came
             # before 2 of it, which missed the start's minute, Geneva, 2026-11-26), then the
-            # route. Two rings round the window took 72 squares at LFPG where 34 lie within reach,
-            # and left some within reach out at 60 N (2026-11-26)
+            # route. Two rings round the window took 72 squares at LFPG where 50 lie within the
+            # textures' reach, and left some of it out at 60 N (2026-11-26)
             window = squares_round(points, 0, lag=0)
             near = sorted(
-                window | squares_within(points, LOAD_KM),
+                window | squares_within(points, PLACEHOLDER_KM),
                 key=lambda sq: (sq not in window, distance(sq, center)),
             )
             route = []

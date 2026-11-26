@@ -449,8 +449,8 @@ Asia, and Australia and the Pacific (Hawaii and Easter Island in). Together they
 of the world but Antarctica: 19,295 squares.
 
 **Square by square, as you fly.** There is nothing to install before a flight. Live downloads the
-mesh of each square when X-Plane is about to need it: every square within 230 km of the aircraft,
-the reach of its farthest textures, those X-Plane shows first, nearest first, then those along
+mesh of each square when X-Plane is about to need it: every square within 300 km of the aircraft,
+as far as Live builds textures, those X-Plane shows first, nearest first, then those along
 your SimBrief plan while you follow it. Each square is one file of a few megabytes (its roads,
 forests and buildings another, its masks of rivers and lakes a third with Soft banks), checked as
 it comes. A start waits for the 12 squares X-Plane loads round it as long as their mesh comes; a minute with
