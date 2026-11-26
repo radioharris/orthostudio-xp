@@ -513,7 +513,6 @@ def prepare(options: Options, log: Log) -> Prepared:
             xplane_running(),
             log,
             other.overlays,
-            fetching=host is not None,
         )
         clock.done("overlays")
         gate = None
@@ -662,7 +661,6 @@ def own_ground_watch(
             False,
             log,
             prepared.other_overlays,
-            fetching=prepared.host is not None,
         )
         seen[0] = stamp()  # its own lines just written in it
         if covered != prepared.covered:
@@ -688,22 +686,19 @@ def _overlays(
     running: bool,
     log: Log,
     others: Sequence[Path] = (),
-    fetching: bool = False,
 ) -> None:
-    """AutoOrtho's roads, forests and buildings on Live's squares where nothing else draws them,
-    in a pack of their own listed above the ortho; none, and the pack out of X-Plane, else. Made
-    again only while X-Plane is not running: it reads the overlays it has loaded. ``fetching``:
-    Live's own mesh comes in flight, its squares' overlays with it (``Names.make``): the pack
-    listed even with none yet, X-Plane reading those that come."""
+    """The roads, forests and buildings of Live's squares where nothing else draws them, in a pack
+    of their own listed above the ortho, each square's coming with its ground as it is made
+    (``Names.make``): the pack listed while they are on, X-Plane reading those that come; out of
+    X-Plane when they are off. Made again only while X-Plane is not running: it reads the overlays
+    it has loaded."""
     from orthostudio.live import overlays
 
     folder = overlay_dir()
     if running:  # the pack stays as X-Plane found it
         return
-    placed = overlays.build(
-        xp_dir, pack_dir, folder, sources, live_root(), covered, setting, log, others
-    )
-    if placed or (fetching and setting != "off"):
+    overlays.build(xp_dir, pack_dir, folder, sources, live_root(), covered, setting, log, others)
+    if setting != "off":
         # right above Live's pack, wherever "Live everywhere" put it, and back there at each start:
         # listed under it, X-Plane read none of them (2026-10-26)
         install_link(

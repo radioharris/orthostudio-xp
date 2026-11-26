@@ -206,7 +206,7 @@ def test_live_s_own_overlays_come_before_autoortho_s(tmp_path: Path) -> None:
     assert overlays.build(xp, pack, out, [], root, {}, log=said.append) == 2
     assert overlays.squares_of(out)[A].read_bytes() == b"ours"
     assert overlays.squares_of(out)[B].read_bytes() == b"autoortho"
-    assert "X-Plane's on 1, AutoOrtho's on 1" in said[0]
+    assert "from X-Plane's, yAutoOrtho_Overlays" in said[0]  # Live's own store first
 
 
 def test_a_start_like_the_one_before_touches_no_file(tmp_path: Path) -> None:

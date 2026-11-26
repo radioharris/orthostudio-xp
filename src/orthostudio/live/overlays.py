@@ -203,46 +203,37 @@ def build(
     log: Log = print,
     others: Sequence[Path] = (),
 ) -> int:
-    """Live's overlay pack brought up to date for the squares of ``pack_dir``, only the squares
-    that changed placed or taken away: returns how many squares have their roads, forests and
-    buildings from it."""
+    """Live's overlay pack brought up to date at a start, an overlay going in with its square's
+    ground (``names.Names.make``, ``session._overlay_of``): those of the squares whose DSF is in
+    ``pack_dir`` kept or placed, the others taken away, only the squares that changed. Returns
+    how many squares have their roads, forests and buildings from it now."""
     enav = overlay_dir / "Earth nav data"
     overlay_dir.mkdir(parents=True, exist_ok=True)
     if setting == "off":
         _prune(enav, {})
         log("roads, forests and buildings: none from Live (switched off in its settings)")
         return 0
-    mine = set(squares_of(pack_dir)) - set(covered)
     drawn = other_overlays(xplane)
-    ground = {square for square in mine if gives(square, covered, drawn)}
-    elsewhere = mine - ground  # drawn by another pack
     folders = overlay_folders(xplane, sources, root, others)
     wanted: dict[Path, Path] = {}  # place in the pack: its overlay
-    ours = 0
-    for square in sorted(ground):
-        found = overlay_source(square, folders)
+    for square in sorted(squares_of(pack_dir)):
+        found = overlay_source(square, folders) if gives(square, covered, drawn) else None
         if found is not None:
             wanted[overlay_dir / dsf_rel_path(*square)] = found
-            ours += found.parents[2].name == OSXP_OVERLAYS  # Live's own store
     kept, gone = _prune(enav, wanted)
     for dst, src in wanted.items():
         if dst not in kept:
             _place(src, dst)
-    placed = len(wanted)
-    whose = (
-        "X-Plane's"
-        if ours == placed
-        else f"X-Plane's on {ours}, AutoOrtho's on {placed - ours}"
-        if ours
-        else "AutoOrtho's"
-    )
+    whose = ["X-Plane's" if f.name == OSXP_OVERLAYS else f.name for f in folders]
     log(
-        f"roads, forests and buildings: {whose}, on {placed} of Live's {len(mine)} squares"
+        "roads, forests and buildings: with each square's ground as it is made, from "
+        + (", ".join(whose) if whose else "X-Plane's as they come with Live's mesh")
         + (
-            f", {len(elsewhere)} drawn by {sorted({drawn[s] for s in elsewhere})[0]}"
-            if elsewhere
+            f"; none where {', '.join(sorted(set(drawn.values())))} draws them "
+            f"({len(drawn)} squares)"
+            if drawn
             else ""
         )
-        + f" ({placed - len(kept)} placed and {gone} taken away since the last start)"
+        + f" ({len(wanted) - len(kept)} placed and {gone} taken away since the last start)"
     )
-    return placed
+    return len(wanted)
