@@ -1095,7 +1095,7 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
     if (queued === 1 && !running) buttons.push({ act: "cancel", label: t("regions.cancel"), title: t("regions.cancel_queue") });
     if (offersUpdate(r, mine, progress)) buttons.push({ act: "update", label: t("regions.update"), disabled: folder });
     else if (r.download && !queued && !ready && !r.unread && !(mine && !r.missing)) {
-      buttons.push({ act: "install", label: t("regions.install"), disabled: folder });
+      buttons.push({ act: "download", label: t("regions.download"), disabled: folder });
     }
     if (mine) {
       buttons.push({ act: armed ? "remove" : "arm", danger: true, disabled: deleteOff, title: deleteWhy,
@@ -1103,7 +1103,7 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
     }
   }
   // the button that goes on after a stop, which its line names
-  const again = t(mine && r.changed ? "regions.update" : "regions.install");
+  const again = t(mine && r.changed ? "regions.update" : "regions.download");
   // the line: the download of this region while it runs, its place in the queue with the button
   // that takes it out, why its download ended short (stopped by its Stop; failed, the region's own
   // word, r.failed), or its update waiting for Live's next start. None once it is done, the row
@@ -1137,7 +1137,7 @@ export function updateAllIds(regions) {
  * region: each one's ordinary click, as asked on its update (the server refusing it where that
  * changed since), the keep answer for those whose update replaces squares' mesh. [{id, body}] */
 export function updateAllClicks(rows, keepOld) {
-  return rows.map(({ id, whole }) => ({ id, body: { whole, keep_old: keepOld && whole } }));
+  return rows.map(({ id, whole }) => ({ id, body: { whole, keep_old: keepOld && whole, every: false } }));
 }
 
 /** A region's question (the region-ask <dialog>, :func:`ask`): its title, its lines and its two
@@ -1187,7 +1187,7 @@ async function updateAsked(id) {
     if (!answer) return; // closed: nothing done
     keepOld = answer === "yes";
   }
-  await regionAct(`regions/${id}/download`, "POST", { whole: Boolean(r.whole), keep_old: keepOld });
+  await regionAct(`regions/${id}/download`, "POST", { whole: Boolean(r.whole), keep_old: keepOld, every: false });
 }
 
 /** « Keep the old mesh? », the question of an update that replaces the mesh of one region or more
@@ -1260,7 +1260,7 @@ async function removeKept(id) {
 function regionAction(id, act) {
   if (act === "cancel") return () => regionAct("regions/cancel");
   if (act === "unqueue") return () => regionAct(`regions/${id}/queued`, "DELETE");
-  if (act === "install") return () => regionAct(`regions/${id}/download`, "POST", { whole: Boolean(listedRegion(id).whole) });
+  if (act === "download") return () => regionAct(`regions/${id}/download`, "POST", { whole: Boolean(listedRegion(id).whole), every: true });
   if (act === "update") return () => updateRegion(id);
   if (act === "remove_kept") return () => removeKept(id);
   if (act === "remove") {

@@ -103,12 +103,14 @@ class UpdateChanged(session.RefusedError):
 
 
 class Queued(NamedTuple):
-    """A region's download in the window's queue, with the answer given at its click, and whether
-    it replaced squares on the disk then (``whole``: the keep question is asked only then)."""
+    """A region's download in the window's queue, with the answer given at its click, whether it
+    replaced squares on the disk then (``whole``: the keep question is asked only then), and which
+    button it was (``every``: « Tout télécharger », else « Mettre à jour »), kept to its turn."""
 
     region: str
     keep_old: bool
     whole: bool
+    every: bool
 
 
 def resolve_departure(text: str) -> tuple[float, float]:
@@ -341,12 +343,12 @@ def our_regions(root: Path, lists: dict | None = None) -> list[dict[str, Any]]:
     for folder in osxp_regions(root):
         region = folder.name.removeprefix("z_osxp_")
         listed = (lists or {}).get(region)
-        squares = meshstore.read_marker(folder).get("squares")
+        marker = meshstore.read_marker(folder)
         out.append(
             {
                 "id": region,
                 # None for a region a released Live installed, read by square at the next start
-                "squares": len(squares) if isinstance(squares, dict) else None,
+                "squares": None if meshstore.unread(marker) else len(marker.get("squares") or {}),
                 "size": meshstore.size_of(folder, listed) if listed else _size_of(folder),
                 "elsewhere": folder.is_symlink(),
                 # where it really is: the folder holding it, the link's target's for one elsewhere
@@ -982,7 +984,7 @@ class LiveControl:
         if kept is not None and kept[0] == key and kept[1] is files:  # a list read is a new one
             return kept[2]
         marker = meshstore.read_marker(folder)
-        if marker and not isinstance(marker.get("squares"), dict):  # a released Live's
+        if meshstore.unread(marker):  # a released Live's, read by square at the next start
             row = {"unread": True, "download": 0, "unpacked": 0, "missing": 0, "changed": 0}
             row.update(changed_bytes=0, whole=False, rivers_bytes=0)
             self._rows[region_id] = (key, files, row)
@@ -1014,14 +1016,18 @@ class LiveControl:
         self._rows[region_id] = (key, files, row)
         return row
 
-    def download_region(self, region_id: str, *, whole: bool, keep_old: bool = False) -> None:
+    def download_region(
+        self, region_id: str, *, whole: bool, keep_old: bool = False, every: bool = True
+    ) -> None:
         """The window's « Tout télécharger » or « Mettre à jour » of a region of Live's own mesh:
         refused at once by the checks of every download (:meth:`_may_download`), else put in the
         window's queue with its answer and started when the downloads' one place is free
         (:meth:`_start`), at once where it is; nothing more for a region queued already or whose
         download holds the place. ``whole``: whether it replaced squares' mesh on the disk as the
         window asked its question (asked only then); ``keep_old``: the answer, the region set aside
-        as its old mesh before its first square is replaced (``meshstore.keep_old``)."""
+        as its old mesh before its first square is replaced (``meshstore.keep_old``); ``every``:
+        « Tout télécharger », every square of its list, else « Mettre à jour », those on the disk
+        alone, whatever comes in flight before its turn (``meshstore.todo``)."""
         try:
             self._may_download(region_id, whole)
         except UpdateChanged as e:  # at the click, with nothing on its row yet
@@ -1029,7 +1035,7 @@ class LiveControl:
         with self._lock:
             if not self._in_queue(region_id):
                 self._failed.pop(region_id, None)
-                self._queue.append(Queued(region_id, keep_old, whole))
+                self._queue.append(Queued(region_id, keep_old, whole, every))
             turn = self._take_turn()
         self._start(turn)
 
@@ -1131,6 +1137,7 @@ class LiveControl:
                 live_root(),
                 turn.region,
                 _takes(self._settings()),
+                every=turn.every,
                 url=url,
                 token=token,
                 log=self.log,

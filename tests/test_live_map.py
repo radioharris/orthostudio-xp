@@ -104,11 +104,18 @@ def test_a_texture_over_the_edge_of_the_users_tile() -> None:
     assert [row[1] for row in wide["textures"]] == [7.0, 7.0]  # their parts east of the tile only
 
 
-def test_the_regions_installed_and_a_route() -> None:
-    squares = mapdata.regions_installed({"eur"})
+def test_the_regions_installed_and_a_route(tmp_path: Path) -> None:
+    """The map shades the squares a region has on the disk, as its marker holds them; every square
+    of a region a released Live installed whole, not read by square yet."""
+    from orthostudio.live import meshstore
+
+    eur = meshstore.mesh_dir(tmp_path, "eur")
+    meshstore.write_marker(eur, {"world": "w", "squares": {"+45+005": {"mesh": "w"}}})
+    assert mapdata.regions_installed(tmp_path, {"eur"}) == {"eur": [[45, 5]]}  # Lyon's square
+    meshstore.write_marker(eur, {"id": "eur", "zips": {}})
+    squares = mapdata.regions_installed(tmp_path, {"eur"})
     assert list(squares) == ["eur"] and len(squares["eur"]) == 1986
-    assert [45, 5] in squares["eur"]  # Lyon's square
-    assert mapdata.regions_installed(set()) == {}
+    assert mapdata.regions_installed(tmp_path, set()) == {}
     long = [(45.0 + i / 1000, 5.0) for i in range(2001)]
     drawn = mapdata.route_points(long)
     assert len(drawn) == mapdata.ROUTE_POINTS

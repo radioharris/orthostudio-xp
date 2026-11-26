@@ -66,7 +66,7 @@ from orthostudio.errors import OsxpError
 from orthostudio.live import session
 from orthostudio.live.control import LiveControl, Refusal
 from orthostudio.live.geo import tile_name
-from orthostudio.live.pack import folder_problem
+from orthostudio.live.pack import folder_problem, live_root
 from orthostudio.live.scenery import OtherFolder, move_live
 from orthostudio.live.settings import (
     AlreadyListedError,
@@ -136,6 +136,7 @@ class OtherAllBody(OtherFolderBody):
 class DownloadBody(BaseModel):
     whole: bool  # it replaced squares' mesh as the window asked (LiveControl.download_region)
     keep_old: bool = False  # the mesh of before kept as the region's old mesh (meshstore.keep_old)
+    every: bool = True  # « Tout télécharger »; False: « Mettre à jour », the squares on the disk
 
 
 def live_router(
@@ -306,7 +307,9 @@ def live_router(
     @router.post("/regions/{region_id}/download", status_code=202)
     def download_region(region_id: str, body: DownloadBody) -> dict[str, Any]:
         try:
-            control.download_region(region_id, whole=body.whole, keep_old=body.keep_old)
+            control.download_region(
+                region_id, whole=body.whole, keep_old=body.keep_old, every=body.every
+            )
         except session.RefusedError as e:
             raise HTTPException(409, str(e)) from e
         return control.regions()
@@ -420,11 +423,11 @@ def live_router(
 
     @router.get("/map/regions")
     def map_regions() -> dict[str, Any]:
-        """The one-degree squares of OrthoStudio XP's regions installed."""
+        """The one-degree squares on the disk of OrthoStudio XP's regions installed."""
         from orthostudio.live.mapdata import regions_installed
 
         installed = {r["id"] for r in control.regions()["ours"]}
-        return regions_installed(installed)
+        return regions_installed(live_root(), installed)
 
     @router.post("/map/route")
     def map_route() -> dict[str, Any]:

@@ -1454,6 +1454,7 @@ class FakeDownload:
         region: str,
         kinds,
         *,
+        every: bool,
         url: str = "",
         token: str = "",
         log=print,
@@ -1464,6 +1465,7 @@ class FakeDownload:
     ) -> None:
         self.region_id = region
         self.kinds = tuple(kinds)
+        self.every = every
         self.may_settle = may_settle
         self.on_square = on_square
         self.keep = keep
@@ -1806,7 +1808,7 @@ class GatedDownload(FakeDownload):
     errors: ClassVar[dict[str, str]] = {}
 
     def run(self) -> None:
-        GatedDownload.made.append((self.region_id, self.keep))
+        GatedDownload.made.append((self.region_id, self.keep, self.every))
         gate = GatedDownload.gates.setdefault(self.region_id, threading.Event())
         while not gate.wait(0.01):
             if self.stopped.is_set():
@@ -1858,8 +1860,8 @@ def test_a_click_while_a_download_runs_is_queued_with_its_answer(
     for region_id in ("sa", "na"):  # on the disk, of an older world: updates replacing the mesh
         put_region(region_id, SQ_EUR, {"mesh": "2026-10-01"})
     c.download_region("eur", whole=False)
-    c.download_region("sa", whole=True, keep_old=True)
-    c.download_region("na", whole=True)
+    c.download_region("sa", whole=True, keep_old=True, every=False)
+    c.download_region("na", whole=True, every=False)
     c.download_region("sa", whole=True)  # queued already: nothing more, its answer kept
     c.download_region("eur", whole=False)  # under way: nothing more
     assert queued(c) == {"eur": None, "na": 2, "sa": 1, "afr": None}
@@ -1873,7 +1875,8 @@ def test_a_click_while_a_download_runs_is_queued_with_its_answer(
     assert failed == {"eur": None, "na": None, "sa": "the disk is full", "afr": None}
     open_gate("na")
     wait_for(lambda: not c.downloading())
-    assert GatedDownload.made == [("eur", None), ("sa", True), ("na", False)]
+    # each with its click's answer and button, « Mettre à jour » staying one at its turn
+    assert GatedDownload.made == [("eur", None, True), ("sa", True, False), ("na", False, False)]
     GatedDownload.errors.clear()
     c.download_region("sa", whole=True)  # clicked again: its failure said no more
     assert {r["id"]: r["failed"] for r in c.regions()["list"]}["sa"] is None
@@ -2452,7 +2455,7 @@ def test_update_all_takes_the_rows_that_offer_update() -> None:
         ["eur", "afr", "asi"],
         ["eur"],
     ]
-    keep = {"whole": True, "keep_old": True}
+    keep = {"whole": True, "keep_old": True, "every": False}
     rows = [{"id": "eur", "whole": False}, {"id": "asi", "whole": True}]
     clicks = _page("updateAllClicks", [[rows, True]])
     assert clicks == [

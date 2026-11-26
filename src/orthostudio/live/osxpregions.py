@@ -751,23 +751,15 @@ def _kept_back(root: Path, region: str, log: Log) -> None:
     next start's set-up; the installed mesh renamed aside first, then deleted in the background,
     no record keeping it (:func:`_settle_old`). A stop or a power cut between the renames leaves
     what the next opening makes right (:func:`_repair`): the installed mesh back and the old one
-    still kept, or the old one in place and the other deleted. Its stage and its downloads go too,
-    the stage made not whole first: never put in place over the old mesh at a later start, with
-    an answer that would delete it. The overlays stay, which both meshes have. :class:`InstallError`
-    where a program holds a folder open: nothing deleted then, an update waiting whole again."""
+    still kept, or the old one in place and the other deleted. A stage a released Live left goes
+    too, as a start would delete it (:func:`settle`), and the region's downloads. The overlays
+    stay, which both meshes have. :class:`InstallError` where a program holds a folder open:
+    nothing deleted then."""
     folder = mesh_dir(root, region)
     real = _real(root, region)
     with _SWAP:
-        stage = stage_dir(root, region)
-        waiting = read_json(stage / MARKER)
-        (stage / MARKER).unlink(missing_ok=True)
-        try:
-            _swap_in(_kept_of(real), real, real.name, touch=DATED, again=DELETE_AGAIN)
-        except InstallError:
-            if waiting:  # refused, nothing deleted: the update waiting is whole again
-                write_json(stage / MARKER, waiting)
-            raise
-        _discard(stage)
+        _swap_in(_kept_of(real), real, real.name, touch=DATED, again=DELETE_AGAIN)
+        _discard(stage_dir(root, region))
     shutil.rmtree(download_dir(root, region), ignore_errors=True)
     _forget_list(root, folder, _kept_of(real))
     log(f"the new mesh of OrthoStudio XP's region {region} deleted, its old mesh back in its place")

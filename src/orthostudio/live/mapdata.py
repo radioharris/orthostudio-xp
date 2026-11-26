@@ -214,12 +214,24 @@ def textures_at(
     return found
 
 
-def regions_installed(installed: set[str]) -> dict[str, Any]:
-    """The one-degree squares of each of OrthoStudio XP's regions installed, for the map to shade:
-    ``{"eur": [[lat, lon], ...], ...}`` (:func:`orthostudio.live.meshmap.squares_of`)."""
+def regions_installed(root: Path, installed: Collection[str]) -> dict[str, Any]:
+    """The one-degree squares on the disk of each of OrthoStudio XP's regions installed, for the
+    map to shade, ``{"eur": [[lat, lon], ...], ...}``: those whose mesh its marker holds
+    (``meshstore.squares_of``); every square of a region a released Live installed whole, not read
+    by square yet (``meshstore.unread``, :func:`orthostudio.live.meshmap.squares_of`)."""
+    from orthostudio.live import meshstore
     from orthostudio.live.meshmap import squares_of
 
-    return squares_of(installed)
+    out: dict[str, Any] = {}
+    whole = set()
+    for region in sorted(installed):
+        marker = meshstore.read_marker(meshstore.mesh_dir(root, region))
+        if meshstore.unread(marker):
+            whole.add(region)
+            continue
+        on_disk = marker.get("squares") or {}
+        out[region] = [[int(sq[:3]), int(sq[3:])] for sq, has in on_disk.items() if "mesh" in has]
+    return {**out, **squares_of(whole)}
 
 
 def route_points(points: list[tuple[float, float]]) -> list[list[float]]:

@@ -75,6 +75,11 @@ class HostError(Exception):
     """Why the mesh could not come, in the pilot's words."""
 
 
+class DamagedError(HostError):
+    """A file that came whole but not as listed: of another size or fingerprint, or naming a file
+    outside its folder (:func:`one_file`)."""
+
+
 TOO_OLD = (
     "this version of Live no longer reads the server's mesh: update OrthoStudio XP to download it"
 )
@@ -152,6 +157,18 @@ def passing(e: BaseException) -> bool:
     return isinstance(e, httpx.TransportError)
 
 
+def one_file(e: BaseException) -> bool:
+    """Whether a failure is one file's own: missing on the host (404), or come whole but not as
+    listed (:class:`DamagedError`, a zip that does not read). Any other is every file's: the host
+    out of reach, busy or refusing Live's key, a transfer cut, the disk full or refusing
+    (``meshfetch`` pauses every download for it)."""
+    import httpx
+
+    if isinstance(e, httpx.HTTPStatusError):
+        return e.response.status_code == 404
+    return isinstance(e, (DamagedError, zipfile.BadZipFile))
+
+
 def _get(c, url: str, expected: File | None = None) -> bytes:
     """A file of the host, whole: its size and SHA-256 checked when the list gives them."""
     r = c.get(url)
@@ -160,7 +177,7 @@ def _get(c, url: str, expected: File | None = None) -> bytes:
     if expected is not None and (
         len(data) != expected.size or hashlib.sha256(data).hexdigest() != expected.sha256
     ):
-        raise HostError("a file came damaged (not the size or the fingerprint listed)")
+        raise DamagedError("a file came damaged (not the size or the fingerprint listed)")
     return data
 
 
@@ -260,7 +277,7 @@ def offered(folder: Path) -> frozenset[tuple[int, int]]:
     """The squares a region of Live's own mesh (``regions/z_osxp_<id>``) gives the pack, on the
     disk or still to come: those its list offers, as last read and kept (:func:`kept_list`); none
     where no list was ever read, for a Live too old for the host, and for any other folder (a kept
-    old mesh, AutoOrtho's, another tool's). Live's mesh owns them (``region.square_owner``)."""
+    old mesh, AutoOrtho's, another tool's). Live's mesh owns them (``region.owners``)."""
     if not folder.name.startswith("z_osxp_"):
         return frozenset()
     root, region = folder.parent.parent, folder.name.removeprefix("z_osxp_")
@@ -334,6 +351,13 @@ def write_marker(folder: Path, doc: dict) -> None:
     write_json(folder / MARKER, doc)
 
 
+def unread(marker: Mapping) -> bool:
+    """Whether a region's marker is a released Live's, not read by square yet (:func:`convert`, at
+    Live's next start with X-Plane not running): nothing comes into it until then (:data:`UNREAD`).
+    No marker: a region not on the disk yet, which squares come into."""
+    return bool(marker) and not isinstance(marker.get("squares"), dict)
+
+
 def squares_of(folder: Path) -> dict[str, dict[str, str]]:
     """A region's squares and the world each of their files came from."""
     squares = read_marker(folder).get("squares")
@@ -385,7 +409,7 @@ def unpack(data: bytes, dest: Path, over: bool) -> int:
     for name, body in sorted(members, key=lambda m: (m[0].endswith(".dsf"), m[0])):
         path = (dest / name).resolve()
         if not path.is_relative_to(root):
-            raise HostError(f"a file's name leaves its folder: {name}")
+            raise DamagedError(f"a file's name leaves its folder: {name}")
         if not over and path.exists():
             continue
         _write_whole(path, body)
@@ -436,7 +460,7 @@ def fetch(
             folder.mkdir(parents=True, exist_ok=True)
             marker = {"world": host.world, "squares": {}}
             write_marker(folder, marker)
-        elif not isinstance(marker.get("squares"), dict):  # never a square beside its pieces
+        elif unread(marker):  # never a square beside its pieces
             raise HostError(UNREAD)
         on_disk = marker["squares"].get(square, {})
         for kind in due(known(marker, square), listed, kinds):
@@ -522,7 +546,8 @@ class Download:
     the next start with X-Plane not running, or are put in place at the end where ``may_settle``
     says Live is stopped and X-Plane not running; the phase is then ``done``, else ``waiting``.
     ``keep``: the pilot's answer to « keep the old mesh? » (:func:`keep_old`), None where not
-    asked."""
+    asked. ``every``: the click's choice, « Tout télécharger » (every square the region's list
+    has) or « Mettre à jour » (those on the disk alone), as it was clicked (:func:`todo`)."""
 
     def __init__(
         self,
@@ -530,6 +555,7 @@ class Download:
         region: str,
         kinds: Iterable[str],
         *,
+        every: bool,
         url: str,
         token: str = "",
         log: Log = print,
@@ -538,7 +564,7 @@ class Download:
         keep: bool | None = None,
         client=None,
     ):
-        self.root, self.region_id, self.kinds = root, region, tuple(kinds)
+        self.root, self.region_id, self.kinds, self.every = root, region, tuple(kinds), every
         self.url, self.token, self.log = url, token, log
         self.may_settle, self.on_square, self.keep = may_settle, on_square, keep
         self.client = client
@@ -573,9 +599,7 @@ class Download:
             listed = region_list(self.root, host, self.region_id, c, self.url)
             folder = mesh_dir(self.root, self.region_id)
             marker = read_marker(folder)
-            squares = todo(marker, listed, self.kinds, every=False) or todo(
-                marker, listed, self.kinds, every=True
-            )
+            squares = todo(marker, listed, self.kinds, self.every)
             if self.keep is not None:
                 keep_old(self.root, self.region_id, self.keep)
             total = sum(listed[sq][k].size for sq, kinds in squares.items() for k in kinds)

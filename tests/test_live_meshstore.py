@@ -173,6 +173,25 @@ def test_an_old_mesh_put_back_by_delete_is_of_its_own_world(
     assert meshstore.waiting(tmp_path, "eur") == 1
 
 
+def test_a_region_s_download_takes_the_button_clicked(tmp_path: Path, host: Host):
+    """« Mettre à jour » downloads the squares on the disk whose files changed, never the whole
+    region, even where none did by its turn; « Tout télécharger » every square its list has."""
+    other = "+46+005"
+    host.world({SQ: {"mesh": mesh_zip()}, other: {"mesh": zipped({"x.txt": b"x"})}})
+    fetch(tmp_path, host, kinds=("mesh",))  # SQ on the disk, current
+
+    def run(every: bool) -> meshstore.Progress:
+        with host.client() as c:
+            download = meshstore.Download(
+                tmp_path, "eur", ("mesh",), every=every, url=URL, client=c
+            )
+            return download.run()
+
+    assert run(every=False).squares == 0
+    assert run(every=True).squares == 1
+    assert other in meshstore.squares_of(meshstore.mesh_dir(tmp_path, "eur"))
+
+
 def test_a_file_put_in_place_whose_delete_was_refused_is_never_put_in_place_again(
     tmp_path: Path, host: Host
 ):
