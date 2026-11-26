@@ -2306,11 +2306,11 @@ def create_app(
     async def library_find_in_workshop() -> Any:
         """The tiles of the workshop's tiles folder the Library does not list there, taken back
         (``pack.find_tiles_receipt``): the page asks whenever it reads the Library afresh, at its
-        start and when the Library is opened. Nothing while a tile is filed elsewhere or its night
-        textures change, or while another such look is under way (``skipped``): the next one does
-        it."""
+        start and when the Library is opened. Nothing while a tile changes, filed elsewhere or its
+        night textures (``skipped: "changing"``), or while another such look is under way
+        (``skipped: "busy"``): the next one does it."""
         if tiles_changing():
-            return {"skipped": "night" if night_now else "filing"}
+            return {"skipped": "changing"}
 
         def run() -> dict[str, Any]:
             if not workshop_scan.acquire(blocking=False):
@@ -2682,7 +2682,8 @@ def create_app(
         its clouds are searched or applied."""
         if filing_lock.locked() or len(night_now) >= TILES_AT_ONCE:
             return busy_changing()
-        if req.path in night_now:
+        key = str(Path(req.path))  # one folder, however its path is spelt
+        if key in night_now:
             return _plain_error(
                 "SYS_BUSY",
                 f"The night textures of {name} are changing already.",
@@ -2692,7 +2693,7 @@ def create_app(
         # taken before anything is read, from the cloud mode and from what changes a tile or
         # starts a build
         tile = pack_tile(name)
-        night_now[req.path] = tile.name if tile is not None else name
+        night_now[key] = tile.name if tile is not None else name
         try:
             if deleting.locked() or manager.active() is not None:
                 return _plain_error(
@@ -2729,7 +2730,7 @@ def create_app(
 
             count = await asyncio.to_thread(run)
         finally:
-            night_now.pop(req.path, None)
+            night_now.pop(key, None)
         await asyncio.to_thread(_measure_again, [Path(entry.path)])
         return {"tile": entry.tile.name, "night": count}
 

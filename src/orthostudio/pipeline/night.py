@@ -65,10 +65,6 @@ processes; their two halves of the RAM budget fill it."""
 
 _WORKERS: ContextVar[int] = ContextVar("night_workers", default=1)
 _FETCHING = threading.Lock()
-_WRITING = threading.Lock()
-"""A tile's night lines, files and manifest written by one at a time: Live's strength
-(:func:`set_strength`, as Live's settings are saved) beside the Library's night (:func:`add_night`,
-:func:`remove_night`)."""
 
 
 @contextlib.contextmanager
@@ -271,8 +267,7 @@ def set_strength(pack_dirs: Iterable[Path], lum: int) -> int:
         if not (Path(pack_dir) / NIGHT_FOLDER).is_dir():
             continue
         try:
-            with _WRITING:
-                tiles += _night_lines(pack_dir, lum)
+            tiles += _night_lines(pack_dir, lum)
         except (OSError, UnicodeDecodeError) as exc:
             log.warning("the night lights of %s keep their strength: %s", pack_dir, exc)
     return tiles
@@ -309,6 +304,12 @@ def global_roads(global_scenery: Path | None, tile: TileRef) -> dict[tuple[int, 
     return out
 
 
+def _sweep_aside(pack_dir: Path) -> None:
+    """The drawings aside a run cut short (Quit) left in the tile's folder taken away."""
+    for left in pack_dir.glob(".night-*"):
+        shutil.rmtree(left, ignore_errors=True)
+
+
 def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> int:
     """Night textures given to a tile already built, in its own folder (the Library's *Night*,
     2026-11-26): drawn as a build draws them (:func:`draw_night`), from the photos its terrain
@@ -316,36 +317,35 @@ def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> i
     again from the Library, it keeps them). Nothing else of the tile changes: no photo, no mesh.
     Refused before anything is written when X-Plane's own scenery of the square is not there: its
     roads are the lights (``DSF_GLOBAL_SCENERY_MISSING``). Drawn aside in the folder first, so a
-    tile stopped meanwhile stays as it was. Returns how many night textures it holds."""
+    tile stopped meanwhile stays as it was; Live's strength read once they are in place, so a
+    change of it while they were drawn is taken. Returns how many night textures it holds."""
     pack_dir = Path(pack_dir)
     tile = TileRef.parse(read_manifest(pack_dir).tile)
     roads = global_roads(global_scenery, tile)
     if (tile.lat, tile.lon) not in roads:
         raise OsxpError("DSF_GLOBAL_SCENERY_MISSING", context={"tile": tile.name})
-    for left in pack_dir.glob(".night-*"):  # a drawing cut short (Quit) left it
-        shutil.rmtree(left, ignore_errors=True)
-    lum = luminance()
+    _sweep_aside(pack_dir)
     folder = pack_dir / NIGHT_FOLDER
     with tempfile.TemporaryDirectory(
         prefix=".night-", dir=pack_dir, ignore_cleanup_errors=True
     ) as aside:
         work = Path(aside)
         made = draw_night(tile, land_textures(pack_dir), roads, work, workers)
-        with _WRITING:
-            if made:
-                folder.mkdir(exist_ok=True)
-            for name in made:
-                os.replace(work / NIGHT_FOLDER / name, folder / name)
-            sweep_night(folder, made)  # every one in place: only now what is no longer lit goes
+        if made:
+            folder.mkdir(exist_ok=True)
+        for name in made:
+            os.replace(work / NIGHT_FOLDER / name, folder / name)
+        sweep_night(folder, made)  # every one in place: only now what is no longer lit goes
+    lum = luminance()
 
-            def note(manifest: PackManifest) -> None:
-                manifest.files.pop("night", None)
-                manifest.files.pop("night_lum", None)
-                manifest.files.update(night_listed(len(made), lum))
-                manifest.built["night_textures"] = True
+    def note(manifest: PackManifest) -> None:
+        manifest.files.pop("night", None)
+        manifest.files.pop("night_lum", None)
+        manifest.files.update(night_listed(len(made), lum))
+        manifest.built["night_textures"] = True
 
-            _noted(pack_dir, note)
-            _name_night(pack_dir, lum)
+    _noted(pack_dir, note)
+    _name_night(pack_dir, lum)
     return len(made)
 
 
@@ -353,22 +353,22 @@ def remove_night(pack_dir: Path) -> None:
     """A tile's night textures taken out of its folder: its terrain files name none first, then
     its ``textures_night`` goes, and its manifest says what is left: nothing, its ``files`` and
     ``built`` as without night (built again from the Library, it has none), or the files a
-    program held open (Windows), counted, and taken out at the next try. What the build assembled
-    it from stays named (its ``artefacts``, which the Library's row keeps)."""
+    program held open (Windows), counted, named by none, and taken out at the next try. What the
+    build assembled it from stays named (its ``artefacts``, which the Library's row keeps)."""
     pack_dir = Path(pack_dir)
     folder = pack_dir / NIGHT_FOLDER
-    with _WRITING:
-        _name_night(pack_dir, 0)
-        try:
-            sweep_night(folder, ())
-        finally:
-            left = sum(1 for _ in folder.glob("*.dds")) if folder.is_dir() else 0
+    _sweep_aside(pack_dir)
+    _name_night(pack_dir, 0)
+    try:
+        sweep_night(folder, ())
+    finally:
+        left = sum(1 for _ in folder.glob("*.dds")) if folder.is_dir() else 0
 
-            def note(manifest: PackManifest) -> None:
-                lum = int(manifest.files.pop("night_lum", 0))
-                manifest.files.pop("night", None)
-                manifest.files.update(night_listed(left, lum))
-                if not left:
-                    manifest.built.pop("night_textures", None)
+        def note(manifest: PackManifest) -> None:
+            manifest.files.pop("night", None)
+            manifest.files.pop("night_lum", None)
+            manifest.files.update(night_listed(left, 0))  # the terrain files name none of them
+            if not left:
+                manifest.built.pop("night_textures", None)
 
-            _noted(pack_dir, note)
+        _noted(pack_dir, note)

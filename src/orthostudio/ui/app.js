@@ -7094,7 +7094,8 @@ function pickable(e, building) {
 export function bulkTargets(picked, building, jobs = 0, cells = {}) {
   const held = (e) => e.built_by === "osxp" && building.has(e.tile);
   const cell = (e, key) => cells?.[e.path]?.[key] === true && !held(e);
-  const ours = jobs ? [] : picked.filter((e) => fileable(e, building));
+  const file = picked.filter((e) => fileable(e, building));
+  const ours = jobs ? [] : file;
   const lit = (e) => Boolean(e.built?.facts?.night_textures);
   return {
     night: ours.filter((e) => !lit(e)),
@@ -7106,7 +7107,7 @@ export function bulkTargets(picked, building, jobs = 0, cells = {}) {
     uninstall: picked.filter((e) => e.installed && (e.present !== false || e.built_by !== "osxp") && !held(e)),
     delete: jobs ? [] : picked.filter((e) => e.built_by === "osxp" && !held(e)),
     forget: picked.filter(forgettable),
-    file: picked.filter((e) => fileable(e, building)),
+    file,
   };
 }
 
