@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import hashlib
 import io
 import json
@@ -613,7 +614,7 @@ class Download:
                 raise HostError(TOO_OLD)
             if self.region_id not in host.lists:
                 raise HostError(f"the host lists no region {self.region_id}")
-            listed = region_list(self.root, host, self.region_id, c, self.url)
+            listed = self._tried(lambda: region_list(self.root, host, self.region_id, c, self.url))
             folder = mesh_dir(self.root, self.region_id)
             marker = read_marker(folder)
             squares = todo(marker, listed, self.kinds, self.every)
@@ -624,7 +625,8 @@ class Download:
             for square, kinds in squares.items():
                 if self.stop.is_set():
                     raise HostError("stopped")
-                came = self._fetch(host, square, listed[square], kinds, c)
+                args = (self.root, host, self.region_id, square, listed[square], kinds, c, self.url)
+                came = self._tried(functools.partial(fetch, *args))
                 with self.lock:
                     self.progress.done_bytes += sum(listed[square][k].size for k in kinds)
                     self.progress.squares_done += 1
@@ -652,13 +654,14 @@ class Download:
                 c.close()
         return self.progress
 
-    def _fetch(self, host: Host, square: str, files: Mapping[str, File], kinds, c) -> Came:
-        """A square's files, tried again 10 s later, doubled, where the host fails for every file
-        a moment (:func:`failure`: :data:`HOST`), :data:`ATTEMPTS` times at most; stopped at once
-        else (a file damaged, a key refused, a full disk)."""
+    def _tried[T](self, call: Callable[[], T]) -> T:
+        """The region's list or a square's files (``call``), tried again 10 s later, doubled,
+        where the host fails for every file a moment (:func:`failure`: :data:`HOST`),
+        :data:`ATTEMPTS` times at most; stopped at once else (a file damaged, a key refused, a full
+        disk)."""
         for attempt in range(ATTEMPTS):
             try:
-                return fetch(self.root, host, self.region_id, square, files, kinds, c, self.url)
+                return call()
             except Exception as e:
                 if failure(e) != HOST or attempt == ATTEMPTS - 1 or self.stop.wait(10 * 2**attempt):
                     raise
