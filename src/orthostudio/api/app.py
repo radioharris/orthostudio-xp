@@ -144,7 +144,7 @@ from orthostudio.pipeline.home import (
     disk_absent,
     osxp_home,
 )
-from orthostudio.pipeline.night import add_night, remove_night
+from orthostudio.pipeline.night import TILES_AT_ONCE, add_night, remove_night
 from orthostudio.pipeline.pack import (
     LEFT_OVERLAY,
     MANIFEST_NAME,
@@ -964,9 +964,10 @@ def create_app(
     # Held while a tile is deleted: deletes run one at a time, and no build starts meanwhile, since
     # the store clean that ends a delete could take an artefact a new build is about to reuse.
     deleting = asyncio.Lock()
-    # Held while a tile changes in its folder: filed elsewhere (the atelier, step 3), or given or
-    # rid of its night textures (the Library's Night); one at a time, and nothing else changes a
-    # tile or starts a build meanwhile; the request lasts as long as the copy or the drawing
+    # Held while a tile changes in its folder: filed elsewhere (the atelier, step 3), one at a
+    # time, or given or rid of its night textures (the Library's Night), two tiles at a time;
+    # nothing else changes a tile or starts a build meanwhile; the request lasts as long as the
+    # copy or the drawing
     changing = asyncio.Lock()
     # one change of the settings or of the profiles at a time: leaving a profile reads the settings
     # it keeps, then writes the next one's
@@ -974,18 +975,32 @@ def create_app(
     filing_stop = threading.Event()
     filing_progress: dict[str, Any] = {}
     deleting_now: set[str] = set()  # the tiles being deleted, the cloud mode none of them
-    night_now: set[str] = set()  # the tile whose night textures change, the cloud mode none of it
-    change: dict[str, str] = {}  # what holds ``changing``: "filing" or "night", under ``what``
+    night_now: set[str] = set()  # the tiles whose night changes, the cloud mode none of them
+    # what holds ``changing`` ("filing" or "night", ``what``), and how many requests of it (``n``)
+    change: dict[str, Any] = {}
+
+    def may_change(what: str, at_once: int = 1) -> bool:
+        """Whether a request for ``what`` may change a tile now: ``changing`` free, or held by
+        fewer than ``at_once`` requests of the same ``what``."""
+        return not changing.locked() or (change.get("what") == what and change["n"] < at_once)
 
     @contextlib.asynccontextmanager
     async def tile_change(what: str) -> AsyncIterator[None]:
-        """``changing`` held for ``what``, which the refusals and the filing's routes read."""
-        async with changing:
-            change["what"] = what
-            try:
-                yield
-            finally:
+        """``changing`` held for ``what``, which the refusals and the filing's routes read, and
+        shared by the requests of the same ``what`` that ``may_change`` let in: taken at once, with
+        no wait between that answer and this (the loop's one thread), let go by the last one."""
+        if changing.locked():
+            change["n"] += 1
+        else:
+            await changing.acquire()
+            change.update(what=what, n=1)
+        try:
+            yield
+        finally:
+            change["n"] -= 1
+            if not change["n"]:
                 change.clear()
+                changing.release()
 
     def busy_changing() -> JSONResponse:
         if change.get("what") == "night":
@@ -2669,9 +2684,10 @@ def create_app(
         draws them, at Live's strength (``on``: ``night.add_night``), or take them out
         (``night.remove_night``); nothing else of the tile changes, and the Library reads it again.
         Returns ``{tile, night}``, how many night textures it holds. The request lasts as long as
-        the drawing. One at a time, between builds, as filing a tile elsewhere is, and not while
-        its clouds are searched or applied."""
-        if changing.locked():
+        the drawing. Two tiles at a time (``night.TILES_AT_ONCE``), between builds, nothing else
+        changing a tile meanwhile, as filing one elsewhere; not while its clouds are searched or
+        applied."""
+        if not may_change("night", TILES_AT_ONCE):
             return busy_changing()
         async with tile_change("night"):  # held before anything is read: a build is refused
             if deleting.locked() or manager.active() is not None:
@@ -2699,6 +2715,14 @@ def create_app(
                     "SYS_TILE_MISSING",
                     f"{entry.tile.name} is not where the Library says, {entry.path}.",
                     "Find it again first.",
+                    status=409,
+                    context=context,
+                )
+            if entry.tile.name in night_now:
+                return _plain_error(
+                    "SYS_BUSY",
+                    f"The night textures of {entry.tile.name} are changing already.",
+                    "Wait for them to end, then try again.",
                     status=409,
                     context=context,
                 )

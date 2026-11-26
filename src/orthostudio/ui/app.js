@@ -6236,7 +6236,7 @@ export function libraryRow(e, showFolder = false) {
   // What the tile was built with, one click away and only for a tile OrthoStudio XP built: an
   // imported one's settings are Ortho4XP's, which nothing here can read.
   const open = libraryOpen.has(key);
-  const detail = byOsxp ? h("tr", { class: "library-built", hidden: !open }, h("td", { colspan: 10 }, builtBlock(e))) : null;
+  const detail = byOsxp ? h("tr", { class: "library-built", hidden: !open }, h("td", { colspan: 11 }, builtBlock(e))) : null;
   let builtCell = t("library.by_ortho4xp");
   if (byOsxp) {
     const chevron = h("span", { class: "built-chevron", "aria-hidden": "true" }, open ? "▾" : "▸");
@@ -6269,10 +6269,19 @@ export function libraryRow(e, showFolder = false) {
     h("td", { class: "num" }, fmtBytes(e.size_bytes)),
     h("td", null, builtCell),
     cloudsCell(e),
+    nightCell(e),
     h("td", { class: "library-action" }, revealButton),
     h("td", { class: "library-action" }, xplaneButton),
     h("td", { class: "library-action" }, deleteButton));
   return detail ? [row, detail] : [row];
+}
+
+/** A row's Night cell: a moon when the tile has its night textures, from its build or the Night
+ * menu (``built.facts.night_textures``), said in its tooltip; nothing otherwise, an imported tile
+ * included (2026-11-26). */
+function nightCell(e) {
+  if (!e.built?.facts?.night_textures) return h("td", { class: "library-night" });
+  return h("td", { class: "library-night", title: t("library.night_has") }, icon("moon"));
 }
 
 /** A row's Clouds cell, on the rows the engine offers it on (a tile OrthoStudio XP built, the
@@ -6414,7 +6423,7 @@ function renderLibrary() {
   note.classList.toggle("is-warn", Boolean(view.note?.warn));
   if (view.note) setText(note, view.note.text);
   if (!rows.length) {
-    body.append(h("tr", null, h("td", { colspan: 10, class: "placeholder" }, t("library.empty"))));
+    body.append(h("tr", null, h("td", { colspan: 11, class: "placeholder" }, t("library.empty"))));
     markWideTables();
     return;
   }
@@ -6882,9 +6891,13 @@ async function forgetPickedClouds() {
   if (done) toast(t("library.clouds_forgotten_n", { n: fmtInt(done) }));
 }
 
+/** Tiles whose night the Night group's buttons change at once: the engine's ``night.TILES_AT_ONCE``,
+ * which lets in no more (measured, 2026-11-26). */
+const NIGHT_AT_ONCE = 2;
+
 /** "Add" and "Remove" of the Night group (2026-11-26): the night textures of the tiles picked and
  * shown that it takes (`bulkTargets`' ``night``, ``nightOff``) drawn in their folders as a build
- * draws them, or taken out, one tile after the other (``POST /api/library/{name}/night``), between
+ * draws them, or taken out, two tiles at a time (``POST /api/library/{name}/night``), between
  * builds. Nothing else of a tile changes. */
 async function nightLibraryTiles(on) {
   if (state.filing || state.bulk) return;
@@ -6893,27 +6906,28 @@ async function nightLibraryTiles(on) {
   if (!go.length) return;
   state.bulk = on ? "night" : "night-off";
   const say = (i, n) => (on ? t("library.night_adding_n", { i, n }) : t("library.night_removing_n", { i, n }));
-  const done = await runOverTiles(go, say, (e) => {
+  const night = (e) => {
     const req = libraryRequest(e, "night");
     return api("POST", req.path, { ...req.body, on });
-  });
+  };
+  const done = await runOverTiles(go, say, night, NIGHT_AT_ONCE);
   const n = fmtInt(done);
   if (done) toast(on ? t("library.night_added_n", { n }) : t("library.night_removed_n", { n }));
 }
 
-/** ``work(e)`` for each tile of ``go``, one after the other, the bar's run (``state.bulk``, set by
- * the caller) said by its line in ``say(i, n)``'s words with Stop, which ends it once the tile
- * under way is done; a tile that fails is said, the others go on, and the Library is read again at
- * the end. Returns how many were done. */
-async function runOverTiles(go, say, work) {
+/** ``work(e)`` for each tile of ``go``, ``atOnce`` tiles at a time, the bar's run (``state.bulk``,
+ * set by the caller) said by its line in ``say(i, n)``'s words (``i`` the tiles begun) with Stop,
+ * which ends it once the tiles under way are done; a tile that fails is said, the others go on, and
+ * the Library is read again at the end. Returns how many were done. */
+async function runOverTiles(go, say, work, atOnce = 1) {
   const errors = clear($("library-errors"));
   state.libraryRun = { say, i: 0, n: go.length, stop: false };
   renderLibrary();
   let done = 0;
-  try {
-    for (const [i, e] of go.entries()) {
-      if (state.libraryRun.stop) break;
-      state.libraryRun.i = i + 1;
+  const next = async () => {
+    while (state.libraryRun.i < go.length && !state.libraryRun.stop) {
+      const e = go[state.libraryRun.i];
+      state.libraryRun.i += 1;
       renderLibraryRun();
       try {
         await work(e);
@@ -6922,6 +6936,9 @@ async function runOverTiles(go, say, work) {
         errors.append(libraryErrorCard(err, e));
       }
     }
+  };
+  try {
+    await Promise.all(Array.from({ length: atOnce }, next));
   } finally {
     state.bulk = null;
     state.libraryRun = null;

@@ -5744,7 +5744,7 @@ def test_the_library_says_what_each_tile_was_built_with() -> None:
     app_js = (UI / "app.js").read_text(encoding="utf-8")
     row = _function_body(app_js, "libraryRow")
     assert "libraryOpen.has(key)" in row  # open parts stay open across the table's redraws
-    assert 'class: "library-built"' in row and "colspan: 10" in row  # with the clouds
+    assert 'class: "library-built"' in row and "colspan: 11" in row  # clouds and night
     assert "byOsxp ?" in row  # none for an imported tile
     assert "return detail ? [row, detail] : [row];" in row
     # focus comes back to a row by its place among the tiles, not among the parts under them
@@ -8735,6 +8735,13 @@ def test_the_night_s_buttons_take_the_tiles_built_here_by_what_their_build_says(
     )
     assert got["free"] == {"night": ["+40+000", "+45+000"], "nightOff": ["+41+000"]}
     assert got["building"] == {"night": [], "nightOff": []}
+    # two tiles at a time, as many as the engine lets in (``night.TILES_AT_ONCE``, measured)
+    from orthostudio.pipeline.night import TILES_AT_ONCE
+
+    app_js = (UI / "app.js").read_text(encoding="utf-8")
+    assert f"const NIGHT_AT_ONCE = {TILES_AT_ONCE};" in app_js
+    body = _function_body(app_js, "nightLibraryTiles")
+    assert "runOverTiles(go, say, night, NIGHT_AT_ONCE)" in body
 
 
 def test_find_clouds_takes_the_tiles_picked_the_engine_offers_it_on() -> None:

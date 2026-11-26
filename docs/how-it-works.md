@@ -742,7 +742,7 @@ download. They follow the strength of Live's *Night lights* as soon as it is sav
 included, without building the tile again. A tile already built gets them from the Library's
 *Night* menu, drawn the same way in its folder, from the photos its terrain files name, X-Plane's
 roads round it and NASA's map of the square; *Remove night textures* takes them out. Its file
-`orthostudio.toml` says whether it has them, and *Build again* keeps that choice. One tile at a
+`orthostudio.toml` says whether it has them, and *Build again* keeps that choice. Two tiles at a
 time, between builds; the rest of the tile is not touched.
 
 **What the map marks.** A square you already have in X-Plane is outlined in green, a square you

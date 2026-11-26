@@ -216,6 +216,7 @@ a { color: var(--accent); }
 }
 .icon-bin { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6'/></svg>"); }
 .icon-folder { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M3.5 6.25h6l2 2h9v9.5h-17z'/></svg>"); }
+.icon-moon { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z'/></svg>"); }
 .icon-cloud { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M7.05 17.5h9.5a3.75 3.75 0 0 0 .5-7.47 5.5 5.5 0 0 0-10.6 1.2A3.15 3.15 0 0 0 7.05 17.5z'/></svg>"); }
 .icon-eye { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z'/><circle cx='12' cy='12' r='3'/></svg>"); }
 .icon-minus { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'><path d='M5 12h14'/></svg>"); }
@@ -797,6 +798,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .clouds-view-text > span:not(.is-current) { visibility: hidden; }
 .clouds-view-text .spinner { display: inline-block; margin-right: 6px; vertical-align: -2px; }
 .library-clouds-reading { width: 11px; height: 11px; }
+/* the Night column: as narrow as its word, the moon in its middle */
+.library-table .library-night { width: 1%; white-space: nowrap; text-align: center; }
+.library-night > .icon { width: 18px; height: 18px; margin: auto; }
 /* A cloud's task said at its centre on the map, and a found cloud's number in it, discreet: to
    find it in the list. */
 .cloud-pending-anchor, .cloud-number-anchor { width: 0; height: 0; }

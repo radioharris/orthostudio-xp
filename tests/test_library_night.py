@@ -18,7 +18,9 @@ import pytest
 import test_api_fakes as fakes
 from orthostudio.api import app as api_app
 from orthostudio.install import Library, default_library_path
+from orthostudio.install.library import LibraryEntry
 from orthostudio.live import nightwork
+from orthostudio.model import TileRef
 from orthostudio.pipeline import night
 from orthostudio.pipeline.pack import (
     PackManifest,
@@ -263,3 +265,52 @@ async def test_nothing_else_changes_a_tile_while_its_night_is_drawn(
     assert look == {"skipped": "night"} and filing == {"progress": None}
     assert cloud["state"] == "night", cloud
     assert r.status_code == 200 and r.json()["night"] == 1
+
+
+@pytest.mark.anyio
+async def test_two_tiles_at_a_time_and_never_one_tile_twice(
+    app: Any, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two tiles' night are drawn at once (``night.TILES_AT_ONCE``, measured), a third waits its
+    turn as a build does, and a tile already under way is not drawn twice; once both are done,
+    the tiles may change again."""
+    application, _mgr = app
+    names = ("+43+005", "+43+006", "+43+007")
+    entries = {}
+    for n in names:
+        folder = tmp_path / f"zOrthoStudio_{n}"
+        folder.mkdir()
+        entries[n] = LibraryEntry(TileRef.parse(n), "ortho", folder, "BI", 16, "osxp", None, 0, 0)
+    started = {n: threading.Event() for n in names}
+    release = threading.Event()
+
+    def slow(path: Path, **kwargs: Any) -> int:
+        started[Path(path).name[-7:]].set()
+        release.wait(10)
+        return 1
+
+    monkeypatch.setattr(api_app, "library_pack", lambda name, **kwargs: entries[name[-7:]])
+    monkeypatch.setattr(api_app, "add_night", slow)
+    monkeypatch.setattr(api_app, "_measure_again", lambda packs: None)
+
+    def ask(c: Any, n: str) -> Any:
+        return c.post(f"/api/library/{n}/night", json={"path": str(entries[n].path)})
+
+    assert night.TILES_AT_ONCE == 2
+    async with client_for(application) as c:
+        first = asyncio.create_task(ask(c, names[0]))
+        assert await asyncio.to_thread(started[names[0]].wait, 10)
+        twice = await ask(c, names[0])
+        second = asyncio.create_task(ask(c, names[1]))
+        assert await asyncio.to_thread(started[names[1]].wait, 10)
+        third = await ask(c, names[2])
+        build = await c.post("/api/jobs", json={"tiles": ["+44+005"]})
+        release.set()
+        done = [await first, await second]
+        after = await ask(c, names[2])
+    assert twice.status_code == 409 and "changing already" in twice.json()["error"]["message"]
+    for busy in (third, build):
+        assert busy.status_code == 409 and busy.json()["error"]["code"] == "SYS_BUSY", busy.text
+        assert "night textures" in busy.json()["error"]["message"]
+    assert [r.status_code for r in done] == [200, 200]
+    assert after.status_code == 200, after.text

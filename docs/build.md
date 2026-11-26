@@ -82,8 +82,9 @@ the disk is in [how-it-works.md](how-it-works.md). To fly without building tiles
   built again with the box unticked, it loses them, and built again from the Library, it keeps
   them. A tile already built gets them, or loses them, from the Library: tick it, then *Night* in
   the bar, *Add night textures* or *Remove night textures*. Nothing else of the tile changes, no
-  photo is downloaded again; adding took 37 s for a ZL16 tile, removing half a second. Tiles
-  imported from Ortho4XP have none.
+  photo is downloaded again; two tiles are done at a time. Adding took 7 s for a ZL16 tile with 306
+  night textures and 15 s for four tiles, removing half a second. Tiles imported from Ortho4XP have
+  none.
 - **The squares of a flight plan.** Your last SimBrief plan, or a plan file from Little Navmap
   (`.lnmpln`) or exported for X-Plane (`.fms`), chooses the squares along its route, within the
   radius you set.

@@ -50,6 +50,11 @@ WORKER_MB = 300
 """A drawing process: a 1024 px texture's float copies; the roads are read apart."""
 BUDGET_SHARE = 2
 """The night of a tile takes at most half of the RAM budget, as the masks do."""
+TILES_AT_ONCE = 2
+"""Tiles whose night the Library draws at once, each with its processes: four tiles of 306 to 108
+night textures took 20.8 s and 21.7 s one after the other, 14.6 s and 15.0 s two at a time, 13.5 s
+four at a time (M4 Pro, 14 cores, at rest, 2026-11-26). Two takes nearly all of it with half the
+processes; their two halves of the RAM budget fill it."""
 
 _WORKERS: ContextVar[int] = ContextVar("night_workers", default=1)
 _FETCHING = threading.Lock()
