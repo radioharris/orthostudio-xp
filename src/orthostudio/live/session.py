@@ -477,9 +477,11 @@ def prepare(options: Options, log: Log) -> Prepared:
                 "drive: Windows links it only with Developer Mode. Turn it on, or copy the mesh "
                 "onto a disk of this computer"
             ) from e
+        clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
         set_decal(pack_dir, options.decal, log=log, xplane_running=xplane_running)
         set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
         set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
+        clock.done("terrain")
         left = remove_temps(pack_dir)  # before anything writes there
         if left:
             log(f"{left} unfinished files a stopped Live left among the textures removed")
