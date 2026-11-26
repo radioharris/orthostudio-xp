@@ -527,6 +527,14 @@ def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Pat
     assert len(s.queue) == 3 and "(urgent 1)" in s.status()
     s._points["start"] = (46.5, 6.5)  # a start there: its window held too
     assert s.snapshot()["urgent"] == 2
+    # a start at Geneva: the 12 squares it waits for, never the row its window may reach in flight
+    margin = "23696_33760_BI16.dds"  # square (44, 5)
+    s._points = {"start": (46.238, 6.109)}
+    s.queue = {margin: (-50.0, 4)}
+    assert (44, 5) in squares_round([(46.238, 6.109)], 0)  # within the margin kept in flight
+    assert s.snapshot()["urgent"] == 0
+    s._points["aircraft"] = (46.238, 6.109)  # X-Plane flying there: it may hold that row
+    assert s.snapshot()["urgent"] == 1
 
 
 def test_the_streamer_wants_the_squares_round_the_aircraft_and_a_start(tmp_path: Path) -> None:

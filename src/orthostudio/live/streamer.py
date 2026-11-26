@@ -1329,6 +1329,16 @@ class Streamer:
         self._want_squares(fix, starting)
         return jobs
 
+    def x_plane_holds(self) -> set[tuple[int, int]]:
+        """The squares X-Plane may hold now: its window round the aircraft, wherever its lag may
+        have left it, and round a start it loads, which it takes from the aircraft's position there
+        (``lag`` 0: the squares the start waits for, :meth:`squares_left`). With the lag round a
+        start too, a Prepare at Geneva counted a row more, its mesh come after it was ready, and
+        said « Late » (2026-11-26)."""
+        points = dict(self._points)
+        aircraft = [points.pop("aircraft")] if "aircraft" in points else []
+        return squares_round(aircraft, 0) | squares_round(points.values(), 0, lag=0)
+
     def plan_behind(self) -> bool:
         """Whether a square's textures came into the index since the last plan: a start's count
         from that plan lacks them. X-Plane went on at LFPG the second the last square of its
@@ -2024,11 +2034,11 @@ class Streamer:
     def snapshot(self) -> dict:
         """What the streamer is doing, counted by level (0 the sharpest, 4 the 256 px one): the
         status line's figures, and the Live window's. ``urgent``, what its « Late » says: the
-        textures queued urgent on a square X-Plane may hold (``squares_round`` of where it is or
-        loads), those it may be showing now. Urgency alone takes in every 256 px level within
-        LOAD_KM, squares X-Plane holds not yet among them: their mesh coming after a start, the
-        window said « Late » for nothing X-Plane showed (2026-11-26)."""
-        held = squares_round(list(self._points.values()), 0)
+        textures queued urgent on a square X-Plane may hold (:meth:`x_plane_holds`), those it may
+        be showing now. Urgency alone takes in every 256 px level within LOAD_KM, squares X-Plane
+        holds not yet among them: their mesh coming after a start, the window said « Late » for
+        nothing X-Plane showed (2026-11-26)."""
+        held = self.x_plane_holds()
         with self.lock:  # counted here: the builder changes all of them meanwhile
             queued = Counter(level for _, level in self.queue.values())
             pressing = [name for name, (u, _) in self.queue.items() if u <= 0]
