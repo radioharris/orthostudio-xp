@@ -2,11 +2,11 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """X-Plane's side for OrthoStudio XP Live: the mesh it streams onto, and its pack in Custom Scenery.
 
-The mesh is AutoOrtho's (``z_ao_eur``: DSFs, ``.ter`` files, water masks), read only: the regions
-AutoOrtho installed, and those Live installed itself the same way
-(:mod:`orthostudio.live.aoregions`); then other tools' from folders chosen in the Settings, in
-their order, but on the squares the pilot put in front of Live; then Live's own, downloaded square
-by square in flight where none of those has a square (:func:`default_meshes`).
+The mesh is Live's own first, downloaded square by square as X-Plane comes; then AutoOrtho's
+(``z_ao_eur``: DSFs, ``.ter`` files, water masks), read only: the regions AutoOrtho installed, and
+those Live installed itself the same way (:mod:`orthostudio.live.aoregions`); then other tools'
+from folders chosen in the Settings, in their order, on the squares the others lack, and on those
+the pilot put in front of Live (:func:`default_meshes`).
 The pack, a link in Custom Scenery, is listed in ``scenery_packs.ini`` where the pilot puts it;
 where it is missing, right above the first mesh, below OrthoStudio XP's tiles, which draw over it
 (above them with "Live everywhere"): :func:`place_line`. Its overlays' line goes right above it.
@@ -191,13 +191,14 @@ def read_packs(folder: Path) -> list[FolderPack]:
 
 
 def _regions_squares(given: Sequence[Path], read: Sequence[list[FolderPack] | None]) -> frozenset:
-    """The squares of the regions ``given``, listed only when one of the folders ``read`` has
-    ground Live may take: a region's listing is long."""
-    from orthostudio.live.overlays import squares_of
+    """The squares the regions ``given`` hold (``region.holds``: Live's own mesh's on the disk or
+    still to come), listed only when one of the folders ``read`` has ground Live may take: a
+    region's listing is long."""
+    from orthostudio.live.region import holds
 
     if not any(pack.kind == GROUND for packs in read if packs for pack in packs):
         return frozenset()
-    return frozenset().union(*(squares_of(source) for source in given))
+    return frozenset().union(*(holds(source) for source in given))
 
 
 def _taken(
@@ -482,9 +483,10 @@ def other_mesh_found(xplane: Path | None, root: Path, *, fresh: bool = False) ->
 
 
 def base_sources(xplane: Path, root: Path) -> list[Path]:
-    """AutoOrtho's own regions, then those Live installed (in ``root``, Live's folder) that
-    AutoOrtho has not: a square one has is its (``region.setup_region``: a DSF a region has
-    already stays that region's)."""
+    """Live's own mesh first (:func:`osxp_sources`), so that a square it holds is its, on the disk
+    or still to come (``region.holds``), then AutoOrtho's own, then those Live installed (in
+    ``root``, Live's folder) that AutoOrtho has not: a square one holds is its
+    (``region.square_owner``)."""
     from orthostudio.live import aoregions
 
     theirs = autoortho_regions(xplane)
@@ -494,7 +496,7 @@ def base_sources(xplane: Path, root: Path) -> list[Path]:
         for region in sorted(aoregions.installed(root))
         if f"z_ao_{region}" not in have
     ]
-    return theirs + mine
+    return osxp_sources(root) + theirs + mine  # the one line of whose mesh comes first
 
 
 class Meshes(NamedTuple):
@@ -514,16 +516,14 @@ def default_meshes(
     """The meshes Live streams onto: :func:`base_sources`, then those of the folders of other
     tools' meshes chosen in the Settings, in their order (``other``, as found at a start; else as
     last looked at, :func:`other_mesh_found`), whose DSF wins on the squares put in front of Live
-    alone, the first folder's that has it (:func:`_given_by`), then Live's own mesh
-    (:func:`osxp_sources`) after every other, downloaded only where none of them has a square
-    (``orthostudio.live.meshfetch``). The one rule of what a start sets the pack up from, which
-    the window's checks, its map and the command line's setup read too."""
+    alone, the first folder's that has it (:func:`_given_by`). The one rule of what a start
+    sets the pack up from, which the window's checks, its map and the command line's setup read
+    too."""
     from orthostudio.live.pack import live_root
 
     root = live_root() if root is None else root
     other = other_mesh_found(xplane, root) if other is None else other
-    sources = base_sources(xplane, root) + other.meshes + osxp_sources(root)
-    return Meshes(sources, dict(other.front))
+    return Meshes(base_sources(xplane, root) + other.meshes, dict(other.front))
 
 
 def xplane_pref(xplane: Path, key: str) -> str | None:

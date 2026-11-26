@@ -44,13 +44,14 @@ from . import dds, filesystem
 from .clone import same_disk
 from .filesystem import (
     folder_link,
+    in_linked_folder,
     is_folder_link,
     link_target,
     place_file,
     remove_folder_link,
 )
 from .filesystem import replace as replace_file
-from .geo import dsf_rel_path, parse_texture_name, tile_name
+from .geo import dsf_rel_path, dsf_tile_of, parse_texture_name, tile_name
 from .rings import file_top, zoom_for
 from .texture import write_sparse
 
@@ -668,19 +669,49 @@ def _front_record(front: Mapping[tuple[int, int], Path]) -> dict[str, dict]:
     return record
 
 
+def claims_of(sources: Sequence[Path]) -> dict[str, frozenset[tuple[int, int]]]:
+    """The squares each region of Live's own mesh among ``sources`` holds whether its DSF is on the
+    disk yet or not: those its list offers (``meshstore.offered``), by region."""
+    from .meshstore import offered
+
+    return {str(s): squares for s in sources if (squares := offered(s))}
+
+
+def holds(source: Path) -> set[tuple[int, int]]:
+    """The squares a region holds (:func:`square_owner`): those it has a DSF of, and for a region
+    of Live's own mesh every square its list offers, on the disk or still to come."""
+    from .meshstore import offered
+    from .overlays import squares_of
+
+    return set(squares_of(source)) | offered(source)
+
+
 def square_owner(
-    sources: Sequence[Path], front: Mapping[tuple[int, int], Path], square: tuple[int, int]
+    sources: Sequence[Path],
+    front: Mapping[tuple[int, int], Path],
+    square: tuple[int, int],
+    claims: Mapping[str, Collection[tuple[int, int]]] | None = None,
 ) -> int | None:
     """Which of ``sources`` gives the pack its DSF on ``square``, as :func:`setup_region` places
-    them: the one put in front of Live there (:func:`_place_front`), else the first that has one
-    (:func:`_fill_in`); None where none has one. The one rule the files of a square follow too
+    them: the one put in front of Live there (:func:`_place_front`), else the first in their order
+    that holds it (:func:`holds`: Live's own mesh first, ``scenery.base_sources``, on a square its
+    list offers before its DSF came, :func:`claims_of`, read once by the caller that keeps the
+    owners); None where none holds it. The one rule the files of a square follow too
     (``names.RegionTextures.owner``)."""
     keys = [str(s) for s in sources]
     ahead = front.get(square)
     if ahead is not None and str(ahead) in keys:
         return keys.index(str(ahead))
+    claims = claims_of(sources) if claims is None else claims
     dsf = dsf_rel_path(*square)
-    return next((i for i, source in enumerate(sources) if (source / dsf).is_file()), None)
+    return next(
+        (
+            i
+            for i, source in enumerate(sources)
+            if (source / dsf).is_file() or square in claims.get(keys[i], ())
+        ),
+        None,
+    )
 
 
 def _holds_dsf(pack_dir: Path, square: tuple[int, int], source: Path) -> bool:
@@ -729,16 +760,22 @@ def _lacks(src: Path, dst: Path) -> bool:
     return False
 
 
-def _merge_dir(src: Path, dst: Path, unlink: bool, real: Collection[str] = ()) -> int:
+def _merge_dir(
+    src: Path,
+    dst: Path,
+    unlink: bool,
+    taken: Collection[tuple[int, int]] = (),
+    real: Collection[str] = (),
+) -> int:
     """Put into ``dst`` what of ``src`` it lacks: a whole folder where ``dst`` has none of that
     name, file by file where both have one; clones or hard links on the same disk, from another
-    disk a link to the folder, but for those named in ``real`` (10-degree folders where Live's own
-    mesh may still bring a square, :func:`_fill_in`): a link to each file there (a copy on Windows,
-    where a file's link needs Developer Mode). A linked folder of ``dst`` is made a real one first
-    (:func:`_unlink_dir`) where it lacks something or is named in ``real``, so that nothing is ever
-    written into another region's own folder; never without ``unlink`` (X-Plane running, which may
-    be reading through it): that waits for a start with X-Plane not running. Returns how many were
-    put in."""
+    disk a link to the folder, a link to each file in those named in ``real`` (a copy on Windows,
+    where a file's link needs Developer Mode), where the DSFs of the squares of ``taken`` are never
+    put (Live's own mesh holds them, :func:`_fill_in`). A linked folder of ``dst`` is made a real
+    one first (:func:`_unlink_dir`) where it lacks something or is named in ``real``, so that
+    nothing is ever written into another region's own folder; never without ``unlink`` (X-Plane
+    running, which may be reading through it): that waits for a start with X-Plane not running.
+    Returns how many were put in."""
     if is_folder_link(dst):
         if not unlink or not (dst.name in real or _lacks(src, dst)):
             return 0
@@ -748,17 +785,19 @@ def _merge_dir(src: Path, dst: Path, unlink: bool, real: Collection[str] = ()) -
     for entry in os.scandir(src):
         target = dst / entry.name
         if entry.is_dir():
-            if not os.path.lexists(target):
-                if same or entry.name in real:
-                    _place_tree(Path(entry.path), target, lambda _: None, [0], symlink=not same)
+            if entry.name in real:
+                if not os.path.lexists(target):
+                    target.mkdir()
+                done += _merge_dir(Path(entry.path), target, unlink, taken, {entry.name})
+            elif not os.path.lexists(target):
+                if same:
+                    _place_tree(Path(entry.path), target, lambda _: None, [0])
                 else:
                     folder_link(Path(entry.path), target)
                 done += 1
-            elif entry.name in real and is_folder_link(target):
-                done += _merge_dir(Path(entry.path), target, unlink, {entry.name})
             else:
-                done += _merge_dir(Path(entry.path), target, unlink)
-        elif not os.path.lexists(target):
+                done += _merge_dir(Path(entry.path), target, unlink, taken)
+        elif not os.path.lexists(target) and dsf_tile_of(entry.name) not in taken:
             place_file(Path(entry.path), target, symlink=True)
             done += 1
     return done
@@ -821,13 +860,15 @@ def _fill_in(
     DSF placed stays the region's that gave it (:func:`_merges`). At every start: every region at a
     set-up, the regions added since, what X-Plane running kept out. Not Live's own mesh
     (``names.own_mesh``): its DSFs go into the pack square by square, each after every file it
-    names (``names.Names.make``), never with a set-up. The pack's « Earth nav data » is a real
-    folder, its 10-degree folders a region's own placed file by file, or links to them from another
-    disk, which neither clones nor hard links cross, but where Live's own mesh may still bring a
-    square that no region of the pack has (:func:`_coming`): never a square of it written through
-    a link into another region's folder. One of before, a link to a whole region's, is made a real
-    folder (:func:`_unlink_dir`). Never without ``unlink`` (X-Plane running, which may be reading
-    through a link). Returns how many folders and files went in."""
+    names (``names.Names.make``), never with a set-up; and no DSF of a region after it on a square
+    it holds (:func:`holds`: one its list offers, come or not), until its own comes X-Plane showing
+    what is under Live's pack there. The pack's « Earth nav data » is a real folder; its 10-degree
+    folders where Live's own mesh holds a square are real folders, the other regions' files placed
+    one by one there, so that a square of Live's goes in in flight and never through a link into
+    another region's folder; elsewhere a region's own placed file by file, or links to them from
+    another disk, which neither clones nor hard links cross. One of before, a link to a whole
+    region's, is made a real folder (:func:`_unlink_dir`). Never without ``unlink`` (X-Plane
+    running, which may be reading through a link). Returns how many folders and files went in."""
     from .names import own_mesh
 
     enav = pack_dir / "Earth nav data"
@@ -835,32 +876,20 @@ def _fill_in(
         enav.mkdir(parents=True)
     elif unlink and is_folder_link(enav):
         _unlink_dir(enav)
-    theirs = [s for s in sources if not own_mesh(s) and (s / "Earth nav data").is_dir()]
-    real = _coming(sources, theirs) if any(not same_disk(s, pack_dir) for s in theirs) else set()
+    taken: set[tuple[int, int]] = set()
     done = 0
-    for source in theirs:
-        merged = _merge_dir(source / "Earth nav data", enav, unlink, real)
+    for source in sources:
+        if own_mesh(source):
+            taken |= holds(source)
+            continue
+        if not (source / "Earth nav data").is_dir():
+            continue
+        real = {Path(dsf_rel_path(*square)).parent.name for square in taken}
+        merged = _merge_dir(source / "Earth nav data", enav, unlink, taken, real)
         if merged:
             log(f"  {source.name}: {merged} folders and files of its mesh placed")
         done += merged
     return done
-
-
-def _coming(sources: Sequence[Path], theirs: Sequence[Path]) -> set[str]:
-    """The 10-degree folders where Live's own mesh may still bring a square in flight: one of Live's
-    map (``meshmap``) of a region of Live's own mesh among ``sources`` (``z_osxp_<id>``, where its
-    squares come, ``meshfetch``) that no region of ``theirs`` has."""
-    from .meshmap import squares_of as map_squares
-    from .overlays import squares_of
-
-    ids = {s.name.removeprefix("z_osxp_") for s in sources if s.name.startswith("z_osxp_")}
-    held = set().union(*(squares_of(s) for s in theirs))
-    return {
-        Path(dsf_rel_path(lat, lon)).parent.name
-        for squares in map_squares(ids).values()
-        for lat, lon in squares
-        if (lat, lon) not in held
-    }
 
 
 def _shared_files(sources: Sequence[Path], textures: Path) -> tuple[int, int]:
@@ -1124,8 +1153,10 @@ def set_water(
     go with them, made again per square as X-Plane comes: a river's mask, copied for its water
     photo, is no use once its banks are even, and every water photo is made again from its land
     (orthostudio.live.names). With soft banks, the DSFs of Live's own mesh go too
-    (:func:`_drop_own_dsfs`): a square's DSF goes back into the pack only with every file it
-    names, its rivers' terrain files once its river masks are on the disk (``names.Names.make``).
+    (:func:`_own_dsfs`): a square's DSF goes back into the pack only with every file it names, its
+    rivers' terrain files once its river masks are on the disk (``names.Names.make``). Deferred
+    only where files X-Plane may be reading go: a pack with none (a new one) takes its record at
+    once.
     The two borders are written at each start (:func:`write_borders`)."""
     textures = pack_dir / "textures"
     if is_folder_link(textures):  # a pack of before, not made per square yet: X-Plane was running
@@ -1140,23 +1171,24 @@ def set_water(
         if was is None
         else f"rivers and lakes {'faded at their banks' if rivers_fade else 'evenly see-through'}"
     )
-    if xplane_running():
-        log(
-            f"{what}: the terrain files made already stay as they are until Live's next start "
-            "with X-Plane not running"
-        )
-        return
     terrain = pack_dir / "terrain"
-    if terrain.is_dir() and next(terrain.glob("*.ter"), None) is not None:
-        removed = _remove_tree(terrain, log, "terrain files")
-        terrain.mkdir(exist_ok=True)
-        log(f"{what}: {removed} terrain files made again as X-Plane comes")
-    if rivers_fade:
-        dsfs = _drop_own_dsfs(pack_dir)
-        if dsfs:
+    made = terrain.is_dir() and next(terrain.glob("*.ter"), None) is not None
+    dsfs = _own_dsfs(pack_dir) if rivers_fade else []
+    if made or dsfs:  # files X-Plane may be reading, taken out
+        if xplane_running():
             log(
-                f"  {dsfs} squares of Live's own mesh put in again as X-Plane comes, river masks in"
+                f"{what}: the terrain files made already stay as they are until Live's next "
+                "start with X-Plane not running"
             )
+            return
+        if made:
+            removed = _remove_tree(terrain, log, "terrain files")
+            terrain.mkdir(exist_ok=True)
+            log(f"{what}: {removed} terrain files made again as X-Plane comes")
+        for dsf in dsfs:
+            dsf.unlink(missing_ok=True)
+        if dsfs:
+            log(f"  {len(dsfs)} squares of Live's own mesh put in again as X-Plane comes, masks in")
     gone = _drop_water(pack_dir)
     if gone:
         log(f"  {gone} water photos and masks deleted, made again with their squares")
@@ -1168,23 +1200,21 @@ def set_water(
     _forget_water(pack_dir)
 
 
-def _drop_own_dsfs(pack_dir: Path) -> int:
-    """The pack's DSFs of Live's own mesh (``names.own_mesh``) taken away, never through a folder
-    that is a link to a region's: each goes back square by square (``names.Names.make``). How
-    many."""
+def _own_dsfs(pack_dir: Path) -> list[Path]:
+    """The pack's DSFs of Live's own mesh (``names.own_mesh``), never one seen through a folder
+    that is a link to a region's (``filesystem.in_linked_folder``): soft banks chosen take them
+    out, each going back square by square (``names.Names.make``)."""
     from .names import own_mesh
     from .overlays import squares_of
 
     sources, front = sources_of_pack(pack_dir), front_of_pack(pack_dir)
-    gone = 0
+    claims = claims_of(sources)
+    out = []
     for square, dsf in squares_of(pack_dir).items():
-        if is_folder_link(dsf.parent) or is_folder_link(dsf.parent.parent):
-            continue
-        i = square_owner(sources, front, square)
-        if i is not None and own_mesh(sources[i]):
-            dsf.unlink(missing_ok=True)
-            gone += 1
-    return gone
+        i = square_owner(sources, front, square, claims)
+        if i is not None and own_mesh(sources[i]) and not in_linked_folder(dsf):
+            out.append(dsf)
+    return out
 
 
 def _drop_water(pack_dir: Path) -> int:
@@ -1249,8 +1279,6 @@ def _merges(had: Sequence[str], keys: Sequence[str]) -> bool:
     not connected), read from another folder (a kept old mesh, the Settings' Mesh), or one added
     before a region of before on a square that one holds, the pack set up again: a merge never
     takes a region's DSFs out."""
-    from .overlays import squares_of
-
     if list(had) == list(keys):
         return True
     if any(key not in keys for key in had):
@@ -1261,7 +1289,7 @@ def _merges(had: Sequence[str], keys: Sequence[str]) -> bool:
         out: dict[tuple[int, int], str] = {}
         for key in order:
             if key not in held:
-                held[key] = set(squares_of(Path(key)))
+                held[key] = holds(Path(key))
             for square in held[key]:
                 out.setdefault(square, key)
         return out

@@ -1084,11 +1084,12 @@ keep the region's old mesh beside the new one, to go back to it with « Mesh: Ol
 each mesh then has its own Delete, the region's deleting the new one, the old one taking its place.
 A region clicked while another downloads waits in a queue and starts as the one before ends
 (« Update all » queues every update still to download). Stop, or quitting the app, stops the
-download and empties the queue; the region goes on from there the next time you click it. Other
-tools' meshes in AutoOrtho's format come first, and AutoOrtho's regions too: Live's own mesh is
-downloaded only where none of them has a square. They come from folders listed in the same tab in
-an order (where two have a square, the higher one gives it), and on the squares clicked on its map,
-put in front of Live, that mesh instead of Live's own, with Live's photos. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads
+download and empties the queue; the region goes on from there the next time you click it. Live's
+own mesh comes first, on every square it has, downloaded or still to come; AutoOrtho's regions,
+then other tools' meshes in AutoOrtho's format, give the squares it lacks. Those come from folders
+listed in the same tab in an order (where two have a square, the higher one gives it), and on the
+squares clicked on its map, put in front of Live, that mesh instead of Live's own, with Live's
+photos. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads
 nothing there. A mesh in AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no
 photos there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other
 meshes" instead.

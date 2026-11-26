@@ -258,7 +258,10 @@ def mesh_host(log: Log):
     """The host's entry of Live's own mesh, read at each start, the copy kept standing in when the
     host does not answer (``meshstore.read_host``), and why none: this build carries no address
     for it, none was ever read, or this Live is older than its format asks
-    (``meshstore.TOO_OLD``, said): it downloads no mesh then, and what is on its disk flies."""
+    (``meshstore.TOO_OLD``, said): it downloads no mesh then, and what is on its disk flies. Each
+    region's list read too where not kept yet: the squares Live's own mesh holds, on the disk or
+    still to come, which the pack is set up with (``region.holds``); a region whose list does not
+    come holds its squares on the disk alone, until a start reads it."""
     from orthostudio.live import meshstore
     from orthostudio.live.osxpregions import shipped_host
 
@@ -268,12 +271,17 @@ def mesh_host(log: Log):
     try:
         with meshstore.client(token) as c:
             host = meshstore.read_host(live_root(), c, url)
+            if host.too_old():
+                log(meshstore.TOO_OLD)
+                return None, meshstore.TOO_OLD
+            for region in host.lists:
+                try:
+                    meshstore.region_list(live_root(), host, region, c, url)
+                except Exception as e:  # its squares on the disk alone hold, said
+                    log(f"the list of Live's region {region} could not be read: {meshstore.why(e)}")
     except meshstore.HostError as e:
         log(f"the list of Live's mesh could not be read ({e}): none of it downloaded in flight")
         return None, str(e)
-    if host.too_old():
-        log(meshstore.TOO_OLD)
-        return None, meshstore.TOO_OLD
     return host, ""
 
 
@@ -792,6 +800,7 @@ def follow(
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
                     mesh_fetcher=mesh[0] if mesh is not None else None,
+                    overlay_of=_overlay_of(prepared, options) if mesh is not None else None,
                     region_lists=aoregions.lists_dir(live_root()),
                     # as the pack's terrain files name them, made only when the settings say so:
                     # turned off while X-Plane ran, those made before were neither counted nor
@@ -803,7 +812,6 @@ def follow(
                 clock.done("textures")
                 fetcher = streamer.fetcher
                 if fetcher is not None:
-                    streamer.overlay_of = _overlay_of(prepared, options)
                     fetcher.start()
                 if streamer.region_note:
                     log(streamer.region_note)
@@ -919,14 +927,14 @@ def _night_work(prepared: Prepared, log: Log, light: str = "normal", lights: boo
     region's night folder, else Live's; their lights as bright as ``light`` says; none made
     without ``lights``, those there counted and followed."""
     from orthostudio.live import aoregions
+    from orthostudio.live.meshstore import OVERLAYS
     from orthostudio.live.night import GAIN, LIGHTS
     from orthostudio.live.nightwork import NightWork, grid_dirs
-    from orthostudio.live.osxpregions import OVERLAY_PACK
 
     return NightWork(
         prepared.pack,
         prepared.xplane / "Global Scenery" / "X-Plane 12 Global Scenery",
-        aoregions.regions_dir(live_root()) / OVERLAY_PACK,
+        aoregions.regions_dir(live_root()) / OVERLAYS,
         grid_dirs(prepared.sources),
         log=log,
         prefs=_freeflight(prepared.xplane),

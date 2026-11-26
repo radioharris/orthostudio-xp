@@ -409,6 +409,13 @@ def is_folder_link(path: Path) -> bool:
     return packs.is_link(Path(path))
 
 
+def in_linked_folder(path: Path) -> bool:
+    """Whether a file of a pack lies in a folder that is a link to another one, or in a folder of
+    such a link (``Earth nav data/+40+000/x.dsf``): a region's own, never written into nor deleted
+    from through the pack."""
+    return any(os.path.lexists(p) and is_folder_link(p) for p in (path.parent, path.parent.parent))
+
+
 def remove_folder_link(path: Path) -> None:
     """The link removed, never the folder it leads to."""
     from orthostudio.install import packs

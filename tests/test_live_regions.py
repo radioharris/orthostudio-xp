@@ -166,10 +166,10 @@ def test_the_regions_autoortho_installed(tmp_path: Path) -> None:
     assert default_meshes(tmp_path / "nowhere", live).sources == []
 
 
-def test_lives_own_mesh_comes_after_every_other(tmp_path: Path) -> None:
-    """``regions/z_osxp_eur`` last: a square both have is AutoOrtho's, Live's own downloaded only
-    where none has it (orthostudio.live.meshfetch); one half unpacked (no marker yet) is left
-    out, and a region of the host's entry kept comes in, on the disk or not yet."""
+def test_lives_own_mesh_comes_before_autoortho_s(tmp_path: Path) -> None:
+    """``regions/z_osxp_eur`` first: a square both hold is Live's own; one half unpacked (no
+    marker yet) is left out, and a region of the host's entry kept comes in, on the disk or not
+    yet, its squares coming in flight."""
     from orthostudio.live.aoregions import MARKER, regions_dir
 
     xp = tmp_path / "X-Plane 12"
@@ -179,7 +179,7 @@ def test_lives_own_mesh_comes_after_every_other(tmp_path: Path) -> None:
     (ours / "terrain").mkdir(parents=True)
     assert [p.name for p in default_meshes(xp, live).sources] == ["z_ao_eur"]
     (ours / MARKER).write_text("{}")
-    assert [p.name for p in default_meshes(xp, live).sources] == ["z_ao_eur", "z_osxp_eur"]
+    assert [p.name for p in default_meshes(xp, live).sources] == ["z_osxp_eur", "z_ao_eur"]
     kept = regions_dir(live) / ".lists" / "live.json"
     kept.parent.mkdir()
     kept.write_text(
@@ -200,16 +200,17 @@ def test_lives_own_mesh_comes_after_every_other(tmp_path: Path) -> None:
         )
     )
     assert [p.name for p in default_meshes(xp, live).sources] == [
-        "z_ao_eur",
         "z_osxp_eur",
         "z_osxp_na",
+        "z_ao_eur",
     ]
 
 
 def test_the_page_lists_lives_own_regions_with_their_size(tmp_path: Path) -> None:
     """The window's list of OrthoStudio XP's regions: one here, one on another disk linked from
-    Live's folder; how many squares, the size its marker holds where no list is read (one a
-    released Live installed); one half unpacked (no marker) left out."""
+    Live's folder, both as a released Live installed them: no count of squares until Live's next
+    start reads them by square, the size their marker holds; one half unpacked (no marker) left
+    out."""
     from orthostudio.live.aoregions import MARKER, regions_dir
     from orthostudio.live.control import our_regions
 
@@ -225,14 +226,14 @@ def test_the_page_lists_lives_own_regions_with_their_size(tmp_path: Path) -> Non
     assert our_regions(live) == [
         {
             "id": "eur",
-            "squares": 0,
+            "squares": None,
             "size": 38_000_000_000,
             "elsewhere": False,
             "folder": str(regions_dir(live).resolve()),
         },
         {
             "id": "na",
-            "squares": 0,
+            "squares": None,
             "size": None,
             "elsewhere": True,
             "folder": str(other.parent.resolve()),
@@ -608,9 +609,7 @@ def test_no_start_on_a_region_updated_while_xplane_runs(
     options = session.Options(xplane=xp, pack=pack, source=src, no_plugin=True)
     monkeypatch.setattr(winsearch, "keep_out", lambda folder, log=None: None)
     settled: list[bool] = []
-    monkeypatch.setattr(
-        osxpregions, "settle", lambda root, log, swap, only=None: settled.append(swap)
-    )
+    monkeypatch.setattr(osxpregions, "settle", lambda root, log, swap: settled.append(swap))
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     session.prepare(options, log=quiet)
     assert settled == [True]  # X-Plane not running: the updates put in place first
