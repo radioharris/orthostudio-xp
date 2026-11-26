@@ -166,9 +166,10 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
 - **Its mesh square by square**: nothing to install before a flight; the mesh of each square is
   downloaded as X-Plane comes near it, a few megabytes. Download a whole region to fly without the
   internet. A square that changed in a new world is downloaded while you fly and takes its place
-  at Live's next start with X-Plane closed; the old mesh can be kept to go back to.
-- **Regions in a queue**: click the next region while one downloads, or « Update all »: each
-  starts as the one before ends.
+  at Live's next start with X-Plane closed; « Download all » brings a whole region up to date.
+  Untick « Live's mesh here » on a region to keep AutoOrtho's or another tool's mesh there.
+- **Regions in a queue**: click the next region while one downloads: each starts as the one
+  before ends.
 
 Its guide, with the steps of a flight, the window and the measurements:
 [docs/live.md](docs/live.md).

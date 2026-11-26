@@ -34,17 +34,14 @@ can include as it is the day Live comes into its window (``app.include_router``)
 - ``GET``/``PUT /api/live/xplane-folder`` ``{"path"}``: the X-Plane folder named in OrthoStudio
   XP's settings, the same for Build and Live, with the other X-Planes of the computer;
 - ``GET /api/live/regions``: the regions of Live's own mesh (:meth:`LiveControl.regions`), each
-  with its squares on the disk, what it downloads, its place in the queue (``queued``) and why its
-  last download failed (``failed``); ``POST /api/live/regions/{id}/download`` ``{"whole": bool,
-  "keep_old": bool}``: « Tout télécharger » or « Mettre à jour » one, the mesh of before kept or
-  not, as asked on an update that replaced squares on the disk or not (409 where it no longer does
-  so), queued with that answer and started at once or once the download under way ends (refused at
-  its turn, it says why in its ``failed``); ``POST /api/live/regions/cancel``: stop the download
-  under way and empty the queue; ``DELETE /api/live/regions/{id}/queued``: take one out of the
-  queue (nothing done where it is not in it); ``DELETE /api/live/regions/{id}``: delete its
-  squares, its kept old mesh taking its place where it keeps one, else the region;
-  ``DELETE /api/live/regions/{id}/kept``: delete its kept old mesh alone (409 for each where it may
-  not);
+  with its squares on the disk, whether it is switched off, what it downloads, its place in the
+  queue (``queued``) and why its last download failed (``failed``);
+  ``POST /api/live/regions/{id}/download``: « Tout télécharger » one, queued and started at once
+  or once the download under way ends (refused at its turn, it says why in its ``failed``);
+  ``POST /api/live/regions/cancel``: stop the download under way and empty the queue;
+  ``DELETE /api/live/regions/{id}/queued``: take one out of the queue (nothing done where it is
+  not in it); ``POST /api/live/regions/{id}/switch`` ``{"on": bool}``: « Mesh de Live ici », off
+  deleting its squares (409 where it may not);
 - ``GET /api/live/providers``: the imagery sources, as OrthoStudio XP's ``GET /api/providers``;
 - ``POST /api/live/choose-folder`` ``{"prompt", "start"}``: the system's folder dialog, as
   OrthoStudio XP's ``POST /api/choose-folder``; ``POST /api/live/reveal`` ``{"path"}``: the
@@ -133,10 +130,8 @@ class OtherAllBody(OtherFolderBody):
     front: bool  # every square of it in front of Live, or back behind it
 
 
-class DownloadBody(BaseModel):
-    whole: bool  # it replaced squares' mesh as the window asked (LiveControl.download_region)
-    keep_old: bool = False  # the mesh of before kept as the region's old mesh (meshstore.keep_old)
-    every: bool = True  # « Tout télécharger »; False: « Mettre à jour », the squares on the disk
+class SwitchBody(BaseModel):
+    on: bool  # the mesh of Live in this region (LiveControl.switch_region)
 
 
 def live_router(
@@ -305,11 +300,9 @@ def live_router(
         return control.regions()
 
     @router.post("/regions/{region_id}/download", status_code=202)
-    def download_region(region_id: str, body: DownloadBody) -> dict[str, Any]:
+    def download_region(region_id: str) -> dict[str, Any]:
         try:
-            control.download_region(
-                region_id, whole=body.whole, keep_old=body.keep_old, every=body.every
-            )
+            control.download_region(region_id)
         except session.RefusedError as e:
             raise HTTPException(409, str(e)) from e
         return control.regions()
@@ -319,18 +312,10 @@ def live_router(
         control.unqueue_region(region_id)
         return control.regions()
 
-    @router.delete("/regions/{region_id}/kept")
-    def remove_kept(region_id: str) -> dict[str, Any]:
+    @router.post("/regions/{region_id}/switch")
+    def switch_region(region_id: str, body: SwitchBody) -> dict[str, Any]:
         try:
-            control.remove_kept(region_id)
-        except session.RefusedError as e:
-            raise HTTPException(409, str(e)) from e
-        return control.regions()
-
-    @router.delete("/regions/{region_id}")
-    def remove_region(region_id: str) -> dict[str, Any]:
-        try:
-            control.remove_region(region_id)
+            control.switch_region(region_id, body.on)
         except session.RefusedError as e:
             raise HTTPException(409, str(e)) from e
         return control.regions()

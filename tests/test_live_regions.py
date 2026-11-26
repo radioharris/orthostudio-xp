@@ -665,17 +665,15 @@ def test_a_region_updated_and_one_added_before_a_start(tmp_path: Path) -> None:
     assert any("changed since the pack was set up" in line for line in lines)
 
 
-def test_the_mesh_setting_streams_each_region_s_kept_old_mesh(
+def test_a_region_switched_off_is_left_out_of_every_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """« Mesh: old », for every region at once: each region's kept old mesh in its place where it
-    has one, the new mesh elsewhere (North America keeps none); « new », the regions installed.
-    The kept mesh is Live's own mesh alike, with a list of textures of its own."""
+    """« Mesh de Live ici : non »: the region left out of what a start streams onto, on the disk or
+    not, the others as they were; switched back on, taken again. A kept old mesh a released Live
+    left is never taken for a region."""
     from live_helpers import save_settings
-    from orthostudio.live import osxpregions
     from orthostudio.live.aoregions import MARKER, regions_dir
-    from orthostudio.live.names import own_mesh
-    from orthostudio.live.settings import LiveSettings
+    from orthostudio.live.settings import LiveSettings, save_region_switch
 
     monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
@@ -687,25 +685,24 @@ def test_the_mesh_setting_streams_each_region_s_kept_old_mesh(
         (folder / "terrain-lists").mkdir(parents=True)
         (folder / MARKER).write_text("{}")
         folders[name] = folder
-    eur, na, kept = folders["z_osxp_eur"], folders["z_osxp_na"], folders[".z_osxp_eur.kept"]
-    assert osxpregions.kept_mesh(live, "eur") == kept
-    assert default_meshes(xp, live).sources == [eur, na]  # new, the default
-    save_settings(LiveSettings(mesh="old"))
-    assert default_meshes(xp, live).sources == [kept, na]
-    assert own_mesh(kept) and region_list_file(tmp_path, kept) != region_list_file(tmp_path, eur)
-    (kept / MARKER).unlink()  # not whole: the new one
+    eur, na = folders["z_osxp_eur"], folders["z_osxp_na"]
+    save_settings(LiveSettings())
+    assert default_meshes(xp, live).sources == [eur, na]  # every region on, the default
+    assert save_region_switch("eur", on=False).regions_off == ["eur"]
+    assert default_meshes(xp, live).sources == [na]
+    assert save_region_switch("eur", on=False).regions_off == ["eur"]  # once
+    assert save_region_switch("eur", on=True).regions_off == []
     assert default_meshes(xp, live).sources == [eur, na]
-    save_settings(LiveSettings(mesh="new"))
-    (kept / MARKER).write_text("{}")
-    assert default_meshes(xp, live).sources == [eur, na]
+    with pytest.raises(ValueError, match="not a region's id"):
+        LiveSettings(regions_off=["../eur"])
 
 
 def test_no_start_on_a_mesh_changed_while_xplane_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The pack made from one folder, the start reading the region from another (the Settings'
-    Mesh switched to a kept old mesh, or back): refused with X-Plane running, as a zoom changed
-    is, in plain words, the pack never set up again under it; with X-Plane closed, set up again.
+    """The pack made from one folder, the start reading the region from another (another tool's
+    folder put first): refused with X-Plane running, as a zoom changed is, in plain words, the
+    pack never set up again under it; with X-Plane closed, set up again.
     A region only added after the others is merged in, as before; one put first sets the pack up
     again."""
 

@@ -924,7 +924,7 @@ class Streamer:
         list grown where its mesh came (``SquareTextures.grow``), and the square made again, which
         adds what the pack lacks, its DSF last (``Names.arrived``)."""
         if self.fetcher is None or folder not in self.fetcher.regions.values():
-            return  # a region the pack does not stream onto (a kept old mesh in its place)
+            return  # a region the start did not take: switched on or listed since
         if "mesh" in came and isinstance(self.index.by_tile, SquareTextures):
             self.index.by_tile.grow(folder, square)
         if self.names is not None:

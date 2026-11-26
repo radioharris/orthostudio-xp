@@ -138,60 +138,27 @@ def test_a_kept_file_takes_the_world_it_came_from(tmp_path: Path, host: Host):
     assert meshstore.waiting(tmp_path, "eur") == 1
 
 
-def test_a_kept_old_mesh_is_set_aside_before_the_first_file_replaced(tmp_path: Path, host: Host):
-    fetch(tmp_path, host)
-    folder = meshstore.mesh_dir(tmp_path, "eur")
-    host.world({SQ: {"mesh": mesh_zip(b"new dsf", b"new mask")}}, world="2026-12-20")
-    fetch(tmp_path, host, kinds=("mesh",))
-    meshstore.keep_old(tmp_path, "eur", True)
-    meshstore.settle(tmp_path, log=lambda _: None)
-    kept = tmp_path / "regions" / ".z_osxp_eur.kept"
-    assert (kept / DSF).read_bytes() == b"dsf" and (folder / DSF).read_bytes() == b"new dsf"
-    assert (kept / f"textures/{TEX[:12]}ZL16.png").read_bytes() == b"mask"
-    assert meshstore.squares_of(kept)[SQ]["mesh"] == WORLD  # as it was, never compared again
-    assert "keep_old" not in meshstore.read_marker(folder)
-    assert "keep_old" not in meshstore.read_marker(kept)
-
-
-def test_an_old_mesh_put_back_by_delete_is_of_its_own_world(
-    tmp_path: Path, host: Host, monkeypatch
-):
-    """« Supprimer » on a region keeping its old mesh puts the old one back as it was: the files of
-    the newer world that waited when it was kept are due again, never taken for there."""
-    from orthostudio.live import osxpregions
-
-    monkeypatch.setattr(osxpregions, "_delete_aside", osxpregions._delete)
-    fetch(tmp_path, host)
-    host.world({SQ: {"mesh": mesh_zip(b"new dsf", b"new mask")}}, world="2026-12-20")
-    fetch(tmp_path, host, kinds=("mesh",))
-    meshstore.keep_old(tmp_path, "eur", True)
-    meshstore.settle(tmp_path, log=lambda _: None)
-    osxpregions.remove(tmp_path, "eur", [], log=lambda _: None)
-    folder = meshstore.mesh_dir(tmp_path, "eur")
-    assert (folder / DSF).read_bytes() == b"dsf"
-    marker = meshstore.read_marker(folder)
-    assert "waiting" not in marker and marker["squares"][SQ]["mesh"] == WORLD
-    fetch(tmp_path, host, kinds=("mesh",))  # due again: kept for the next start
-    assert meshstore.waiting(tmp_path, "eur") == 1
-
-
-def test_a_region_s_download_takes_the_button_clicked(tmp_path: Path, host: Host):
-    """« Mettre à jour » downloads the squares on the disk whose files changed, never the whole
-    region, even where none did by its turn; « Tout télécharger » every square its list has."""
+def test_download_all_takes_what_the_disk_lacks_or_has_older(tmp_path: Path, host: Host):
+    """« Tout télécharger » downloads the squares the disk lacks and those on it whose files the
+    list changed since, never one current: the one button of a region, its update too."""
     other = "+46+005"
     host.world({SQ: {"mesh": mesh_zip()}, other: {"mesh": zipped({"x.txt": b"x"})}})
     fetch(tmp_path, host, kinds=("mesh",))  # SQ on the disk, current
 
-    def run(every: bool) -> meshstore.Progress:
+    def run() -> meshstore.Progress:
         with host.client() as c:
-            download = meshstore.Download(
-                tmp_path, "eur", ("mesh",), every=every, url=URL, client=c
-            )
-            return download.run()
+            return meshstore.Download(tmp_path, "eur", ("mesh",), url=URL, client=c).run()
 
-    assert run(every=False).squares == 0
-    assert run(every=True).squares == 1
+    assert run().squares == 1  # the other one alone
     assert other in meshstore.squares_of(meshstore.mesh_dir(tmp_path, "eur"))
+    assert run().squares == 0
+    host.world(
+        {SQ: {"mesh": mesh_zip(b"new dsf")}, other: {"mesh": zipped({"x.txt": b"x"})}},
+        world="2026-12-20",
+        since={(other, "mesh"): WORLD},
+    )
+    assert run().squares == 1  # SQ's newer mesh, kept for the next start
+    assert meshstore.waiting(tmp_path, "eur") == 1
 
 
 def test_a_region_s_download_tries_its_list_again_where_the_host_fails_a_moment(
@@ -221,9 +188,7 @@ def test_a_region_s_download_tries_its_list_again_where_the_host_fails_a_moment(
         return c
 
     with client() as c:
-        progress = meshstore.Download(
-            tmp_path, "eur", ("mesh",), every=True, url=URL, client=c
-        ).run()
+        progress = meshstore.Download(tmp_path, "eur", ("mesh",), url=URL, client=c).run()
     assert progress.phase == "done" and progress.squares == 1
     assert host.asked.count(f"/{listed}") == 2  # the 503, then the list
 

@@ -73,6 +73,7 @@ from orthostudio.live.settings import (
     SettingsFileError,
     load_settings,
     save_language,
+    save_region_switch,
     saved_with,
 )
 
@@ -97,20 +98,15 @@ class Refusal(NamedTuple):
     what: str
 
 
-class UpdateChanged(session.RefusedError):
-    """A region's update no longer replacing squares on the disk as it did when the window asked
-    its questions, or now replacing some unasked (``LiveControl._may_download``)."""
+SWITCHED_OFF = "the mesh of Live is switched off in this region: switch it on first"
+"""Why a region switched off is not downloaded (``LiveSettings.regions_off``)."""
 
 
 class Queued(NamedTuple):
-    """A region's download in the window's queue, with the answer given at its click, whether it
-    replaced squares on the disk then (``whole``: the keep question is asked only then), and which
-    button it was (``every``: « Tout télécharger », else « Mettre à jour »), kept to its turn."""
+    """A region's « Tout télécharger » in the window's queue: a turn of its own, told apart from a
+    later click on the same region (``LiveControl._start``)."""
 
     region: str
-    keep_old: bool
-    whole: bool
-    every: bool
 
 
 def resolve_departure(text: str) -> tuple[float, float]:
@@ -286,15 +282,9 @@ def gather_checks() -> dict[str, Any]:
         xplane_quality=xplane_texture_quality(xp),
         # the regions installed, by name, or where they would be
         mesh=", ".join(s.name for s in sources) if sources else str(autoortho_scenery(xp)),
-        # by region, Live's and AutoOrtho's ("eur"), a region's kept old mesh as its region;
-        # another tool's by its folder's name; once each: Live's Europe and AutoOrtho's both said
-        # "Europe, Europe"
-        mesh_regions=list(
-            dict.fromkeys(
-                osxpregions.kept_region(live_root(), s) or re.sub(r"^z_(?:ao|osxp)_", "", s.name)
-                for s in sources
-            )
-        ),
+        # by region, Live's and AutoOrtho's ("eur"); another tool's by its folder's name; once
+        # each: Live's Europe and AutoOrtho's both said "Europe, Europe"
+        mesh_regions=list(dict.fromkeys(re.sub(r"^z_(?:ao|osxp)_", "", s.name) for s in sources)),
         mesh_found=bool(sources),
         region_ready=session.region_ready(default_pack_dir(), meshes),
         autoortho_mounted=autoortho_mounted(xp),
@@ -379,7 +369,7 @@ def mesh_lists(root: Path) -> tuple[meshstore.Host, dict[str, dict]]:
 
 
 def _size_of(folder: Path) -> int | None:
-    """A region's size on the disk as its marker holds it, a kept old mesh's too; None without."""
+    """A region's size on the disk as its marker holds it; None without."""
     try:
         marker = json.loads((folder / aoregions.MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -466,8 +456,8 @@ class LiveControl:
         # the window's queue of regions to download (:meth:`download_region`): those waiting, and
         # the one taken from it whose download holds the place; and why each region's last
         # download failed, the one source the page reads (:meth:`_run_shown`, :meth:`_note_failed`),
-        # cleared where the region is asked again: queued again (:meth:`download_region`), deleted
-        # (:meth:`remove_region`), and at Live's start (:meth:`start`)
+        # cleared where the region is asked again: queued again (:meth:`download_region`), switched
+        # off (:meth:`switch_region`), and at Live's start (:meth:`start`)
         self._queue: list[Queued] = []
         self._turn: Queued | None = None
         self._failed: dict[str, str] = {}
@@ -914,20 +904,17 @@ class LiveControl:
 
     def regions(self, *, fetch: bool = False) -> dict[str, Any]:
         """Live's own mesh as the page lists it: the regions on the disk (:func:`our_regions`, how
-        many squares and their size, where), then every region of the host's entry with what it
+        many squares and their size, where), then every region of the host's entry: whether the
+        pilot switched it off (``off``, ``LiveSettings.regions_off``), what « Tout télécharger »
         downloads (``meshstore.todo``, as the Settings take the overlays and the river masks):
-        ``download`` the bytes of all it lacks or has older (« Tout télécharger »), ``unpacked``
-        what the whole region takes on the disk, ``missing`` its squares not on the disk,
-        ``changed`` those on it whose files the list changed since and ``changed_bytes`` theirs
-        (« Mettre à jour »), ``whole`` whether that replaces a square's mesh (the window asks
-        whether to keep the mesh of before), ``rivers_bytes`` what soft banks would download for
-        the squares on the disk, ``waiting`` whether files wait for Live's next start
-        with X-Plane not running, its kept old mesh (``kept``: its size), its place in the
-        window's queue (``queued``: 1 for the next to start, None where it does not wait) and why
-        its last download failed (``failed``); whether this Live is too old for the host
-        (``too_old``); the download under way, for its progress or its stop. With ``fetch`` (the
-        page's own request, not its status), the host's entry is read again in the background
-        when old."""
+        ``download`` the bytes of all it lacks or has older, ``unpacked`` what the whole region
+        takes on the disk, ``missing`` its squares not on the disk, ``rivers_bytes`` what soft
+        banks would download for the squares on the disk, ``waiting`` whether files wait for
+        Live's next start with X-Plane not running, its place in the window's queue (``queued``:
+        1 for the next to start, None where it does not wait) and why its last download failed
+        (``failed``); whether this Live is too old for the host (``too_old``); the download under
+        way, for its progress or its stop. With ``fetch`` (the page's own request, not its
+        status), the host's entry is read again in the background when old."""
         with self._lock:
             reading = self._lists_thread is not None and self._lists_thread.is_alive()
             stale = time.monotonic() - self._lists_at > LISTS_S
@@ -941,7 +928,8 @@ class LiveControl:
             queued = [q.region for q in self._queue]
             failed = dict(self._failed)
         root = live_root()
-        kinds = _takes(self._settings())
+        settings = self._settings()
+        kinds = _takes(settings)
         ours = our_regions(root, lists)
         mine = {r["id"] for r in ours}
         listed = []
@@ -950,12 +938,10 @@ class LiveControl:
             if files is None and region_id not in mine:
                 continue
             item: dict[str, Any] = {"id": region_id, "installed": region_id in mine}
+            item["off"] = region_id in settings.regions_off
             item["waiting"] = meshstore.waiting(root, region_id) > 0
             item["queued"] = queued.index(region_id) + 1 if region_id in queued else None
             item["failed"] = failed.get(region_id)
-            kept = osxpregions.kept_mesh(root, region_id) if region_id in mine else None
-            if kept is not None:
-                item["kept"] = {"size": _size_of(kept)}
             if files is not None:
                 item.update(self._row(root, region_id, files, kinds))
             listed.append(item)
@@ -985,27 +971,18 @@ class LiveControl:
             return kept[2]
         marker = meshstore.read_marker(folder)
         if meshstore.unread(marker):  # a released Live's, read by square at the next start
-            row = {"unread": True, "download": 0, "unpacked": 0, "missing": 0, "changed": 0}
-            row.update(changed_bytes=0, whole=False, rivers_bytes=0)
+            row = {"unread": True, "download": 0, "unpacked": 0, "missing": 0, "rivers_bytes": 0}
             self._rows[region_id] = (key, files, row)
             return row
-        every = meshstore.todo(marker, files, kinds, every=True)
-        changed = meshstore.todo(marker, files, kinds, every=False)  # what « Mettre à jour » takes
+        todo = meshstore.todo(marker, files, kinds)
         on_disk = marker.get("squares") or {}
-
-        def size(squares: dict[str, list[str]]) -> int:
-            return sum(files[sq][k].size for sq, ks in squares.items() for k in ks)
-
         row = {
             "unread": False,
-            "download": size(every),
+            "download": sum(files[sq][k].size for sq, ks in todo.items() for k in ks),
             "unpacked": sum(
                 f.unpacked for fs in files.values() for k, f in fs.items() if k in kinds
             ),
             "missing": sum(1 for sq in files if sq not in on_disk),
-            "changed": len(changed),
-            "changed_bytes": size(changed),
-            "whole": any("mesh" in ks for ks in changed.values()),
             # what soft banks chosen would download for the squares on the disk: their river masks
             "rivers_bytes": sum(
                 files[sq]["rivers"].size
@@ -1016,26 +993,18 @@ class LiveControl:
         self._rows[region_id] = (key, files, row)
         return row
 
-    def download_region(
-        self, region_id: str, *, whole: bool, keep_old: bool = False, every: bool = True
-    ) -> None:
-        """The window's « Tout télécharger » or « Mettre à jour » of a region of Live's own mesh:
-        refused at once by the checks of every download (:meth:`_may_download`), else put in the
-        window's queue with its answer and started when the downloads' one place is free
-        (:meth:`_start`), at once where it is; nothing more for a region queued already or whose
-        download holds the place. ``whole``: whether it replaced squares' mesh on the disk as the
-        window asked its question (asked only then); ``keep_old``: the answer, the region set aside
-        as its old mesh before its first square is replaced (``meshstore.keep_old``); ``every``:
-        « Tout télécharger », every square of its list, else « Mettre à jour », those on the disk
-        alone, whatever comes in flight before its turn (``meshstore.todo``)."""
-        try:
-            self._may_download(region_id, whole)
-        except UpdateChanged as e:  # at the click, with nothing on its row yet
-            raise session.RefusedError(f"{e}: click it again") from e
+    def download_region(self, region_id: str) -> None:
+        """The window's « Tout télécharger » of a region of Live's own mesh: refused at once by the
+        checks of every download (:meth:`_may_download`), else put in the window's queue and
+        started when the downloads' one place is free (:meth:`_start`), at once where it is;
+        nothing more for a region queued already or whose download holds the place. What it
+        downloads is worked out at its turn: whatever came in flight before is not downloaded
+        again (``meshstore.todo``)."""
+        self._may_download(region_id)
         with self._lock:
             if not self._in_queue(region_id):
                 self._failed.pop(region_id, None)
-                self._queue.append(Queued(region_id, keep_old, whole, every))
+                self._queue.append(Queued(region_id))
             turn = self._take_turn()
         self._start(turn)
 
@@ -1046,19 +1015,20 @@ class LiveControl:
         queue = self._queue if self._turn is None else [self._turn, *self._queue]
         return any(q.region == region_id for q in queue)
 
-    def _may_download(self, region_id: str, whole: bool) -> dict:
+    def _may_download(self, region_id: str) -> dict:
         """The checks of a region's download, at its click and again at its turn in the queue: the
-        region in the host's entry, this Live not too old for it, Live's folder fit (never a region
-        on the computer's own disk while the disk of Live's folder is unplugged), and the squares
-        on the disk it replaces as they were when the window asked its question (``whole``, a world
-        published since may replace some, the keep question never asked). The region's list;
-        refused (:class:`session.RefusedError`) otherwise."""
+        region in the host's entry and switched on (``LiveSettings.regions_off``), this Live not
+        too old for it, Live's folder fit (never a region on the computer's own disk while the disk
+        of Live's folder is unplugged), the region read by square. The region's list; refused
+        (:class:`session.RefusedError`) otherwise."""
         with self._lock:
             host, files = self._host, (self._lists or {}).get(region_id)
         if host is not None and host.too_old():
             raise session.RefusedError(meshstore.TOO_OLD)
         if files is None:
             raise session.RefusedError(f"no region {region_id!r} in the list of Live's mesh")
+        if region_id in self._settings().regions_off:
+            raise session.RefusedError(SWITCHED_OFF)
         root = live_root()
         problem = folder_problem(root, session.xplane_or_none(), create=True)
         if problem is not None:
@@ -1066,8 +1036,6 @@ class LiveControl:
         row = self._row(root, region_id, files, _takes(self._settings()))
         if row["unread"]:
             raise session.RefusedError(meshstore.UNREAD)
-        if row["whole"] != whole:
-            raise UpdateChanged("this region's update changed")
         return files
 
     def _take_turn(self) -> Queued | None:
@@ -1127,23 +1095,20 @@ class LiveControl:
             return False
 
     def _download_for(self, turn: Queued) -> Any:
-        """A turn's download (``meshstore.Download``), with the answer of its click, once its
-        checks are made again (:meth:`_may_download`, with its click's ``whole``); None where
-        refused, which is noted as the region's failure."""
+        """A turn's download (``meshstore.Download``), once its checks are made again
+        (:meth:`_may_download`); None where refused, which is noted as the region's failure."""
         try:
-            self._may_download(turn.region, turn.whole)
+            self._may_download(turn.region)
             url, token = osxpregions.shipped_host()
             return self._download_of(
                 live_root(),
                 turn.region,
                 _takes(self._settings()),
-                every=turn.every,
                 url=url,
                 token=token,
                 log=self.log,
                 may_settle=self._may_settle,
                 on_square=self._arrived,
-                keep=turn.keep_old if turn.whole else None,
             )
         except Exception as e:  # said on its row: a turn's thread has nobody else to tell
             said = str(e) if isinstance(e, session.RefusedError) else f"{type(e).__name__}: {e}"
@@ -1223,15 +1188,14 @@ class LiveControl:
 
     @contextlib.contextmanager
     def _deleting(self, region_id: str) -> Iterator[None]:
-        """The one rule of a deletion from the disk, a region's and its kept old mesh's alike: not
-        while Live streams, nor while the region is being downloaded or waits in the window's
-        queue, whose turn would download it again, nor while X-Plane runs, which reads the region's
-        roads, forests and buildings straight from it (:meth:`_may_settle`,
-        ``osxpregions.XPLANE_READS``). Nothing else reads a kept old mesh then, and a start with
-        X-Plane running on a mesh that changed is refused (``region.pack_to_redo``). One check and
-        one taking, as a download's: the downloads' one place is held meanwhile where it is free,
-        and given on after (:meth:`_give_place`). Mesh back to new after, once no region keeps an
-        old mesh (:meth:`_mesh_follows_kept`)."""
+        """The one rule of a region switched off, which deletes it from the disk: not while Live
+        streams, nor while the region is being downloaded or waits in the window's queue, whose
+        turn would download it again, nor while X-Plane runs, which reads the region's roads,
+        forests and buildings straight from it (:meth:`_may_settle`,
+        ``osxpregions.XPLANE_READS``); a start with X-Plane running on a mesh that changed is
+        refused (``region.pack_to_redo``). One check and one taking, as a download's: the
+        downloads' one place is held meanwhile where it is free, and given on after
+        (:meth:`_give_place`)."""
         with self._lock:
             running = self._download_thread
             if self._state != IDLE:
@@ -1254,54 +1218,41 @@ class LiveControl:
                 raise session.RefusedError(osxpregions.XPLANE_READS)
             yield
             self.checks_changed()
-            self._mesh_follows_kept()
         finally:
             if taken is not None:
                 self._give_place()  # a click meanwhile waited in the queue
 
-    def _mesh_follows_kept(self) -> None:
-        """The Settings' Mesh back to new once no region keeps an old mesh, one still waiting to
-        be renamed as kept counted, and never while a region's disk is not connected
-        (``osxpregions.keeps_any_old``): Old left behind would stream the next old mesh kept,
-        unasked. Its switch shows only while one is kept."""
-        if self._settings().mesh != "old":
+    def switch_region(self, region_id: str, on: bool) -> None:
+        """The window's « Mesh de Live ici » of a region of Live's own mesh. Off, by the rule of a
+        region switched off (:meth:`_deleting`): its squares deleted with its roads, forests and
+        buildings (``osxpregions.remove``) and its files kept for the next start, then saved
+        switched off (``LiveSettings.regions_off``): nothing of it downloaded again, in flight nor
+        by « Tout télécharger », until it is switched back on, the ground there AutoOrtho's,
+        another tool's or X-Plane's from Live's next start. On: saved at any time, its squares
+        coming as they are flown from Live's next start. Saved after the deletion: one refused (a
+        program holding it open) leaves it on, as it was."""
+        if region_id not in REGION_NAMES:
+            raise session.RefusedError(f"no region {region_id!r} of Live's mesh")
+        if on:
+            save_region_switch(region_id, on=True)
+            self.log(f"the mesh of Live switched on in {region_id}: from Live's next start")
+            self.checks_changed()
             return
-        if osxpregions.keeps_any_old(live_root()):  # the disks looked at outside the settings' lock
-            return
-        saved_with(lambda now: {"mesh": "new"} if now.mesh == "old" else None)
-        self.log("no region keeps an old mesh any more: Mesh is New again")
-
-    def remove_region(self, region_id: str) -> None:
-        """The window's « Supprimer » on a region of Live's own mesh, by the rule of every deletion
-        (:meth:`_deleting`): its squares deleted, its kept old mesh taking its place where it keeps
-        one, else the region with its overlays (``osxpregions.remove``), and its files kept for the
-        next start (``meshstore.forget_waiting``). Its squares come again as they are flown."""
         root = live_root()
         with self._deleting(region_id):
-            if not osxpregions.present(root, region_id) and not meshstore.waiting(root, region_id):
-                raise session.RefusedError(f"the region {region_id!r} is not on the disk")
-            squares = squares_of({region_id}).get(region_id, [])
-            try:
-                osxpregions.remove(
-                    root, region_id, [(lat, lon) for lat, lon in squares], log=self.log
-                )
-            except osxpregions.InstallError as e:  # held open: nothing deleted
-                raise session.RefusedError(str(e)) from e
-            meshstore.forget_waiting(root, region_id)
+            if osxpregions.present(root, region_id) or meshstore.waiting(root, region_id):
+                squares = squares_of({region_id}).get(region_id, [])
+                try:
+                    osxpregions.remove(
+                        root, region_id, [(lat, lon) for lat, lon in squares], log=self.log
+                    )
+                except osxpregions.InstallError as e:  # held open: nothing deleted
+                    raise session.RefusedError(str(e)) from e
+                meshstore.forget_waiting(root, region_id)
             with self._lock:  # its last download's failure goes with it
                 self._failed.pop(region_id, None)
-
-    def remove_kept(self, region_id: str) -> None:
-        """The window's Delete on a region's kept old mesh, which cannot be downloaded again
-        (``osxpregions.remove_kept``), by the rule of every deletion
-        (:meth:`_deleting`). The region's overlays stay: its new mesh has them too."""
-        with self._deleting(region_id):
-            if osxpregions.kept_mesh(live_root(), region_id) is None:
-                raise session.RefusedError(f"the region {region_id!r} keeps no old mesh")
-            try:
-                osxpregions.remove_kept(live_root(), region_id, log=self.log)
-            except osxpregions.InstallError as e:  # held open: nothing deleted
-                raise session.RefusedError(str(e)) from e
+            save_region_switch(region_id, on=False)
+            self.log(f"the mesh of Live switched off in {region_id}: from Live's next start")
 
     def wait_idle(self, timeout: float | None = None) -> bool:
         """The stream's thread waited for, then whatever holds the downloads' place, told to stop

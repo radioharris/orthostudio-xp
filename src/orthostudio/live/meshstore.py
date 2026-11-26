@@ -15,7 +15,7 @@ On the disk a region is ``regions/z_osxp_<id>``, laid out as before, its terrain
 (``terrain-lists/<square>.txt``), and its marker (:data:`MARKER`) records the world each square's
 files came from: ``{"world": ..., "squares": {"+48+003": {"mesh": "2026-11-18", ...}}}``. A file
 on the disk is current when the list's ``since`` is not later than that world (:func:`due`): one
-comparison for a flight, « Tout télécharger » and « Mettre à jour ».
+comparison for a flight and « Tout télécharger ».
 
 Files are added any time and replaced only with X-Plane not running (:func:`fetch`,
 :func:`settle`): a square not on the disk has its files unpacked at once, never over a file there
@@ -313,8 +313,8 @@ def kept_list(root: Path, host: Host, region: str) -> dict[str, dict[str, File]]
 def offered(folder: Path) -> frozenset[tuple[int, int]]:
     """The squares a region of Live's own mesh (``regions/z_osxp_<id>``) gives the pack, on the
     disk or still to come: those its list offers, as last read and kept (:func:`kept_list`); none
-    where no list was ever read, for a Live too old for the host, and for any other folder (a kept
-    old mesh, AutoOrtho's, another tool's). Live's mesh owns them (``region.owners``)."""
+    where no list was ever read, for a Live too old for the host, and for any other folder
+    (AutoOrtho's, another tool's). Live's mesh owns them (``region.owners``)."""
     if not folder.name.startswith("z_osxp_"):
         return frozenset()
     root, region = folder.parent.parent, folder.name.removeprefix("z_osxp_")
@@ -524,34 +524,21 @@ def waiting(root: Path, region: str) -> int:
     return 0
 
 
-def keep_old(root: Path, region: str, keep: bool) -> None:
-    """The pilot's answer to « keep the old mesh? » for an update of a region: kept in its marker,
-    the region then set aside as its old mesh before its first file is replaced (:func:`settle`)."""
-    folder = mesh_dir(root, region)
-    with _lock(folder):
-        marker = read_marker(folder)
-        if marker and bool(marker.get("keep_old")) != keep:
-            marker["keep_old"] = keep
-            write_marker(folder, marker)
-
-
 def forget_waiting(root: Path, region: str) -> None:
     """A region's files kept for the next start deleted: the region deleted."""
     shutil.rmtree(regions_dir(root) / NEXT / region, ignore_errors=True)
 
 
 def todo(
-    marker: Mapping, listed: Mapping[str, Mapping[str, File]], kinds: Iterable[str], every: bool
+    marker: Mapping, listed: Mapping[str, Mapping[str, File]], kinds: Iterable[str]
 ) -> dict[str, list[str]]:
-    """The squares of a region to download and the kinds of each (:func:`due`): ``every``, all its
-    list has (« Tout télécharger »); else those on the disk alone (« Mettre à jour »)."""
-    on_disk = marker.get("squares") or {}
+    """The squares of a region « Tout télécharger » downloads and the kinds of each (:func:`due`):
+    those its list has that the disk lacks or has from a world before."""
     out = {}
     for square, files in listed.items():
-        if every or square in on_disk:
-            kinds_due = due(known(marker, square), files, kinds)
-            if kinds_due:
-                out[square] = kinds_due
+        kinds_due = due(known(marker, square), files, kinds)
+        if kinds_due:
+            out[square] = kinds_due
     return out
 
 
@@ -575,17 +562,14 @@ class Progress:
 
 
 class Download:
-    """A region's squares downloaded, one after the other, by the one way a square's files come
-    (:func:`fetch`): « Mettre à jour », the squares on the disk whose files the list changed since,
-    where it has some; else « Tout télécharger », every square it lacks (:func:`todo`). :meth:`run`
-    blocks; :meth:`cancel` stops it after the square under way, a later one going on from there;
-    :meth:`snapshot` its progress (:class:`Progress`). Each square told to ``on_square`` once its
-    files are in place (a running stream takes them in). New files of a square on the disk wait for
-    the next start with X-Plane not running, or are put in place at the end where ``may_settle``
-    says Live is stopped and X-Plane not running; the phase is then ``done``, else ``waiting``.
-    ``keep``: the pilot's answer to « keep the old mesh? » (:func:`keep_old`), None where not
-    asked. ``every``: the click's choice, « Tout télécharger » (every square the region's list
-    has) or « Mettre à jour » (those on the disk alone), as it was clicked (:func:`todo`)."""
+    """« Tout télécharger »: a region's squares the disk lacks or has from a world before
+    (:func:`todo`) downloaded, one after the other, by the one way a square's files come
+    (:func:`fetch`). :meth:`run` blocks; :meth:`cancel` stops it after the square under way, a
+    later one going on from there; :meth:`snapshot` its progress (:class:`Progress`). Each square
+    told to ``on_square`` once its files are in place (a running stream takes them in). New files
+    of a square on the disk wait for the next start with X-Plane not running, or are put in place
+    at the end where ``may_settle`` says Live is stopped and X-Plane not running; the phase is then
+    ``done``, else ``waiting``."""
 
     def __init__(
         self,
@@ -593,18 +577,16 @@ class Download:
         region: str,
         kinds: Iterable[str],
         *,
-        every: bool,
         url: str,
         token: str = "",
         log: Log = print,
         may_settle: Callable[[], bool] = lambda: False,
         on_square: Callable[[Path, tuple[int, int], list[str]], None] = lambda f, s, k: None,
-        keep: bool | None = None,
         client=None,
     ):
-        self.root, self.region_id, self.kinds, self.every = root, region, tuple(kinds), every
+        self.root, self.region_id, self.kinds = root, region, tuple(kinds)
         self.url, self.token, self.log = url, token, log
-        self.may_settle, self.on_square, self.keep = may_settle, on_square, keep
+        self.may_settle, self.on_square = may_settle, on_square
         self.client = client
         self.stop = threading.Event()
         self.lock = threading.Lock()
@@ -637,9 +619,7 @@ class Download:
             listed = self._tried(lambda: region_list(self.root, host, self.region_id, c, self.url))
             folder = mesh_dir(self.root, self.region_id)
             marker = read_marker(folder)
-            squares = todo(marker, listed, self.kinds, self.every)
-            if self.keep is not None:
-                keep_old(self.root, self.region_id, self.keep)
+            squares = todo(marker, listed, self.kinds)
             total = sum(listed[sq][k].size for sq, kinds in squares.items() for k in kinds)
             self._set(phase="downloading", total_bytes=total, squares=len(squares))
             for square, kinds in squares.items():
@@ -695,8 +675,7 @@ class Download:
 def settle(root: Path, log: Log = print) -> None:
     """Every region in today's form (:func:`convert`), and the new files kept in :data:`NEXT` put
     in place, the region's masks no square names then taken away (:func:`prune`). Only with
-    X-Plane not running: files are replaced here. A region whose pilot asked to keep its old mesh
-    is set aside first (:func:`_keep_aside`). A file Windows refuses to replace (another program
+    X-Plane not running: files are replaced here. A file Windows refuses to replace (another program
     holding it) stops that region where it is: that square's file kept and its marker unchanged,
     the rest at the next start."""
     regions = regions_dir(root)
@@ -720,10 +699,6 @@ def _settle_region(root: Path, region_dir: Path, log: Log) -> None:
         return
     with _lock(folder):
         marker = read_marker(folder) or {"world": OLDEST, "squares": {}}
-        if marker.get("keep_old"):
-            _keep_aside(root, region, folder, log)
-            marker.pop("keep_old")
-            write_marker(folder, marker)
         placed = 0
         for path in files:
             square, kind = path.stem.rsplit("-", 1)
@@ -743,31 +718,6 @@ def _settle_region(root: Path, region_dir: Path, log: Log) -> None:
         prune(folder)
     if placed:
         log(f"  {region}: {placed} squares' files of a newer world put in place")
-
-
-def _keep_aside(root: Path, region: str, folder: Path, log: Log) -> None:
-    """The region as it is, kept as its old mesh (``osxpregions.kept_dir``, one a region, a newer
-    one replacing it), before a file of it is replaced: each file a clone, else a hard link, as
-    the region's files are only ever replaced by a rename, never written into; nothing compares
-    it to a list again. Its marker last: a kept mesh is one once its marker is there."""
-    from .filesystem import place_file
-    from .osxpregions import kept_dir
-
-    kept = kept_dir(root, region)
-    if kept.exists():
-        shutil.rmtree(kept)
-    real = folder.resolve()
-    for top, _, names in os.walk(real):
-        here = kept / Path(top).relative_to(real)
-        here.mkdir(parents=True, exist_ok=True)
-        for name in names:
-            if name != MARKER:
-                place_file(Path(top) / name, here / name)
-    marker = read_marker(folder)
-    marker.pop("keep_old", None)
-    marker.pop("waiting", None)  # what came for the region, not for its mesh of before
-    write_marker(kept, marker)
-    log(f"  {region}: its mesh of before kept as its old mesh")
 
 
 def _square_list(folder: Path, square: str) -> Path:

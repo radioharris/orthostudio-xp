@@ -108,20 +108,16 @@ def osxp_sources(root: Path) -> list[Path]:
     """Live's own mesh as a start streams onto it: each region of the host's entry as last read
     (``meshstore.kept_host``, unless this Live is older than its format asks), on the disk or not
     yet, its squares coming in flight (``orthostudio.live.meshfetch``), and each region on the disk
-    (:func:`osxp_regions`); or, where the Settings' « Mesh » says old (``LiveSettings.mesh``), its
-    kept old mesh in its place where it has one (``osxpregions.kept_mesh``), the new one elsewhere.
-    The one rule of which of the two a region's squares come from; both are Live's own mesh alike
-    (``names.own_mesh``), each with its own list of textures (``names.region_list_file``)."""
-    from orthostudio.live import meshstore, osxpregions
+    (:func:`osxp_regions`); but those the pilot switched off (``LiveSettings.regions_off``). The
+    one rule of which regions of Live's own mesh a start takes."""
+    from orthostudio.live import meshstore
     from orthostudio.live.settings import load_settings
 
     host = meshstore.kept_host(root)
     ids = set(host.lists) if host is not None and not host.too_old() else set()
     ids |= {p.name.removeprefix("z_osxp_") for p in osxp_regions(root)}
-    regions = [meshstore.mesh_dir(root, region) for region in sorted(ids)]
-    if load_settings().mesh != "old":
-        return regions
-    return [osxpregions.kept_mesh(root, p.name.removeprefix("z_osxp_")) or p for p in regions]
+    ids -= set(load_settings().regions_off)
+    return [meshstore.mesh_dir(root, region) for region in sorted(ids)]
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""OrthoStudio XP's own regions on the disk: what Lives up to 2.5 left there, a region's kept old
-mesh, and a region's deletion. Live's own mesh comes square by square now
+"""OrthoStudio XP's own regions on the disk: what Lives up to 2.5 left there, and a region's
+deletion. Live's own mesh comes square by square now
 (:mod:`orthostudio.live.meshstore`, :mod:`orthostudio.live.meshfetch`); the formats released Lives
 read stay untouched on the host (``manifest.json`` for 2.0 to 2.3, ``manifest-2.json`` for 2.4 and
 2.5, zips of 28 squares).
@@ -16,17 +16,11 @@ OrthoStudio XP's Build takes the night lights' grids of a region from its night 
 A region is ``regions/z_osxp_<id>`` in Live's folder (a link to a folder on another disk too), its
 overlays in the one overlay store, ``regions/y_osxp_overlays``. A released Live made an update
 whole beside the region, in ``.z_osxp_<id>.new`` (its stage), and put it in place with one rename;
-its river masks the same way, in ``.rivers.new``. What a stop or a power cut left of that is made
-right, and a stage left waiting is deleted, freeing its room (its changed squares come again by
-square), at Live's start with X-Plane not running (:func:`settle`), before
-:func:`meshstore.settle` reads each region by square.
-
-A region's kept old mesh (:func:`kept_dir`, ``.z_osxp_<id>.kept`` beside it, on its disk) never
-changes: nothing compares it to a list, updates it nor downloads it again. Live streams onto it, in
-its region's place, where the Settings' « Mesh » says old (``scenery.osxp_sources``). Each mesh has
-its own Delete, the overlays staying, which both have: :func:`remove_kept` deletes the kept one
-alone, and the region's own (:func:`remove`) deletes the new one, the kept one taking its place
-(:func:`_kept_back`).
+its river masks the same way, in ``.rivers.new``; and kept the mesh of before where the pilot said
+so, in ``.z_osxp_<id>.kept``. What a stop or a power cut left of that is made right, and a stage
+left waiting and a kept old mesh are deleted, freeing their room (Live's mesh is always the host's
+latest now, its squares coming as they are flown), at Live's start with X-Plane not running
+(:func:`settle`), before :func:`meshstore.settle` reads each region by square.
 """
 
 from __future__ import annotations
@@ -46,7 +40,7 @@ from importlib import resources
 from pathlib import Path
 
 from orthostudio.errors import OsxpError
-from orthostudio.fsutil import WINDOWS, atomic_write_text, fsync_dir
+from orthostudio.fsutil import WINDOWS, atomic_write_text
 from orthostudio.live.aoregions import (
     MARKER,
     CancelledError,
@@ -85,7 +79,7 @@ CATALOG = "osxp-catalog-2.json"
 a Live up to 2.2 on the same folder reads as its own list."""
 CATALOG_MAX_AGE_S = 3600.0
 OVERLAY_RECORD = ".live-overlays.json"  # in the overlay pack: {zip path: SHA-256}
-STEP = ".live-install.json"  # a stage: zips unpacked so far, overlays waiting, keep_old, held
+STEP = ".live-install.json"  # a released Live's stage: zips unpacked so far, keep_old, held
 RIVERS = "rivers"  # a region's river masks, rivers/textures (orthostudio.live.names.RIVER_MASKS)
 RIVERS_STAGE = ".rivers.new"  # in the region's folder: river masks added alone, until all are there
 
@@ -346,55 +340,14 @@ def _old_dir(real: Path) -> Path:
 
 
 def _kept_of(real: Path) -> Path:
+    """Where a released Live kept the region's mesh of before (``.z_osxp_<id>.kept``), which
+    :func:`settle` deletes: nothing streams onto it any more."""
     return real.with_name(f".{real.name}.kept")
-
-
-def kept_dir(root: Path, region: str) -> Path:
-    """Where the region's kept old mesh is: beside the region, on its disk (renamed there, never
-    copied), hidden and of a name nothing else takes: no ``z_osxp_`` one (no start nor
-    :func:`installed` takes it for a region), no stage nor region of before (``.new``, ``.old``),
-    nothing set aside (:data:`ASIDE`)."""
-    return _kept_of(_real(root, region))
-
-
-def kept_mesh(root: Path, region: str) -> Path | None:
-    """The region's kept old mesh, its marker there (its region's marker of before: its release,
-    its size); None where it has none."""
-    kept = kept_dir(root, region)
-    return kept if (kept / MARKER).is_file() else None
-
-
-def _keeping(real: Path) -> bool:
-    """Whether the region of before waits beside ``real`` to be renamed as its kept old mesh: it
-    is there, and the record the swap carried into the region says to keep it (``keep_old``)."""
-    return _old_dir(real).exists() and bool(read_json(real / STEP).get("keep_old"))
-
-
-def keeps_old(root: Path, region: str) -> bool:
-    """Whether the region keeps an old mesh: kept (:func:`kept_mesh`), or the region of before
-    still waiting to be renamed as kept, its rename refused a moment (:func:`_keeping`)."""
-    return kept_mesh(root, region) is not None or _keeping(_real(root, region))
-
-
-def keeps_any_old(root: Path) -> bool:
-    """Whether some region keeps an old mesh (:func:`keeps_old`), or may: one linked to a disk not
-    connected, whose kept mesh cannot be seen."""
-    for region in _region_ids(root):
-        link = mesh_dir(root, region)
-        if (is_folder_link(link) and not link.exists()) or keeps_old(root, region):
-            return True
-    return False
-
-
-def kept_region(root: Path, folder: Path) -> str | None:
-    """The region whose kept old mesh ``folder`` is (:func:`kept_dir`); None for any other: the
-    one place that knows its name."""
-    return next((r for r in installed(root) if kept_dir(root, r) == folder), None)
 
 
 def present(root: Path, region: str) -> bool:
     """Whether anything of a region is on the disk: the region, or only its stage, the region of
-    before that a stop left beside it, or its kept old mesh."""
+    before that a stop left beside it, or the mesh of before a released Live kept."""
     real = _real(root, region)
     return any(
         os.path.lexists(p)
@@ -408,108 +361,26 @@ def present(root: Path, region: str) -> bool:
     )
 
 
-# --- what a region wants and has --------------------------------------------------------------
+# --- what a stop left, and a region deleted ---------------------------------------------------
 
 
-# --- a region put in place, and what a stop left -----------------------------------------------
-
-
-DELETE_AGAIN = "delete it again"
-"""What the pilot does once the program holding a folder is closed (:func:`_in_use`): an update
-tried again downloads nothing it has, a deletion is asked again."""
-
-
-def _in_use(what: str, again: str, e: OSError) -> InstallError:
-    """A folder a program holds open (Windows), said: close it, then ``again``. Never X-Plane:
-    a region changes only with X-Plane not running."""
+def _in_use(what: str, e: OSError) -> InstallError:
+    """A folder a program holds open (Windows), said: close it, then try again. Never X-Plane: a
+    region is deleted only with X-Plane not running."""
     which = " (File Explorer, an antivirus…)" if WINDOWS else ""
     return InstallError(
-        f"another program holds {what} open{which}: close it, then {again} "
+        f"another program holds {what} open{which}: close it, then try again "
         f"(the disk refused it: {e.strerror or e})"
     )
 
 
-def _rename(src: Path, dst: Path, what: str, again: str) -> None:
-    """One folder renamed (tried again a moment on Windows, where a folder a program holds open
-    cannot be), or :class:`InstallError` saying what holds it (:func:`_in_use`)."""
-    try:
-        replace_file(src, dst)
-    except OSError as e:
-        raise _in_use(what, again, e) from e
-
-
-def _swap_in(
-    new: Path,
-    real: Path,
-    what: str,
-    touch: Sequence[str] = (),
-    beside: Path | None = None,
-    again: str = DELETE_AGAIN,
-) -> bool:
-    """``new`` put in ``real``'s place with one rename, the one of before renamed aside first
-    (:func:`_old_dir`), put back where the rename is refused, then kept or deleted
-    (:func:`_settle_old`): a start finds the one or the other, whole. ``real`` and its ``touch``
-    folders then dated now, what the next start's set-up compares (``region._fingerprints``); the
-    one of before keeps its dates. The one swap of a region's stage, of its river masks' and of
-    its kept old mesh put back (:func:`_kept_back`) alike; :class:`InstallError` when a program
-    holds a folder open, saying what to do once it is closed (``again``, an update's by default).
-    ``beside``: where the one of before is set aside, out of the region's own folder for its river
-    masks (:func:`_set_aside`). Whether the one of before was kept. The lock held."""
-    old = _old_dir(real)
-    _settle_old(real, beside)  # one an earlier swap left: kept or deleted as its record says
-    if real.exists():
-        _rename(real, old, what, again)
-    try:
-        _rename(new, real, what, again)
-    except InstallError:
-        if old.exists() and not real.exists():
-            replace_file(old, real)  # the one of before back, as it was
-        raise
-    fsync_dir(real.parent)
-    now = time.time()
-    for path in (real, *(real / sub for sub in touch)):
-        with contextlib.suppress(OSError):
-            os.utime(path, (now, now))
-    return _settle_old(real, beside)
-
-
-def _settle_old(real: Path, beside: Path | None = None) -> bool:
-    """The one of before, once its successor is in ``real``'s place: kept as the region's old mesh
-    (:func:`kept_dir`) where the pilot said so, the answer its stage's record carried into the
-    region with the swap (``keep_old``), else deleted (:func:`_discard`); that record dropped
-    last, so that a stop between leaves the answer to the next :func:`_repair`. One kept mesh per
-    region: the one kept before is set aside first and deleted only once the new one has its
-    place; a rename refused a moment (Windows) puts it back and leaves the one of before and the
-    record for the next settle, the region keeping a kept mesh all along. The one way of a swap
-    and of a repair after a stop between their renames; whether it was kept. The lock held."""
-    old = _old_dir(real)
-    kept = False
-    if _keeping(real):
-        place = _kept_of(real)
-        try:
-            before = _set_aside(place) if place.exists() else None
-        except OSError:  # held a moment: kept at the next settle
-            return False
-        try:
-            replace_file(old, place)
-        except OSError:  # held a moment: the one kept before back, this one kept at the next settle
-            if before is not None:
-                replace_file(before, place)
-            return False
-        fsync_dir(real.parent)
-        if before is not None:
-            _delete_aside(before)
-        kept = True
-    else:
-        _discard(old, beside)
+def _settle_old(real: Path, beside: Path | None = None) -> None:
+    """The region of before a released Live's update left beside ``real`` once its successor took
+    its place, deleted (:func:`_discard`), kept or not as the pilot said then: Live streams onto
+    the host's latest mesh alone; the update's record then dropped. The lock held."""
+    _discard(_old_dir(real), beside)
     with contextlib.suppress(OSError):  # a disk that answers otherwise: tried at the next settle
         (real / STEP).unlink(missing_ok=True)
-    return kept
-
-
-DATED = ("Earth nav data", "terrain", "terrain-lists")
-"""A region's folders a swap dates now with the region (:func:`_swap_in`): what the next start's
-set-up compares (``region._fingerprints``)."""
 
 
 ASIDE = re.compile(r"\..+\.(?:new|old|kept)\.\d+")
@@ -630,23 +501,22 @@ def take_up_deletions(root: Path) -> int:
 
 def _region_ids(root: Path) -> set[str]:
     """Every region something of which is in Live's ``regions`` folder: its folder or link, its
-    stage or the region of before (those of a region on another disk are beside it there)."""
+    stage, the region of before or its kept old mesh (those of a region on another disk are beside
+    it there)."""
     ids = set()
     with contextlib.suppress(OSError):
         for entry in os.scandir(regions_dir(root)):
-            m = re.fullmatch(r"\.?z_osxp_([a-z0-9_]+)(\.(?:new|old)(?:\.\d+)?)?", entry.name)
+            m = re.fullmatch(r"\.?z_osxp_([a-z0-9_]+)(\.(?:new|old|kept)(?:\.\d+)?)?", entry.name)
             if m and (entry.name.startswith("z_") or m.group(2)):
                 ids.add(m.group(1))
     return ids
 
 
 def _repair(real: Path, log: Log, what: str) -> bool:
-    """What a stop or a power cut left beside ``real`` made right: the one of before renamed aside
-    whose successor never took its place put back; one left beside its successor kept or deleted
-    as the stage's record says (:func:`_settle_old`, a stop between the two renames and the one
-    that keeps it), that record then dropped: a region in place never holds one (the stage keeps
-    it until then, a refused swap downloading nothing). False where it could not be put back. The
-    lock held."""
+    """What a stop or a power cut left beside ``real`` in a released Live's update made right: the
+    one of before renamed aside whose successor never took its place put back; one left beside its
+    successor deleted (:func:`_settle_old`). False where it could not be put back. The lock
+    held."""
     old = _old_dir(real)
     if not real.exists() and old.exists():
         try:
@@ -655,17 +525,19 @@ def _repair(real: Path, log: Log, what: str) -> bool:
             log(f"{what} could not be put back: {e}")
             return False
         log(f"{what}: put back as it was before its update")
-    elif real.exists() and _settle_old(real):
-        log(f"{what}: the mesh of before kept beside it")
+    elif real.exists():
+        _settle_old(real)
     return True
 
 
 def settle(root: Path, log: Log = print, *, swap: bool) -> None:
     """What a stop or a power cut left, made right (:func:`_repair`), for each region and for its
-    river masks; with ``swap`` (Live stopped and X-Plane not running), an update a released Live
-    left staged beside a region deleted, freeing its room: « Mettre à jour » and the flights bring
-    the squares that changed (``meshstore``). As Live's window opens (``swap`` False) and at Live's
-    start, before anything reads the regions."""
+    river masks; with ``swap`` (Live stopped and X-Plane not running), what a released Live left
+    beside a region deleted, freeing its room: an update staged (the flights and « Tout
+    télécharger » bring the squares that changed, ``meshstore``) and the mesh of before it kept
+    (:func:`_kept_of`), the Settings' « Mesh » gone with it: Live streams onto the host's latest
+    mesh alone. As Live's window opens (``swap`` False) and at Live's start, before anything reads
+    the regions."""
     for region in sorted(_region_ids(root)):
         real = _real(root, region)
         with _SWAP:
@@ -678,8 +550,15 @@ def settle(root: Path, log: Log = print, *, swap: bool) -> None:
             for stage in stages:
                 _discard(stage, real.parent)
             shutil.rmtree(download_dir(root, region), ignore_errors=True)
+            kept = _kept_of(real)
+            had_kept = kept.exists()
+            if had_kept:
+                _discard(kept)
+                _forget_list(root, kept)
         if stages:
             log(f"OrthoStudio XP's region {region}: an update an older Live staged deleted")
+        if had_kept:
+            log(f"OrthoStudio XP's region {region}: the mesh of before an older Live kept deleted")
 
 
 def _set_aside_whole(path: Path) -> Path:
@@ -688,23 +567,19 @@ def _set_aside_whole(path: Path) -> Path:
     try:
         return _set_aside(path)
     except OSError as e:
-        raise _in_use(path.name, DELETE_AGAIN, e) from e
+        raise _in_use(path.name, e) from e
 
 
 def remove(root: Path, region: str, squares: Sequence[tuple[int, int]], log: Log = print) -> None:
-    """The region's Delete: its installed mesh deleted. Where it keeps an old mesh
-    (:func:`keeps_old`), that one takes its place (:func:`_kept_back`), the overlays staying. Else
-    the region deleted from the disk (the folder a link leads to too, a link or a junction), its
-    overlays out of the overlay pack, and what an install of it left behind: its stage, the region
-    of before, its downloads. Set aside first, in one rename (:func:`_set_aside_whole`, refused
-    while a program holds it open: nothing deleted then), then deleted in the background: never
-    half a region left that a start would take, and no request waiting a minute for it. A region
-    of which only a stage or the region of before is left is deleted too. A region on another disk
-    keeps a link within reach of Live's ``regions`` folder, set aside there too, until what was set
-    aside beside it is deleted (:func:`take_up_deletions`)."""
-    if keeps_old(root, region):
-        _kept_back(root, region, log)
-        return
+    """The region switched off (« Mesh de Live ici : non »): deleted from the disk (the folder a
+    link leads to too, a link or a junction), its overlays out of the overlay pack, and what a
+    released Live left of it: its stage, the region of before, its kept old mesh, its downloads.
+    Set aside first, in one rename (:func:`_set_aside_whole`, refused while a program holds it
+    open: nothing deleted then), then deleted in the background: never half a region left that a
+    start would take, and no request waiting a minute for it. A region of which only a stage or
+    the region of before is left is deleted too. A region on another disk keeps a link within
+    reach of Live's ``regions`` folder, set aside there too, until what was set aside beside it is
+    deleted (:func:`take_up_deletions`)."""
     folder = mesh_dir(root, region)
     real = _real(root, region)
     # beside the region: before its link goes
@@ -728,7 +603,7 @@ def remove(root: Path, region: str, squares: Sequence[tuple[int, int]], log: Log
     shutil.rmtree(download_dir(root, region), ignore_errors=True)
     pack = overlay_pack(root)
     # its overlays out of the record before their files: a stop between leaves files the record no
-    # longer names, which an install of the region downloads again over them, never a record naming
+    # longer names, which the region's squares download again over them, never a record naming
     # files that are gone (that region's roads and forests then missing for good)
     record = read_json(pack / OVERLAY_RECORD)
     if record:
@@ -745,27 +620,6 @@ def remove(root: Path, region: str, squares: Sequence[tuple[int, int]], log: Log
     log(f"OrthoStudio XP's region {region} deleted, and {gone} of its overlays")
 
 
-def _kept_back(root: Path, region: str, log: Log) -> None:
-    """The region's Delete where it keeps an old mesh (:func:`remove`): the reverse of the update
-    that kept it, by the same swap (:func:`_swap_in`). The kept mesh renamed into the region's
-    place, its marker with it (its release: the window offers its Update again), dated now for the
-    next start's set-up; the installed mesh renamed aside first, then deleted in the background,
-    no record keeping it (:func:`_settle_old`). A stop or a power cut between the renames leaves
-    what the next opening makes right (:func:`_repair`): the installed mesh back and the old one
-    still kept, or the old one in place and the other deleted. A stage a released Live left goes
-    too, as a start would delete it (:func:`settle`), and the region's downloads. The overlays
-    stay, which both meshes have. :class:`InstallError` where a program holds a folder open:
-    nothing deleted then."""
-    folder = mesh_dir(root, region)
-    real = _real(root, region)
-    with _SWAP:
-        _swap_in(_kept_of(real), real, real.name, touch=DATED, again=DELETE_AGAIN)
-        _discard(stage_dir(root, region))
-    shutil.rmtree(download_dir(root, region), ignore_errors=True)
-    _forget_list(root, folder, _kept_of(real))
-    log(f"the new mesh of OrthoStudio XP's region {region} deleted, its old mesh back in its place")
-
-
 def _forget_list(root: Path, *folders: Path) -> None:
     """The lists of textures Live kept for these folders (``names.region_list_file``) deleted:
     a folder deleted leaves none behind."""
@@ -773,19 +627,3 @@ def _forget_list(root: Path, *folders: Path) -> None:
 
     for folder in folders:
         region_list_file(lists_dir(root), folder).unlink(missing_ok=True)
-
-
-def remove_kept(root: Path, region: str, *, log: Log = print) -> None:
-    """A region's kept old mesh deleted from the disk (:func:`kept_dir`), alone: the region, its
-    downloads and the overlays of the overlay pack stay, which its new mesh has too. Set aside
-    first, in one rename (:func:`_set_aside_whole`, refused while a program holds it open: nothing
-    deleted then; never taken for a kept mesh), then deleted in the background. The caller says
-    whether it may (``LiveControl._deleting``): the window's Delete on the kept mesh's line."""
-    folder = kept_dir(root, region)
-    with _SWAP:
-        if not folder.exists():
-            return
-        aside = _set_aside_whole(folder)
-    _forget_list(root, folder)
-    _delete_aside(aside)
-    log(f"the old mesh of OrthoStudio XP's region {region} deleted")
