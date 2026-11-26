@@ -62,7 +62,7 @@ from .flightplan import MOVING_MS, FlightPlan, last_plan
 from .geo import bearing_deg, dsf_rel_path, haversine_m, parse_texture_name
 from .look import DEFAULT_LOOKS, Look
 from .mapdata import route_points, shown
-from .meshfetch import AHEAD, MeshFetcher
+from .meshfetch import MeshFetcher
 from .names import (
     KEEP,
     RING,
@@ -76,6 +76,7 @@ from .names import (
     own_mesh,
     square_list,
     squares_round,
+    squares_within,
 )
 from .nightwork import ROADS_KEPT_MB, NightWork
 from .pack import copies_in, load_built, save_built
@@ -822,12 +823,14 @@ class Streamer:
         points = list(self._points.values())
         self.names.want(squares_round(points, RING), squares_round(points, KEEP), center)
         if self.fetcher is not None:
-            # X-Plane's own window first, nearest first, then two squares round it, then the route:
-            # nearest first alone, squares out of the window came before 2 of it, which missed the
-            # start's minute (Geneva, 2026-11-26)
+            # the squares within LOAD_KM, those whose textures the planner wants: X-Plane's own
+            # window first, nearest first (nearest first alone, squares out of the window came
+            # before 2 of it, which missed the start's minute, Geneva, 2026-11-26), then the
+            # route. Two rings round the window took 72 squares at LFPG where 34 lie within reach,
+            # and left some within reach out at 60 N (2026-11-26)
             window = squares_round(points, 0, lag=0)
             near = sorted(
-                squares_round(points, AHEAD),
+                window | squares_within(points, LOAD_KM),
                 key=lambda sq: (sq not in window, distance(sq, center)),
             )
             route = []

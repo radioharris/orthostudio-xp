@@ -975,3 +975,17 @@ def test_rare_terrain_files_come_from_every_owner(tmp_path: Path) -> None:
         f"{ON_THE_LINE}_cliff.ter": "west_cliff",
         f"{ON_THE_LINE}_rock.ter": "east_rock",
     }
+
+
+def test_the_mesh_comes_for_the_squares_within_reach_of_the_textures() -> None:
+    """The squares some part of which lies within LOAD_KM: those whose textures the planner wants
+    at 256 px. At LFPG 34 where two rings round X-Plane's window took 72, its corner squares beyond
+    reach left out, X-Plane's window inside; across the antimeridian too (2026-11-26)."""
+    from orthostudio.live.names import squares_within
+    from orthostudio.live.streamer import LOAD_KM
+
+    lfpg = squares_within([(49.0097, 2.5479)], LOAD_KM)
+    assert len(lfpg) == 34 and squares_round([(49.0097, 2.5479)], 0, lag=0) <= lfpg
+    assert (47, -1) in lfpg and (46, -1) not in lfpg  # a corner beyond reach
+    fiji = squares_within([(-17.5, 179.5)], LOAD_KM)
+    assert (-18, -180) in fiji and (-18, 179) in fiji

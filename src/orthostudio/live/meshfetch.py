@@ -3,17 +3,18 @@
 """Live's own mesh downloaded square by square as X-Plane comes.
 
 A square of Live's mesh (its region from Live's map, ``meshmap``; its files in that region's list
-on the host, ``meshstore``) is downloaded when X-Plane is about to need it: X-Plane's window and
-:data:`AHEAD` squares round it, nearest first, then the SimBrief route while Live follows one
-(``Streamer._want``); unless the pack gives its ground otherwise (``wants``, the streamer's word:
-the pilot's own tile, another tool's mesh, a square put in front of Live, a region already on the
-disk), or its files are there and current with every kind Live takes (``meshstore.due``). One GET
-a file, checked against the list (``meshstore.fetch``). A failure is met by one rule, written at
-:meth:`MeshFetcher._fell`; its reason is kept for the notice (:meth:`MeshFetcher.why`).
-Once files of a square are in place the streamer is told (``arrived``): the region's list grows
-and the square is made again, which only adds what the pack lacks, its DSF last
-(``names.Names.make``). A region a released Live installed is read by square at Live's next start
-with X-Plane not running (``meshstore.settle``) before anything comes into it.
+on the host, ``meshstore``) is downloaded when X-Plane is about to need it: every square within the
+reach of its textures' 256 px level (``streamer.LOAD_KM``), X-Plane's window first, nearest first,
+then the SimBrief route while Live follows one (``Streamer._want``); unless the pack gives its
+ground otherwise (``wants``, the streamer's word: the pilot's own tile, another tool's mesh, a
+square put in front of Live, a region already on the disk), or its files are there and current with
+every kind Live takes (``meshstore.due``). One GET a file, checked against the list
+(``meshstore.fetch``). A failure is met by one rule, written at :meth:`MeshFetcher._fell`; its
+reason is kept for the notice (:meth:`MeshFetcher.why`). Once files of a square are in place the
+streamer is told (``arrived``): the region's list grows and the square is made again, which only
+adds what the pack lacks, its DSF last (``names.Names.make``). A region a released Live installed
+is read by square at Live's next start with X-Plane not running (``meshstore.settle``) before
+anything comes into it.
 """
 
 from __future__ import annotations
@@ -34,9 +35,6 @@ from .names import FAIL_RETRY_MAX_S, FAIL_RETRY_S
 Square = tuple[int, int]
 Log = Callable[[str], None]
 
-AHEAD = 2
-"""The squares downloaded round X-Plane's window: one farther than those whose files are made
-(``names.RING``), so that a square's mesh is there before its files are wanted."""
 IDLE_S = 30.0  # nothing to download: looked at again after this, or as soon as the target moves
 PAUSE_MAX_S = 60.0  # every download's longest wait (MeshFetcher._fell)
 

@@ -148,15 +148,15 @@ def host() -> MeshHost:
 def test_a_start_with_no_region_downloads_its_squares_and_waits_for_them(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """No region on the disk: the start's window wanted first (then two squares round it, then the
-    route), each square downloaded whole, its files made, its DSF last; the start counts the
-    squares whose DSF is not in the pack yet, of those it waits for, as long as their mesh comes: a
-    minute with none of it, X-Plane goes on with its own ground there, said once."""
+    """No region on the disk: the start's window wanted first (then the squares within reach, then
+    the route), each square downloaded whole, its files made, its DSF last; the start counts the
+    squares whose DSF is not in the pack yet, of those it waits for, as long as their mesh comes:
+    a minute with none of it, X-Plane goes on with its own ground there, said once."""
     st = Stream(home, tmp_path, host, lists=False)
     try:
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
         assert st.fetcher.target[0] == WEST  # nearest first
-        assert EAST in st.fetcher.target and (47, 7) in st.fetcher.target  # two squares round
+        assert EAST in st.fetcher.target and (47, 7) in st.fetcher.target  # within reach
         # X-Plane's own window first, though (45, 3) out of it lies nearer than its corner (44, 7)
         window_12 = squares_round([(45.5, 5.5)], 0, lag=0)
         assert set(st.fetcher.target[:12]) == window_12 and (45, 3) not in window_12
