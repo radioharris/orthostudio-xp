@@ -278,7 +278,7 @@ def other_meshes(folders, given=(), front=()):
 
     folders, given = list(folders), list(given)
     held = start_held(given, Path("no pack"), xplane_running=False)
-    return _given_by(folders, read_folders(folders, given, lambda: held), front)
+    return _given_by(folders, read_folders(folders, given, held), front)
 
 
 def set_up(source, pack: Path, **kw):

@@ -36,7 +36,6 @@ from orthostudio.live.pack import (
 )
 from orthostudio.live.rings import DEFAULT_MARGIN
 from orthostudio.live.scenery import (
-    NO_OTHER_MESHES,
     Meshes,
     OtherFolder,
     OtherMeshes,
@@ -48,9 +47,9 @@ from orthostudio.live.scenery import (
     live_held,
     ortho_streamers,
     osxp_sources,
-    other_mesh_found,
     other_mesh_said,
     quality_said,
+    start_meshes,
     uninstall_link,
     unlist_live,
     xplane_running,
@@ -399,19 +398,10 @@ def prepare(options: Options, log: Log) -> Prepared:
     # the host's entry of Live's own mesh, its regions' squares downloaded in flight from it; none
     # for a test flight's own region (--source), which downloads nothing
     host, unread = mesh_host(log) if options.source is None else (None, "a region of its own")
-    # what Live's own regions hold, once for the start, which sets the pack up with it and its
-    # flight reads: as the pack recorded it while X-Plane runs on it (region.start_held)
-    held = live_held(live_root(), pack_dir)
-    # the other tools' meshes as they are now, once for the start: their meshes and their roads go
-    # together
-    other = (
-        NO_OTHER_MESHES
-        if options.source
-        else other_mesh_found(xp_dir, live_root(), pack=pack_dir, held=held, fresh=True)
-    )
-    sources, front = (
-        Meshes([options.source], {}) if options.source else default_meshes(xp_dir, other=other)
-    )
+    # what Live's own regions hold, the other tools' meshes as they are now (their meshes and
+    # their roads go together) and the meshes in their order, once for the start: its flight reads
+    # what the pack was set up with (scenery.start_meshes, region.start_held)
+    held, other, (sources, front) = start_meshes(xp_dir, pack_dir, options.source)
     from orthostudio.live.names import terrain_folder
 
     for one in other.folders:  # said at each start: a disk unplugged went unnoticed otherwise

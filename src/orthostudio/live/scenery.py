@@ -21,7 +21,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -191,16 +191,16 @@ def read_packs(folder: Path) -> list[FolderPack]:
 
 
 def _regions_squares(
-    given: Sequence[Path], read: Sequence[list[FolderPack] | None], held: Callable[[], dict]
+    given: Sequence[Path], read: Sequence[list[FolderPack] | None], held: dict
 ) -> frozenset:
     """The squares the regions ``given`` hold (``region.owners``, Live's own mesh's as the start
-    reads them, ``held``: on the disk or still to come), listed, and ``held`` asked, only when one
-    of the folders ``read`` has ground Live may take: a region's listing is long."""
+    reads them, ``held``: on the disk or still to come), listed only when one of the folders
+    ``read`` has ground Live may take: a region's listing is long."""
     from orthostudio.live.region import owners
 
     if not any(pack.kind == GROUND for packs in read if packs for pack in packs):
         return frozenset()
-    return frozenset(owners(given, held()))
+    return frozenset(owners(given, held))
 
 
 def _taken(
@@ -384,12 +384,10 @@ class FoldersRead(NamedTuple):
 NOTHING_READ = FoldersRead([], frozenset())
 
 
-def read_folders(
-    folders: Sequence[Path], given: Sequence[Path], held: Callable[[], dict]
-) -> FoldersRead:
+def read_folders(folders: Sequence[Path], given: Sequence[Path], held: dict) -> FoldersRead:
     """The folders of other tools' meshes and the regions before them (``given``) read on the
     disk: a folder not there (its disk unplugged, :func:`other_mesh_there`) is not looked into.
-    ``held``: what Live's own regions hold for the start, asked only where a folder has ground."""
+    ``held``: what Live's own regions hold for the start (:func:`live_held`)."""
     packs = [read_packs(folder) if other_mesh_there(folder) else None for folder in folders]
     return FoldersRead(packs, _regions_squares(given, packs, held))
 
@@ -476,19 +474,14 @@ _found: tuple[float, tuple, FoldersRead] = (0.0, (), NOTHING_READ)
 
 
 def other_mesh_found(
-    xplane: Path | None,
-    root: Path,
-    *,
-    pack: Path,
-    held: dict | None = None,
-    fresh: bool = False,
+    xplane: Path | None, root: Path, *, pack: Path, held: dict | None = None
 ) -> OtherMeshes:
     """The folders chosen in the Settings and what Live takes there after the regions before them
-    (:func:`base_sources`), with the squares put in front of Live as saved now (:func:`_given_by`):
-    the folders as last read on the disk for Live's pack ``pack`` (:func:`read_folders`), or now
-    when ``fresh`` (a start). What Live's own regions hold: ``held``, the value a start or the
-    command line decided, else asked of ``pack`` (:func:`live_held`) only when the folders are
-    read again and one has ground. A click on the map reads no folder again."""
+    (:func:`base_sources`), with the squares put in front of Live as saved now (:func:`_given_by`).
+    ``held`` given, the value a start or the command line decided (:func:`start_meshes`): the
+    folders read now with it. None, the window's: the folders as last read for Live's pack
+    ``pack``, else read again, what Live's own regions hold asked of that pack (:func:`live_held`)
+    where a folder is there. A click on the map reads no folder again."""
     from orthostudio.live.settings import load_settings
 
     global _found
@@ -498,11 +491,12 @@ def other_mesh_found(
     there = tuple(other_mesh_there(folder) for folder in folders)
     key = (tuple(folders), there, xplane, root, pack)
     at, was, read = _found
-    if fresh or was != key or time.monotonic() - at >= OTHER_MESH_S:
+    if held is not None or was != key or time.monotonic() - at >= OTHER_MESH_S:
         # the regions before them listed only for a folder to look into
         given = base_sources(xplane, root) if any(there) and xplane is not None else []
-        asked = (lambda: held) if held is not None else (lambda: live_held(root, pack))
-        read = read_folders(folders, given, asked)
+        if held is None:
+            held = live_held(root, pack) if given else {}
+        read = read_folders(folders, given, held)
         _found = (time.monotonic(), key, read)
     return _given_by(folders, read, other_mesh_front(settings))
 
@@ -550,6 +544,32 @@ def default_meshes(
     if other is None:
         other = other_mesh_found(xplane, root, pack=default_pack_dir())
     return Meshes(base_sources(xplane, root) + other.meshes, dict(other.front))
+
+
+class StartMeshes(NamedTuple):
+    """What a start sets Live's pack up from, decided once (:func:`start_meshes`)."""
+
+    held: dict
+    """What Live's own regions hold for it (:func:`live_held`)."""
+    other: OtherMeshes
+    """The folders of other tools' meshes, read now with ``held``."""
+    meshes: Meshes
+    """The meshes in their order (:func:`default_meshes`)."""
+
+
+def start_meshes(xplane: Path, pack: Path, source: Path | None = None) -> StartMeshes:
+    """What a start on Live's pack ``pack`` sets it up from, decided once, by a start
+    (``session.prepare``) and the command line's set-up alike: what Live's own regions hold for it
+    (:func:`live_held`), the folders of other tools' meshes read now with that
+    (:func:`other_mesh_found`), and the meshes in their order (:func:`default_meshes`); a test
+    flight's own region (``source``) alone, no folder read."""
+    from orthostudio.live.pack import live_root
+
+    held = live_held(live_root(), pack)
+    if source is not None:
+        return StartMeshes(held, NO_OTHER_MESHES, Meshes([source], {}))
+    other = other_mesh_found(xplane, live_root(), pack=pack, held=held)
+    return StartMeshes(held, other, default_meshes(xplane, other=other))
 
 
 def xplane_pref(xplane: Path, key: str) -> str | None:
