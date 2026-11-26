@@ -1000,8 +1000,7 @@ class Names:
     ``busy(name)``, called under ``lock`` (the streamer's): whether the streamer has that texture
     built, queued or building, never taken away. ``forget(name)``, under ``lock`` too: a texture
     whose file was missing and got a neutral name, built again if it was recorded as built.
-    ``release``: whether squares lose their files at all (not in a pack of before, which has
-    every square's: orthostudio.live.region). A square whose files could not all be made is tried
+    A square whose files could not all be made is tried
     again later (:data:`FAIL_RETRY_S`), and holds a start no longer than :data:`GIVE_UP_S`. One
     whose files could not all be taken away is ``present``, never ``done``: wanted again, it is
     made at once, its files gone made again; else its take-away is tried again later.
@@ -1039,7 +1038,6 @@ class Names:
         busy: Callable[[str], bool],
         forget: Callable[[str], None] = lambda name: None,
         log: Callable[[str], None] = print,
-        release: bool = True,
         others: Sequence[dict[str, list[str]]] = (),
         building: Callable[[str], bool] = lambda name: False,
         level_of: Callable[[str], int | None] = lambda name: None,
@@ -1070,7 +1068,6 @@ class Names:
         self.busy = busy
         self.forget = forget
         self.log = log
-        self.release_ok = release
         self.building = building
         self.level_of = level_of
         self.refit = refit
@@ -1079,7 +1076,7 @@ class Names:
         self.yielding: Callable[[], bool] = lambda: False  # X-Plane loading scenery: no release
         self.done: set[Square] = set()  # squares made since the streamer started
         self.again: set[Square] = set()  # files came for them while they were being made
-        self.present: set[Square] = self._present() if release else set()  # made before it
+        self.present: set[Square] = self._present()  # made before it
         self.target: set[Square] = set()
         self.keep: set[Square] = set()
         self.center: tuple[float, float] | None = None
@@ -1506,7 +1503,7 @@ class Names:
         later = {s for s, f in self.failing.items() if f[1] > now}
         make = sorted(self.target - self.done - later, key=self._distance)
         gone = []
-        if self.release_ok and self.keep and not self.yielding():
+        if self.keep and not self.yielding():
             later |= {s for s, f in self.failing_away.items() if f[1] > now}
             gone = sorted(
                 (self.done | self.present) - self.keep - later, key=self._distance, reverse=True

@@ -397,7 +397,7 @@ def relayout(
     return len(items)
 
 
-ASIDE_PREFIX = ".terrain-old-"  # the squares' terrain files set aside by a new zoom, removed behind
+ASIDE_PREFIX = ".terrain-old-"  # terrain files set aside (_terrain_out), removed behind
 
 
 def set_zooms(pack_dir: Path, zooms: Zooms, log: Callable[[str], None] = print) -> None:
@@ -412,8 +412,9 @@ def set_zooms(pack_dir: Path, zooms: Zooms, log: Callable[[str], None] = print) 
     levels recorded as built stay those the files hold: a texture's are lowered only when its file
     is set to the new size (``resize``, as its square is made).
     Lowering them all here forgot 8192 px levels the files still held, and a zoom set back had
-    them downloaded and built again (29 textures at a start round Toulouse, 2026-10-10). Only
-    while X-Plane does not run, as :func:`relayout`."""
+    them downloaded and built again (29 textures at a start round Toulouse, 2026-10-10). A zoom
+    that resizes no texture takes nothing away, X-Plane running or not; one that resizes some is
+    refused while X-Plane runs (``session.prepare``), as :func:`relayout`."""
     marker = pack_dir / REGION_MARKER
     meta = json.loads(marker.read_text())
     if needs_relayout(pack_dir, zooms):  # else every terrain file names its texture's size still
@@ -463,14 +464,13 @@ def remove_temps(pack_dir: Path) -> int:
     return removed
 
 
-def remove_aside(pack_dir: Path) -> int:
-    """The terrain files a new zoom set aside (:func:`set_zooms`), removed: those of a start that
+def remove_aside(pack_dir: Path) -> None:
+    """The terrain files set aside (:func:`_terrain_out`), removed: by a thread at each start
+    (``session.prepare``), at the end of the command line's ``setup``; those of a start that
     stopped before they were gone too."""
-    removed = 0
     for folder in pack_dir.glob(f"{ASIDE_PREFIX}*"):
         with contextlib.suppress(OSError):
-            removed += _remove_tree(folder, lambda _: None, "terrain files")
-    return removed
+            _remove_tree(folder, lambda _: None, "terrain files")
 
 
 def _upgrade(pack_dir: Path, log: Callable[[str], None]) -> None:
@@ -557,8 +557,9 @@ def _to_squares(
     _forget_water(pack_dir)  # every water photo went with the neutral textures: made again
     nights = _drop_orphan_nights(pack_dir)
     log(
-        f"  {removed} neutral textures and masks, the terrain files, {nights} night textures of no "
-        f"texture removed in {time.monotonic() - t0:.0f} s; {len(built)} built textures kept"
+        f"  {removed} neutral textures and masks and {nights} night textures of no texture "
+        f"removed, the terrain files set aside, in {time.monotonic() - t0:.0f} s; {len(built)} "
+        "built textures kept"
     )
 
 
@@ -566,10 +567,8 @@ def _terrain_out(pack_dir: Path, log: Callable[[str], None]) -> None:
     """The pack's terrain files taken away, its DSFs first (:func:`_new_dir`): never a DSF without
     the files it names, each put back with its square's (``names.Names.make``). The one way the
     terrain files go at once: a set-up, a new zoom, a decal, the night, the water. Their folder set
-    aside in one rename and removed behind by a thread (:func:`remove_aside`): a start waits for
-    none of them; a folder that is a link (a pack of before) loses the link alone."""
-    import threading
-
+    aside in one rename, removed behind (:func:`remove_aside`): a start waits for none of them; a
+    folder that is a link (a pack of before) loses the link alone."""
     _new_dir(pack_dir / "Earth nav data", log)
     terrain = pack_dir / "terrain"
     if is_folder_link(terrain):
@@ -577,9 +576,6 @@ def _terrain_out(pack_dir: Path, log: Callable[[str], None]) -> None:
     elif terrain.is_dir():
         replace_file(terrain, pack_dir / f"{ASIDE_PREFIX}{time.time_ns()}")
     terrain.mkdir(exist_ok=True)
-    threading.Thread(
-        target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True
-    ).start()
 
 
 def _drop_orphan_nights(pack_dir: Path) -> int:
@@ -1201,9 +1197,8 @@ def setup_region(
     in, its record alone (:func:`_merges`); one taken away, one added before another on a square
     that one gave, a square of Live's own mesh put in place again or another ``front``
     (:func:`front_changed`) set the pack up again, and so does a pack of before, which had every
-    square's files or every region's DSFs: its DSFs then its files taken away (:func:`_to_squares`);
-    a start with X-Plane running on a pack to set up again is refused before
-    (:func:`pack_to_redo`, ``session.prepare``). ``zooms``: what the
+    square's files or every region's DSFs: its DSFs then its files taken away (:func:`_to_squares`).
+    ``zooms``: what the
     textures are laid out for, the first time (:func:`relayout` after). A region changed since
     (:func:`changed_regions`) sets the pack up again, the textures built on its squares that no
     square names any more going too (:func:`_unnamed`, read from the lists kept in ``lists``:

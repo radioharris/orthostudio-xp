@@ -112,9 +112,9 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 
 The first start after a region's squares were updated prepares them for X-Plane, once: it can take
 a while, and Live's state says so under Starting. So does the first start of this version on a
-region an older Live installed whole: it reads it square by square, once, with X-Plane closed,
-nothing downloaded again; until then the region flies as it is, and its row says so, with no
-download. An update an older Live had downloaded but not put in place yet, and an old mesh it kept,
+region an older Live installed whole: it reads it square by square, once, with X-Plane closed (a
+start with X-Plane open is refused that once), nothing downloaded again; until then its row says
+so, with no download. An update an older Live had downloaded but not put in place yet, and an old mesh it kept,
 are deleted then, freeing their room: Live always flies the server's latest mesh, the flights and
 **Download all** bringing the squares that changed.
 

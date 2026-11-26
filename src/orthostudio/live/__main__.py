@@ -279,7 +279,7 @@ def setup(
     force: Annotated[bool, typer.Option(help="set it up again")] = False,
 ) -> None:
     """Make the pack hold a whole AutoOrtho region, once (stream does it too)."""
-    from orthostudio.live.region import Zooms, setup_region
+    from orthostudio.live.region import Zooms, remove_aside, setup_region
     from orthostudio.live.scenery import start_meshes
     from orthostudio.live.settings import load_settings
 
@@ -300,6 +300,7 @@ def setup(
         front=front,
         held=held,
     )
+    remove_aside(target)  # the terrain files a set-up set aside: nothing left behind to remove
 
 
 @app.command()

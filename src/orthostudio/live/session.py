@@ -335,6 +335,7 @@ def prepare(options: Options, log: Log) -> Prepared:
     from orthostudio.live import plugin
     from orthostudio.live.gate import GATE_PORT, Gate
     from orthostudio.live.region import (
+        ASIDE_PREFIX,
         LAYOUT_FIXED,
         Zooms,
         compress_nights,
@@ -494,10 +495,12 @@ def prepare(options: Options, log: Log) -> Prepared:
             relayout(pack_dir, zooms, log, workers=machine.share().encoders)
         else:  # each texture as its square is made (region.set_zooms)
             set_zooms(pack_dir, zooms, log)
-    elif any(pack_dir.glob(".terrain-old-*")):  # a start that stopped before they were gone
+    if any(pack_dir.glob(f"{ASIDE_PREFIX}*")):  # set aside by this start, or by one that stopped
         import threading
 
-        threading.Thread(target=remove_aside, args=(pack_dir,), daemon=True).start()
+        threading.Thread(
+            target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True
+        ).start()
     if options.fresh:
         reset(pack_dir, log)
     clock.done("region")
