@@ -2023,14 +2023,20 @@ class Streamer:
 
     def snapshot(self) -> dict:
         """What the streamer is doing, counted by level (0 the sharpest, 4 the 256 px one): the
-        status line's figures, and the Live window's."""
+        status line's figures, and the Live window's. ``urgent``, what its « Late » says: the
+        textures queued urgent on a square X-Plane may hold (``squares_round`` of where it is or
+        loads), those it may be showing now. Urgency alone takes in every 256 px level within
+        LOAD_KM, squares X-Plane holds not yet among them: their mesh coming after a start, the
+        window said « Late » for nothing X-Plane showed (2026-11-26)."""
+        held = squares_round(list(self._points.values()), 0)
         with self.lock:  # counted here: the builder changes all of them meanwhile
             queued = Counter(level for _, level in self.queue.values())
-            urgent = sum(1 for u, _ in self.queue.values() if u <= 0)
+            pressing = [name for name, (u, _) in self.queue.items() if u <= 0]
             flying = len(self.in_flight)
             built = dict(self.built)
             done = dict(self.done)
             patched = self.patched_built
+        urgent = sum(1 for name in pressing if tiles_of(parse_texture_name(name)) & held)
         dl = self.downloader
         return {
             "first_level": MIN_LEVEL,  # the lists below: levels -1 (8192 px) to 4 (256 px)

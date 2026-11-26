@@ -515,6 +515,20 @@ def streamer(tmp_path: Path) -> Streamer:
     )
 
 
+def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Path) -> None:
+    """« Late » (the snapshot's urgent): the urgent textures on a square X-Plane may hold, never a
+    256 px level urgent by its distance alone on a square beyond, its mesh come after a start
+    (2026-11-26); the queue itself unchanged."""
+    s = streamer(tmp_path)
+    near, beyond = "23168_33216_BI16.dds", "23168_33936_BI16.dds"  # squares (46, 2) and (46, 6)
+    s._points["aircraft"] = (46.5, 2.5)
+    s.queue = {near: (-5.0, 4), beyond: (-80.0, 4), "23168_33232_BI16.dds": (3.0, 2)}
+    assert s.snapshot()["urgent"] == 1  # near alone: (46, 6) is beyond X-Plane's window
+    assert len(s.queue) == 3 and "(urgent 1)" in s.status()
+    s._points["start"] = (46.5, 6.5)  # a start there: its window held too
+    assert s.snapshot()["urgent"] == 2
+
+
 def test_the_streamer_wants_the_squares_round_the_aircraft_and_a_start(tmp_path: Path) -> None:
     s = streamer(tmp_path)
     assert s.names is not None and len(s.index) == len(ROW)
