@@ -1304,3 +1304,21 @@ def test_a_square_of_live_s_mesh_loses_its_dsf_before_its_files(
         assert st.dsf(WEST).exists() and land.exists()
     finally:
         st.close()
+
+
+def test_a_jump_x_plane_did_not_wait_for_says_where_it_shows_its_own_ground(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """A jump in flight (X-Plane's map, a plugin placing the aircraft): never an error in X-Plane,
+    but the log says on which squares of its window Live's mesh was not in the pack yet, where
+    X-Plane shows its own ground until it loads them again (2026-11-26); nothing at a start."""
+    st = Stream(home, tmp_path, host)
+    try:
+        st.s.plan(Fix(48.5, 2.5))  # flying there: no jump at the first position
+        assert not any("jumped" in line for line in st.said)
+        st.s.plan(Fix(45.5, 5.5))  # placed over WEST and EAST at once
+        said = [line for line in st.said if "jumped" in line]
+        assert len(said) == 1 and "on 2 squares (+45+005 +45+006)" in said[0]
+        assert "its own ground" in said[0]
+    finally:
+        st.close()

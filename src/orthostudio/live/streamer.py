@@ -59,7 +59,7 @@ from . import dds, evict, machine, pools, writes
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
 from .flightplan import MOVING_MS, FlightPlan, last_plan
-from .geo import bearing_deg, dsf_rel_path, haversine_m, parse_texture_name
+from .geo import bearing_deg, dsf_rel_path, haversine_m, parse_texture_name, tile_name
 from .look import DEFAULT_LOOKS, Look
 from .mapdata import route_points, shown
 from .meshfetch import MeshFetcher
@@ -1240,6 +1240,7 @@ class Streamer:
         (:meth:`_sharpest`).
         """
         grown = self.grown  # what this plan sees of the index (plan_behind)
+        came_from = self.last_fix
         jumped = x_plane_there and (
             self.last_fix is None
             or haversine_m(fix.lat, fix.lon, self.last_fix.lat, self.last_fix.lon) > JUMP_KM * 1000
@@ -1333,8 +1334,31 @@ class Streamer:
                 self.refresh_flight_plan()  # X-Plane flying somewhere new: its plan may be new
             self.last_fix = fix
             self.planned_grown = grown
+        if jumped and came_from is not None:
+            self._say_ground_at_jump(fix)
         self._want_squares(fix, starting)
         return jobs
+
+    def _say_ground_at_jump(self, fix: Fix) -> None:
+        """A jump in flight X-Plane did not wait for (its map, a plugin placing the aircraft): the
+        squares of its window where Live's own mesh was not in the pack yet, in the log, so that
+        what X-Plane shows there is said: its own ground where it loaded them first, until it
+        loads them again. Never an error in X-Plane: the pack holds no DSF without its files
+        (``Names.take_away``, 2026-11-26)."""
+        if self.fetcher is None:
+            return
+        missing = sorted(
+            sq
+            for sq in squares_round([(fix.lat, fix.lon)], 0, lag=0)
+            if self.fetcher.offers(sq) and not os.path.lexists(self.pack_dir / dsf_rel_path(*sq))
+        )
+        if missing:
+            self.log(
+                f"  X-Plane jumped to {fix.lat:.3f} {fix.lon:.3f} without waiting: Live's mesh was "
+                f"not in the pack yet on {len(missing)} squares "
+                f"({' '.join(tile_name(*sq) for sq in missing)}): X-Plane shows its own ground "
+                "there if it loaded them first, until it loads them again"
+            )
 
     def shows(self, name: str, held: Collection[tuple[int, int]]) -> bool:
         """Whether a DSF of the squares ``held`` names texture ``name``: a square of Live's own

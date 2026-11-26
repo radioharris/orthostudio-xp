@@ -456,7 +456,9 @@ forests and buildings another, its masks of rivers and lakes a third with Soft b
 it comes. A start waits for the 12 squares X-Plane loads round it as long as their mesh comes; a minute with
 none of it and X-Plane goes on with its own ground there: the plugin's loading window counts them
 (« Mesh: 7 of 12 squares »). Live's mesh comes first on every square it has, downloaded or still to
-come: until a square has come, X-Plane shows what is under Live's scenery there. Nothing is downloaded where
+come: until a square has come, X-Plane shows what is under Live's scenery there. A jump X-Plane
+does not wait for (its map in flight) can land on squares whose mesh has not come yet: X-Plane
+shows its own ground there until it loads them again, and Live's log names those squares. Nothing is downloaded where
 your own tiles give the ground, on a square you put in front of Live, or where the square is
 already on the disk and current. AutoOrtho's regions and other tools' meshes give the squares
 Live's mesh lacks. When Live's mesh starts covering a square another mesh gave (its list read for
