@@ -80,7 +80,7 @@ API = 3  # the page's /api/live answers, as the page reads them
 CHECKS_S = 3.0  # the checks are looked at again this often: pgrep and disks, not every second
 LISTS_S = 600.0  # the host's entry of Live's own mesh, and its regions' lists, read this often
 OWN_S = 30.0  # the user's own tiles looked for again this often, or when X-Plane's list changes
-INSTALL_STOP_S = 30.0  # an install told to stop is waited for this long at most (next megabyte)
+DOWNLOAD_STOP_S = 30.0  # a download told to stop is waited for this long at most (its square)
 LOG_LINES = 2000
 IDLE, STARTING, STREAMING = "idle", "starting", "streaming"
 STOPPING, LEAVING, DELETING = "stopping", "leaving", "deleting"
@@ -99,7 +99,7 @@ class Refusal(NamedTuple):
 
 class UpdateChanged(session.RefusedError):
     """A region's update no longer replacing squares on the disk as it did when the window asked
-    its questions, or now replacing some unasked (``LiveControl._may_install``)."""
+    its questions, or now replacing some unasked (``LiveControl._may_download``)."""
 
 
 class Queued(NamedTuple):
@@ -341,10 +341,12 @@ def our_regions(root: Path, lists: dict | None = None) -> list[dict[str, Any]]:
     for folder in osxp_regions(root):
         region = folder.name.removeprefix("z_osxp_")
         listed = (lists or {}).get(region)
+        squares = meshstore.read_marker(folder).get("squares")
         out.append(
             {
                 "id": region,
-                "squares": len(meshstore.squares_of(folder)),
+                # None for a region a released Live installed, read by square at the next start
+                "squares": len(squares) if isinstance(squares, dict) else None,
                 "size": meshstore.size_of(folder, listed) if listed else _size_of(folder),
                 "elsewhere": folder.is_symlink(),
                 # where it really is: the folder holding it, the link's target's for one elsewhere
@@ -358,13 +360,6 @@ def _takes(settings: LiveSettings) -> tuple[str, ...]:
     """What a download of a region takes as the Settings say: its mesh, its overlays (X-Plane's
     roads, forests and buildings), its river masks (soft banks)."""
     return meshstore.wanted_kinds(settings.overlays != "off", settings.rivers_fade)
-
-
-def _replaced(marker: dict, listed: dict, kinds: tuple[str, ...]) -> dict[str, list[str]]:
-    """The squares on the disk whose files the list changed since, the kinds of each: what
-    « Mettre à jour » downloads (``meshstore.todo``), the window asking whether to keep the mesh of
-    before where a square's mesh is among them (its ``whole``)."""
-    return meshstore.todo(marker, listed, kinds, every=False)
 
 
 def mesh_lists(root: Path) -> tuple[meshstore.Host, dict[str, dict]]:
@@ -454,7 +449,7 @@ class LiveControl:
         self._thread: threading.Thread | None = None
         self._checked: tuple[float, dict[str, Any] | None] = (0.0, None)
         # Live's own mesh: the host's entry and its regions' lists, read in the background; the
-        # downloads' one place (_install_thread), held by one region at a time, the others waiting
+        # downloads' one place (_download_thread), held by one region at a time, the others waiting
         # in the queue
         self._lists_of = lists or mesh_lists
         self._download_of = download or meshstore.Download
@@ -463,13 +458,13 @@ class LiveControl:
         self._lists_error: str | None = None
         self._lists_at = 0.0
         self._lists_thread: threading.Thread | None = None
-        self._rows: dict[str, tuple[tuple, dict]] = {}  # each region's row, by what it reads
-        self._installer: Any = None
-        self._install_thread: threading.Thread | None = None
-        # the window's queue of regions to download (:meth:`install_region`): those waiting, and
+        self._rows: dict[str, tuple[tuple, dict, dict]] = {}  # each region's row, by what it reads
+        self._download: Any = None
+        self._download_thread: threading.Thread | None = None
+        # the window's queue of regions to download (:meth:`download_region`): those waiting, and
         # the one taken from it whose download holds the place; and why each region's last
         # download failed, the one source the page reads (:meth:`_run_shown`, :meth:`_note_failed`),
-        # cleared where the region is asked again: queued again (:meth:`install_region`), deleted
+        # cleared where the region is asked again: queued again (:meth:`download_region`), deleted
         # (:meth:`remove_region`), and at Live's start (:meth:`start`)
         self._queue: list[Queued] = []
         self._turn: Queued | None = None
@@ -505,7 +500,7 @@ class LiveControl:
     def keep_region_lists_aside(self) -> threading.Thread:
         """As the window opens, in the background: the deletions of regions or stages a quit
         stopped taken up (``osxpregions.take_up_deletions``, once, before anything else), what a
-        stop of an install left made right (``osxpregions.settle``, no update put in place here),
+        stop of a released Live's update left made right (``osxpregions.settle``, nothing deleted),
         then each region read into its list where that list is missing or old
         (``session.keep_region_lists``), so that Start or Prepare reads lists only, or waits for
         the one being made."""
@@ -541,7 +536,7 @@ class LiveControl:
         return {
             "api": API,
             "state": state,
-            "busy": self.busy(),  # a stream or a region's install: what quitting Live stops
+            "busy": self.busy(),  # a stream or a region's download: what quitting Live stops
             "relayout": state == STARTING and self._starting(session.relayout_due),
             "nights": state == STARTING and self._starting(session.nights_due),
             "error": error,
@@ -549,8 +544,8 @@ class LiveControl:
             "log_seq": seq,
             "log_file": None if self.log_file is None else str(self.log_file),
             "platform": platform_name(),  # mac, win or lin: what the file manager is called
-            # what keeps Start back, an install of a region too (:meth:`start`)
-            "checks": {**self.checks(), "installing": self.installing()},
+            # what keeps Start back, a download of a region too (:meth:`start`)
+            "checks": {**self.checks(), "downloading": self.downloading()},
             "settings": self._settings().model_dump(),
             "decals": list(DECALS),
             "regions": self.regions(),
@@ -583,8 +578,8 @@ class LiveControl:
         with self._lock:
             if self._state != IDLE:
                 return False
-            if self._install_thread is None:  # an install over ends with this start, and the
-                self._installer = None  # line of one stopped with it
+            if self._download_thread is None:  # a download over ends with this start, and the
+                self._download = None  # line of one stopped with it
             self._failed.clear()
             self._state, self._error, self._report = STARTING, None, None
             self._stop.clear()
@@ -617,11 +612,8 @@ class LiveControl:
             if state == STREAMING:
                 self._departure = (lat, lon, text)
                 return lat, lon
-        try:
-            if state == IDLE and self.start(departure=text):
-                return lat, lon
-        except session.RefusedError as e:  # a region being installed
-            return Refusal("busy", str(e))
+        if state == IDLE and self.start(departure=text):
+            return lat, lon
         return Refusal("busy", "Live is starting or stopping: prepare it in a moment")
 
     def _take_departure(self) -> tuple[float, float, str] | None:
@@ -674,21 +666,21 @@ class LiveControl:
         self._leave.set()
 
     def busy(self) -> bool:
-        """Whether a stream is on its way, in or out, or a region is being installed: the app,
+        """Whether a stream is on its way, in or out, or a region is being downloaded: the app,
         started from its icon, does not let Live's process go then (``orthostudio.live.web``)."""
         with self._lock:
-            return self._state != IDLE or self._installing()
+            return self._state != IDLE or self._downloading()
 
-    def installing(self) -> bool:
+    def downloading(self) -> bool:
         """Whether a region is being downloaded, or regions wait in the queue: the app, started
         from its icon, does not let Live's process go then (:meth:`busy`)."""
         with self._lock:
-            return self._installing()
+            return self._downloading()
 
-    def _installing(self) -> bool:
+    def _downloading(self) -> bool:
         """The lock held: the downloads' place held, a turn of the queue starting in it, or regions
         queued."""
-        return bool(self._queue) or self._turn is not None or self._install_thread is not None
+        return bool(self._queue) or self._turn is not None or self._download_thread is not None
 
     def _may_settle(self) -> bool:
         """Whether a region's files kept for the next start may be put in place now: Live stopped
@@ -698,7 +690,7 @@ class LiveControl:
     def quit(self, *, force: bool = False) -> bool:
         """The app is being updated or removed (the Windows installer, ``stop_running.pas``), or
         quit (``force``: the frame's Quit, the app's): stop, and let the window and its process
-        go (``leaving_for``), whose end closes Live, its installs too (:meth:`close`). False, and
+        go (``leaving_for``), whose end closes Live, its downloads too (:meth:`close`). False, and
         nothing done, while a stream feeds a running X-Plane, unless ``force``: the stream then
         stops without waiting for X-Plane, which flies on over what is on the disk, and Live's
         line stays checked; the plugin takes Live's links out of Custom Scenery at X-Plane's next
@@ -716,13 +708,13 @@ class LiveControl:
         """The window's Quit, once the pilot said yes to its question, as OrthoStudio XP's, and
         every end of the process (``web``): a stream stops as Stop stops it (Live waits for
         X-Plane to quit when X-Plane reads the pack, which comes out then), the window goes once
-        that is done (:meth:`gone`); the installs stop as the window's Stop stops them, the night
+        that is done (:meth:`gone`); the downloads stop as the window's Stop stops them, the night
         grids' own download too, each going on from there the next time, waited for as the
         process ends (:meth:`wait_idle`)."""
         self.closing = True
         if self._state != IDLE:
             self.stop()
-        self.cancel_install()
+        self.cancel_download()
 
     def gone(self) -> bool:
         """Whether the window and its process go: the welcome's answer was OrthoStudio XP's
@@ -943,7 +935,7 @@ class LiveControl:
                 )
                 self._lists_thread.start()
             host, lists, error = self._host, self._lists, self._lists_error
-            installer = self._installer
+            download = self._download
             queued = [q.region for q in self._queue]
             failed = dict(self._failed)
         root = live_root()
@@ -965,37 +957,45 @@ class LiveControl:
             if files is not None:
                 item.update(self._row(root, region_id, files, kinds))
             listed.append(item)
-        progress = installer.snapshot() if installer is not None else None
+        progress = download.snapshot() if download is not None else None
         return {
             "ours": ours,
             "list": listed,
             "error": error if lists is None else None,
             "too_old": host is not None and host.too_old(),
-            "install": progress,
+            "progress": progress,
         }
 
     def _row(self, root: Path, region_id: str, files: dict, kinds: tuple[str, ...]) -> dict:
         """What a region downloads (:meth:`regions`), worked out again only when its marker, its
         list or what the Settings take changed: its marker of a whole region is read and compared
-        square by square."""
+        square by square. A region a released Live installed (``unread``) downloads nothing until
+        Live's next start with X-Plane closed reads it by square (``meshstore.convert``)."""
         folder = meshstore.mesh_dir(root, region_id)
         try:
-            stamp = os.stat(folder / aoregions.MARKER).st_mtime_ns
+            st = os.stat(folder / aoregions.MARKER)
+            stamp: tuple = (st.st_mtime_ns, st.st_size, st.st_ino)  # a new file at each write
         except OSError:
-            stamp = 0
-        key = (stamp, id(files), kinds)
+            stamp = ()
+        key = (stamp, kinds)
         kept = self._rows.get(region_id)
-        if kept is not None and kept[0] == key:
-            return kept[1]
+        if kept is not None and kept[0] == key and kept[1] is files:  # a list read is a new one
+            return kept[2]
         marker = meshstore.read_marker(folder)
+        if marker and not isinstance(marker.get("squares"), dict):  # a released Live's
+            row = {"unread": True, "download": 0, "unpacked": 0, "missing": 0, "changed": 0}
+            row.update(changed_bytes=0, whole=False, rivers_bytes=0)
+            self._rows[region_id] = (key, files, row)
+            return row
         every = meshstore.todo(marker, files, kinds, every=True)
-        changed = _replaced(marker, files, kinds)
+        changed = meshstore.todo(marker, files, kinds, every=False)  # what « Mettre à jour » takes
         on_disk = marker.get("squares") or {}
 
         def size(squares: dict[str, list[str]]) -> int:
             return sum(files[sq][k].size for sq, ks in squares.items() for k in ks)
 
         row = {
+            "unread": False,
             "download": size(every),
             "unpacked": sum(
                 f.unpacked for fs in files.values() for k, f in fs.items() if k in kinds
@@ -1011,19 +1011,19 @@ class LiveControl:
                 if sq in files and "rivers" in files[sq] and "rivers" not in have
             ),
         }
-        self._rows[region_id] = (key, row)
+        self._rows[region_id] = (key, files, row)
         return row
 
-    def install_region(self, region_id: str, *, whole: bool, keep_old: bool = False) -> None:
+    def download_region(self, region_id: str, *, whole: bool, keep_old: bool = False) -> None:
         """The window's « Tout télécharger » or « Mettre à jour » of a region of Live's own mesh:
-        refused at once by the checks of every download (:meth:`_may_install`), else put in the
+        refused at once by the checks of every download (:meth:`_may_download`), else put in the
         window's queue with its answer and started when the downloads' one place is free
         (:meth:`_start`), at once where it is; nothing more for a region queued already or whose
         download holds the place. ``whole``: whether it replaced squares' mesh on the disk as the
         window asked its question (asked only then); ``keep_old``: the answer, the region set aside
         as its old mesh before its first square is replaced (``meshstore.keep_old``)."""
         try:
-            self._may_install(region_id, whole)
+            self._may_download(region_id, whole)
         except UpdateChanged as e:  # at the click, with nothing on its row yet
             raise session.RefusedError(f"{e}: click it again") from e
         with self._lock:
@@ -1035,12 +1035,12 @@ class LiveControl:
 
     def _in_queue(self, region_id: str) -> bool:
         """The lock held: whether the region waits in the queue, or is the turn taken from it,
-        starting or installing, until a Stop forgets the turn while its install winds down
-        (:meth:`_deleting` then still finds it by its installer's region)."""
+        starting or downloading, until a Stop forgets the turn while its download winds down
+        (:meth:`_deleting` then still finds it by its download's region)."""
         queue = self._queue if self._turn is None else [self._turn, *self._queue]
         return any(q.region == region_id for q in queue)
 
-    def _may_install(self, region_id: str, whole: bool) -> dict:
+    def _may_download(self, region_id: str, whole: bool) -> dict:
         """The checks of a region's download, at its click and again at its turn in the queue: the
         region in the host's entry, this Live not too old for it, Live's folder fit (never a region
         on the computer's own disk while the disk of Live's folder is unplugged), and the squares
@@ -1057,51 +1057,52 @@ class LiveControl:
         problem = folder_problem(root, session.xplane_or_none(), create=True)
         if problem is not None:
             raise session.RefusedError(f"Live's folder: {problem}")
-        marker = meshstore.read_marker(meshstore.mesh_dir(root, region_id))
-        replaced = _replaced(marker, files, _takes(self._settings()))
-        if any("mesh" in kinds for kinds in replaced.values()) != whole:
+        row = self._row(root, region_id, files, _takes(self._settings()))
+        if row["unread"]:
+            raise session.RefusedError(meshstore.UNREAD)
+        if row["whole"] != whole:
             raise UpdateChanged("this region's update changed")
         return files
 
     def _take_turn(self) -> Queued | None:
-        """The lock held: where the installs' place is free, the region first in the queue takes
-        it, held by the calling thread while its install starts (:meth:`_start`); None otherwise.
+        """The lock held: where the downloads' place is free, the region first in the queue takes
+        it, held by the calling thread while its download starts (:meth:`_start`); None otherwise.
         Called wherever the queue grows or the place is freed, in the same hold of the lock, so
         that the place is never free while regions wait (one check and one taking)."""
-        if self._install_thread is not None or not self._queue:
+        if self._download_thread is not None or not self._queue:
             return None
         self._turn = self._queue.pop(0)
-        self._install_thread = threading.current_thread()
+        self._download_thread = threading.current_thread()
         return self._turn
 
     def _start(self, turn: Queued | None) -> None:
-        """The one way a region's install starts, a click's and a turn in the queue alike, in the
-        thread that took the place (:meth:`_take_turn`): the turn's installer made, then its own
-        thread holding the place, so that the click's answer shows the install under way. A turn
+        """The one way a region's download starts, a click's and a turn in the queue alike, in the
+        thread that took the place (:meth:`_take_turn`): the turn's download made, then its own
+        thread holding the place, so that the click's answer shows the download under way. A turn
         refused, stopped as it started, or given no thread gives the place on (:meth:`_give_place`,
         which starts the next: at most as many as there are regions)."""
         if turn is None:
             return
-        installer = self._installer_for(turn)
+        download = self._download_for(turn)
         thread = None
         with self._lock:
-            if installer is not None and self._turn is turn:
+            if download is not None and self._turn is turn:
                 thread = threading.Thread(
                     target=self._holding,
-                    args=(self._install, installer),
-                    name="live-region-install",
+                    args=(self._run_download, download),
+                    name="live-region-download",
                     daemon=True,
                 )
-                self._installer, self._install_thread = installer, thread
+                self._download, self._download_thread = download, thread
         if thread is None:
             self._give_place()
             return
-        self._start_holder(thread, turn.region, installer)
+        self._start_holder(thread, turn.region, download)
 
     def _start_holder(
-        self, thread: threading.Thread, region_id: str | None = None, installer: Any = None
+        self, thread: threading.Thread, region_id: str | None = None, download: Any = None
     ) -> bool:
-        """Start a thread just given the installs' place (a region's install, the river masks' or
+        """Start a thread just given the downloads' place (a region's download, the river masks' or
         the night grids' round). None to be had: the place taken back by the calling thread and
         given on (:meth:`_give_place`), never held by a thread that never ran, the failure noted
         on the region where it has one, else in the log. Whether it started."""
@@ -1110,31 +1111,26 @@ class LiveControl:
             return True
         except RuntimeError as e:
             with self._lock:
-                self._install_thread = threading.current_thread()
+                self._download_thread = threading.current_thread()
             said = f"{type(e).__name__}: {e}"
             if region_id is not None:
-                self._note_failed(region_id, said, installer)
+                self._note_failed(region_id, said, download)
             else:
                 self.log(f"{thread.name} not started: {said}")
             self._give_place()
             return False
 
-    def _installer_for(self, turn: Queued) -> Any:
-        """A turn's download, with the answer of its click, once its checks are made again
-        (:meth:`_may_install`, with its click's ``whole``): the squares on the disk whose files
-        changed where some have (« Mettre à jour »), else every square the region lacks (« Tout
-        télécharger »); None where refused, which is noted as the region's failure."""
+    def _download_for(self, turn: Queued) -> Any:
+        """A turn's download (``meshstore.Download``), with the answer of its click, once its
+        checks are made again (:meth:`_may_download`, with its click's ``whole``); None where
+        refused, which is noted as the region's failure."""
         try:
-            files = self._may_install(turn.region, turn.whole)
-            kinds = _takes(self._settings())
-            root = live_root()
-            marker = meshstore.read_marker(meshstore.mesh_dir(root, turn.region))
+            self._may_download(turn.region, turn.whole)
             url, token = osxpregions.shipped_host()
             return self._download_of(
-                root,
+                live_root(),
                 turn.region,
-                kinds,
-                every=not _replaced(marker, files, kinds),
+                _takes(self._settings()),
                 url=url,
                 token=token,
                 log=self.log,
@@ -1154,35 +1150,35 @@ class LiveControl:
         if streamer is not None:
             streamer.mesh_arrived(folder, square, came)
 
-    def _install(self, installer: Any) -> None:
-        self._run_shown(installer)
+    def _run_download(self, download: Any) -> None:
+        self._run_shown(download)
         self.checks_changed()
 
-    def _run_shown(self, installer: Any) -> str:
-        """An install the page shows run, a region's or its river masks': its failure kept as the
-        region's (``failed``), in its installer's words or, raised outside them (its client made,
+    def _run_shown(self, download: Any) -> str:
+        """A download the page shows run, a region's or its river masks': its failure kept as the
+        region's (``failed``), in its download's words or, raised outside them (its client made,
         say), in the error's; its last phase."""
-        region_id = installer.region_id
+        region_id = download.region_id
         try:
-            installer.run()
+            download.run()
         except Exception as e:
-            self._note_failed(region_id, f"{type(e).__name__}: {e}", installer)
+            self._note_failed(region_id, f"{type(e).__name__}: {e}", download)
             return "failed"
-        progress = installer.snapshot()
+        progress = download.snapshot()
         if progress.get("phase") == "failed":
             with self._lock:
                 self._failed[region_id] = progress.get("error") or "failed"
         return progress.get("phase", "")
 
-    def _note_failed(self, region_id: str, said: str, installer: Any = None) -> None:
-        """A region's install that failed outside its installer's own words (refused at its turn,
-        given no thread, its run raising): the region's ``failed``, the installer's progress no
+    def _note_failed(self, region_id: str, said: str, download: Any = None) -> None:
+        """A region's download that failed outside its download's own words (refused at its turn,
+        given no thread, its run raising): the region's ``failed``, the download's progress no
         longer shown (nothing runs), and the log."""
         with self._lock:
             self._failed[region_id] = said
-            if installer is not None and self._installer is installer:
-                self._installer = None
-        self.log(f"install of {region_id} failed: {said}")
+            if download is not None and self._download is download:
+                self._download = None
+        self.log(f"download of {region_id} failed: {said}")
 
     def _holding(self, work: Callable[..., None], *args: Any) -> None:
         """The body of every thread holding the downloads' one place (a region's download, a
@@ -1198,22 +1194,22 @@ class LiveControl:
         thread's death; and taken by the next region in the queue in the same hold of the lock
         (:meth:`_take_turn`)."""
         with self._lock:
-            if self._install_thread is threading.current_thread():
-                self._install_thread, self._turn = None, None
+            if self._download_thread is threading.current_thread():
+                self._download_thread, self._turn = None, None
             turn = self._take_turn()
         self._start(turn)
 
-    def cancel_install(self) -> None:
+    def cancel_download(self) -> None:
         """The window's Stop: the download under way, and every region waiting in the queue."""
         with self._lock:
             self._queue.clear()
             self._turn = None  # a download starting as Stop came does not start
-            installer = self._installer
-        if installer is not None:
-            installer.cancel()
+            download = self._download
+        if download is not None:
+            download.cancel()
 
     def unqueue_region(self, region_id: str) -> None:
-        """A region taken out of the window's queue, its install never started. Nothing done where
+        """A region taken out of the window's queue, its download never started. Nothing done where
         it is not in it: its turn may have come as the window asked (its Stop then stops it)."""
         with self._lock:
             self._queue = [q for q in self._queue if q.region != region_id]
@@ -1230,7 +1226,7 @@ class LiveControl:
         and given on after (:meth:`_give_place`). Mesh back to new after, once no region keeps an
         old mesh (:meth:`_mesh_follows_kept`)."""
         with self._lock:
-            running = self._install_thread
+            running = self._download_thread
             if self._state != IDLE:
                 raise session.RefusedError("Live is streaming: stop it first")
             if any(q.region == region_id for q in self._queue):
@@ -1238,14 +1234,14 @@ class LiveControl:
                     "this region waits in the queue: take it out of the queue first"
                 )
             if self._in_queue(region_id) or (
-                self._installer is not None
+                self._download is not None
                 and running is not None
-                and self._installer.region_id == region_id
+                and self._download.region_id == region_id
             ):
                 raise session.RefusedError("this region is being downloaded: stop that first")
             taken = None if running is not None else threading.current_thread()
             if taken is not None:
-                self._install_thread = taken
+                self._download_thread = taken
         try:
             if not self._may_settle():
                 raise session.RefusedError(osxpregions.XPLANE_READS)
@@ -1285,7 +1281,7 @@ class LiveControl:
             except osxpregions.InstallError as e:  # held open: nothing deleted
                 raise session.RefusedError(str(e)) from e
             meshstore.forget_waiting(root, region_id)
-            with self._lock:  # its last install's failure goes with it
+            with self._lock:  # its last download's failure goes with it
                 self._failed.pop(region_id, None)
 
     def remove_kept(self, region_id: str) -> None:
@@ -1301,25 +1297,25 @@ class LiveControl:
                 raise session.RefusedError(str(e)) from e
 
     def wait_idle(self, timeout: float | None = None) -> bool:
-        """The stream's thread waited for, then whatever holds the installs' place, told to stop
-        (:meth:`close`), :data:`INSTALL_STOP_S` at most; ``timeout`` for both. Whether nothing
-        streams nor installs."""
+        """The stream's thread waited for, then whatever holds the downloads' place, told to stop
+        (:meth:`close`), :data:`DOWNLOAD_STOP_S` at most; ``timeout`` for both. Whether nothing
+        streams nor downloads."""
         given = None if timeout is None else time.monotonic() + timeout
         thread = self._thread
         if thread is not None:
             thread.join(timeout)
-        end = time.monotonic() + INSTALL_STOP_S
+        end = time.monotonic() + DOWNLOAD_STOP_S
         if given is not None:
             end = min(end, given)
         while (left := end - time.monotonic()) > 0:
-            # read again each time: a click's thread holds the place a moment as its install starts
+            # read again each time: a click's thread holds the place a moment as its download starts
             with self._lock:
-                holder = self._install_thread
+                holder = self._download_thread
             if holder is None:
                 break
             _join(holder, min(0.1, left))
         with self._lock:
-            return self._state == IDLE and not self._installing()
+            return self._state == IDLE and not self._downloading()
 
     # --- the stream's thread -----------------------------------------------------------------
 

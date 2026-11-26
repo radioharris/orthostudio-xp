@@ -100,8 +100,8 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
    [The mesh, by region](#the-mesh-by-region)). To fly without the internet, download a whole region
    first: Settings, first question, **Download all**. A region AutoOrtho's installer already put in
    X-Plane is found and used as it is, and so is a mesh in AutoOrtho's format you keep elsewhere,
-   once its folder is chosen: Live's own mesh comes only where none of them has a square, and on
-   the squares you click on Live's map to put that mesh in front of Live's own.
+   once its folder is chosen: where Live has no mesh, and on the squares you click on Live's map
+   to put that mesh in front of Live's own.
 2. **Choose the photos and the zoom**, at the top of Live's tab: the photo source (Bing Maps by
    default), the zoom away from airports and the zoom around them (ZL16 and ZL18 by default).
 3. **Optionally, your SimBrief name** (Settings, Flight plan): Live then follows your plan in
@@ -111,8 +111,10 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 
 The first start after a region's squares were updated prepares them for X-Plane, once: it can take
 a while, and Live's state says so under Starting. So does the first start of this version on a
-region an older Live installed whole: it reads it square by square, once, nothing downloaded
-again.
+region an older Live installed whole: it reads it square by square, once, with X-Plane closed,
+nothing downloaded again; until then the region flies as it is, and its row says so, with no
+download. An update an older Live had downloaded but not put in place yet is deleted, freeing its
+room: **Update** and the flights bring back the squares that changed.
 
 ## A flight, step by step
 
@@ -447,16 +449,21 @@ and two more all round, nearest first, then those along your SimBrief plan while
 Each square is one file of a few megabytes (its roads, forests and buildings another, its masks of
 rivers and lakes a third with Soft banks), checked as it comes. A start waits for the squares
 round it, a minute at most: the plugin's loading window counts them (« Preparing the ground: 3
-squares »). Nothing is downloaded where another ground wins: your own tiles, a region AutoOrtho
-installed, another tool's mesh, a square you put in front of Live, or a square already on the
-disk and current.
+squares »). Live's mesh comes first on every square it has, downloaded or still to come: until a
+square has come, X-Plane shows what is under Live's scenery there. Nothing is downloaded where
+your own tiles give the ground, on a square you put in front of Live, or where the square is
+already on the disk and current. AutoOrtho's regions and other tools' meshes give the squares
+Live's mesh lacks.
 
-**When a square does not come.** The server out of reach, a file cut short or damaged, a full disk
-(Live keeps 2 GB free): the squares already there fly, and a missing one is tried again 10 s
-later, then 20, 40, up to every five minutes. Meanwhile X-Plane shows its own scenery there, and
-Live says why, once, in its window and in a small panel in X-Plane (« Live: the mesh of this
-square could not be downloaded (the server could not be reached): X-Plane shows its own scenery
-here »). Over the open sea, where no region has any mesh, it says nothing.
+**When a square does not come.** The squares already there fly. When the server cannot be
+reached, every download waits together and tries again 10 s later, then 20, 40, up to every
+minute; once the server answers, the square nearest the aircraft comes first. When one square's
+file is cut short or damaged, or the disk is full (Live keeps 2 GB free), that square alone is
+tried again 10 s later, then 20, 40, up to every five minutes, the others coming meanwhile. Where
+a square's mesh is missing, X-Plane shows its own scenery, and Live says why, once, in its window
+and in a small panel in X-Plane (« Live: the mesh of this square could not be downloaded (the
+server could not be reached): X-Plane shows its own scenery here »). Over the open sea, where no
+region has any mesh, it says nothing.
 
 **A whole region.** To fly without the internet, download a region whole. The list folds away under
 its title, which says how many regions have squares on the disk and how many updates wait

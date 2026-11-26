@@ -35,7 +35,7 @@ can include as it is the day Live comes into its window (``app.include_router``)
   XP's settings, the same for Build and Live, with the other X-Planes of the computer;
 - ``GET /api/live/regions``: the regions of Live's own mesh (:meth:`LiveControl.regions`), each
   with its squares on the disk, what it downloads, its place in the queue (``queued``) and why its
-  last download failed (``failed``); ``POST /api/live/regions/{id}/install`` ``{"whole": bool,
+  last download failed (``failed``); ``POST /api/live/regions/{id}/download`` ``{"whole": bool,
   "keep_old": bool}``: « Tout télécharger » or « Mettre à jour » one, the mesh of before kept or
   not, as asked on an update that replaced squares on the disk or not (409 where it no longer does
   so), queued with that answer and started at once or once the download under way ends (refused at
@@ -133,8 +133,8 @@ class OtherAllBody(OtherFolderBody):
     front: bool  # every square of it in front of Live, or back behind it
 
 
-class InstallBody(BaseModel):
-    whole: bool  # it replaced squares' mesh as the window asked (LiveControl.install_region)
+class DownloadBody(BaseModel):
+    whole: bool  # it replaced squares' mesh as the window asked (LiveControl.download_region)
     keep_old: bool = False  # the mesh of before kept as the region's old mesh (meshstore.keep_old)
 
 
@@ -168,11 +168,7 @@ def live_router(
 
     @router.post("/start", status_code=202)
     def start() -> dict[str, Any]:
-        try:
-            started = control.start()
-        except session.RefusedError as e:  # a region being installed
-            raise HTTPException(409, str(e)) from e
-        if not started:
+        if not control.start():
             raise HTTPException(409, "a stream is already on its way, or on its way out")
         return {"state": control.state}
 
@@ -303,14 +299,14 @@ def live_router(
         return control.regions(fetch=True)
 
     @router.post("/regions/cancel")
-    def cancel_install() -> dict[str, Any]:
-        control.cancel_install()
+    def cancel_download() -> dict[str, Any]:
+        control.cancel_download()
         return control.regions()
 
-    @router.post("/regions/{region_id}/install", status_code=202)
-    def install_region(region_id: str, body: InstallBody) -> dict[str, Any]:
+    @router.post("/regions/{region_id}/download", status_code=202)
+    def download_region(region_id: str, body: DownloadBody) -> dict[str, Any]:
         try:
-            control.install_region(region_id, whole=body.whole, keep_old=body.keep_old)
+            control.download_region(region_id, whole=body.whole, keep_old=body.keep_old)
         except session.RefusedError as e:
             raise HTTPException(409, str(e)) from e
         return control.regions()
