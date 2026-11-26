@@ -58,7 +58,6 @@ from orthostudio.live.scenery import (
     default_meshes,
     is_installed,
     launch_xplane,
-    live_held,
     named_xplane,
     ortho_streamers,
     osxp_regions,
@@ -317,7 +316,7 @@ def _other_meshes_said(xp: Path | None) -> dict[str, Any] | None:
     (``front_unseen``), which a folder not there may have given: its Remove leaves them in front.
     None without a folder. One of them left checked above Live in X-Plane's list is one of the
     user's own tiles of the kind "mesh" (:func:`own_tiles`)."""
-    found = other_mesh_found(xp, live_root(), held=live_held(live_root()))
+    found = other_mesh_found(xp, live_root(), pack=default_pack_dir())
     if not found.folders:
         return None
     in_pack = set(session._recorded_sources(default_pack_dir()))
@@ -841,7 +840,7 @@ class LiveControl:
         (:func:`other_mesh_found`), with the X-Plane of the checks: what the map draws and a
         folder's buttons act on (``api.folder_gives``), read outside the settings' lock."""
         xp = self.checks().get("xplane")
-        return other_mesh_found(Path(xp) if xp else None, live_root(), held=live_held(live_root()))
+        return other_mesh_found(Path(xp) if xp else None, live_root(), pack=default_pack_dir())
 
     def other_squares(self) -> list[dict]:
         """The squares of the folders of other tools' meshes, for the map: each one in front of

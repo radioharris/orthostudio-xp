@@ -564,13 +564,13 @@ def test_a_click_reads_no_folder_again(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(scenery, "read_packs", counted)
     root = tmp_path / "live"
-    assert scenery.other_mesh_found(None, root, held=scenery.live_held(root)).front == {}
+    assert scenery.other_mesh_found(None, root, pack=root / "pack").front == {}
     flip_front("+46+002")
-    assert scenery.other_mesh_found(None, root, held=scenery.live_held(root)).front == {
+    assert scenery.other_mesh_found(None, root, pack=root / "pack").front == {
         COURCHEVEL: folder / "z_ao_alps"
     }
     put_in_front(["+46+002"], False)
-    assert scenery.other_mesh_found(None, root, held=scenery.live_held(root)).front == {}
+    assert scenery.other_mesh_found(None, root, pack=root / "pack").front == {}
     assert read == [folder]
 
 

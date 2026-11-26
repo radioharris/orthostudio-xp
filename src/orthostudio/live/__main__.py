@@ -24,7 +24,6 @@ import typer
 from orthostudio.live import enabled, session, settings_file, supported
 from orthostudio.live.pack import LINK_NAME, default_pack_dir, load_built
 from orthostudio.live.scenery import (
-    Meshes,
     autoortho_mounted,
     default_meshes,
     is_installed,
@@ -292,9 +291,9 @@ def setup(
     target = pack or default_pack_dir()
     held = live_held(live_root(), target)  # the target's record where X-Plane runs, as a start's
     if source:
-        sources, front = Meshes([source], {}), {}
+        sources, front = [source], {}
     else:
-        other = other_mesh_found(xp_dir, live_root(), held=held, fresh=True)
+        other = other_mesh_found(xp_dir, live_root(), pack=target, held=held, fresh=True)
         sources, front = default_meshes(xp_dir, other=other)
     if not sources:
         raise typer.Exit(
@@ -308,7 +307,7 @@ def setup(
             log=typer.echo,
             zooms=Zooms(saved.max_zoom, saved.max_zoom_airports),
             front=front,
-            held=held(),
+            held=held,
         )
 
 

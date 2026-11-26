@@ -197,9 +197,7 @@ def region_ready(pack: Path, meshes: Meshes) -> bool:
     return (
         bool(wanted)
         and _recorded_sources(pack) == wanted
-        and not pack_to_redo(
-            meshes.sources, pack, meshes.front, held=live_held(live_root(), pack)()
-        )
+        and not pack_to_redo(meshes.sources, pack, meshes.front, held=live_held(live_root(), pack))
     )
 
 
@@ -403,13 +401,13 @@ def prepare(options: Options, log: Log) -> Prepared:
     host, unread = mesh_host(log) if options.source is None else (None, "a region of its own")
     # what Live's own regions hold, once for the start, which sets the pack up with it and its
     # flight reads: as the pack recorded it while X-Plane runs on it (region.start_held)
-    held = live_held(live_root(), pack_dir)()
+    held = live_held(live_root(), pack_dir)
     # the other tools' meshes as they are now, once for the start: their meshes and their roads go
     # together
     other = (
         NO_OTHER_MESHES
         if options.source
-        else other_mesh_found(xp_dir, live_root(), fresh=True, held=lambda: held)
+        else other_mesh_found(xp_dir, live_root(), pack=pack_dir, held=held, fresh=True)
     )
     sources, front = (
         Meshes([options.source], {}) if options.source else default_meshes(xp_dir, other=other)
