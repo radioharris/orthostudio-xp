@@ -1364,7 +1364,24 @@ class Names:
 
     def take_away(self, square: Square) -> int:
         """``square``'s files removed, those of a texture on a square still made kept, and every
-        texture the streamer holds. Returns how many. Raises :class:`SquareError`."""
+        texture the streamer holds. Returns how many. Raises :class:`SquareError`.
+
+        Never a DSF in the pack without every file it names, which X-Plane would read: a square of
+        Live's own mesh has its DSF taken out first, alone, and keeps its files where that fails
+        (Windows refusing a file held open); a square whose DSF stays in the pack, another region's
+        put in at the set-up or seen through a link to a region's folder, keeps its files. Its DSF
+        left behind its files, a jump in flight back there had X-Plane read it without them
+        (found 2026-11-26)."""
+        placed = self.pack_dir / dsf_rel_path(*square)
+        source = self._source_of(square)
+        dropped = 0
+        if source is not None and os.path.lexists(placed):
+            if not own_mesh(source) or in_linked_folder(placed):
+                return 0
+            first = self._run_ops([("drop", str(placed))])
+            if first["errors"]:
+                raise SquareError(first["errors"])
+            dropped = first["dropped"]
         with self._cond:
             held = (self.done | self.present | self.target) - {square}
         from .waterphoto import water_name
@@ -1403,7 +1420,14 @@ class Names:
         result = self._run_ops(ops)
         if result["errors"]:
             raise SquareError(result["errors"])
-        return result["dropped"]
+        return dropped + result["dropped"]
+
+    def _source_of(self, square: Square) -> Path | None:
+        """The region whose DSF the pack takes for ``square`` (:attr:`ground`), None where none."""
+        dsf = self.ground(square)
+        if dsf is None:
+            return None
+        return next((s for s in self.sources if dsf.is_relative_to(s)), None)
 
     def why(self, square: Square) -> str | None:
         """Why ``square``'s files could not be made, for the notice; None where they were, or

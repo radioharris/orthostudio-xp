@@ -81,6 +81,24 @@ def test_a_square_made_then_taken_away(tmp_path: Path) -> None:
     assert (pack / neutral_file(0)).exists()
 
 
+def test_a_square_whose_dsf_stays_in_the_pack_keeps_its_files(tmp_path: Path) -> None:
+    """An AutoOrtho region's square: its DSF put in the pack at the set-up stays there, so its
+    files stay too; taken away, X-Plane loading it again (a jump in flight) read a DSF naming
+    files gone (2026-11-26)."""
+    from orthostudio.live.region import front_of_pack, pack_held
+
+    pack = region(tmp_path)
+    ground = RegionTextures(
+        sources_of_pack(pack), front=front_of_pack(pack), held=pack_held(pack)
+    ).dsf_of
+    names = live_names(pack, ground=ground)
+    names.make(HERE)
+    names.done.add(HERE)
+    assert (pack / "Earth nav data" / "+40+000" / "+46+002.dsf").exists()
+    assert names.take_away(HERE) == 0
+    assert all(f.exists() for name in ROW[:11] for f in files_of(pack, name))
+
+
 def test_what_the_streamer_holds_stays(tmp_path: Path) -> None:
     """A texture built, queued or building keeps its file: only the neutral names go."""
     pack = region(tmp_path)

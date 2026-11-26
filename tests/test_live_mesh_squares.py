@@ -1266,3 +1266,41 @@ def test_late_counts_the_textures_a_held_dsf_of_live_s_mesh_names(
         assert not st.s.shows(f"{SEA_E}.dds", {WEST})  # X-Plane holding WEST alone
     finally:
         st.close()
+
+
+def test_a_square_of_live_s_mesh_loses_its_dsf_before_its_files(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """Taken away out of reach, a square of Live's own mesh has its DSF taken out first, alone:
+    never a DSF in the pack without the files it names, which X-Plane would read after a jump in
+    flight back there (2026-11-26); where that fails (Windows refusing a file held open), its
+    files stay, tried again later; made again, its DSF comes back last."""
+    from orthostudio.live import names as names_module
+
+    st = Stream(home, tmp_path, host)
+    try:
+        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
+        st.fetch(WEST)
+        st.make(WEST)
+        land = st.ter(f"{LAND_W}.ter")
+        assert st.dsf(WEST).exists() and land.exists()
+        st.names.done.add(WEST)
+        real = st.names._run_ops
+        calls: list[list] = []
+
+        def refused(ops):
+            calls.append(ops)
+            return {"errors": [(ops[0][1], "PermissionError: held open")], "dropped": 0}
+
+        st.names._run_ops = refused
+        with pytest.raises(names_module.SquareError):
+            st.names.take_away(WEST)
+        assert calls == [[("drop", str(st.dsf(WEST)))]]  # the DSF first, alone
+        assert land.exists()  # its files kept with it
+        st.names._run_ops = real
+        assert st.names.take_away(WEST) > 0
+        assert not st.dsf(WEST).exists() and not land.exists()
+        st.make(WEST)
+        assert st.dsf(WEST).exists() and land.exists()
+    finally:
+        st.close()
