@@ -541,21 +541,25 @@ def test_where_x_plane_says_it_loads_is_made_too(tmp_path: Path) -> None:
 
 
 def test_a_start_is_ready_once_its_squares_are_made(tmp_path: Path) -> None:
+    """A start waits for the window X-Plane takes there, from the aircraft's position: 12 squares,
+    never the margin kept in flight for where X-Plane may have left it (a row more at Geneva,
+    2026-11-26)."""
     s = streamer(tmp_path)
     s.plan(Fix(46.5, 2.5), x_plane_there=False, starting=True)
-    window = squares_round([(46.5, 2.5)], 0)
-    assert s.squares_left((46.5, 2.5)) == len(window)  # the plugin holds X-Plane meanwhile
+    window = squares_round([(46.5, 2.5)], 0, lag=0)
+    assert len(window) == 12 < len(squares_round([(46.1, 2.5)], 0))
+    assert s.squares_left((46.5, 2.5)).left == len(window)  # the plugin holds X-Plane meanwhile
     # the start's one count, which the plugin, the pause window and Live's window show: where
     # X-Plane says it loads the flight counted too, each square once
     start = Arrival(46.5, 2.5, "LFLX", "click", 0.0)
     assert start_count(s, start, 0.0, fresh=True)["squares"] == len(window)
     start.held_at = (46.5, 3.5)
-    both = squares_round([(46.5, 2.5), (46.5, 3.5)], 0)
+    both = squares_round([(46.5, 2.5), (46.5, 3.5)], 0, lag=0)
     assert len(window) < start_count(s, start, 0.0, fresh=True)["squares"] == len(both)
     s.names.start()
     try:
         assert s.names.wait_ready(window, 10.0)
-        assert s.squares_left((46.5, 2.5)) == 0
+        assert s.squares_left((46.5, 2.5)).left == 0
         assert (s.pack_dir / "terrain" / f"{ROW[0]}.ter").exists()
     finally:
         s.names.close()

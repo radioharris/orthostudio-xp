@@ -40,11 +40,11 @@ from orthostudio.live.cache import ChunkCache
 from orthostudio.live.filesystem import folder_link
 from orthostudio.live.geo import dsf_rel_path, tile_name
 from orthostudio.live.meshfetch import MeshFetcher
-from orthostudio.live.names import GIVE_UP_S, LINKED, mask_name
+from orthostudio.live.names import GIVE_UP_S, LINKED, mask_name, squares_round
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import pack_to_redo, set_water
 from orthostudio.live.scenery import Meshes
-from orthostudio.live.streamer import Fix, Streamer, notice_text
+from orthostudio.live.streamer import Fix, StartSquares, Streamer, notice_text
 from orthostudio.live.waterphoto import water_name
 
 W, E = tile_name(*WEST), tile_name(*EAST)
@@ -148,21 +148,25 @@ def host() -> MeshHost:
 def test_a_start_with_no_region_downloads_its_squares_and_waits_for_them(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """No region on the disk: the start's window wanted (two squares round it, then the route),
-    each square downloaded whole, its files made, its DSF last; the start counts the squares whose
-    DSF is not in the pack yet, a minute from the start at most, said once."""
+    """No region on the disk: the start's window wanted first (then two squares round it, then the
+    route), each square downloaded whole, its files made, its DSF last; the start counts the
+    squares whose DSF is not in the pack yet, of those it waits for, a minute from the start at
+    most, said once."""
     st = Stream(home, tmp_path, host, lists=False)
     try:
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
         assert st.fetcher.target[0] == WEST  # nearest first
         assert EAST in st.fetcher.target and (47, 7) in st.fetcher.target  # two squares round
+        # X-Plane's own window first, though (45, 3) out of it lies nearer than its corner (44, 7)
+        window_12 = squares_round([(45.5, 5.5)], 0, lag=0)
+        assert set(st.fetcher.target[:12]) == window_12 and (45, 3) not in window_12
         t0 = time.time()
-        window = st.s.squares_left((45.5, 5.5), since=t0, now=t0)
+        window = st.s.squares_left((45.5, 5.5), since=t0, now=t0).left
         st.names.done.update(st.names.target)  # its files made: only the mesh left to wait for
         # its region's list not read yet: every square of it in the window may come
-        assert 2 < st.s.squares_left((45.5, 5.5), since=t0, now=t0) <= window
+        assert 2 < st.s.squares_left((45.5, 5.5), since=t0, now=t0).left <= window
         st.fetcher.due(WEST, read=True)  # the fetcher's first look reads it
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == 2  # WEST, EAST
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == StartSquares(2, 0, 2)
         st.fetch(WEST)
         assert (st.folder / dsf_rel_path(*WEST)).exists() and not st.dsf(WEST).exists()
         assert WEST not in st.names.done  # come: among those to make again
@@ -170,9 +174,10 @@ def test_a_start_with_no_region_downloads_its_squares_and_waits_for_them(
         assert st.dsf(WEST).read_bytes() == b"XPLNEDSF"  # last, once every file it names is there
         assert st.ter(f"{LAND_W}.ter").exists() and st.ter(f"{EDGE}.ter").exists()
         assert (st.pack / "textures" / "water_transition.png").exists()
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == 1  # EAST still coming
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S) == 0  # given up
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S + 1) == 0
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == StartSquares(1, 1, 2)  # EAST
+        given_up = st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S)
+        assert given_up == StartSquares()  # none awaited any more: X-Plane's own ground
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S + 1).left == 0
         gave_up = [line for line in st.said if "goes on with its own ground" in line]
         assert len(gave_up) == 1  # said once
         assert all(a.startswith("OrthoStudio-XP-Live/") for a in host.agents)
@@ -366,7 +371,7 @@ def test_a_square_that_does_not_come_says_why_and_comes_on_a_later_try(
         assert st.s.notice_at(45.5, 5.6) is notice  # the same reason: the same notice
         assert not (st.folder / dsf_rel_path(*WEST)).exists()
         st.names.done.update(st.names.target)
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S) == 0
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S).left == 0
         host.files.update(good)
         monkeypatch.undo()
         monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
@@ -777,7 +782,7 @@ def test_lives_mesh_holds_the_squares_its_list_offers_on_the_disk_or_to_come(
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
         t0 = time.time()
         st.names.done.update(st.names.target)
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == 2  # WEST, EAST to come
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0).left == 2  # WEST, EAST to come
         st.names.done.clear()
         st.make(EAST)  # not come: nothing laid, nothing failing
         assert EAST in st.names.done and EAST not in st.names.failing
@@ -812,7 +817,7 @@ def test_a_list_read_after_the_pack_was_set_up_moves_a_square_with_x_plane_close
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
         t0 = time.time()
         st.names.done.update(st.names.target)
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == 1  # EAST alone
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0).left == 1  # EAST alone
         st.fetch(WEST)
         assert host.zips() == []
     finally:

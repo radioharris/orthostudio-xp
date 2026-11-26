@@ -131,8 +131,10 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
 3. **Start X-Plane** (the button beside Live's), choose your flight and click Start Flight. X-Plane
    waits on its loading screen until the ground around your departure is built: a few seconds
    where you have flown before, a minute or two the first time in a new area. Live's window and a
-   small panel over X-Plane count down the textures left, with the download rate, or « every photo
-   in, building » once only the building is left. After a region update or a change of *Rivers
+   small panel over X-Plane first say the mesh come of the squares X-Plane loads there (« Mesh: 7
+   of 12 squares ») while some is missing, then count down the textures left, with the download
+   rate, or « every photo in, building » once only the building is left; the bar never goes back.
+   After a region update or a change of *Rivers
    and lakes*, both may then say « Preparing the ground: 36 squares » for a few seconds at the
    first flight, while the files X-Plane reads for the squares round you are made. X-Plane's own
    window looks frozen meanwhile: it is waiting, it has not crashed.
@@ -447,11 +449,11 @@ of the world but Antarctica: 19,295 squares.
 
 **Square by square, as you fly.** There is nothing to install before a flight. Live downloads the
 mesh of each square when X-Plane is about to need it: the squares X-Plane shows round the aircraft
-and two more all round, nearest first, then those along your SimBrief plan while you follow it.
-Each square is one file of a few megabytes (its roads, forests and buildings another, its masks of
-rivers and lakes a third with Soft banks), checked as it comes. A start waits for the squares
-round it, a minute at most: the plugin's loading window counts them (« Preparing the ground: 3
-squares »). Live's mesh comes first on every square it has, downloaded or still to come: until a
+and two more all round, those X-Plane shows first, nearest first, then those along your SimBrief
+plan while you follow it. Each square is one file of a few megabytes (its roads, forests and
+buildings another, its masks of rivers and lakes a third with Soft banks), checked as it comes. A
+start waits for the 12 squares X-Plane loads round it, a minute at most: the plugin's loading
+window counts them (« Mesh: 7 of 12 squares »). Live's mesh comes first on every square it has, downloaded or still to come: until a
 square has come, X-Plane shows what is under Live's scenery there. Nothing is downloaded where
 your own tiles give the ground, on a square you put in front of Live, or where the square is
 already on the disk and current. AutoOrtho's regions and other tools' meshes give the squares

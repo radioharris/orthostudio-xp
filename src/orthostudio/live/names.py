@@ -42,7 +42,7 @@ from orthostudio.textures.ter import (
 )
 from orthostudio.textures.ter import with_night as ter_with_night
 
-from .evict import tiles_of, xplane_tiles
+from .evict import HYSTERESIS_DEG, tiles_of, xplane_tiles
 from .filesystem import BINARY, in_linked_folder, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name
 from .region import Held, owners
@@ -110,11 +110,14 @@ def distance(square: Square, center: tuple[float, float]) -> float:
     return math.hypot(square[0] + 0.5 - lat, dlon * math.cos(math.radians(lat)))
 
 
-def squares_round(points: Iterable[tuple[float, float]], ring: int) -> set[Square]:
-    """X-Plane's window round each point (``xplane_tiles``), and ``ring`` squares round it."""
+def squares_round(
+    points: Iterable[tuple[float, float]], ring: int, lag: float = HYSTERESIS_DEG
+) -> set[Square]:
+    """X-Plane's window round each point (``xplane_tiles``, ``lag`` 0 for a start's own), and
+    ``ring`` squares round it."""
     out: set[Square] = set()
     for lat, lon in points:
-        for row, column in xplane_tiles(lat, lon):
+        for row, column in xplane_tiles(lat, lon, lag):
             for dr in range(-ring, ring + 1):
                 for dc in range(-ring, ring + 1):
                     out.add((row + dr, wrap(column + dc)))

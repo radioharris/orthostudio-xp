@@ -955,14 +955,17 @@ def _views(statuses: list[dict]) -> dict:
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_start_s_line_says_the_squares_once_every_texture_is_built() -> None:
     """The line under the start's bar says what the plugin's loading window says (live_gate.c's
-    show()), from the same count: the squares whose files are being made once no texture is left
-    (sq=)."""
+    show()), from the same count: Live's mesh of X-Plane's window first while some is awaited
+    (mesh=), the squares whose files are being made once no texture is left (sq=)."""
     starts = [
         {"left": 0, "squares": 36, "seconds": 12},
         {"left": 0, "squares": 1, "seconds": 14},
         {"left": 3, "building": 0, "squares": 36, "seconds": 2},  # textures left: they first
         {"left": 7, "building": 7, "night": 7, "squares": 0, "seconds": 17},
         {"left": 0, "seconds": 3},  # a count of before: no squares
+        {"left": 40, "squares": 5, "mesh": [7, 12], "seconds": 9},  # the mesh first
+        {"left": 0, "squares": 11, "mesh": [1, 12], "seconds": 4},
+        {"left": 40, "building": 0, "mesh": [12, 12], "seconds": 20},  # all there: textures
     ]
     script = (
         f"import {{ holdText }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
@@ -985,11 +988,15 @@ def test_the_start_s_line_says_the_squares_once_every_texture_is_built() -> None
         "3 textures à construire · 5,2 Mo/s · 2 s",
         "7 textures de nuit à construire · 17 s",
         "0 textures à construire · 5,2 Mo/s · 3 s",
+        "Mesh : 7 carrés sur 12 · 9 s",
+        "Mesh : 1 carré sur 12 · 4 s",
+        "40 textures à construire · 5,2 Mo/s · 20 s",
     ]
     assert said["en"][:2] == [
         "Preparing the ground: 36 squares · 12 s",
         "Preparing the ground: 1 square · 14 s",
     ]
+    assert said["en"][5] == "Mesh: 7 of 12 squares · 9 s"
 
 
 def _streaming(**streamer: object) -> dict:

@@ -217,6 +217,17 @@ function blocking(checks) {
  * the same count, streamer.start_count). */
 export function holdText(start, mbs) {
   const seconds = number(start.seconds);
+  // Live's mesh of X-Plane's window first, while some is awaited (mesh=)
+  const [come, awaited] = start.mesh || [0, 0];
+  if (come < awaited) {
+    return t("hold.mesh", {
+      come: number(come),
+      awaited: number(awaited),
+      s_come: come > 1 ? "s" : "",
+      s_awaited: awaited > 1 ? "s" : "",
+      seconds,
+    });
+  }
   // every texture built, the files of the squares round the start still being made (sq=)
   if (start.left === 0 && (start.squares || 0) > 0) {
     return t(start.squares === 1 ? "hold.ground_one" : "hold.ground", { n: number(start.squares), seconds });

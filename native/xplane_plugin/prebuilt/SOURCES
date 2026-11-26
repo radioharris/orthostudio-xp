@@ -1,1 +1,1 @@
-1b2890e9326b5eb42a367b0aafe8e5ef33b0693296ea0a0772b9031fd09b2a78  live_gate.c live_panel_win.c live_panel_x11.c XPLM_64.def, and the build commands (orthostudio/live/plugin.py)
+724403f6b1d6120411ce695113becf0cc33045ee5362f3882a3f9fbb956fb63f  live_gate.c live_panel_win.c live_panel_x11.c XPLM_64.def, and the build commands (orthostudio/live/plugin.py)

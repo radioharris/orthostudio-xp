@@ -19,7 +19,7 @@ X-Plane reads the scenery. It sends one line per datagram over UDP on 127.0.0.1:
   ``day`` alone.
   The gate sends ``LIVE1 GO n`` once every texture X-Plane will read there is built. Otherwise
   it sends, for instance,
-  ``LIVE1 WAIT n=12 b=4 p=450 s=23 mbs=15.2 lang=en night=0 sq=0 at=LFMN runway 04R``:
+  ``LIVE1 WAIT n=12 b=4 p=450 s=23 mbs=15.2 lang=en night=0 sq=0 mesh=0/0 at=LFMN runway 04R``:
   - n is how many textures are left;
   - b is how many of them have all their photos, being built;
   - p is the progress in thousandths, counted from the first moment the start was known;
@@ -30,6 +30,8 @@ X-Plane reads the scenery. It sends one line per datagram over UDP on 127.0.0.1:
   - sq is how many squares round the start have files not made yet
     (``orthostudio.live.names``), or Live's own mesh not in the pack yet (a minute from the start
     at most, ``Streamer.squares_left``), which X-Plane waits for too;
+  - mesh is ``come/awaited``: of the squares of X-Plane's window whose Live mesh the start waits
+    for, how many have it in the pack (``mesh=7/12``; ``0/0`` when it waits for none);
   - at is the start's name in that language (``LFMN piste 04R``), the rest of the line.
 
   The plugin's loading window shows all of it.
@@ -67,7 +69,7 @@ import re
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .xpudp import no_port_unreachable
@@ -179,18 +181,20 @@ def _wait_line(
     building: int = 0,
     night: int = 0,
     squares: int = 0,
+    mesh: Sequence[int] = (0, 0),
 ) -> str:
     """``building``: of the ``left``, those with all their photos, being built (the plugin's
     second line); ``night``: of the ``left``, the night textures (the plugin says « night
     textures to build » once only they are left); ``squares``: the squares round the start
     whose files are not made yet (the plugin says « Preparing the ground: 36 squares » once no
-    texture is left). An older plugin reads past a word it does not know. Each sent always, 0
-    too: the plugin keeps the last value it read, and said night textures after there were none
-    (the review of 2026-11-11)."""
+    texture is left); ``mesh``: Live's mesh of X-Plane's window, [come, awaited] (the plugin says
+    « Mesh: 7 of 12 squares » first, while some is awaited). An older plugin reads past a word it
+    does not know. Each sent always, 0 too: the plugin keeps the last value it read, and said
+    night textures after there were none (the review of 2026-11-11)."""
     return (
         f"LIVE1 WAIT n={left} b={building} p={round(max(0.0, min(1.0, done)) * 1000)} "
         f"s={round(took)} "
-        f"mbs={mbs:.1f} lang={lang} night={night} sq={squares} "
+        f"mbs={mbs:.1f} lang={lang} night={night} sq={squares} mesh={mesh[0]}/{mesh[1]} "
         f"at={_fitted(place_in(name, lang), 100)}"
     )
 
@@ -336,12 +340,13 @@ class Gate:
         building: int = 0,
         night: int = 0,
         squares: int = 0,
+        mesh: Sequence[int] = (0, 0),
     ) -> None:
         if go:
             line = f"LIVE1 GO {left}"
         else:
             line = self._wait = _wait_line(
-                left, name, done, took, mbs, lang, building, night, squares
+                left, name, done, took, mbs, lang, building, night, squares, mesh
             )
         self._send(line, addr)
 

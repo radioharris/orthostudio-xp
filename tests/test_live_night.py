@@ -1102,15 +1102,16 @@ class StartBarTest(unittest.TestCase):
         """Photos 40 % of it by their image pieces, night textures the rest once the photos were
         built: it stood at 38 % while the count fell from 3,560 to 24, then 100 % at once
         (Toulouse, the campaign of 2026-11-11). It shows the share done of the count, each part's
-        most seen while wanted as the whole: back only as work is added, never full with work
-        left (stuck at 100 % once a first count of 0 was kept), the night of a start found to be
-        day at the HOLD out of it (90 % with every photo to build; the reviews of 2026-11-11)."""
+        most seen while wanted as the whole: never back, work added holding it (2026-11-26), but
+        for the night found, a new whole; never full with work left (stuck at 100 % once a first
+        count of 0 was kept), the night of a start found to be day at the HOLD out of it (90 %
+        with every photo to build; the reviews of 2026-11-11)."""
         from orthostudio.live.streamer import Arrival
 
         a = Arrival(43.63, 1.37, "LFBO", "plugin", 0.0)
         self.assertEqual(a.progress(1780, 1780, True), 0.0)
         self.assertAlmostEqual(a.progress(890, 890, True), 0.5)
-        self.assertAlmostEqual(a.progress(890, 1010, True), 1 - 1900 / 3560)  # night ones added
+        self.assertAlmostEqual(a.progress(890, 1010, True), 0.5)  # night ones added: held
         self.assertAlmostEqual(a.progress(0, 356, True), 0.9)
         self.assertEqual(a.progress(0, 0, True), 1.0)
         b = Arrival(46.24, 6.11, "LSGG", "click", 0.0)  # its photos all built already
@@ -1124,6 +1125,21 @@ class StartBarTest(unittest.TestCase):
         d = Arrival(43.66, 7.22, "LFMN", "plugin", 0.0)  # its nights made, 6 photos still to come
         d.progress(8, 1000, True)
         self.assertEqual(d.progress(6, 0, True), 0.99)  # not 100 % with work left
+
+    def test_the_bar_goes_with_the_mesh_awaited_and_never_back(self):
+        """While Live's mesh of the window comes, the bar goes no farther than the share of its
+        squares come, and each square come brings its textures without taking the bar back (67,
+        51, 87, 28 %, Geneva, 2026-11-26); the mesh all there, the textures alone."""
+        from orthostudio.live.streamer import Arrival, StartSquares
+
+        a = Arrival(46.24, 6.11, "LSGG", "click", 0.0)
+        self.assertEqual(a.progress(60, 0, False, StartSquares(11, 1, 12)), 0.0)
+        self.assertEqual(a.progress(20, 0, False, StartSquares(9, 3, 12)), 0.25)  # the mesh's
+        self.assertEqual(a.progress(300, 0, False, StartSquares(6, 6, 12)), 0.25)  # held
+        self.assertAlmostEqual(a.progress(30, 0, False, StartSquares(0, 12, 12)), 0.9)
+        self.assertEqual(a.progress(1, 0, False, StartSquares(0, 12, 12)), 0.99)
+        self.assertEqual(a.progress(0, 0, False, StartSquares(1, 12, 12)), 0.99)  # its files
+        self.assertEqual(a.progress(0, 0, False, StartSquares()), 1.0)
 
     def test_a_start_waits_for_its_nights_only_while_they_can_come(self):
         """The one rule of start_left and of the bar's night part: a start, at night, the night's
@@ -1146,7 +1162,7 @@ class StartBarTest(unittest.TestCase):
         """The bar is worked out from the count shown, night textures in it."""
         from types import SimpleNamespace
 
-        from orthostudio.live.streamer import Arrival, start_count
+        from orthostudio.live.streamer import Arrival, StartSquares, start_count
 
         night = SimpleNamespace(left=600, start_night=True, night=True)
         night.tick = lambda at, when, built: None
@@ -1157,7 +1173,7 @@ class StartBarTest(unittest.TestCase):
             urgent_left=lambda: day.left,
             urgent_building=lambda: 0,
             built_copy=lambda: {},
-            squares_left=lambda *points, **start: 0,
+            squares_left=lambda *points, **start: StartSquares(),
             stalled_s=lambda: 0.0,
         )
         a = Arrival(43.63, 1.37, "LFBO", "plugin", 0.0)
@@ -1170,7 +1186,7 @@ class StartBarTest(unittest.TestCase):
         """No piece for STALL_S: NIGHT_WAIT_S at most, then stalled."""
         from types import SimpleNamespace
 
-        from orthostudio.live.streamer import STALL_S, Arrival, start_count
+        from orthostudio.live.streamer import STALL_S, Arrival, StartSquares, start_count
 
         asked: list[int] = []
         night = SimpleNamespace(left=600, start_night=True, night=True)
@@ -1182,7 +1198,7 @@ class StartBarTest(unittest.TestCase):
             urgent_left=lambda: 400,
             urgent_building=lambda: 0,
             built_copy=lambda: {},
-            squares_left=lambda *points, **start: 0,
+            squares_left=lambda *points, **start: StartSquares(),
             stalled_s=lambda: quiet[0],
         )
         a = Arrival(46.24, 6.11, "LSGG", "plugin", 0.0)
@@ -1202,7 +1218,7 @@ class StartBarTest(unittest.TestCase):
         again at once, its night textures counted in the same count, never stalled before."""
         from types import SimpleNamespace
 
-        from orthostudio.live.streamer import STALL_S, Arrival, start_count
+        from orthostudio.live.streamer import STALL_S, Arrival, StartSquares, start_count
 
         night = SimpleNamespace(left=0, start_night=True, night=False)
         night.tick = lambda at, when, built: setattr(night, "night", True)
@@ -1218,7 +1234,7 @@ class StartBarTest(unittest.TestCase):
             urgent_left=lambda: 400,
             urgent_building=lambda: 0,
             built_copy=lambda: {},
-            squares_left=lambda *points, **start: 0,
+            squares_left=lambda *points, **start: StartSquares(),
             stalled_s=lambda: STALL_S + 1,
             plan=plan,
         )
@@ -1477,7 +1493,7 @@ class NightDiskTest(unittest.TestCase):
         and its count stood still once X-Plane was let go (the review of 2026-11-11)."""
         from types import SimpleNamespace
 
-        from orthostudio.live.streamer import COUNT_EVERY_S, Arrival, start_count
+        from orthostudio.live.streamer import COUNT_EVERY_S, Arrival, StartSquares, start_count
 
         night = SimpleNamespace(start_night=True, left=8700, when=None, night=True)
         night.tick = lambda at, when, built: setattr(night, "when", when)
@@ -1487,7 +1503,7 @@ class NightDiskTest(unittest.TestCase):
             urgent_left=lambda: 0,
             urgent_building=lambda: 0,
             built_copy=lambda: {},
-            squares_left=lambda *points, **start: 0,
+            squares_left=lambda *points, **start: StartSquares(),
             stalled_s=lambda: 0.0,
         )
         a = Arrival(46.24, 6.11, "LSGG", "plugin", 0.0, held_time=(171, 15.5))
@@ -1622,10 +1638,10 @@ class NightDiskTest(unittest.TestCase):
     def test_a_start_s_count_is_what_every_display_shows(self):
         """Live's window said 0 textures to build at 100 % while the plugin counted the night
         ones (the review of 2026-11-11)."""
-        from orthostudio.live.streamer import Arrival
+        from orthostudio.live.streamer import Arrival, StartSquares
 
         a = Arrival(43.70, 7.25, "LFMN", "plugin", 0.0)
-        shown = a.count(0, 0, 8700, 0.4, squares=3)
+        shown = a.count(0, 0, 8700, 0.4, squares=StartSquares(3))
         self.assertEqual(
             shown,
             {
@@ -1634,6 +1650,7 @@ class NightDiskTest(unittest.TestCase):
                 "night": 8700,
                 "progress": 0.4,
                 "squares": 3,
+                "mesh": [0, 0],
                 "ready": False,
                 "stalled": False,
             },

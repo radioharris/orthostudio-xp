@@ -61,15 +61,17 @@ ROW_MOVE_DEG = 0.1  # ... and its rows this far past a row's edge, in the direct
 TARGET = 0.9  # evict down to 90 % of the budget, not just under it: no eviction at every step
 
 
-def xplane_tiles(lat: float, lon: float) -> set[tuple[int, int]]:
+def xplane_tiles(lat: float, lon: float, lag: float = HYSTERESIS_DEG) -> set[tuple[int, int]]:
     """The DSF tiles, (latitude, longitude) of their south-west corners, that X-Plane may hold
-    with the aircraft at (``lat``, ``lon``): its window wherever its lag may have left it."""
+    with the aircraft at (``lat``, ``lon``): its window wherever its lag may have left it, ``lag``
+    degrees either way. 0 at a start, where X-Plane takes its window from the aircraft's position:
+    12 tiles, where the lag added a row at Geneva, 46.24 N (2026-11-26)."""
     columns: set[int] = set()
-    for at in (lon - HYSTERESIS_DEG, lon + HYSTERESIS_DEG):
+    for at in (lon - lag, lon + lag):
         middle = math.floor(at + 0.5)  # the tile boundary nearest
         columns.update(range(middle - XPLANE_COLUMNS // 2, middle + XPLANE_COLUMNS // 2))
     rows: set[int] = set()
-    for at in (lat - HYSTERESIS_DEG, lat + HYSTERESIS_DEG):
+    for at in (lat - lag, lat + lag):
         middle = math.floor(at)  # the row itself
         rows.update(range(middle - XPLANE_ROWS // 2, middle + XPLANE_ROWS // 2 + 1))
     return {(row, (column + 180) % 360 - 180) for row in rows for column in columns}

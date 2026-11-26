@@ -53,6 +53,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from . import dds, evict, machine, pools, writes
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
@@ -267,6 +268,19 @@ POOL_HOLD_S = 10.0
 # it, one texture encoded at once and no 8192 px one ahead of time; very short, only what X-Plane
 # reads now
 PRESSURE_EVERY_S = 1.0
+
+
+class StartSquares(NamedTuple):
+    """The squares of X-Plane's window round a start (:meth:`Streamer.squares_left`): ``left``,
+    those X-Plane waits for, their files not made yet or Live's mesh not in the pack; ``mesh``,
+    those whose Live mesh it waits for, ``mesh_in`` of them in the pack."""
+
+    left: int = 0
+    mesh_in: int = 0
+    mesh: int = 0
+
+
+NO_SQUARES = StartSquares()  # a start waiting for no square
 
 
 @dataclass
@@ -800,8 +814,15 @@ class Streamer:
     def _want(self, center: tuple[float, float]) -> None:
         points = list(self._points.values())
         self.names.want(squares_round(points, RING), squares_round(points, KEEP), center)
-        if self.fetcher is not None:  # X-Plane's window and two squares round it, then the route
-            near = sorted(squares_round(points, AHEAD), key=lambda sq: distance(sq, center))
+        if self.fetcher is not None:
+            # X-Plane's own window first, nearest first, then two squares round it, then the route:
+            # nearest first alone, squares out of the window came before 2 of it, which missed the
+            # start's minute (Geneva, 2026-11-26)
+            window = squares_round(points, 0, lag=0)
+            near = sorted(
+                squares_round(points, AHEAD),
+                key=lambda sq: (sq not in window, distance(sq, center)),
+            )
             route = []
             if self.flight_plan is not None and self.on_route:
                 route = sorted(
@@ -827,38 +848,41 @@ class Streamer:
 
     def squares_left(
         self, *points: tuple[float, float], since: float | None = None, now: float | None = None
-    ) -> int:
-        """How many squares of X-Plane's window round the ``points`` a start waits for, which the
-        plugin waits for before it lets X-Plane go, and its loading window counts down once every
-        texture is built: those whose files are not made yet (``Names.waiting``: none where making
-        them failed, the log says it, nor in a pack of before, which has every file), and, read
-        from the pack itself, those whose mesh Live's own has (``MeshFetcher.offers``) and whose
-        DSF is not in the pack yet, for :data:`names.GIVE_UP_S` from the start begun at ``since``
-        (``time.time``) at most: X-Plane then goes on with its own ground there, said once."""
+    ) -> StartSquares:
+        """The squares of X-Plane's window round the ``points`` a start waits for, which the
+        plugin waits for before it lets X-Plane go: the window X-Plane takes at a start, from the
+        aircraft's position (``lag`` 0: 12 squares). Those whose files are not made yet
+        (``Names.waiting``: none where making them failed, the log says it, nor in a pack of
+        before, which has every file), and, read from the pack itself, those whose mesh Live's own
+        has (``MeshFetcher.offers``) and whose DSF is not in the pack yet, for
+        :data:`names.GIVE_UP_S` from the start begun at ``since`` (``time.time``) at most: X-Plane
+        then goes on with its own ground there, said once. Its loading window says the mesh come
+        while some is awaited, then the textures, then the squares whose files are being made."""
         names = self.names
         if names is None or names.crashed is not None:
-            return 0
-        window = squares_round(points, 0)
+            return NO_SQUARES
+        window = squares_round(points, 0, lag=0)
         left = names.waiting(window)
         fetcher = self.fetcher
+        offered: set[tuple[int, int]] = set()
+        missing: set[tuple[int, int]] = set()
         if fetcher is not None:
-            mesh = {
-                sq
-                for sq in window
-                if fetcher.offers(sq) and not os.path.lexists(self.pack_dir / dsf_rel_path(*sq))
+            offered = {sq for sq in window if fetcher.offers(sq)}
+            missing = {
+                sq for sq in offered if not os.path.lexists(self.pack_dir / dsf_rel_path(*sq))
             }
             late = since is not None and (now or time.time()) - since >= GIVE_UP_S
-            if mesh and late:
+            if missing and late:
                 if self._said_own_ground != since:
                     self._said_own_ground = since
-                    why = next(filter(None, map(fetcher.why, sorted(mesh))), None)
+                    why = next(filter(None, map(fetcher.why, sorted(missing))), None)
                     self.log(
-                        f"  X-Plane goes on with its own ground on {len(mesh)} squares: their mesh "
-                        f"did not come within {GIVE_UP_S:.0f} s" + (f" ({why})" if why else "")
+                        f"  X-Plane goes on with its own ground on {len(missing)} squares: their "
+                        f"mesh did not come within {GIVE_UP_S:.0f} s" + (f" ({why})" if why else "")
                     )
-                mesh = set()
-            left |= mesh
-        return len(left)
+                offered, missing = set(), set()
+            left |= missing
+        return StartSquares(len(left), len(offered) - len(missing), len(offered))
 
     # --- planning -----------------------------------------------------------------------------
 
@@ -2091,6 +2115,7 @@ class Arrival:
     # the most textures and night textures seen left for it while wanted: the bar's whole
     most: int = 0
     most_night: int = 0
+    bar: float = 0.0  # the bar as last shown, which never goes back (progress)
     # what is left, as the plugin, the pause window and Live's window all show it (start_count)
     shown: dict | None = None
     counted: float = 0.0  # when it was worked out
@@ -2106,22 +2131,34 @@ class Arrival:
     left_from: tuple[float, float] | None = None
     left_at: float = 0.0
 
-    def progress(self, left: int, night_left: int, night: bool) -> float:
+    def progress(
+        self, left: int, night_left: int, night: bool, squares: StartSquares = NO_SQUARES
+    ) -> float:
         """The bar: the share done of the count the start shows, its textures and, while it waits
-        for them, its night ones, each part's whole the most seen while it is wanted; it goes
-        back only as work is added. With the photos 40 % of it by their image pieces and the night
-        textures the rest once the photos were built, it stood at 38 % while the count fell from
-        3,560 to 24, then went to 100 % at once (Toulouse, the campaign of 2026-11-11); with the
-        night of a start found to be day at the HOLD kept in the whole, at 90 % with every photo
-        to build (the review of 2026-11-11). Never full with work left: 6 textures of 1,008 read
-        100 % (Nice, 2026-11-11)."""
+        for them, its night ones, each part's whole the most seen while it is wanted; while Live's
+        mesh of some ``squares`` is awaited, no farther than the share of them come. It never goes
+        back: work added holds it until the share done passes it. Each square of mesh come brings
+        its textures, and the bar went back at each (67, 51, 87, 28 %, Geneva, 2026-11-26). The
+        night found at the HOLD is a new whole: the bar starts again from it, never full or held
+        while every night texture is to make. With
+        the photos 40 % of it by their image pieces and the night textures the rest once the
+        photos were built, it stood at 38 % while the count fell from 3,560 to 24, then went to
+        100 % at once (Toulouse, the campaign of 2026-11-11); with the night of a start found to be
+        day at the HOLD kept in the whole, at 90 % with every photo to build (the review of
+        2026-11-11). Never full with work left: 6 textures of 1,008 read 100 % (Nice,
+        2026-11-11)."""
+        if night and night_left and not self.most_night:
+            self.bar = 0.0  # the night found: a new whole
         self.most = max(self.most, left)
         self.most_night = max(self.most_night, night_left) if night else 0
         whole = self.most + self.most_night
-        if not whole:
-            return 1.0
-        done = 1.0 - (left + night_left) / whole
-        return min(done, 0.99) if left + night_left else done
+        done = 1.0 - (left + night_left) / whole if whole else 1.0
+        if squares.mesh:
+            done = min(done, squares.mesh_in / squares.mesh)
+        if left + night_left or squares.left:
+            done = min(done, 0.99)
+        self.bar = max(self.bar, done)
+        return self.bar
 
     def count(
         self,
@@ -2129,23 +2166,25 @@ class Arrival:
         building: int,
         night_left: int,
         done: float,
-        squares: int = 0,
+        squares: StartSquares = NO_SQUARES,
         nothing_comes: bool = False,
     ) -> dict:
         """What a start waits for: its textures and its night ones, those all of whose photos are
-        in, its progress, and the squares round it whose files are not made yet; ready when no
-        texture and no square is left. No piece for STALL_S (``nothing_comes``,
-        :func:`start_count`): the night textures counted alone, NIGHT_WAIT_S at most, then
-        ``stalled``. The plugin, the pause window and Live's window say what is left from
-        ``left``, ``building`` and ``night``, each by its own rule."""
+        in, its progress, the squares round it whose files are not made yet or whose Live mesh is
+        awaited, and that mesh as [come, awaited]; ready when no texture and no square is left. No
+        piece for STALL_S (``nothing_comes``, :func:`start_count`): the night textures counted
+        alone, NIGHT_WAIT_S at most, then ``stalled``. The plugin, the pause window and Live's
+        window say what is left from ``mesh``, ``left``, ``building`` and ``night``, each by its
+        own rule."""
         nights_only = nothing_comes and night_left > 0
         self.shown = {
             "left": night_left if nights_only else left + night_left,
             "building": night_left if nights_only else building + night_left,
             "night": night_left,
             "progress": done,
-            "squares": squares,
-            "ready": left + night_left == 0 and squares == 0,
+            "squares": squares.left,
+            "mesh": [squares.mesh_in, squares.mesh],
+            "ready": left + night_left == 0 and squares.left == 0,
             "stalled": nothing_comes and not night_left,
         }
         return self.shown
@@ -2219,11 +2258,11 @@ def start_count(streamer: Streamer, arrival: Arrival, now: float, fresh: bool = 
             streamer.plan(Fix(arrival.lat, arrival.lon), x_plane_there=False, starting=True)
         night_left = streamer.night.start_left(0 if nothing_comes else left)
         night = streamer.night.start_night
-    done = arrival.progress(left, night_left, night)
     held_at = [arrival.held_at] if arrival.held_at is not None else []
     squares = streamer.squares_left(
         (arrival.lat, arrival.lon), *held_at, since=arrival.since, now=now
     )
+    done = arrival.progress(left, night_left, night, squares)
     return arrival.count(left, streamer.urgent_building(), night_left, done, squares, nothing_comes)
 
 
@@ -2574,6 +2613,7 @@ def run(
                             building=shown["building"],
                             night=shown["night"],
                             squares=squares,
+                            mesh=shown["mesh"],
                         )
                         if go:
                             if stalled and not arrival.stalled:
@@ -2591,7 +2631,14 @@ def run(
                                 )
                         elif now - last_wait >= 5:
                             last_wait = now
-                            if left:
+                            mesh_in, mesh = shown["mesh"]
+                            if mesh_in < mesh:
+                                log(
+                                    f"  X-Plane waits on its loading screen: Live's mesh of "
+                                    f"{mesh_in} of {mesh} squares around {arrival.name} come, "
+                                    f"{left} textures to build ({done:.0%}, {took:.0f} s)"
+                                )
+                            elif left:
                                 log(
                                     f"  X-Plane waits on its loading screen: {left} textures to "
                                     f"build around {arrival.name}, {left - building} of them "
@@ -2637,6 +2684,7 @@ def run(
                             lang,
                             shown["night"],
                             squares,
+                            shown["mesh"],
                         ),
                         shown["progress"],
                     )
