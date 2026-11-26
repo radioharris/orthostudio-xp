@@ -256,9 +256,8 @@ def test_the_page_lists_lives_own_regions_with_their_size(tmp_path: Path) -> Non
 
 
 def test_the_mesh_is_placed_file_by_file(tmp_path: Path) -> None:
-    """Many short clones, not one call for the whole tree: 684,000 terrain files in one call held
-    the disk 53 s and froze other programs (2026-09-28). The terrain files and the DSF with their
-    squares, the DSF last."""
+    """The terrain files and the DSF with their squares, the DSF last, each a clone on the same
+    disk."""
     eur = make_source(tmp_path / "eur", tile=(45, 6), textures=NAMES)
     pack = tmp_path / "pack"
     set_up(eur, pack, log=quiet)

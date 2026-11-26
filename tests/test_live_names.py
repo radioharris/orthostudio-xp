@@ -22,7 +22,6 @@ from live_helpers import (
     set_up,
     square_of,
     textures,
-    without_dsfs,
 )
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.names import (
@@ -64,7 +63,7 @@ def files_of(pack: Path, name: str) -> list[Path]:
 
 
 def test_a_square_made_then_taken_away(tmp_path: Path) -> None:
-    pack = without_dsfs(region(tmp_path))
+    pack = region(tmp_path)
     names = live_names(pack)
     assert list((pack / "terrain").iterdir()) == []  # nothing before X-Plane comes
     placed, named = names.make(HERE)
@@ -81,23 +80,6 @@ def test_a_square_made_then_taken_away(tmp_path: Path) -> None:
         assert not any(f.exists() for f in files_of(pack, name))
     assert (pack / "textures" / "water_transition.png").exists()  # shared by every square
     assert (pack / neutral_file(0)).exists()
-
-
-def test_a_square_whose_dsf_stays_in_the_pack_keeps_its_files(tmp_path: Path) -> None:
-    """A square whose DSF is seen through a link to its region's folder (a pack of before while
-    X-Plane runs, laid out anew at the next start with X-Plane closed) keeps its files: taken away
-    behind a DSF that stayed, X-Plane loading it again (a jump in flight) read a DSF naming files
-    gone (2026-11-26)."""
-    from orthostudio.live.filesystem import folder_link
-
-    pack = region(tmp_path)
-    tens = Path("Earth nav data") / "+40+000"
-    folder_link(sources_of_pack(pack)[0] / tens, pack / tens)
-    names = live_names(pack)
-    names.make(HERE)
-    names.done.add(HERE)
-    assert names.take_away(HERE) == 0
-    assert all(f.exists() for name in ROW[:11] for f in files_of(pack, name))
 
 
 def test_a_texture_on_the_edge_of_a_dsf_that_stays_keeps_its_files(tmp_path: Path) -> None:
@@ -117,7 +99,7 @@ def test_a_texture_on_the_edge_of_a_dsf_that_stays_keeps_its_files(tmp_path: Pat
 
 def test_what_the_streamer_holds_stays(tmp_path: Path) -> None:
     """A texture built, queued or building keeps its file: only the neutral names go."""
-    pack = without_dsfs(region(tmp_path))
+    pack = region(tmp_path)
     held = f"{ROW[0]}.dds"
     names = live_names(pack, busy=lambda name: name == held)
     names.make(HERE)
@@ -131,7 +113,7 @@ def test_what_the_streamer_holds_stays(tmp_path: Path) -> None:
 
 
 def test_a_texture_on_two_squares_stays_while_one_is_made(tmp_path: Path) -> None:
-    pack = without_dsfs(region(tmp_path))
+    pack = region(tmp_path)
     names = live_names(pack)
     for square in (HERE, EAST):
         names.make(square)
@@ -231,7 +213,7 @@ def test_a_name_made_neutral_again(tmp_path: Path) -> None:
 
 
 def test_the_thread_makes_the_window_and_takes_away_behind(tmp_path: Path) -> None:
-    pack = without_dsfs(region(tmp_path))
+    pack = region(tmp_path)
     names = live_names(pack)
     names.start()
     try:
@@ -326,7 +308,7 @@ def test_a_square_partly_taken_away_is_made_again_when_wanted(
     """A take-away failing half way (a file another program holds on Windows) left its square
     counted made: the aircraft back, X-Plane found its other files gone. Wanted again, it is made
     at once, never held back by its take-away's next try; out of reach, that take-away comes."""
-    pack = without_dsfs(region(tmp_path))
+    pack = region(tmp_path)
     names = live_names(pack)
     held, real_unlink, refused = pack / "terrain" / f"{ROW[3]}.ter", os.unlink, {"on": True}
 
@@ -366,7 +348,7 @@ def test_a_square_partly_taken_away_is_made_again_when_wanted(
 def test_a_texture_built_since_is_never_taken_away(tmp_path: Path) -> None:
     """Taking a square away removes a texture's name only while it leads to the neutral texture:
     one built in the meantime (renamed over it) stays, whatever was decided before."""
-    pack = without_dsfs(region(tmp_path))
+    pack = region(tmp_path)
     names = live_names(pack)  # nothing held by the streamer: every name may go
     names.make(HERE)
     names.done.add(HERE)

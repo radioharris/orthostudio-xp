@@ -142,14 +142,13 @@ class PackTest(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from live_helpers import make_source, without_dsfs
+        from live_helpers import make_source
 
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.row = tuple(f"23296_{33152 + 16 * k}_BI16" for k in range(12))
         self.pack = root / "pack"
         set_up(make_source(root, tile=(46, 2), textures=self.row), self.pack, log=lambda _: None)
-        without_dsfs(self.pack)  # its squares' files go when taken away (Names.take_away)
 
     def tearDown(self):
         self.tmp.cleanup()

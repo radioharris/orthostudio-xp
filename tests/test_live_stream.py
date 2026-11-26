@@ -106,54 +106,32 @@ class RegionTest(unittest.TestCase):
                 set(upgraded[layout[2][0] : layout[2][0] + 4096]), {9}
             )  # its own level kept
 
-    def test_upgrade_waits_for_xplane(self):
-        """A pack of version 2, every square's files: taken away only once X-Plane is not running,
-        which may be reading them; meanwhile the streamer finds them all there."""
-        with tempfile.TemporaryDirectory() as tmp:
-            src, pack, built = self._pack_of_before(Path(tmp), 2)
-            other = pack / "textures" / f"{NAMES[1]}.dds"
-            logged = []
-            set_up(src, pack, log=logged.append, xplane_running=lambda: True)
-            self.assertTrue(any("while X-Plane runs" in line for line in logged))
-            self.assertEqual(json.loads((pack / REGION_MARKER).read_text())["version"], 2)
-            self.assertTrue(other.exists() and (pack / "terrain" / f"{NAMES[1]}.ter").exists())
-            cache = ChunkCache(Path(tmp) / "c.sqlite")
-            s = Streamer(pack, cache, FakeDownloader, log=lambda _: None)
-            self.assertIsNone(s.names)  # nothing made nor taken away: every file is there
-            self.assertEqual(len(s.index), 2)
-            cache.close()
-            set_up(src, pack, log=lambda _: None)  # X-Plane has quit
-            self.assertEqual(
-                json.loads((pack / REGION_MARKER).read_text())["version"], REGION_VERSION
-            )
-            self.assertFalse(other.exists())
-            self.assertTrue(built.exists())
-
-    def test_a_pack_of_version_3_takes_its_dsfs_out_once(self):
-        """A pack of version 3 held every region's DSFs from its set-up, before their files: laid
-        out anew once X-Plane is not running, each DSF then put in with its square's files; its
-        terrain files and built textures stay."""
+    def test_a_pack_of_before_is_set_up_again_once_x_plane_is_closed(self):
+        """A pack of version 2 (every square's files) or 3 (every region's DSFs from its set-up,
+        before their files): set up again as a changed mesh is, a start with X-Plane running
+        refused once (``session.prepare``); X-Plane closed, its DSFs and terrain files out, its
+        built textures kept, each DSF put back with its square's files."""
         import shutil
 
         from orthostudio.live.geo import dsf_rel_path
+        from orthostudio.live.region import pack_to_redo, sources_of_pack, start_held
 
-        with tempfile.TemporaryDirectory() as tmp:
-            src, pack, built = self._pack_of_before(Path(tmp), 3)
-            dsf = pack / dsf_rel_path(46, 2)
-            shutil.rmtree(pack / "Earth nav data")
-            shutil.copytree(src / "Earth nav data", pack / "Earth nav data")  # as 3 set it up
-            ter = pack / "terrain" / f"{NAMES[1]}.ter"
-            set_up(src, pack, log=lambda _: None, xplane_running=lambda: True)
-            self.assertEqual(json.loads((pack / REGION_MARKER).read_text())["version"], 3)
-            self.assertTrue(dsf.exists())  # X-Plane may be reading it
-            set_up(src, pack, log=lambda _: None)
-            self.assertEqual(
-                json.loads((pack / REGION_MARKER).read_text())["version"], REGION_VERSION
-            )
-            self.assertEqual(list((pack / "Earth nav data").iterdir()), [])
-            self.assertTrue(ter.exists() and built.exists())
-            make_squares(pack)
-            self.assertTrue(dsf.exists())
+        for version in (2, 3):
+            with tempfile.TemporaryDirectory() as tmp:
+                src, pack, built = self._pack_of_before(Path(tmp), version)
+                shutil.rmtree(pack / "Earth nav data")
+                shutil.copytree(src / "Earth nav data", pack / "Earth nav data")  # as set up then
+                sources = sources_of_pack(pack)
+                held = start_held(sources, pack, xplane_running=True)
+                self.assertTrue(pack_to_redo(sources, pack, held=held))
+                set_up(src, pack, log=lambda _: None)
+                marker = json.loads((pack / REGION_MARKER).read_text())
+                self.assertEqual(marker["version"], REGION_VERSION)
+                self.assertEqual(list((pack / "Earth nav data").iterdir()), [])
+                self.assertEqual(list((pack / "terrain").iterdir()), [])
+                self.assertTrue(built.exists())
+                make_squares(pack)
+                self.assertTrue((pack / dsf_rel_path(46, 2)).exists())
 
 
 class PlanningTest(unittest.TestCase):

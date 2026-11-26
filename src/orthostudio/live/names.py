@@ -43,7 +43,7 @@ from orthostudio.textures.ter import (
 from orthostudio.textures.ter import with_night as ter_with_night
 
 from .evict import HYSTERESIS_DEG, tiles_of, xplane_tiles
-from .filesystem import BINARY, in_linked_folder, place_file, replace, too_many_links
+from .filesystem import BINARY, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name, tile_name
 from .meshstore import TERRAIN_LISTS
 from .region import Held, owners
@@ -66,10 +66,6 @@ FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this
 WAIT_RETRY_S = 1.0  # a square waiting for a texture being built at its old size: tried again
 BEING_BUILT = "a texture being built"  # the reason of a square waiting for one, never a failure
 GIVE_UP_S = 60.0  # a square failing this long holds X-Plane no more at a start: the log says it
-LINKED = "its folder in Live's pack is another mesh's, on another disk: from Live's next start"
-"""Why a square's DSF is not put into the pack (:func:`run_ops`): never written into another mesh's
-folder: a pack of before, laid out anew at the next start with X-Plane not running
-(``region.setup_region``)."""
 LIST_VERSION = 2  # of a region's list kept (one_region): another one is listed again
 
 
@@ -815,9 +811,8 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     ("drop_water", path, mask), a water photo and its mask removed while it holds no photo, kept
     with its texture else, as a night texture built is; ("place", source, destination), a file of a
     region put into one of Live's packs where it lacks it, as a start places one (a square's DSF,
-    its overlay: :meth:`Names.make`), never after a file that could not be made nor through a
-    folder of the pack that is a link to another mesh's (:data:`LINKED`). Every error is reported,
-    none stops the others."""
+    its overlay: :meth:`Names.make`), never after a file that could not be made. Every error is
+    reported, none stops the others."""
     pack = Path(pack_dir)
     pool = _POOLS.get(pack_dir) or _POOLS.setdefault(pack_dir, NeutralPool(pack))
     placed = dropped = 0
@@ -956,8 +951,6 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
                     continue
                 dst = Path(op[2])
                 if not os.path.lexists(dst):
-                    if in_linked_folder(dst):
-                        raise OSError(LINKED)
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     if place_file(Path(op[1]), dst, symlink=True) == "copied":
                         st = os.stat(op[1])  # dated as its source, as a start's copy (overlays)
@@ -1060,8 +1053,8 @@ class Names:
         rivers_coming: Callable[[Square], bool] = lambda square: False,
     ):
         self.pack_dir = pack_dir
-        # a square's DSF (RegionTextures.dsf_of), its overlay (src, destination), and whether its
-        # river masks are still to come (orthostudio.live.meshfetch): Live's own mesh in flight
+        # a square's DSF (RegionTextures.dsf_of), its overlay (src, destination), whatever mesh
+        # gives it, and whether its river masks are still to come (orthostudio.live.meshfetch)
         self.ground = ground
         self.overlay = overlay
         self.rivers_coming = rivers_coming
@@ -1310,12 +1303,12 @@ class Names:
                     ),
                 )
             )
-        overlay = self.overlay(square)
-        if overlay is not None:  # its roads, forests and buildings, with its ground
-            ops.append(("place", str(overlay[0]), str(overlay[1])))
         dsf = self.ground(square)
         if dsf is not None and not rivers_coming:  # last: the sign every file it names is there
             ops.append(("place", str(dsf), str(self.pack_dir / dsf_rel_path(*square))))
+            overlay = self.overlay(square)
+            if overlay is not None:  # its roads, forests and buildings, with its ground alone
+                ops.append(("place", str(overlay[0]), str(overlay[1])))
         placed = self._run_ops(ops)
         self._said_missing(placed["missing"])
         if placed["unlit"]:  # made all the same: a square held for its lights held the start
@@ -1342,15 +1335,12 @@ class Names:
         A file goes only once no DSF in the pack names it, which X-Plane would read: a square's
         DSF, whatever mesh gave it, is taken out first, alone (it came in last, ``make``), and the
         square keeps its files where that fails (Windows refusing a file held open); then its
-        overlay, which came in with it. A square whose DSF stays, seen through a link to a
-        region's folder (a pack of before while X-Plane runs), keeps its files, and so does a
-        texture on the edge of a square whose DSF is in the pack. Its DSF left behind its files, a
+        overlay, which came in with it. A texture on the edge of a square whose DSF is in the
+        pack stays (:meth:`holds`). Its DSF left behind its files, a
         jump in flight back there had X-Plane read it without them (found 2026-11-26)."""
         placed = self.pack_dir / dsf_rel_path(*square)
         dropped = 0
         if os.path.lexists(placed):
-            if in_linked_folder(placed):
-                return 0
             first = self._run_ops([("drop", str(placed))])
             if first["errors"]:
                 raise SquareError(first["errors"])

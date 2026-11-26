@@ -83,7 +83,7 @@ from .nightwork import ROADS_KEPT_MB, NightWork
 from .pack import copies_in, load_built, save_built
 from .region import (
     NEUTRAL_LEVEL,
-    PER_SQUARE,
+    REGION_VERSION,
     Zooms,
     ensure_neutral,
     front_of_pack,
@@ -547,7 +547,7 @@ class Streamer:
         # square round the aircraft (orthostudio.live.names). A pack of before, not made over yet
         # (X-Plane was running), has every texture's file already.
         self.sources = sources_of_pack(pack_dir)
-        per_square = bool(self.sources) and region_version(pack_dir) >= PER_SQUARE
+        per_square = bool(self.sources) and region_version(pack_dir) >= REGION_VERSION
         t0 = time.monotonic()
         region = (
             RegionTextures(

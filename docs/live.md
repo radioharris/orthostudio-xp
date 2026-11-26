@@ -509,7 +509,8 @@ reading is never replaced while it runs: its new file waits, the panel saying "N
 takes its place at Live's next start with X-Plane closed, the same for a square downloaded in
 flight. When the meshes Live streams onto changed since its last start (squares put in place
 again, a region deleted, another tool's mesh or an AutoOrtho region changed, a disk holding a
-mesh not connected), Live does not start while X-Plane is open, which may be reading those of
+mesh not connected, the first start after an update that lays Live's scenery out anew), Live does
+not start while X-Plane is open, which may be reading those of
 before: quit X-Plane, or connect that disk, then start. On Windows, a file another program holds
 open cannot be replaced: that square waits for the next start, nothing else touched. A region may
 sit on another disk, linked from Live's folder: the panel says where each one is. Live reads one

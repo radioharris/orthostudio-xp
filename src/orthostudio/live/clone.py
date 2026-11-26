@@ -81,11 +81,6 @@ def clone_or_copy(src: str, dst: str) -> None:
         shutil.copyfile(src, dst)
 
 
-def same_disk(a: str | Path, b: str | Path) -> bool:
-    """Whether ``a`` and ``b`` are on the same volume, where one can be cloned into the other."""
-    return os.stat(a).st_dev == os.stat(b).st_dev
-
-
 def replace_with_clone(src: str, dst: str) -> None:
     """Atomically replace ``dst`` by a clone of ``src``: clone beside it, then replace it."""
     from .filesystem import replace

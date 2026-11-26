@@ -38,10 +38,9 @@ from live_helpers import (
 from orthostudio.live import meshstore, session
 from orthostudio.live.aoregions import lists_dir
 from orthostudio.live.cache import ChunkCache
-from orthostudio.live.filesystem import folder_link
 from orthostudio.live.geo import dsf_rel_path, tile_name
 from orthostudio.live.meshfetch import MeshFetcher
-from orthostudio.live.names import LINKED, mask_name, squares_round
+from orthostudio.live.names import mask_name, squares_round
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import pack_to_redo, set_water
 from orthostudio.live.scenery import Meshes
@@ -1063,29 +1062,6 @@ def test_nothing_is_fetched_under_the_pilot_s_own_tile(
         assert host.zips() == []
         st.make(EAST)
         assert not st.dsf(EAST).exists()
-    finally:
-        st.close()
-
-
-def test_a_dsf_is_never_written_through_another_mesh_s_folder(
-    tmp_path: Path, home: Path, host: MeshHost
-) -> None:
-    """The pack's 10-degree folder a link to another mesh's (a start that could not make it a
-    real one): the square's DSF is not put in, its reason in the notice; nothing written there."""
-    other = tmp_path / "other" / "Earth nav data" / "+40+000"
-    other.mkdir(parents=True)
-    st = Stream(home, tmp_path, host)
-    try:
-        tens = st.pack / "Earth nav data" / "+40+000"
-        if tens.exists():
-            tens.rmdir()
-        folder_link(other, tens)
-        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
-        st.fetch(WEST)
-        st.make(WEST)
-        assert list(other.iterdir()) == []
-        assert LINKED in st.names.failing[WEST][3]
-        assert LINKED in st.s.notice_at(45.5, 5.5)["why"]
     finally:
         st.close()
 

@@ -265,10 +265,14 @@ class SceneryPacks:
         simHeaven X-World took Live's line above every X-World pack, whose buildings Live's
         photos then hid (issue 24), and a first tile there too. Its name decides when that DSF
         cannot be read (a disk unplugged), or when the list was not read from X-Plane's folder."""
+        from orthostudio.live.pack import LINK_NAME
+
         from .dsf_head import dsf_properties
 
         if entry.is_autoortho or entry.name.startswith("XPME_"):
             return True  # a mount, never read through: its streamer would answer
+        if entry.name == LINK_NAME:
+            return True  # Live's pack: its DSFs come in as its squares are made, none at rest
         if not entry.named_as_mesh:
             return False
         if self.root is None:
