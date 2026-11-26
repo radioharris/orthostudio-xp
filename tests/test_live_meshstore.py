@@ -192,6 +192,40 @@ def test_a_region_s_download_takes_the_button_clicked(tmp_path: Path, host: Host
     assert other in meshstore.squares_of(meshstore.mesh_dir(tmp_path, "eur"))
 
 
+def test_a_region_s_download_tries_its_list_again_where_the_host_fails_a_moment(
+    tmp_path: Path, host: Host, monkeypatch
+):
+    """The region's list answering 503 once, as a square's file may: « Tout télécharger » tries
+    it again after a moment, as its squares' files, then downloads the region."""
+    monkeypatch.setattr(meshstore, "RETRY_S", 0.01)
+    with host.client() as c:
+        meshstore.read_host(tmp_path, c, URL)
+    listed = next(p for p in host.files if p.endswith("squares.json"))
+    host.answers[f"/{listed}"] = 503
+
+    real = host.client
+
+    def client():
+        c = real()
+        sent = c.send
+
+        def send(request, **kwargs):
+            answer = sent(request, **kwargs)
+            if request.url.path == f"/{listed}":
+                host.answers.pop(request.url.path, None)  # once
+            return answer
+
+        c.send = send
+        return c
+
+    with client() as c:
+        progress = meshstore.Download(
+            tmp_path, "eur", ("mesh",), every=True, url=URL, client=c
+        ).run()
+    assert progress.phase == "done" and progress.squares == 1
+    assert host.asked.count(f"/{listed}") == 2  # the 503, then the list
+
+
 def test_a_file_put_in_place_whose_delete_was_refused_is_never_put_in_place_again(
     tmp_path: Path, host: Host
 ):

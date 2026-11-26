@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import errno
 import functools
 import hashlib
 import io
@@ -80,6 +81,11 @@ class HostError(Exception):
 class DamagedError(HostError):
     """A file that came whole but not as listed: of another size or fingerprint, or naming a file
     outside its folder (:func:`failure`: that file's own)."""
+
+
+class DiskFullError(HostError):
+    """The disk keeping less than :data:`SPARE_BYTES` free after a square's files
+    (:func:`failure`: every download's, no question to the host)."""
 
 
 class ListError(HostError):
@@ -153,7 +159,7 @@ def why(e: BaseException) -> str:
     return "the server's answer did not read: try again later"
 
 
-FILE, HOST, STOP = "file", "host", "stop"
+FILE, HOST, DISK, STOP = "file", "host", "disk", "stop"
 """The classes of a failed file of the host (:func:`failure`)."""
 
 
@@ -163,10 +169,13 @@ def failure(e: BaseException) -> str:
     missing on the host (404, or another answer of the 400s but those below), or come whole but
     not as listed (:class:`DamagedError`, a zip that does not read). :data:`HOST`, the host failing
     a moment for every file: no connection, a time out, a transfer cut, 429, 5xx; waited out.
-    :data:`STOP`, what waiting does not mend: Live's key refused (401, 403), the disk full or
-    refusing, a region's list that does not read (:class:`ListError`), Live's own words."""
+    :data:`DISK`, the disk full (:class:`DiskFullError`, or the system's word). :data:`STOP`,
+    what waiting does not mend: Live's key refused (401, 403), the disk refusing, a region's list
+    that does not read (:class:`ListError`), Live's own words."""
     import httpx
 
+    if isinstance(e, DiskFullError) or (isinstance(e, OSError) and e.errno == errno.ENOSPC):
+        return DISK
     if isinstance(e, httpx.HTTPStatusError):
         code = e.response.status_code
         if code in (401, 403):
@@ -177,6 +186,16 @@ def failure(e: BaseException) -> str:
     if isinstance(e, (DamagedError, zipfile.BadZipFile, zlib.error, EOFError)):
         return FILE
     return STOP
+
+
+def answers(c, url: str) -> bool:
+    """Whether the host answers: its entry (:data:`ENTRY`), its smallest file, read whole with
+    Live's client and key. What tells a file's failure from the host's (``meshfetch``)."""
+    try:
+        _get(c, f"{url}/{ENTRY}")
+    except Exception:
+        return False
+    return True
 
 
 def _get(c, url: str, expected: File | None = None) -> bytes:
@@ -440,7 +459,7 @@ def _room(folder: Path, need: int) -> None:
     while not probe.exists():
         probe = probe.parent
     if shutil.disk_usage(probe).free < need + SPARE_BYTES:
-        raise HostError("the disk is full")
+        raise DiskFullError("the disk is full")
 
 
 def next_file(root: Path, region: str, square: str, kind: str) -> Path:
@@ -537,6 +556,7 @@ def todo(
 
 
 ATTEMPTS = 5  # a file's tries in a region's download where the host fails a moment (HOST)
+RETRY_S = 10.0  # the first wait between two of them, doubled each time
 
 
 @dataclass
@@ -663,7 +683,8 @@ class Download:
             try:
                 return call()
             except Exception as e:
-                if failure(e) != HOST or attempt == ATTEMPTS - 1 or self.stop.wait(10 * 2**attempt):
+                wait = RETRY_S * 2**attempt
+                if failure(e) != HOST or attempt == ATTEMPTS - 1 or self.stop.wait(wait):
                     raise
         raise AssertionError("unreachable")
 
