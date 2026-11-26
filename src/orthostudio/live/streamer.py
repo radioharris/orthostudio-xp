@@ -64,7 +64,6 @@ from .look import DEFAULT_LOOKS, Look
 from .mapdata import route_points, shown
 from .meshfetch import AHEAD, MeshFetcher
 from .names import (
-    GIVE_UP_S,
     KEEP,
     RING,
     Entry,
@@ -858,10 +857,13 @@ class Streamer:
         aircraft's position (``lag`` 0: 12 squares). Those whose files are not made yet
         (``Names.waiting``: none where making them failed, the log says it, nor in a pack of
         before, which has every file), and, read from the pack itself, those whose mesh Live's own
-        has (``MeshFetcher.offers``) and whose DSF is not in the pack yet, for
-        :data:`names.GIVE_UP_S` from the start begun at ``since`` (``time.time``) at most: X-Plane
-        then goes on with its own ground there, said once. Its loading window says the mesh come
-        while some is awaited, then the textures, then the squares whose files are being made."""
+        has (``MeshFetcher.offers``) and whose DSF is not in the pack yet, while it comes, as the
+        photos are waited for: none of it for :data:`STALL_S` since the start begun at ``since``
+        (``time.time``) or its last bytes (``MeshFetcher.came_at``), X-Plane goes on with its own
+        ground there for that start, said once. A fixed minute let X-Plane go with its own ground
+        on half the squares on a line of 1 MB/s, 150 MB of mesh still coming (2026-11-26). Its
+        loading window says the mesh come while some is awaited, then the textures, then the
+        squares whose files are being made."""
         names = self.names
         if names is None or names.crashed is not None:
             return NO_SQUARES
@@ -875,15 +877,17 @@ class Streamer:
             missing = {
                 sq for sq in offered if not os.path.lexists(self.pack_dir / dsf_rel_path(*sq))
             }
-            late = since is not None and (now or time.time()) - since >= GIVE_UP_S
-            if missing and late:
-                if self._said_own_ground != since:
-                    self._said_own_ground = since
+            given_up = since is not None and self._said_own_ground == since
+            if missing and not given_up and since is not None:
+                last = max([since, *map(fetcher.came_at, offered)])
+                if (now or time.time()) - last >= STALL_S:
+                    self._said_own_ground, given_up = since, True
                     why = next(filter(None, map(fetcher.why, sorted(missing))), None)
                     self.log(
-                        f"  X-Plane goes on with its own ground on {len(missing)} squares: their "
-                        f"mesh did not come within {GIVE_UP_S:.0f} s" + (f" ({why})" if why else "")
+                        f"  X-Plane goes on with its own ground on {len(missing)} squares: none "
+                        f"of their mesh came for {STALL_S:.0f} s" + (f" ({why})" if why else "")
                     )
+            if given_up:
                 offered, missing = set(), set()
             left |= missing
         return StartSquares(len(left), len(offered) - len(missing), len(offered))

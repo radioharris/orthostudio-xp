@@ -40,11 +40,11 @@ from orthostudio.live.cache import ChunkCache
 from orthostudio.live.filesystem import folder_link
 from orthostudio.live.geo import dsf_rel_path, tile_name
 from orthostudio.live.meshfetch import MeshFetcher
-from orthostudio.live.names import GIVE_UP_S, LINKED, mask_name, squares_round
+from orthostudio.live.names import LINKED, mask_name, squares_round
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import pack_to_redo, set_water
 from orthostudio.live.scenery import Meshes
-from orthostudio.live.streamer import Fix, StartSquares, Streamer, notice_text
+from orthostudio.live.streamer import STALL_S, Fix, StartSquares, Streamer, notice_text
 from orthostudio.live.waterphoto import water_name
 
 W, E = tile_name(*WEST), tile_name(*EAST)
@@ -150,8 +150,8 @@ def test_a_start_with_no_region_downloads_its_squares_and_waits_for_them(
 ) -> None:
     """No region on the disk: the start's window wanted first (then two squares round it, then the
     route), each square downloaded whole, its files made, its DSF last; the start counts the
-    squares whose DSF is not in the pack yet, of those it waits for, a minute from the start at
-    most, said once."""
+    squares whose DSF is not in the pack yet, of those it waits for, as long as their mesh comes: a
+    minute with none of it, X-Plane goes on with its own ground there, said once."""
     st = Stream(home, tmp_path, host, lists=False)
     try:
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
@@ -178,9 +178,14 @@ def test_a_start_with_no_region_downloads_its_squares_and_waits_for_them(
         assert st.ter(f"{LAND_W}.ter").exists() and st.ter(f"{EDGE}.ter").exists()
         assert (st.pack / "textures" / "water_transition.png").exists()
         assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == StartSquares(1, 1, 2)  # EAST
-        given_up = st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S)
-        assert given_up == StartSquares()  # none awaited any more: X-Plane's own ground
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S + 1).left == 0
+        assert t0 < st.fetcher.came_at(WEST) <= time.time()  # its bytes came
+        # EAST's still coming on a slow line, two minutes on: waited for
+        st.fetcher._bytes_at[EAST] = t0 + 100
+        coming = st.s.squares_left((45.5, 5.5), since=t0, now=t0 + 120)
+        assert coming == StartSquares(1, 1, 2)
+        given_up = st.s.squares_left((45.5, 5.5), since=t0, now=t0 + 100 + STALL_S)
+        assert given_up == StartSquares()  # a minute with none: X-Plane's own ground
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + 100).left == 0  # for that start
         gave_up = [line for line in st.said if "goes on with its own ground" in line]
         assert len(gave_up) == 1  # said once
         assert all(a.startswith("OrthoStudio-XP-Live/") for a in host.agents)
@@ -374,7 +379,8 @@ def test_a_square_that_does_not_come_says_why_and_comes_on_a_later_try(
         assert st.s.notice_at(45.5, 5.6) is notice  # the same reason: the same notice
         assert not (st.folder / dsf_rel_path(*WEST)).exists()
         st.names.done.update(st.names.target)
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S).left == 0
+        assert st.fetcher.came_at(WEST) == 0.0  # the bytes of a file that came damaged: no progress
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + STALL_S).left == 0
         host.files.update(good)
         monkeypatch.undo()
         monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
@@ -431,7 +437,7 @@ class Sim:
                 for square in sim.target
             }
 
-        def fetch(root, host, region, square, listed, kinds, c, url):
+        def fetch(root, host, region, square, listed, kinds, c, url, on_bytes=None):
             at = (int(square[:3]), int(square[3:]))
             sim.asked.append((sim.t, at))
             sim.t += 1.0

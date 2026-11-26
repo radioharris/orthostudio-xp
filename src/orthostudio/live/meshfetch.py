@@ -101,6 +101,7 @@ class MeshFetcher:
         self._markers: dict[str, tuple[int, dict]] = {}  # each region's marker, by its time
         self.target: list[Square] = []
         self.failing: dict[Square, Backoff] = {}  # the squares waiting alone (_fell)
+        self._bytes_at: dict[Square, float] = {}  # when bytes of a square last came (came_at)
         self.outage: Outage | None = None  # every download waiting (_fell)
         self.now = time.monotonic  # the clock of every wait (a test's own)
         self._cond = threading.Condition()
@@ -200,6 +201,11 @@ class MeshFetcher:
         squares = self._marker(self.region_of(square) or "").get("squares") or {}
         return "rivers" not in squares.get(tile_name(*square), {})
 
+    def came_at(self, square: Square) -> float:
+        """When bytes of ``square``'s files last came (``time.time``), 0 if none ever: a start
+        waits for its squares' mesh while it comes (``Streamer.squares_left``)."""
+        return self._bytes_at.get(square, 0.0)
+
     def why(self, square: Square) -> str | None:
         """Why ``square``'s files did not come, while they are still for the pack: its file's last
         failure, else the host's while every download waits, in the pilot's words
@@ -275,6 +281,7 @@ class MeshFetcher:
         came = meshstore.Came([], [])
         t0 = self.now()
         region = self.region_of(square)
+        before = self._bytes_at.get(square)  # the bytes of a file that fails are no progress
         try:
             kinds = self.due(square, read=True)
             listed = self._listed(square, read=True) or {}
@@ -288,10 +295,15 @@ class MeshFetcher:
                     [kind],
                     self.client,
                     self.url,
+                    on_bytes=lambda: self._bytes_at.__setitem__(square, time.time()),
                 )
                 came.placed.extend(got.placed)
                 came.kept.extend(got.kept)
         except Exception as e:  # never the end of the downloads: said, tried again later
+            if before is None:
+                self._bytes_at.pop(square, None)
+            else:
+                self._bytes_at[square] = before
             self._fell(square, e)
             failed = True
         else:

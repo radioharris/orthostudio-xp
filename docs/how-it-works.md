@@ -1074,7 +1074,7 @@ not compressed, as Windows would then unpack them while X-Plane reads them.
 
 Live lays its photos on its own mesh of the world, downloaded square by square as X-Plane comes near
 each one, a few megabytes a square: nothing to install before a flight. The first start from a place
-waits for the 12 squares X-Plane loads round it, downloaded first, a minute at most; after that they
+waits for the 12 squares X-Plane loads round it, downloaded first, as long as their mesh comes; after that they
 are on the disk. A square that
 does not come is tried again, X-Plane showing its own scenery there meanwhile, and Live says why. To
 fly without the internet, its Settings tab downloads a region whole (Europe, North America...), the

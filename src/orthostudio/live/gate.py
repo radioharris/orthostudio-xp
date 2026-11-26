@@ -28,8 +28,8 @@ X-Plane reads the scenery. It sends one line per datagram over UDP on 127.0.0.1:
   - lang is the Live window's language, ``en`` or ``fr``, which the plugin's words take;
   - night is how many of the textures left are night ones;
   - sq is how many squares round the start have files not made yet
-    (``orthostudio.live.names``), or Live's own mesh not in the pack yet (a minute from the start
-    at most, ``Streamer.squares_left``), which X-Plane waits for too;
+    (``orthostudio.live.names``), or Live's own mesh not in the pack yet (while it comes, a minute
+    with none of it at most, ``Streamer.squares_left``), which X-Plane waits for too;
   - mesh is ``come/awaited``: of the squares of X-Plane's window whose Live mesh the start waits
     for, how many have it in the pack (``mesh=7/12``; ``0/0`` when it waits for none);
   - at is the start's name in that language (``LFMN piste 04R``), the rest of the line.

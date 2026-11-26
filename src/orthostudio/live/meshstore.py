@@ -198,11 +198,20 @@ def answers(c, url: str) -> bool:
     return True
 
 
-def _get(c, url: str, expected: File | None = None) -> bytes:
-    """A file of the host, whole: its size and SHA-256 checked when the list gives them."""
-    r = c.get(url)
-    r.raise_for_status()
-    data = r.content
+def _get(
+    c, url: str, expected: File | None = None, on_bytes: Callable[[], None] | None = None
+) -> bytes:
+    """A file of the host, whole: its size and SHA-256 checked when the list gives them;
+    ``on_bytes`` told each time some of it comes (a start waits while its squares' mesh comes,
+    ``Streamer.squares_left``)."""
+    chunks = []
+    with c.stream("GET", url) as r:
+        r.raise_for_status()
+        for chunk in r.iter_bytes():
+            chunks.append(chunk)
+            if on_bytes is not None:
+                on_bytes()
+    data = b"".join(chunks)
     if expected is not None and (
         len(data) != expected.size or hashlib.sha256(data).hexdigest() != expected.sha256
     ):
@@ -483,8 +492,10 @@ def fetch(
     kinds: Iterable[str],
     c,
     url: str,
+    on_bytes: Callable[[], None] | None = None,
 ) -> Came:
-    """A square's due files downloaded (:func:`due`), each whole and checked. A file the square has
+    """A square's due files downloaded (:func:`due`), each whole and checked, ``on_bytes`` told as
+    their bytes come (:func:`_get`). A file the square has
     not yet is unpacked at once into its region (the overlay into Live's overlay store), adding
     only; a file it has from a world before is kept in :data:`NEXT` for the next start with X-Plane
     not running (:func:`settle`), the marker's ``waiting`` saying its world. The region's marker is
@@ -503,7 +514,7 @@ def fetch(
         for kind in due(known(marker, square), listed, kinds):
             f = listed[kind]
             _room(folder, f.unpacked)
-            data = _get(c, f"{url}/{f.path}", f)
+            data = _get(c, f"{url}/{f.path}", f, on_bytes)
             if kind in on_disk:
                 _write_whole(next_file(root, region, square, kind), data)
                 marker.setdefault("waiting", {}).setdefault(square, {})[kind] = f.since
