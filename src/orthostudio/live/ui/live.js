@@ -984,16 +984,14 @@ function regionsError(error) {
 
 /** A region's request, the list drawn again with the server's answer; refused, said under the
  * list. Whether it was done. */
-async function regionAct(path, method = "POST", body = undefined) {
+async function regionAct(path, method = "POST") {
   regionsError(null);
   try {
-    const regions = await api(path, { method, body });
+    const regions = await api(path, { method });
     if (last) draw({ ...last, regions });
     liveMap?.regionsChanged();
-    return true;
   } catch (error) {
     regionsError(error);
-    return false;
   }
 }
 

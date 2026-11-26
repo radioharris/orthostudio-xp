@@ -2,7 +2,7 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """OrthoStudio XP's regions on the disk (orthostudio.live.osxpregions): what a released Live left
 made right at a start, an update it staged and a mesh of before it kept deleted with X-Plane not
-running; a region's deletion, as it is switched off. Live's own mesh comes square by square now
+running; a region's deletion (« Supprimer »). Live's own mesh comes square by square now
 (tests/test_live_meshstore.py, tests/test_live_mesh_squares.py)."""
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def test_a_region_held_open_is_not_deleted_at_all(tmp_path: Path, monkeypatch) -
 def test_a_kept_old_mesh_a_released_live_left_is_deleted_at_a_start(tmp_path: Path) -> None:
     """The mesh of before a released Live kept beside a region (its « keep the old mesh? »):
     deleted at a start with X-Plane not running, the region, its overlays and its list staying;
-    never while X-Plane runs. A region switched off takes it along."""
+    never while X-Plane runs. A region deleted takes it along."""
     folder = region(tmp_path)
     kept = region(tmp_path, b"old", name=".z_osxp_eur.kept")
     overlay = put(osxpregions.overlay_pack(tmp_path), SQ, b"roads")

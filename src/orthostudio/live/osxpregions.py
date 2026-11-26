@@ -565,7 +565,7 @@ def _set_aside_whole(path: Path) -> Path:
 
 
 def remove(root: Path, region: str, squares: Sequence[tuple[int, int]], log: Log = print) -> None:
-    """The region switched off (« Mesh de Live ici : non »): deleted from the disk (the folder a
+    """The region deleted (the window's « Supprimer »): deleted from the disk (the folder a
     link leads to too, a link or a junction), its overlays out of the overlay pack, and what a
     released Live left of it: its stage, the region of before, its kept old mesh, its downloads.
     Set aside first, in one rename (:func:`_set_aside_whole`, refused while a program holds it

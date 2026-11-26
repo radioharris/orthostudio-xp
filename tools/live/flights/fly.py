@@ -326,12 +326,12 @@ def cold_lists(home: Path) -> None:
 
 
 def cold_source(xp: Path, series: list[scenarios.Scenario]) -> Path | None:
-    """The region a cold Live streams onto when X-Plane holds no AutoOrtho region of its own for
-    the scenarios: the one Live installed in the user's own folder (OrthoStudio XP's, else
-    AutoOrtho's), which the cold folder does not
-    hold (a Shadow PC without AutoOrtho, 2026-10-01). None where X-Plane holds AutoOrtho's, found
-    there as always (the developer's Mac), or where the scenarios start over no region's mesh; none
-    where Live's own mesh comes from its host in flight, as for a new user (2026-11-26)."""
+    """None where Live's own mesh comes from its host in flight, as for a new user: every build
+    and checkout with a host (2026-11-26). Without one, the region a cold Live streams onto when
+    X-Plane holds no AutoOrtho region of its own for the scenarios: the one Live installed in the
+    user's own folder (OrthoStudio XP's, else AutoOrtho's), which the cold folder does not hold (a
+    Shadow PC without AutoOrtho, 2026-10-01); None where X-Plane holds AutoOrtho's, found there as
+    always, or where the scenarios start over no region's mesh."""
     from orthostudio.live import aoregions
     from orthostudio.live.osxpregions import shipped_host
     from orthostudio.live.pack import live_root

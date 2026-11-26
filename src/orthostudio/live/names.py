@@ -44,9 +44,8 @@ from orthostudio.textures.ter import with_night as ter_with_night
 
 from .evict import HYSTERESIS_DEG, tiles_of, xplane_tiles
 from .filesystem import BINARY, in_linked_folder, place_file, replace, too_many_links
-from .geo import _TEXTURE_RE, dsf_rel_path, haversine_m, parse_texture_name
+from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name, tile_name
 from .region import Held, owners
-from .route import KM_PER_DEG
 
 Square = tuple[int, int]
 
@@ -109,28 +108,6 @@ def distance(square: Square, center: tuple[float, float]) -> float:
     lat, lon = center
     dlon = (square[1] + 0.5 - lon + 180) % 360 - 180
     return math.hypot(square[0] + 0.5 - lat, dlon * math.cos(math.radians(lat)))
-
-
-def squares_within(points: Iterable[tuple[float, float]], km: float) -> set[Square]:
-    """The squares some part of which lies within ``km`` of one of ``points``: their nearest point
-    to it, along the ground."""
-    out: set[Square] = set()
-    for lat, lon in points:
-        rows = math.ceil(km / KM_PER_DEG) + 1
-        across = KM_PER_DEG * max(math.cos(math.radians(min(abs(lat) + rows, 89.0))), 0.01)
-        columns = min(math.ceil(km / across) + 1, 180)
-        for row in range(math.floor(lat) - rows, math.floor(lat) + rows + 1):
-            if not -90 <= row < 90:
-                continue
-            for dc in range(-columns, columns + 1):
-                column = wrap(math.floor(lon) + dc)
-                west = (column - lon + 180) % 360 - 180  # its west edge from ``lon``, either way
-                east = west + 1
-                along = 0.0 if west <= 0 <= east else west if west > 0 else east
-                near = (min(max(lat, row), row + 1), lon + along)
-                if haversine_m(lat, lon, *near) <= km * 1000.0:
-                    out.add((row, column))
-    return out
 
 
 def squares_round(
@@ -320,7 +297,7 @@ def _listed(source: Path) -> tuple[dict[str, int], dict[str, list[str]]]:
 
 def square_list(source: Path, square: Square) -> Path:
     """The terrain list of a square of Live's own mesh: the ``.ter`` files its DSF names."""
-    return source / TERRAIN_LISTS / f"{square[0]:+03d}{square[1]:+04d}.txt"
+    return source / TERRAIN_LISTS / f"{tile_name(*square)}.txt"  # as meshstore writes it
 
 
 def named_by(source: Path, square: Square) -> frozenset[str]:
@@ -1366,24 +1343,29 @@ class Names:
         """``square``'s files removed, those of a texture on a square still made kept, and every
         texture the streamer holds. Returns how many. Raises :class:`SquareError`.
 
-        Never a DSF in the pack without every file it names, which X-Plane would read: a square of
+        A file goes only once no DSF in the pack names it, which X-Plane would read: a square of
         Live's own mesh has its DSF taken out first, alone, and keeps its files where that fails
-        (Windows refusing a file held open); a square whose DSF stays in the pack, another region's
-        put in at the set-up or seen through a link to a region's folder, keeps its files. Its DSF
-        left behind its files, a jump in flight back there had X-Plane read it without them
-        (found 2026-11-26)."""
+        (Windows refusing a file held open); a square whose DSF stays in the pack (another
+        region's put in at the set-up, one seen through a link to a region's folder, one whose
+        region is not found) keeps its files, and so does a texture on its edge. Its DSF left
+        behind its files, a jump in flight back there had X-Plane read it without them (found
+        2026-11-26)."""
         placed = self.pack_dir / dsf_rel_path(*square)
-        source = self._source_of(square)
         dropped = 0
-        if source is not None and os.path.lexists(placed):
-            if not own_mesh(source) or in_linked_folder(placed):
+        if os.path.lexists(placed):
+            source = self._source_of(square)
+            if source is None or not own_mesh(source) or in_linked_folder(placed):
                 return 0
             first = self._run_ops([("drop", str(placed))])
             if first["errors"]:
                 raise SquareError(first["errors"])
             dropped = first["dropped"]
         with self._cond:
-            held = (self.done | self.present | self.target) - {square}
+            wanted = (self.done | self.present | self.target) - {square}
+
+        def held(other: Square) -> bool:  # wanted, or its DSF in the pack naming the texture
+            return other in wanted or os.path.lexists(self.pack_dir / dsf_rel_path(*other))
+
         from .waterphoto import water_name
 
         ops: list[tuple] = []
@@ -1392,7 +1374,7 @@ class Names:
         textures = self.pack_dir / "textures"
         for entry in self.textures_on(square):
             name = entry.name
-            if tiles_of(parse_texture_name(name)) & held:
+            if any(held(other) for other in tiles_of(parse_texture_name(name)) - {square}):
                 continue
             files = self._files(entry, own)
             ops += [("drop", str(self.pack_dir / f / file)) for _, f, file in files]

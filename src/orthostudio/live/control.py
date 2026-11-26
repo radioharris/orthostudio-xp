@@ -1217,16 +1217,19 @@ class LiveControl:
             if not osxpregions.present(root, region_id) and not meshstore.waiting(root, region_id):
                 raise session.RefusedError(f"the region {region_id!r} is not on the disk")
             squares = squares_of({region_id}).get(region_id, [])
+            try:  # its DSFs out of Live's pack first, while its folder says which squares it has
+                gone = drop_dsfs_of(default_pack_dir(), meshstore.mesh_dir(root, region_id))
+            except OSError as e:  # one held open: the region kept, its DSFs made again in flight
+                raise session.RefusedError(str(e)) from e
+            if gone:
+                self.log(f"  {gone} squares of {region_id} taken out of Live's pack")
             try:
                 osxpregions.remove(
                     root, region_id, [(lat, lon) for lat, lon in squares], log=self.log
                 )
-            except osxpregions.InstallError as e:  # held open: nothing deleted
+            except osxpregions.InstallError as e:  # held open: the region kept
                 raise session.RefusedError(str(e)) from e
             meshstore.forget_waiting(root, region_id)
-            gone = drop_dsfs_of(default_pack_dir(), meshstore.mesh_dir(root, region_id))
-            if gone:
-                self.log(f"  {gone} squares of {region_id} taken out of Live's pack")
             with self._lock:  # its last download's failure goes with it
                 self._failed.pop(region_id, None)
 

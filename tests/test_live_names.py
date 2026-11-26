@@ -22,6 +22,7 @@ from live_helpers import (
     set_up,
     square_of,
     textures,
+    without_dsfs,
 )
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.names import (
@@ -63,7 +64,7 @@ def files_of(pack: Path, name: str) -> list[Path]:
 
 
 def test_a_square_made_then_taken_away(tmp_path: Path) -> None:
-    pack = region(tmp_path)
+    pack = without_dsfs(region(tmp_path))
     names = live_names(pack)
     assert list((pack / "terrain").iterdir()) == []  # nothing before X-Plane comes
     placed, named = names.make(HERE)
@@ -99,9 +100,24 @@ def test_a_square_whose_dsf_stays_in_the_pack_keeps_its_files(tmp_path: Path) ->
     assert all(f.exists() for name in ROW[:11] for f in files_of(pack, name))
 
 
+def test_a_texture_on_the_edge_of_a_dsf_that_stays_keeps_its_files(tmp_path: Path) -> None:
+    """A square whose DSF stays in the pack (AutoOrtho's, or one whose region is not found) keeps
+    its files, and a texture on its edge keeps them when the square beside it goes, though the
+    first is no longer made: that DSF names it (the review of 2026-11-26)."""
+    pack = region(tmp_path)
+    (pack / "Earth nav data" / "+40+000" / "+46+003.dsf").unlink()  # EAST: none in the pack
+    names = live_names(pack)
+    for square in (HERE, EAST):
+        names.make(square)
+    assert names.take_away(HERE) == 0  # its DSF stays
+    names.take_away(EAST)
+    assert all(f.exists() for f in files_of(pack, ROW[10]))  # on HERE's edge too
+    assert not any(f.exists() for f in files_of(pack, ROW[11]))
+
+
 def test_what_the_streamer_holds_stays(tmp_path: Path) -> None:
     """A texture built, queued or building keeps its file: only the neutral names go."""
-    pack = region(tmp_path)
+    pack = without_dsfs(region(tmp_path))
     held = f"{ROW[0]}.dds"
     names = live_names(pack, busy=lambda name: name == held)
     names.make(HERE)
@@ -115,7 +131,7 @@ def test_what_the_streamer_holds_stays(tmp_path: Path) -> None:
 
 
 def test_a_texture_on_two_squares_stays_while_one_is_made(tmp_path: Path) -> None:
-    pack = region(tmp_path)
+    pack = without_dsfs(region(tmp_path))
     names = live_names(pack)
     for square in (HERE, EAST):
         names.make(square)
@@ -215,7 +231,7 @@ def test_a_name_made_neutral_again(tmp_path: Path) -> None:
 
 
 def test_the_thread_makes_the_window_and_takes_away_behind(tmp_path: Path) -> None:
-    pack = region(tmp_path)
+    pack = without_dsfs(region(tmp_path))
     names = live_names(pack)
     names.start()
     try:
@@ -310,7 +326,7 @@ def test_a_square_partly_taken_away_is_made_again_when_wanted(
     """A take-away failing half way (a file another program holds on Windows) left its square
     counted made: the aircraft back, X-Plane found its other files gone. Wanted again, it is made
     at once, never held back by its take-away's next try; out of reach, that take-away comes."""
-    pack = region(tmp_path)
+    pack = without_dsfs(region(tmp_path))
     names = live_names(pack)
     held, real_unlink, refused = pack / "terrain" / f"{ROW[3]}.ter", os.unlink, {"on": True}
 
@@ -350,7 +366,7 @@ def test_a_square_partly_taken_away_is_made_again_when_wanted(
 def test_a_texture_built_since_is_never_taken_away(tmp_path: Path) -> None:
     """Taking a square away removes a texture's name only while it leads to the neutral texture:
     one built in the meantime (renamed over it) stays, whatever was decided before."""
-    pack = region(tmp_path)
+    pack = without_dsfs(region(tmp_path))
     names = live_names(pack)  # nothing held by the streamer: every name may go
     names.make(HERE)
     names.done.add(HERE)
@@ -1000,11 +1016,14 @@ def test_the_mesh_comes_for_the_squares_within_reach_of_the_textures() -> None:
     builds, the circle a region installed shows. At LFPG 50 where two rings round X-Plane's window
     took 72, its corner squares beyond reach left out, X-Plane's window inside; across the
     antimeridian too (2026-11-26)."""
-    from orthostudio.live.names import squares_within
+    from orthostudio.airports import tiles_within
     from orthostudio.live.streamer import PLACEHOLDER_KM
 
-    lfpg = squares_within([(49.0097, 2.5479)], PLACEHOLDER_KM)
+    def squares_within(lat: float, lon: float) -> set[tuple[int, int]]:
+        return {(t.lat, t.lon) for t in tiles_within(lat, lon, PLACEHOLDER_KM)}
+
+    lfpg = squares_within(49.0097, 2.5479)
     assert len(lfpg) == 50 and squares_round([(49.0097, 2.5479)], 0, lag=0) <= lfpg
     assert (47, -2) in lfpg and (46, -2) not in lfpg  # a corner beyond reach
-    fiji = squares_within([(-17.5, 179.5)], PLACEHOLDER_KM)
+    fiji = squares_within(-17.5, 179.5)
     assert (-18, -180) in fiji and (-18, 179) in fiji

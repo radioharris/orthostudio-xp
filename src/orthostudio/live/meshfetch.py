@@ -112,7 +112,7 @@ class MeshFetcher:
         """The region of Live's own mesh ``square`` comes from: the one that held it as the pack
         was set up (:attr:`held`), else the one of Live's map (``meshmap``), whose list says
         whether it has it; None where none the pack streams onto has it (the open sea, a region
-        switched off), or where its region is not read by square yet (a released Live's,
+        deleted), or where its region is not read by square yet (a released Live's,
         at the next start with X-Plane not running: ``meshstore.unread``), whose squares the pack
         has as they are."""
         region = next(

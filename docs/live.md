@@ -482,11 +482,10 @@ region has any mesh, it says nothing.
 its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
 itself when something needs you (a download running, stopped or failed, the list not come), and
 otherwise stays as you left it; a search in the Settings opens it while you type. The panel lists
-the six, each with what it downloads and the room it takes (Europe: 16.3 GB to download, as much
-on the disk), or, for one with squares on the disk, how many and their size (« 212 squares on
-the disk, 1.9 GB ») and how many gigabytes the whole region up to date still takes, with
-**Download all**; once the whole region is there and
-current, « The whole region, up to date », and no button. Live downloads its squares one after
+the six, each with what it downloads (Europe: 16.3 GB), or, for one with squares on the disk, how
+many and their size (« 212 squares on the disk, 1.9 GB ») and how many gigabytes the whole region
+up to date still takes, with **Download all**; once the whole region is there and current, « The
+whole region », and no button. Live downloads its squares one after
 the other, the same way as in flight; the bar shows the download, and the line under it the
 gigabytes downloaded, the pace and the squares done. **Stop** stops it, keeping what came, and
 **Download all** again goes on from there. The region flies meanwhile, its squares as they are,
@@ -504,7 +503,7 @@ nothing on the squares put in front.
 **Updates.** When squares are made again on the server (a new world), Live always takes the
 server's latest: a square you fly over comes in its new version, and **Download all** brings the
 whole region up to date, the region's line saying how much that downloads. A square X-Plane may be
-reading is never replaced while it runs: its new file waits, the panel saying "Update ready", and
+reading is never replaced while it runs: its new file waits, the panel saying "New squares ready", and
 takes its place at Live's next start with X-Plane closed, the same for a square downloaded in
 flight. When the meshes Live streams onto changed since its last start (squares put in place
 again, a region deleted, another tool's mesh or an AutoOrtho region changed, a disk holding a

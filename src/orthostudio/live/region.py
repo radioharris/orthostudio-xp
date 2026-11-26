@@ -1322,7 +1322,7 @@ def _merges(had: Sequence[str], was: Held, keys: Sequence[str], now: Held) -> bo
     set-up from ``keys`` makes, Live's own holding ``now``: every region of before still one of
     ``keys``, and every square keeping its DSF from the same region (:func:`owners`). The one rule
     of a start's set-up: a region added after the others, or holding squares none of before holds,
-    merged in; a region of before gone (switched off, its disk not connected), one added before a
+    merged in; a region of before gone (deleted, its disk not connected), one added before a
     region of before on a square that one holds, or Live's own mesh holding now a square another
     region gave (its list read since, a new world), the pack set up again: a merge never takes a
     region's DSFs out."""
@@ -1354,7 +1354,7 @@ def pack_to_redo(
     """Whether a start on ``sources`` and ``front`` sets the pack up again (:func:`setup_region`),
     its DSFs replaced: a region changed since (:func:`changed_regions`: updated, given its river
     masks, a square of Live's own mesh put in place again); the regions no longer those it was set
-    up from, unless what they add merges in (:func:`_merges`): one switched off, one whose disk is
+    up from, unless what they add merges in (:func:`_merges`): one deleted, one whose disk is
     not connected, the mesh of a folder coming or going with the squares put in front of Live,
     Live's own mesh holding a square another region gave (``held``, :func:`start_held`, against what
     the pack recorded, :func:`pack_held`); or those squares, or the DSF of one of them, changed, or

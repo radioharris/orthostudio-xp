@@ -281,6 +281,15 @@ def other_meshes(folders, given=(), front=()):
     return _given_by(folders, read_folders(folders, given, held), front)
 
 
+def without_dsfs(pack: Path) -> Path:
+    """``pack`` with no DSF in it, as Live's own mesh before its squares are made: their files go
+    when taken away (``Names.take_away``); a DSF left in the pack keeps every file it names."""
+    for dsf in (pack / "Earth nav data").glob("*/*.dsf"):
+        assert not dsf.parent.is_symlink()  # a region's own folder, never deleted from
+        dsf.unlink()
+    return pack
+
+
 def set_up(source, pack: Path, **kw):
     """``region.setup_region`` as a start calls it, with what Live's own regions hold for it
     (``region.start_held``, X-Plane as ``xplane_running`` says, closed where not given)."""

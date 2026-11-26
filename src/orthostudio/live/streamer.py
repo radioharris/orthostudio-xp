@@ -55,6 +55,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
+from orthostudio.airports import tiles_within
+
 from . import dds, evict, machine, pools, writes
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
@@ -76,7 +78,6 @@ from .names import (
     own_mesh,
     square_list,
     squares_round,
-    squares_within,
 )
 from .nightwork import ROADS_KEPT_MB, NightWork
 from .pack import copies_in, load_built, save_built
@@ -823,14 +824,15 @@ class Streamer:
         points = list(self._points.values())
         self.names.want(squares_round(points, RING), squares_round(points, KEEP), center)
         if self.fetcher is not None:
-            # the squares within PLACEHOLDER_KM, those whose textures the planner builds: X-Plane's
-            # own window first, nearest first (nearest first alone, squares out of the window came
-            # before 2 of it, which missed the start's minute, Geneva, 2026-11-26), then the
-            # route. Two rings round the window took 72 squares at LFPG where 50 lie within the
-            # textures' reach, and left some of it out at 60 N (2026-11-26)
-            window = squares_round(points, 0, lag=0)
+            # the squares within PLACEHOLDER_KM, those whose textures the planner builds: those
+            # X-Plane may hold first (x_plane_holds, as Late counts), nearest first (nearest first
+            # alone, squares out of the window came before 2 of it, which missed the start's
+            # minute, Geneva, 2026-11-26), then the route. Two rings round the window took 72
+            # squares at LFPG where 50 lie within the textures' reach, and left some of it out at
+            # 60 N (2026-11-26)
+            window = self.x_plane_holds()
             near = sorted(
-                window | squares_within(points, PLACEHOLDER_KM),
+                window | {(t.lat, t.lon) for p in points for t in tiles_within(*p, PLACEHOLDER_KM)},
                 key=lambda sq: (sq not in window, distance(sq, center)),
             )
             route = []
@@ -881,9 +883,7 @@ class Streamer:
         missing: set[tuple[int, int]] = set()
         if fetcher is not None:
             offered = {sq for sq in window if fetcher.offers(sq)}
-            missing = {
-                sq for sq in offered if not os.path.lexists(self.pack_dir / dsf_rel_path(*sq))
-            }
+            missing = set(filter(self._mesh_missing, offered))
             given_up = since is not None and self._said_own_ground == since
             if missing and not given_up and since is not None:
                 last = max([since, *map(fetcher.came_at, offered)])
@@ -963,7 +963,7 @@ class Streamer:
         list grown where its mesh came (``SquareTextures.grow``), and the square made again, which
         adds what the pack lacks, its DSF last (``Names.arrived``)."""
         if self.fetcher is None or folder not in self.fetcher.regions.values():
-            return  # a region the start did not take: switched on or listed since
+            return  # a region the start did not take: listed since
         if "mesh" in came and isinstance(self.index.by_tile, SquareTextures):
             self.index.by_tile.grow(folder, square)
             with self.lock:
@@ -1339,19 +1339,22 @@ class Streamer:
         self._want_squares(fix, starting)
         return jobs
 
+    def _mesh_missing(self, square: tuple[int, int]) -> bool:
+        """Whether Live's own mesh has ``square`` (``MeshFetcher.offers``) and its DSF is not in
+        the pack yet: X-Plane loading it now shows its own ground there."""
+        return (
+            self.fetcher is not None
+            and self.fetcher.offers(square)
+            and not os.path.lexists(self.pack_dir / dsf_rel_path(*square))
+        )
+
     def _say_ground_at_jump(self, fix: Fix) -> None:
         """A jump in flight X-Plane did not wait for (its map, a plugin placing the aircraft): the
         squares of its window where Live's own mesh was not in the pack yet, in the log, so that
         what X-Plane shows there is said: its own ground where it loaded them first, until it
-        loads them again. Never an error in X-Plane: the pack holds no DSF without its files
-        (``Names.take_away``, 2026-11-26)."""
-        if self.fetcher is None:
-            return
-        missing = sorted(
-            sq
-            for sq in squares_round([(fix.lat, fix.lon)], 0, lag=0)
-            if self.fetcher.offers(sq) and not os.path.lexists(self.pack_dir / dsf_rel_path(*sq))
-        )
+        loads them again. No error in X-Plane on Live's own mesh: a square's DSF comes into the
+        pack with its files and leaves before them (``Names.make``, ``Names.take_away``)."""
+        missing = sorted(filter(self._mesh_missing, squares_round([(fix.lat, fix.lon)], 0, lag=0)))
         if missing:
             self.log(
                 f"  X-Plane jumped to {fix.lat:.3f} {fix.lon:.3f} without waiting: Live's mesh was "

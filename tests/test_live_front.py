@@ -156,7 +156,7 @@ def test_a_start_refused_says_a_disk_only_for_a_mesh_gone(tmp_path: Path, monkey
     """A start refused while X-Plane runs says to connect a disk if and only if a mesh the pack
     was last set up from is no longer on the disk: a folder's first square put in front, its mesh
     coming in the middle of the regions, or its last put back, its mesh going, says the meshes
-    changed, as a Mesh switched between New and Old does; that mesh gone from the disk, a disk to
+    changed; that mesh gone from the disk, a disk to
     connect."""
     live, alps = live_and_alps(tmp_path)
     pyrenees = make_source(tmp_path / "pyrenees", tile=PYRENEES, textures=NAMES)

@@ -1081,7 +1081,7 @@ fly without the internet, its Settings tab downloads a region whole (Europe, Nor
 same way, square by square; the region flies meanwhile. Live always takes the server's latest mesh:
 when squares are made again there, a square flown over comes in its new version, and a region's
 **Download all** brings the whole region up to date; a square X-Plane may be reading is never
-replaced while it runs: its new file waits ("Update ready") and takes its place at Live's next start
+replaced while it runs: its new file waits ("New squares ready") and takes its place at Live's next start
 with X-Plane closed. A region clicked while another downloads waits in a queue and starts as the one
 before ends. Stop, or quitting the app, stops the download and empties the queue; the region goes on
 from there the next time you click it. Live's own mesh comes first, on every square it has,
