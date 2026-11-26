@@ -9,9 +9,10 @@ on the host, ``meshstore``) is downloaded when X-Plane is about to need it: X-Pl
 the pilot's own tile, another tool's mesh, a square put in front of Live, a region already on the
 disk), or its files are there and current with every kind Live takes (``meshstore.due``). One GET
 a file, checked against the list (``meshstore.fetch``). A failure the host gives for every file
-(no connection, a time out, 429, 5xx: ``meshstore.passing``) pauses every download, 10 s doubled up
-to 60 s (:data:`PAUSE_S`), said once, then the nearest square is tried first again; a file of one
-square missing or damaged backs that square alone off, 10 s doubled up to 300 s
+(no connection, a time out, a transfer cut, 401, 403, 429, 5xx), a full disk or a region's list that
+does not come pauses every download, 10 s doubled up to 60 s (:data:`PAUSE_S`), said once, then the
+nearest square is tried first again; a file of one square missing on the host or come whole but
+not as listed (``meshstore.one_file``) backs that square alone off, 10 s doubled up to 300 s
 (``names.FAIL_RETRY_S``). Either reason is kept for the notice (:meth:`why`).
 Once files of a square are in place the streamer is told (``arrived``): the region's list grows
 and the square is made again, which only adds what the pack lacks, its DSF last
@@ -24,7 +25,7 @@ from __future__ import annotations
 import os
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
 from . import meshstore
@@ -62,6 +63,7 @@ class MeshFetcher:
         *,
         wants: Callable[[Square], bool] = lambda square: True,
         arrived: Callable[[Path, Square, list[str]], None] = lambda folder, square, came: None,
+        held: Mapping[str, Collection[Square]] | None = None,
         log: Log = print,
     ):
         self.root = root
@@ -74,6 +76,8 @@ class MeshFetcher:
         self.kinds = tuple(kinds)
         self.wants = wants
         self.arrived = arrived
+        # what each region held as the pack was set up (region.pack_held), by its folder
+        self.held = held or {}
         self.log = log
         self._lists: dict[str, dict] = {}  # each region's list, once read
         self._markers: dict[str, tuple[int, dict]] = {}  # each region's marker, by its time
@@ -88,21 +92,21 @@ class MeshFetcher:
     # --- what a square is -------------------------------------------------------------------
 
     def region_of(self, square: Square) -> str | None:
-        """The region of Live's own mesh ``square`` comes from: the one whose list offers it
-        (``meshstore.offered``), else, while its list is not read yet, the one of Live's map
-        (``meshmap``); None where none the pack streams onto has it (the open sea, a region kept
-        old in its place), or where its region is not read by square yet (a released Live's, at
-        the next start with X-Plane not running: ``meshstore.UNREAD``), whose squares the pack has
-        as they are."""
-        region = next((r for r, f in self.regions.items() if square in meshstore.offered(f)), None)
+        """The region of Live's own mesh ``square`` comes from: the one that held it as the pack
+        was set up (:attr:`held`), else the one of Live's map (``meshmap``), whose list says
+        whether it has it; None where none the pack streams onto has it (the open sea, a region
+        kept old in its place), or where its region is not read by square yet (a released Live's,
+        at the next start with X-Plane not running: ``meshstore.unread``), whose squares the pack
+        has as they are."""
+        region = next(
+            (r for r, f in self.regions.items() if square in self.held.get(str(f), ())), None
+        )
         if region is None:
             mapped = region_of(square[0] + 0.5, square[1] + 0.5)
-            unread = mapped in self.regions and not meshstore.offered(self.regions[mapped])
-            region = mapped if unread else None
-        if region is None:
+            region = mapped if mapped in self.regions else None
+        if region is None or meshstore.unread(self._marker(region)):
             return None
-        marker = self._marker(region)
-        return region if not marker or isinstance(marker.get("squares"), dict) else None
+        return region
 
     def _listed(self, square: Square, read: bool) -> dict | None:
         """The files of ``square`` in its region's list ({} where it has none): the copy kept
@@ -221,18 +225,24 @@ class MeshFetcher:
                 wait = min(wait, left)
             elif self._one(square):
                 return 0.0
+        self._over()  # a whole pass with no failure: the host is not known to fail any more
         return wait
 
     def _one(self, square: Square) -> bool:
         """``square``'s due files downloaded where it has some, a kind at a time, its mesh first
-        (``meshstore.wanted_kinds``): whether something came, or failed. What came is taken in even
-        where a kind after it fails (its river masks, say)."""
+        (``meshstore.wanted_kinds``): whether something came, or failed. A failure of the square's
+        own file (``meshstore.one_file``: missing on the host, or come whole but not as listed)
+        backs that square alone off; any other is every download's, its region's list that does
+        not come included, and pauses them all (:meth:`_paused`). What came is taken in even where
+        a kind after it fails (its river masks, say)."""
         came = meshstore.Came([], [])
         t0 = time.monotonic()
         region = self.region_of(square)
+        listing = True  # its region's list read first: a failure there is every square's
         try:
             kinds = self.due(square, read=True)
             listed = self._listed(square, read=True) or {}
+            listing = False
             for kind in kinds:
                 got = meshstore.fetch(
                     self.root,
@@ -247,10 +257,10 @@ class MeshFetcher:
                 came.placed.extend(got.placed)
                 came.kept.extend(got.kept)
         except Exception as e:  # never the end of the downloads: said, tried again later
-            if meshstore.passing(e):
-                self._paused(meshstore.why(e))
-            else:
+            if not listing and meshstore.one_file(e):
                 self._failed(square, meshstore.why(e))
+            else:
+                self._paused(meshstore.why(e))
             failed = True
         else:
             failed = False
@@ -272,7 +282,8 @@ class MeshFetcher:
         return failed or bool(came.placed or came.kept)
 
     def _paused(self, why: str) -> None:
-        """The host failing for every file: every download waits, :data:`PAUSE_S` doubled up to
+        """A failure of every file (the host out of reach, busy or refusing Live's key, a full
+        disk, a list that does not come): every download waits, :data:`PAUSE_S` doubled up to
         :data:`PAUSE_MAX_S`, said once an outage."""
         now = time.monotonic()
         with self._cond:
@@ -283,14 +294,19 @@ class MeshFetcher:
             self.log(f"  {why}: the mesh downloads wait, tried again in {pause:.0f} s")
 
     def _came(self) -> None:
-        """A file came: the host answers again, every square tried in order from the nearest."""
+        """A file came: the host answers again (:meth:`_over`), the downloads going on from the
+        nearest square."""
+        with self._cond:
+            self.fetched += 1
+        if self._over():
+            self.log("  the server answers again: the mesh downloads go on, the nearest first")
+
+    def _over(self) -> bool:
+        """The outage over, its reason no longer said: whether there was one. A square backing
+        off for its own file stays so: its file is still damaged or missing."""
         with self._cond:
             back, self.outage = self.outage is not None, None
-            self.fetched += 1
-            if back:
-                self.failing.clear()
-        if back:
-            self.log("  the server answers again: the mesh downloads go on, the nearest first")
+        return back
 
     def _failed(self, square: Square, why: str) -> None:
         now = time.monotonic()

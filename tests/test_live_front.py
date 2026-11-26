@@ -42,9 +42,10 @@ from orthostudio.live.pack import LINK_NAME
 from orthostudio.live.region import (
     REGION_MARKER,
     front_of_pack,
+    held_now,
+    owners,
     pack_to_redo,
     setup_region,
-    square_owner,
 )
 from orthostudio.live.scenery import NOTHING_READ, Meshes, default_meshes
 from orthostudio.live.settings import (
@@ -292,7 +293,7 @@ def test_between_folders_the_first_that_has_a_square_gives_it(tmp_path: Path) ->
 
     def owner(found, square):
         meshes = Meshes([live, *found.meshes], found.front)
-        at = square_owner(meshes.sources, meshes.front, square)
+        at = owners(meshes.sources, held_now(meshes.sources), meshes.front).get(square)
         return None if at is None else meshes.sources[at]
 
     behind = other_meshes([alps_dir, pyrenees_dir], [live])

@@ -669,49 +669,70 @@ def _front_record(front: Mapping[tuple[int, int], Path]) -> dict[str, dict]:
     return record
 
 
-def claims_of(sources: Sequence[Path]) -> dict[str, frozenset[tuple[int, int]]]:
-    """The squares each region of Live's own mesh among ``sources`` holds whether its DSF is on the
-    disk yet or not: those its list offers (``meshstore.offered``), by region."""
+Square = tuple[int, int]
+Held = Mapping[str, Collection[Square]]
+
+
+def held_now(sources: Sequence[Path]) -> dict[str, frozenset[Square]]:
+    """What each region of Live's own mesh among ``sources`` (``names.own_mesh``) holds now, by
+    region: the squares its list offers, as last read and kept (``meshstore.offered``), and those
+    on its disk; empty for one whose list was never read and that has nothing on the disk yet."""
     from .meshstore import offered
-
-    return {str(s): squares for s in sources if (squares := offered(s))}
-
-
-def holds(source: Path) -> set[tuple[int, int]]:
-    """The squares a region holds (:func:`square_owner`): those it has a DSF of, and for a region
-    of Live's own mesh every square its list offers, on the disk or still to come."""
-    from .meshstore import offered
+    from .names import own_mesh
     from .overlays import squares_of
 
-    return set(squares_of(source)) | offered(source)
+    return {str(s): frozenset(squares_of(s)) | offered(s) for s in sources if own_mesh(s)}
 
 
-def square_owner(
-    sources: Sequence[Path],
-    front: Mapping[tuple[int, int], Path],
-    square: tuple[int, int],
-    claims: Mapping[str, Collection[tuple[int, int]]] | None = None,
-) -> int | None:
-    """Which of ``sources`` gives the pack its DSF on ``square``, as :func:`setup_region` places
-    them: the one put in front of Live there (:func:`_place_front`), else the first in their order
-    that holds it (:func:`holds`: Live's own mesh first, ``scenery.base_sources``, on a square its
-    list offers before its DSF came, :func:`claims_of`, read once by the caller that keeps the
-    owners); None where none holds it. The one rule the files of a square follow too
-    (``names.RegionTextures.owner``)."""
+def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]] | None:
+    """What Live's own regions held as the pack was set up (:func:`setup_region` records it):
+    what a flight on it reads (``names.RegionTextures``, ``meshfetch``). None for a pack not set
+    up, or set up before it was recorded."""
+    held = _marker(pack_dir).get("held")
+    if not isinstance(held, dict):
+        return None
+    return {
+        key: frozenset(sq for name in names if (sq := tile_from_name(name)) is not None)
+        for key, names in held.items()
+        if isinstance(names, list)
+    }
+
+
+def start_held(sources: Sequence[Path], pack_dir: Path, xplane_running: bool) -> dict:
+    """What Live's own regions hold for a start (:func:`owners`), which sets the pack up with it
+    and its flight reads: the one rule that a flight uses the claims its pack was set up with. With
+    X-Plane running on a pack set up, what the pack recorded; else as now (:func:`held_now`), a
+    change setting the pack up again where it moves a square's DSF (:func:`_merges`)."""
+    recorded = pack_held(pack_dir)
+    return recorded if xplane_running and recorded is not None else held_now(sources)
+
+
+def owners(
+    sources: Sequence[Path], held: Held, front: Mapping[Square, Path] | None = None
+) -> dict[Square, int]:
+    """Each square's owner among ``sources``: the index of the one whose DSF the pack takes there,
+    the one rule of a set-up (:func:`_fill_in`, :func:`_merges`), of the folders' comparison
+    (``scenery``) and of a flight (``names.RegionTextures``). The one put in front of Live there
+    (``front``); else the first in their order that holds it: a region of Live's own mesh (a key
+    of ``held``, :func:`start_held`) the squares it held as the pack was set up, those its list
+    offered and those on its disk, any other the squares it has a DSF of; else a region of Live's
+    own mesh whose DSF of it came since, on a square none held."""
+    from .overlays import squares_of
+
+    out: dict[Square, int] = {}
+    for i, source in enumerate(sources):
+        mine = held.get(str(source))
+        for square in squares_of(source) if mine is None else mine:
+            out.setdefault(square, i)
+    for i, source in enumerate(sources):
+        if str(source) in held:
+            for square in squares_of(source):
+                out.setdefault(square, i)
     keys = [str(s) for s in sources]
-    ahead = front.get(square)
-    if ahead is not None and str(ahead) in keys:
-        return keys.index(str(ahead))
-    claims = claims_of(sources) if claims is None else claims
-    dsf = dsf_rel_path(*square)
-    return next(
-        (
-            i
-            for i, source in enumerate(sources)
-            if (source / dsf).is_file() or square in claims.get(keys[i], ())
-        ),
-        None,
-    )
+    for square, ahead in (front or {}).items():
+        if str(ahead) in keys:
+            out[square] = keys.index(str(ahead))
+    return out
 
 
 def _holds_dsf(pack_dir: Path, square: tuple[int, int], source: Path) -> bool:
@@ -764,14 +785,14 @@ def _merge_dir(
     src: Path,
     dst: Path,
     unlink: bool,
-    taken: Collection[tuple[int, int]] = (),
+    mine: Collection[Square] | None = None,
     real: Collection[str] = (),
 ) -> int:
     """Put into ``dst`` what of ``src`` it lacks: a whole folder where ``dst`` has none of that
     name, file by file where both have one; clones or hard links on the same disk, from another
     disk a link to the folder, a link to each file in those named in ``real`` (a copy on Windows,
-    where a file's link needs Developer Mode), where the DSFs of the squares of ``taken`` are never
-    put (Live's own mesh holds them, :func:`_fill_in`). A linked folder of ``dst`` is made a real
+    where a file's link needs Developer Mode), a DSF only for a square of ``mine``, those ``src``'s
+    region owns (:func:`owners`; every one without). A linked folder of ``dst`` is made a real
     one first (:func:`_unlink_dir`) where it lacks something or is named in ``real``, so that
     nothing is ever written into another region's own folder; never without ``unlink`` (X-Plane
     running, which may be reading through it): that waits for a start with X-Plane not running.
@@ -788,7 +809,7 @@ def _merge_dir(
             if entry.name in real:
                 if not os.path.lexists(target):
                     target.mkdir()
-                done += _merge_dir(Path(entry.path), target, unlink, taken, {entry.name})
+                done += _merge_dir(Path(entry.path), target, unlink, mine, {entry.name})
             elif not os.path.lexists(target):
                 if same:
                     _place_tree(Path(entry.path), target, lambda _: None, [0])
@@ -796,11 +817,18 @@ def _merge_dir(
                     folder_link(Path(entry.path), target)
                 done += 1
             else:
-                done += _merge_dir(Path(entry.path), target, unlink, taken)
-        elif not os.path.lexists(target) and dsf_tile_of(entry.name) not in taken:
+                done += _merge_dir(Path(entry.path), target, unlink, mine)
+        elif not os.path.lexists(target) and _placed(entry.name, mine):
             place_file(Path(entry.path), target, symlink=True)
             done += 1
     return done
+
+
+def _placed(name: str, mine: Collection[Square] | None) -> bool:
+    """Whether a file of a region's ``Earth nav data`` goes into the pack (:func:`_merge_dir`): a
+    DSF of a square its region owns; any other file."""
+    square = dsf_tile_of(name)
+    return mine is None or square is None or square in mine
 
 
 def _unlink_dir(link: Path) -> None:
@@ -854,21 +882,22 @@ def _new_dir(dst: Path, log: Callable[[str], None]) -> None:
 
 
 def _fill_in(
-    pack_dir: Path, sources: Sequence[Path], unlink: bool, log: Callable[[str], None]
+    pack_dir: Path, sources: Sequence[Path], unlink: bool, log: Callable[[str], None], held: Held
 ) -> int:
     """What the regions hold that the pack lacks merged in, in their order (:func:`_merge_dir`): a
-    DSF placed stays the region's that gave it (:func:`_merges`). At every start: every region at a
-    set-up, the regions added since, what X-Plane running kept out. Not Live's own mesh
-    (``names.own_mesh``): its DSFs go into the pack square by square, each after every file it
-    names (``names.Names.make``), never with a set-up; and no DSF of a region after it on a square
-    it holds (:func:`holds`: one its list offers, come or not), until its own comes X-Plane showing
-    what is under Live's pack there. The pack's « Earth nav data » is a real folder; its 10-degree
-    folders where Live's own mesh holds a square are real folders, the other regions' files placed
-    one by one there, so that a square of Live's goes in in flight and never through a link into
-    another region's folder; elsewhere a region's own placed file by file, or links to them from
-    another disk, which neither clones nor hard links cross. One of before, a link to a whole
-    region's, is made a real folder (:func:`_unlink_dir`). Never without ``unlink`` (X-Plane
-    running, which may be reading through a link). Returns how many folders and files went in."""
+    square's DSF from its owner only (:func:`owners`, with what Live's own regions hold for this
+    start, ``held``), which stays the region's that gave it (:func:`_merges`). At every start:
+    every region at a set-up, the regions added since, what X-Plane running kept out. Not Live's
+    own mesh (``names.own_mesh``): its DSFs go into the pack square by square, each after every
+    file it names (``names.Names.make``), never with a set-up; until its own comes on a square it
+    owns, X-Plane shows what is under Live's pack there. The pack's « Earth nav data » is a real
+    folder; its 10-degree folders where Live's own mesh owns a square are real folders, the other
+    regions' files placed one by one there, so that a square of Live's goes in in flight and never
+    through a link into another region's folder; elsewhere a region's own placed file by file, or
+    links to them from another disk, which neither clones nor hard links cross. One of before, a
+    link to a whole region's, is made a real folder (:func:`_unlink_dir`). Never without
+    ``unlink`` (X-Plane running, which may be reading through a link). Returns how many folders
+    and files went in."""
     from .names import own_mesh
 
     enav = pack_dir / "Earth nav data"
@@ -876,16 +905,15 @@ def _fill_in(
         enav.mkdir(parents=True)
     elif unlink and is_folder_link(enav):
         _unlink_dir(enav)
-    taken: set[tuple[int, int]] = set()
+    owner = owners(sources, held)
+    live = {i for i, source in enumerate(sources) if own_mesh(source)}
+    real = {Path(dsf_rel_path(*sq)).parent.name for sq, i in owner.items() if i in live}
     done = 0
-    for source in sources:
-        if own_mesh(source):
-            taken |= holds(source)
+    for i, source in enumerate(sources):
+        if i in live or not (source / "Earth nav data").is_dir():
             continue
-        if not (source / "Earth nav data").is_dir():
-            continue
-        real = {Path(dsf_rel_path(*square)).parent.name for square in taken}
-        merged = _merge_dir(source / "Earth nav data", enav, unlink, taken, real)
+        mine = {sq for sq, at in owner.items() if at == i}
+        merged = _merge_dir(source / "Earth nav data", enav, unlink, mine, real)
         if merged:
             log(f"  {source.name}: {merged} folders and files of its mesh placed")
         done += merged
@@ -1207,11 +1235,12 @@ def _own_dsfs(pack_dir: Path) -> list[Path]:
     from .names import own_mesh
     from .overlays import squares_of
 
-    sources, front = sources_of_pack(pack_dir), front_of_pack(pack_dir)
-    claims = claims_of(sources)
+    sources = sources_of_pack(pack_dir)
+    held = pack_held(pack_dir)
+    owner = owners(sources, held_now(sources) if held is None else held, front_of_pack(pack_dir))
     out = []
     for square, dsf in squares_of(pack_dir).items():
-        i = square_owner(sources, front, square, claims)
+        i = owner.get(square)
         if i is not None and own_mesh(sources[i]) and not in_linked_folder(dsf):
             out.append(dsf)
     return out
@@ -1269,33 +1298,23 @@ def changed_regions(sources: Sequence[Path], pack_dir: Path) -> list[Path]:
     return [Path(k) for k, v in was.items() if k in now and _changed(v, now[k])]
 
 
-def _merges(had: Sequence[str], keys: Sequence[str]) -> bool:
-    """Whether the pack set up from the regions ``had`` becomes, once what the regions of ``keys``
-    hold that it lacks is merged in (:func:`_fill_in`), the pack a set-up from ``keys`` makes: every
-    region of before still one of ``keys``, and every square one of them holds keeping its DSF from
-    the same region, the first of the order that has one. The one rule of a start's set-up: a
-    region added after the others, or holding squares none of before holds (Live's own mesh
-    downloaded in flight, after every other), merged in; a region of before gone (deleted, its disk
-    not connected), read from another folder (a kept old mesh, the Settings' Mesh), or one added
-    before a region of before on a square that one holds, the pack set up again: a merge never
-    takes a region's DSFs out."""
-    if list(had) == list(keys):
+def _merges(had: Sequence[str], was: Held, keys: Sequence[str], now: Held) -> bool:
+    """Whether the pack set up from the regions ``had``, Live's own holding ``was``, becomes, once
+    what the regions of ``keys`` hold that it lacks is merged in (:func:`_fill_in`), the pack a
+    set-up from ``keys`` makes, Live's own holding ``now``: every region of before still one of
+    ``keys``, and every square keeping its DSF from the same region (:func:`owners`). The one rule
+    of a start's set-up: a region added after the others, or holding squares none of before holds,
+    merged in; a region of before gone (deleted, its disk not connected), read from another folder
+    (a kept old mesh, the Settings' Mesh), one added before a region of before on a square that one
+    holds, or Live's own mesh holding now a square another region gave (its list read since, a new
+    world), the pack set up again: a merge never takes a region's DSFs out."""
+    if list(had) == list(keys) and was == now:
         return True
     if any(key not in keys for key in had):
         return False
-    held: dict[str, set[tuple[int, int]]] = {}
-
-    def winners(order: Sequence[str]) -> dict[tuple[int, int], str]:
-        out: dict[tuple[int, int], str] = {}
-        for key in order:
-            if key not in held:
-                held[key] = holds(Path(key))
-            for square in held[key]:
-                out.setdefault(square, key)
-        return out
-
-    now = winners(keys)
-    return all(now.get(square) == key for square, key in winners(had).items())
+    before = owners([Path(key) for key in had], was)
+    after = owners([Path(key) for key in keys], now)
+    return all(square in after and keys[after[square]] == had[i] for square, i in before.items())
 
 
 def front_changed(pack_dir: Path, front: Mapping[tuple[int, int], Path]) -> bool:
@@ -1308,25 +1327,30 @@ def front_changed(pack_dir: Path, front: Mapping[tuple[int, int], Path]) -> bool
 
 
 def pack_to_redo(
-    sources: Sequence[Path], pack_dir: Path, front: Mapping[tuple[int, int], Path] | None = None
+    sources: Sequence[Path],
+    pack_dir: Path,
+    front: Mapping[tuple[int, int], Path] | None = None,
+    held: Held | None = None,
 ) -> bool:
     """Whether a start on ``sources`` and ``front`` sets the pack up again (:func:`setup_region`),
     its DSFs replaced: a region changed since (:func:`changed_regions`: updated, given its river
     masks, a square of Live's own mesh put in place again); the regions no longer those it was set
     up from, unless what they add merges in (:func:`_merges`): one read from another folder (a kept
     old mesh in its place or back, the Settings' Mesh), one deleted, one whose disk is not
-    connected, the mesh of a folder coming or going with the squares put in front of Live; or those
-    squares, or the
-    DSF of one of them, changed, or not in the pack (:func:`front_changed`). Never with X-Plane
-    running, which may be reading the DSFs of before (``session.prepare``, which says why). A pack
-    not set up: no."""
+    connected, the mesh of a folder coming or going with the squares put in front of Live, Live's
+    own mesh holding a square another region gave (``held``, :func:`start_held`: as now where none
+    is given); or those squares, or the DSF of one of them, changed, or not in the pack
+    (:func:`front_changed`). Never with X-Plane running, which may be reading the DSFs of before
+    (``session.prepare``, which says why). A pack not set up: no."""
     had = sources_of(_marker(pack_dir))
     if not had:
         return False
     keys = [str(s) for s in sources]
+    now = held_now(sources) if held is None else held
+    was = pack_held(pack_dir)
     return (
         bool(changed_regions(sources, pack_dir))
-        or not _merges(had, keys)
+        or not _merges(had, now if was is None else was, keys, now)
         or front_changed(pack_dir, front or {})
     )
 
@@ -1340,6 +1364,7 @@ def setup_region(
     xplane_running: Callable[[], bool] = lambda: False,
     lists: Path | None = None,
     front: Mapping[tuple[int, int], Path] | None = None,
+    held: Held | None = None,
 ) -> dict:
     """Make ``pack_dir`` hold the AutoOrtho regions of ``source`` (one, or several: Europe, North
     America...): their DSFs, a square's the first's that has one but on the squares of ``front``,
@@ -1357,7 +1382,8 @@ def setup_region(
     again, the textures built on its squares that no square names any more going too
     (:func:`_unnamed`, read from the lists kept in ``lists``: ``names.one_region``); a start with
     X-Plane running on a pack to set up again is refused before (:func:`pack_to_redo`,
-    ``session.prepare``)."""
+    ``session.prepare``). ``held``: what Live's own regions hold for this start
+    (:func:`start_held`), recorded with the pack for its flights (:func:`pack_held`)."""
     sources = [source] if isinstance(source, Path) else list(source)
     keys = [str(s) for s in sources]
     front = dict(front or {})
@@ -1366,20 +1392,24 @@ def setup_region(
     had = sources_of(old)
     version = old.get("version", 1) if old else REGION_VERSION
     now = _fingerprints(sources)
+    if held is None:
+        held = start_held(sources, pack_dir, xplane_running())
+    held_record = {key: sorted(tile_name(*sq) for sq in sqs) for key, sqs in sorted(held.items())}
     # set up again or merged into by the one rule a start reads too (pack_to_redo): a start with
     # X-Plane running on a pack to set up again is refused before (session.prepare)
     changed = changed_regions(sources, pack_dir)
     if changed:
         log(f"the region {changed[0].name} changed since the pack was set up: set up again")
-    redo = force or pack_to_redo(sources, pack_dir, front)
+    redo = force or pack_to_redo(sources, pack_dir, front, held)
     if old and not redo and had == keys:
-        # what its regions are from now on: a pack of before's, squares added in a flight before
-        if old.get("fingerprints") != now:
-            old["fingerprints"] = now
+        # what its regions are from now on: a pack of before's, squares added in a flight before,
+        # what Live's own regions hold where that moves no square's DSF
+        if old.get("fingerprints") != now or old.get("held") != held_record:
+            old["fingerprints"], old["held"] = now, held_record
             marker.write_text(json.dumps(old))
         # what the pack lacks: a region of before behind a link while X-Plane ran (a real folder
         # once X-Plane is closed), a folder where Live's own mesh may now bring a square
-        _fill_in(pack_dir, sources, not xplane_running(), log)
+        _fill_in(pack_dir, sources, not xplane_running(), log, held)
         if version < REGION_VERSION:
             if xplane_running():
                 log(
@@ -1407,12 +1437,12 @@ def setup_region(
     if adding:
         new = [s.name for s in sources if str(s) not in had]
         log(f"adding {', '.join(new) or 'their new squares'} to the region in {pack_dir} (once)")
-        _fill_in(pack_dir, sources, not xplane_running(), log)
+        _fill_in(pack_dir, sources, not xplane_running(), log, held)
     else:
         log(f"setting up the region of {names_of} in {pack_dir} (once)")
         (pack_dir / "_live").mkdir(parents=True, exist_ok=True)
         _new_dir(pack_dir / "Earth nav data", log)  # nothing X-Plane may be reading through
-        _fill_in(pack_dir, sources, True, log)  # each region in its order
+        _fill_in(pack_dir, sources, True, log, held)  # each region in its order
     if front:  # after every set-up the pack holds them (front_changed), merged into too
         _place_front(pack_dir, front)
         log(f"  {len(front)} squares in front of Live: their DSF from another tool's mesh")
@@ -1446,6 +1476,7 @@ def setup_region(
         "layout": layout,
         "fingerprints": now,
         "front": _front_record(front),
+        "held": held_record,
     }
     meta.pop("textures", None)  # a count of before: the regions' own now (orthostudio.live.names)
     marker.write_text(json.dumps(meta))

@@ -190,15 +190,17 @@ def read_packs(folder: Path) -> list[FolderPack]:
     return out
 
 
-def _regions_squares(given: Sequence[Path], read: Sequence[list[FolderPack] | None]) -> frozenset:
-    """The squares the regions ``given`` hold (``region.holds``: Live's own mesh's on the disk or
-    still to come), listed only when one of the folders ``read`` has ground Live may take: a
-    region's listing is long."""
-    from orthostudio.live.region import holds
+def _regions_squares(
+    given: Sequence[Path], read: Sequence[list[FolderPack] | None], held: dict
+) -> frozenset:
+    """The squares the regions ``given`` hold (``region.owners``, Live's own mesh's as the start
+    reads them, ``held``: on the disk or still to come), listed only when one of the folders
+    ``read`` has ground Live may take: a region's listing is long."""
+    from orthostudio.live.region import owners
 
     if not any(pack.kind == GROUND for packs in read if packs for pack in packs):
         return frozenset()
-    return frozenset().union(*(holds(source) for source in given))
+    return frozenset(owners(given, held))
 
 
 def _taken(
@@ -382,11 +384,20 @@ class FoldersRead(NamedTuple):
 NOTHING_READ = FoldersRead([], frozenset())
 
 
-def read_folders(folders: Sequence[Path], given: Sequence[Path]) -> FoldersRead:
+def read_folders(
+    folders: Sequence[Path], given: Sequence[Path], held: dict | None = None
+) -> FoldersRead:
     """The folders of other tools' meshes and the regions before them (``given``) read on the
-    disk: a folder not there (its disk unplugged, :func:`other_mesh_there`) is not looked into."""
+    disk: a folder not there (its disk unplugged, :func:`other_mesh_there`) is not looked into.
+    ``held``: what Live's own regions hold for the start (``region.start_held``, with Live's pack
+    and X-Plane as they are where none is given)."""
+    from orthostudio.live.pack import default_pack_dir
+    from orthostudio.live.region import start_held
+
     packs = [read_packs(folder) if other_mesh_there(folder) else None for folder in folders]
-    return FoldersRead(packs, _regions_squares(given, packs))
+    if held is None:
+        held = start_held(given, default_pack_dir(), xplane_running())
+    return FoldersRead(packs, _regions_squares(given, packs, held))
 
 
 def _given_by(folders: Sequence[Path], read: FoldersRead, front: Collection[Square]) -> OtherMeshes:
@@ -460,11 +471,14 @@ Live's start."""
 _found: tuple[float, tuple, FoldersRead] = (0.0, (), NOTHING_READ)
 
 
-def other_mesh_found(xplane: Path | None, root: Path, *, fresh: bool = False) -> OtherMeshes:
+def other_mesh_found(
+    xplane: Path | None, root: Path, *, fresh: bool = False, held: dict | None = None
+) -> OtherMeshes:
     """The folders chosen in the Settings and what Live takes there after the regions before them
     (:func:`base_sources`), with the squares put in front of Live as saved now (:func:`_given_by`):
-    the folders as last read on the disk (:func:`read_folders`), or now when ``fresh`` (a start).
-    A click on the map reads no folder again."""
+    the folders as last read on the disk (:func:`read_folders`, ``held`` what Live's own regions
+    hold for the start), or now when ``fresh`` (a start). A click on the map reads no folder
+    again."""
     from orthostudio.live.settings import load_settings
 
     global _found
@@ -477,16 +491,16 @@ def other_mesh_found(xplane: Path | None, root: Path, *, fresh: bool = False) ->
     if fresh or was != key or time.monotonic() - at >= OTHER_MESH_S:
         # the regions before them listed only for a folder to look into
         given = base_sources(xplane, root) if any(there) and xplane is not None else []
-        read = read_folders(folders, given)
+        read = read_folders(folders, given, held)
         _found = (time.monotonic(), key, read)
     return _given_by(folders, read, other_mesh_front(settings))
 
 
 def base_sources(xplane: Path, root: Path) -> list[Path]:
     """Live's own mesh first (:func:`osxp_sources`), so that a square it holds is its, on the disk
-    or still to come (``region.holds``), then AutoOrtho's own, then those Live installed (in
+    or still to come (``region.start_held``), then AutoOrtho's own, then those Live installed (in
     ``root``, Live's folder) that AutoOrtho has not: a square one holds is its
-    (``region.square_owner``)."""
+    (``region.owners``)."""
     from orthostudio.live import aoregions
 
     theirs = autoortho_regions(xplane)

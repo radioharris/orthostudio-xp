@@ -321,11 +321,12 @@ def zipped(members: dict[str, bytes]) -> bytes:
 
 class MeshHost:
     """A stand-in for the Worker that serves Live's mesh (no network): files by path, the paths
-    asked, a switch to go down, files to spoil."""
+    asked, a switch to go down, a status to answer every request with, files to spoil."""
 
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
         self.down = False
+        self.status: int | None = None
         self.asked: list[str] = []
         self.agents: set[str] = set()
 
@@ -339,6 +340,8 @@ class MeshHost:
             self.agents.add(request.headers.get("user-agent", ""))
             if self.down:
                 raise httpx.ConnectError("down", request=request)
+            if self.status is not None:
+                return httpx.Response(self.status)
             data = self.files.get(request.url.path.lstrip("/"))
             return httpx.Response(404) if data is None else httpx.Response(200, content=data)
 

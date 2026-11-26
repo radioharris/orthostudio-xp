@@ -453,13 +453,16 @@ squares »). Live's mesh comes first on every square it has, downloaded or still
 square has come, X-Plane shows what is under Live's scenery there. Nothing is downloaded where
 your own tiles give the ground, on a square you put in front of Live, or where the square is
 already on the disk and current. AutoOrtho's regions and other tools' meshes give the squares
-Live's mesh lacks.
+Live's mesh lacks. When Live's mesh starts covering a square another mesh gave (its list read for
+the first time, a new version of the mesh on the server), the change comes at Live's next start
+with X-Plane closed; a start with X-Plane open keeps the squares as they were.
 
 **When a square does not come.** The squares already there fly. When the server cannot be
-reached, every download waits together and tries again 10 s later, then 20, 40, up to every
-minute; once the server answers, the square nearest the aircraft comes first. When one square's
-file is cut short or damaged, or the disk is full (Live keeps 2 GB free), that square alone is
-tried again 10 s later, then 20, 40, up to every five minutes, the others coming meanwhile. Where
+reached or refuses Live, a download is cut off on the way, or the disk is full (Live keeps 2 GB
+free), every download waits together and tries again 10 s later, then 20, 40, up to every minute;
+once that is over, the square nearest the aircraft comes first. When one square's file is missing
+on the server, or arrives whole but damaged, that square alone is tried again 10 s later, then 20,
+40, up to every five minutes, the others coming meanwhile. Where
 a square's mesh is missing, X-Plane shows its own scenery, and Live says why, once, in its window
 and in a small panel in X-Plane (« Live: the mesh of this square could not be downloaded (the
 server could not be reached): X-Plane shows its own scenery here »). Over the open sea, where no

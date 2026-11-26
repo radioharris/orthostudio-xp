@@ -45,7 +45,7 @@ from orthostudio.textures.ter import with_night as ter_with_night
 from .evict import tiles_of, xplane_tiles
 from .filesystem import BINARY, in_linked_folder, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name
-from .region import claims_of, square_owner
+from .region import Held, held_now, owners
 
 Square = tuple[int, int]
 
@@ -325,6 +325,7 @@ class RegionTextures:
         sources: Sequence[Path],
         lists: Path | None = None,
         front: Mapping[Square, Path] | None = None,
+        held: Held | None = None,
     ):
         self.sources = list(sources)
         self._squares: list[dict[str, dict[str, int]]] = []  # each region's, in their order
@@ -332,11 +333,11 @@ class RegionTextures:
         self.others: list[dict[str, list[str]]] = []  # each region's, in their order
         self.listed: list[Path] = []
         self.keep_error: str | None = None
-        self._front = dict(front or {})
-        self._owners: dict[Square, int] = {}  # each square's, once found (an absence never kept)
-        # the squares Live's own mesh holds before they came (region.claims_of), read once: the
-        # owners of a run follow the lists its start set the pack up with
-        self._claims = claims_of(self.sources)
+        # what Live's own regions held as the pack was set up (region.pack_held), as now for a
+        # pack that recorded none: each square's owner once (region.owners), the run's whole, a
+        # square of Live's coming in flight on one none held taken in as it comes (grow)
+        self.held = held_now(self.sources) if held is None else held
+        self._owners = owners(self.sources, self.held, front)
         # held while a square's textures are worked out and kept, and while a region grows
         # (SquareTextures): never a square's kept from before a growth it missed
         self.lock = threading.Lock()
@@ -367,15 +368,10 @@ class RegionTextures:
         return self._count
 
     def owner(self, square: Square) -> int | None:
-        """The region whose DSF the pack holds for ``square`` (``region.square_owner``); None
-        where none has one, no DSF of the pack naming a texture there. Remembered once found, an
-        absence never: a square of Live's own mesh may come in flight (:meth:`grow`)."""
-        found = self._owners.get(square)
-        if found is None:
-            found = square_owner(self.sources, self._front, square, self._claims)
-            if found is not None:
-                self._owners[square] = found
-        return found
+        """The region whose DSF the pack holds for ``square`` (``region.owners``, as the pack was
+        set up); None where none has one, no DSF of the pack naming a texture there, until a
+        square of Live's own mesh comes there in flight (:meth:`grow`)."""
+        return self._owners.get(square)
 
     def dsf_of(self, square: Square) -> Path | None:
         """The DSF the pack takes for ``square`` (:meth:`owner`), None where its owner has none
@@ -398,6 +394,7 @@ class RegionTextures:
             names = ""
         kinds, others = _kinds_of(names.split())
         i = self.sources.index(source)
+        self._owners.setdefault(square, i)  # its owner where none held it (region.owners)
         squares = self._squares[i]
         for name, kind in kinds.items():
             tex = parse_texture_name(name)

@@ -190,13 +190,14 @@ def region_ready(pack: Path, meshes: Meshes) -> bool:
     in their order, the squares in front of Live): set up from them, nothing to set up again
     (:func:`orthostudio.live.region.pack_to_redo`: a region updated, the squares in front
     changed). Else the start sets it up, and the window says so while it does."""
-    from orthostudio.live.region import pack_to_redo
+    from orthostudio.live.region import pack_to_redo, start_held
 
     wanted = [str(s) for s in meshes.sources]
+    held = start_held(meshes.sources, pack, xplane_running())
     return (
         bool(wanted)
         and _recorded_sources(pack) == wanted
-        and not pack_to_redo(meshes.sources, pack, meshes.front)
+        and not pack_to_redo(meshes.sources, pack, meshes.front, held)
     )
 
 
@@ -260,8 +261,8 @@ def mesh_host(log: Log):
     for it, none was ever read, or this Live is older than its format asks
     (``meshstore.TOO_OLD``, said): it downloads no mesh then, and what is on its disk flies. Each
     region's list read too where not kept yet: the squares Live's own mesh holds, on the disk or
-    still to come, which the pack is set up with (``region.holds``); a region whose list does not
-    come holds its squares on the disk alone, until a start reads it."""
+    still to come, which the pack is set up with (``region.start_held``); a region whose list does
+    not come holds its squares on the disk alone, until a start reads it."""
     from orthostudio.live import meshstore
     from orthostudio.live.osxpregions import shipped_host
 
@@ -349,6 +350,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         set_zooms,
         setup_region,
         sources_of_pack,
+        start_held,
     )
     from orthostudio.live.route import AirportIndex, Route, airport_files, apt_dat
     from orthostudio.live.streamer import Fix
@@ -398,9 +400,16 @@ def prepare(options: Options, log: Log) -> Prepared:
     # the host's entry of Live's own mesh, its regions' squares downloaded in flight from it; none
     # for a test flight's own region (--source), which downloads nothing
     host, unread = mesh_host(log) if options.source is None else (None, "a region of its own")
+    # what Live's own regions hold, once for the start, which sets the pack up with it and its
+    # flight reads: as the pack recorded it while X-Plane runs on it (region.start_held)
+    held = start_held(osxp_sources(live_root()), pack_dir, xplane_running())
     # the other tools' meshes as they are now, once for the start: their meshes and their roads go
     # together
-    other = NO_OTHER_MESHES if options.source else other_mesh_found(xp_dir, live_root(), fresh=True)
+    other = (
+        NO_OTHER_MESHES
+        if options.source
+        else other_mesh_found(xp_dir, live_root(), fresh=True, held=held)
+    )
     sources, front = (
         Meshes([options.source], {}) if options.source else default_meshes(xp_dir, other=other)
     )
@@ -447,7 +456,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         fix = Fix(lat, lon)
         clock.done("departure")
     zooms = Zooms(options.max_zoom, options.max_zoom_airports)
-    if xplane_running() and pack_to_redo(sources, pack_dir, front):  # as a new zoom, below
+    if xplane_running() and pack_to_redo(sources, pack_dir, front, held):  # as a new zoom
         # a disk to connect if and only if a mesh of the pack's last set-up is not on the disk
         raise RefusedError(
             redo_refused(any(not source.is_dir() for source in sources_of_pack(pack_dir)))
@@ -466,6 +475,7 @@ def prepare(options: Options, log: Log) -> Prepared:
                 xplane_running=xplane_running,
                 lists=aoregions.lists_dir(live_root()),
                 front=front,
+                held=held,
             )
         except OsxpError as e:
             if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":

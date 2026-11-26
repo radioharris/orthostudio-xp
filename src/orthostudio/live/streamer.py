@@ -85,6 +85,7 @@ from .region import (
     neutral_file,
     night_block,
     night_on,
+    pack_held,
     region_version,
     sources_of_pack,
     water_record,
@@ -531,7 +532,12 @@ class Streamer:
         per_square = bool(self.sources) and region_version(pack_dir) >= REGION_VERSION
         t0 = time.monotonic()
         region = (
-            RegionTextures(self.sources, lists=region_lists, front=front_of_pack(pack_dir))
+            RegionTextures(
+                self.sources,
+                lists=region_lists,
+                front=front_of_pack(pack_dir),
+                held=pack_held(pack_dir),  # a flight uses the claims its pack was set up with
+            )
             if per_square
             else None
         )
@@ -580,7 +586,7 @@ class Streamer:
         self.theirs = self._theirs(self.covered)
         # Live's own mesh downloaded square by square as X-Plane comes (orthostudio.live.meshfetch)
         self.fetcher = (
-            mesh_fetcher(wants=self.wants_mesh, arrived=self.mesh_arrived)
+            mesh_fetcher(wants=self.wants_mesh, arrived=self.mesh_arrived, held=region.held)
             if mesh_fetcher is not None and region is not None
             else None
         )
@@ -904,9 +910,10 @@ class Streamer:
 
     def wants_mesh(self, square: tuple[int, int]) -> bool:
         """Whether the pack takes ``square``'s ground from Live's own mesh: not where the pilot's
-        own tile gives it, nor where another region or tool's mesh has its DSF, a square put in
-        front of Live included (``RegionTextures.owner``: Live's own regions come after every
-        other); nothing is downloaded where another ground wins (``meshfetch``)."""
+        own tile gives it, nor where the pack was set up with another region or tool's mesh, a
+        square put in front of Live included (``RegionTextures.owner``: Live's own regions first,
+        on the squares they held as the pack was set up); nothing is downloaded where another
+        ground wins (``meshfetch``)."""
         if square in self.covered or self.region is None or self.fetcher is None:
             return False
         i = self.region.owner(square)
