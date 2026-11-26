@@ -149,6 +149,15 @@ def test_the_record_makes_the_terrain_files_again_but_not_under_x_plane(tmp_path
     assert "faded at their banks" in " ".join(said[count:])
 
 
+def test_a_new_pack_takes_its_record_at_once_with_x_plane_running(tmp_path: Path) -> None:
+    """A pack set up with X-Plane open (a new pilot): no terrain file and no DSF of Live's own to
+    take out, so its record is written at once, soft banks or not."""
+    for rivers in (False, True):
+        pack = live_pack(tmp_path / str(rivers))
+        set_water(pack, rivers, log=quiet, xplane_running=lambda: True)
+        assert water_record(pack) == WaterRecord(rivers_fade=rivers)
+
+
 def test_the_two_borders_are_written_at_each_start(tmp_path: Path) -> None:
     """Uniform grey 150 for rivers and lakes that do not fade, 0 for those without a mask: names
     of Live's own, never taken for a water mask or a texture, and written again when changed."""
@@ -734,5 +743,9 @@ def test_soft_banks_says_what_it_downloads_for_the_regions_installed() -> None:
     assert "video memory and {size} to download." in strings
     assert "mémoire vidéo et {size} à télécharger en plus." in strings
     assert strings.count('"rivers.soft_note_download"') == 2
-    question = strings[strings.index('"rivers.title"') : strings.index('"rivers.ask_title"')]
+    question = strings[strings.index('"rivers.title"') : strings.index('"rivers.new_mesh"')]
     assert "delet" not in question
+    # no question at Save: the masks come with each square in flight, or with a region's Update
+    assert "riversAccepted" not in js and '"rivers.ask_title"' not in strings
+    assert "come with each square as you fly" in strings
+    assert "viennent avec chaque carré au fil du vol" in strings

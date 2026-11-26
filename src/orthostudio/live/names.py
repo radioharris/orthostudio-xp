@@ -43,9 +43,9 @@ from orthostudio.textures.ter import (
 from orthostudio.textures.ter import with_night as ter_with_night
 
 from .evict import tiles_of, xplane_tiles
-from .filesystem import BINARY, is_folder_link, place_file, replace, too_many_links
+from .filesystem import BINARY, in_linked_folder, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name
-from .region import square_owner
+from .region import claims_of, square_owner
 
 Square = tuple[int, int]
 
@@ -63,6 +63,7 @@ RELEASE_BATCH = 4  # squares taken away at once, between the squares X-Plane wil
 FAIL_RETRY_S = 10.0  # a square whose files could not all be made is tried again after this...
 FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this
 WAIT_RETRY_S = 1.0  # a square waiting for a texture being built at its old size: tried again
+BEING_BUILT = "a texture being built"  # the reason of a square waiting for one, never a failure
 GIVE_UP_S = 60.0  # a square failing this long holds X-Plane no more at a start: the log says it
 LINKED = "its folder in Live's pack is another mesh's, on another disk: from Live's next start"
 """Why a square's DSF is not put into the pack (:func:`run_ops`): never written into another mesh's
@@ -333,6 +334,9 @@ class RegionTextures:
         self.keep_error: str | None = None
         self._front = dict(front or {})
         self._owners: dict[Square, int] = {}  # each square's, once found (an absence never kept)
+        # the squares Live's own mesh holds before they came (region.claims_of), read once: the
+        # owners of a run follow the lists its start set the pack up with
+        self._claims = claims_of(self.sources)
         # held while a square's textures are worked out and kept, and while a region grows
         # (SquareTextures): never a square's kept from before a growth it missed
         self.lock = threading.Lock()
@@ -368,16 +372,18 @@ class RegionTextures:
         absence never: a square of Live's own mesh may come in flight (:meth:`grow`)."""
         found = self._owners.get(square)
         if found is None:
-            found = square_owner(self.sources, self._front, square)
+            found = square_owner(self.sources, self._front, square, self._claims)
             if found is not None:
                 self._owners[square] = found
         return found
 
     def dsf_of(self, square: Square) -> Path | None:
-        """The DSF the pack takes for ``square`` (:meth:`owner`), None where no region has one:
-        what a square of Live's own mesh puts into the pack after its files (``Names.make``)."""
+        """The DSF the pack takes for ``square`` (:meth:`owner`), None where its owner has none
+        yet (a square of Live's own mesh still to come) or none holds it: what a square puts into
+        the pack after its files (``Names.make``)."""
         i = self.owner(square)
-        return None if i is None else self.sources[i] / dsf_rel_path(*square)
+        dsf = None if i is None else self.sources[i] / dsf_rel_path(*square)
+        return dsf if dsf is not None and dsf.is_file() else None
 
     def grow(self, source: Path, square: Square) -> set[Square]:
         """``square`` of Live's own mesh come into ``source`` in flight (``meshstore.fetch``): the
@@ -939,10 +945,7 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
                     continue
                 dst = Path(op[2])
                 if not os.path.lexists(dst):
-                    if any(
-                        os.path.lexists(p) and is_folder_link(p)
-                        for p in (dst.parent.parent, dst.parent)
-                    ):
+                    if in_linked_folder(dst):
                         raise OSError(LINKED)
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     if place_file(Path(op[1]), dst, symlink=True) == "copied":
@@ -1364,6 +1367,13 @@ class Names:
             raise SquareError(result["errors"])
         return result["dropped"]
 
+    def why(self, square: Square) -> str | None:
+        """Why ``square``'s files could not be made, for the notice; None where they were, or
+        while they wait for a texture being built."""
+        with self._cond:
+            failing = self.failing.get(square)
+        return None if failing is None or failing[3] == BEING_BUILT else failing[3]
+
     def arrived(self, square: Square) -> None:
         """Files of ``square`` came (orthostudio.live.meshfetch: its mesh, its river masks, its
         overlay, a download that succeeded after a start gave up on it): it is among those to make
@@ -1553,7 +1563,7 @@ class Names:
                 now = time.monotonic()
                 with self._cond:
                     first = self.failing.get(square, [now])[0]
-                    self.failing[square] = [first, now + WAIT_RETRY_S, 0, "a texture being built"]
+                    self.failing[square] = [first, now + WAIT_RETRY_S, 0, BEING_BUILT]
                 continue
             placed, named, count = placed + files, named + names, count + 1
             with self._cond:

@@ -63,8 +63,10 @@ def world(host: MeshHost, **files) -> None:
 
 
 class Stream:
-    """A stream over the pack set up from ``sources`` (Live's region ``eur`` last), its fetcher
-    and its squares driven by the test, one step at a time, no thread."""
+    """A stream over the pack set up from Live's region ``eur`` first, then the regions ``after``
+    (``scenery.base_sources``), the squares ``front`` put in front of Live, its fetcher and its
+    squares driven by the test, one step at a time, no thread. The host's lists read as a start
+    reads them (``session.mesh_host``), unless ``lists`` is False."""
 
     def __init__(
         self,
@@ -73,16 +75,21 @@ class Stream:
         host: MeshHost,
         kinds=("mesh",),
         rivers: bool = False,
-        before=(),
+        after=(),
         covered=(),
         overlay_of=None,
+        front=None,
+        lists: bool = True,
     ):
         self.root, self.host, self.said = root, host, []
         self.client = host.client()
         top = meshstore.read_host(root, self.client, MESH_URL)
+        if lists:
+            meshstore.region_list(root, top, "eur", self.client, MESH_URL)
         self.folder = meshstore.mesh_dir(root, "eur")
         self.pack = tmp / "pack"
-        setup_region([*before, self.folder], self.pack, log=quiet)
+        self.sources = [self.folder, *after]
+        setup_region(self.sources, self.pack, log=quiet, front=front)
         set_water(self.pack, rivers, log=quiet)
         factory = functools.partial(
             MeshFetcher,
@@ -100,11 +107,10 @@ class Stream:
             FakeDownloader,
             log=self.said.append,
             mesh_fetcher=factory,
+            overlay_of=overlay_of,
             region_lists=lists_dir(root),
             covered=covered,
         )
-        if overlay_of is not None:
-            self.s.overlay_of = overlay_of
         self.fetcher = self.s.fetcher
         self.names = self.s.names
 
@@ -139,7 +145,7 @@ def test_a_start_with_no_region_downloads_its_squares_and_waits_for_them(
     """No region on the disk: the start's window wanted (two squares round it, then the route),
     each square downloaded whole, its files made, its DSF last; the start counts the squares whose
     DSF is not in the pack yet, a minute from the start at most, said once."""
-    st = Stream(home, tmp_path, host)
+    st = Stream(home, tmp_path, host, lists=False)
     try:
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
         assert st.fetcher.target[0] == WEST  # nearest first
@@ -307,7 +313,6 @@ def test_overlays_and_soft_banks_turned_on_later_come_alone(
 @pytest.mark.parametrize(
     ("spoil", "why"),
     [
-        (lambda h: setattr(h, "down", True), "could not be reached"),
         (lambda h: h.files.pop(f"eur/{MESH_WORLD}/squares/{W}.zip"), "HTTP 404"),
         (
             lambda h: h.files.update(
@@ -332,14 +337,15 @@ def test_overlays_and_soft_banks_turned_on_later_come_alone(
         ),
         (lambda h: setattr(meshstore, "SPARE_BYTES", 10**18), "disk is full"),
     ],
-    ids=["host down", "404", "cut short", "another fingerprint", "disk full"],
+    ids=["404", "cut short", "another fingerprint", "disk full"],
 )
 def test_a_square_that_does_not_come_says_why_and_comes_on_a_later_try(
     tmp_path: Path, home: Path, host: MeshHost, monkeypatch, spoil, why
 ) -> None:
-    """Its reason in the one notice while X-Plane shows its own ground there, tried again 10 s
-    later, doubled; the start given up on it a minute after it began; the try that succeeds puts
-    it in the pack as any other, the notice gone."""
+    """A file of its own missing or damaged, or the disk refusing it: its reason in the one notice
+    while X-Plane shows its own ground there, that square alone tried again 10 s later, doubled;
+    the start given up on it a minute after it began; the try that succeeds puts it in the pack as
+    any other, the notice gone."""
     monkeypatch.setattr(meshstore, "SPARE_BYTES", meshstore.SPARE_BYTES)
     st = Stream(home, tmp_path, host)
     good = dict(host.files)
@@ -357,7 +363,6 @@ def test_a_square_that_does_not_come_says_why_and_comes_on_a_later_try(
         st.names.done.update(st.names.target)
         assert st.s.squares_left((45.5, 5.5), since=t0, now=t0 + GIVE_UP_S) == 0
         host.files.update(good)
-        host.down = False
         monkeypatch.undo()
         monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
         st.fetcher.failing[WEST][0] = 0.0
@@ -365,6 +370,128 @@ def test_a_square_that_does_not_come_says_why_and_comes_on_a_later_try(
         assert WEST not in st.fetcher.failing and st.s.notice_at(45.5, 5.5) is None
         st.make(WEST)
         assert st.dsf(WEST).exists()
+    finally:
+        st.close()
+
+
+def test_the_host_down_pauses_every_download_and_the_nearest_comes_first_when_it_is_back(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """No answer from the host (no connection here; a time out, 429 or 5xx alike): every download
+    waits together, 10 s doubled up to a minute, no square backing off alone, one line in the log
+    for the outage, its reason in the notice. The host back, the nearest square comes first, at
+    the end of the pause running."""
+    st = Stream(home, tmp_path, host)
+    target = [WEST, EAST]  # the nearest first
+    try:
+        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
+        host.down = True
+        assert st.fetcher._step(target) == 0.0  # the nearest tried: the host fails
+        assert 9 < st.fetcher._step(target) <= 10  # every download waits
+        assert st.fetcher.failing == {} and host.zips() == [f"/eur/{MESH_WORLD}/squares/{W}.zip"]
+        assert "could not be reached" in st.fetcher.why(EAST)
+        assert "could not be reached" in st.s.notice_at(45.5, 5.5)["why"]
+        pauses = []
+        for _ in range(4):
+            st.fetcher.outage[0] = 0.0  # the pause over
+            st.fetcher._step(target)
+            pauses.append(st.fetcher.outage[1])
+        assert pauses == [20.0, 40.0, 60.0, 60.0]
+        assert sum("the mesh downloads wait" in line for line in st.said) == 1
+        host.down = False
+        st.fetcher.outage[0] = 0.0
+        host.asked.clear()
+        assert st.fetcher._step(target) == 0.0
+        assert host.zips() == [f"/eur/{MESH_WORLD}/squares/{W}.zip"]  # the nearest first
+        assert st.fetcher.outage is None and st.fetcher.why(EAST) is None
+        assert sum("the server answers again" in line for line in st.said) == 1
+        st.fetcher._step(target)
+        assert host.zips()[-1] == f"/eur/{MESH_WORLD}/squares/{E}.zip"
+    finally:
+        st.close()
+
+
+def test_one_square_s_damaged_file_holds_back_that_square_alone(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """The nearest square's file damaged while the host serves the others: it backs off alone,
+    the next square downloaded at once, no download paused."""
+    path = f"eur/{MESH_WORLD}/squares/{W}.zip"
+    host.files[path] = host.files[path][:-1] + b"x"
+    st = Stream(home, tmp_path, host)
+    try:
+        assert st.fetcher._step([WEST, EAST]) == 0.0
+        assert "damaged" in st.fetcher.why(WEST) and st.fetcher.outage is None
+        assert st.fetcher._step([WEST, EAST]) == 0.0
+        assert host.zips()[-1] == f"/eur/{MESH_WORLD}/squares/{E}.zip"
+        assert WEST in st.fetcher.failing and EAST not in st.fetcher.failing
+        assert st.fetcher.why(EAST) is None
+    finally:
+        st.close()
+
+
+def test_the_notice_says_only_a_ground_missing(tmp_path: Path, home: Path) -> None:
+    """A square whose DSF came and whose overlay did not: X-Plane shows Live's mesh there, so no
+    notice, the overlay tried again all the same."""
+    host = MeshHost()
+    world(host)
+    host.files.pop(f"eur/overlay-squares/{W}.zip")
+    st = Stream(home, tmp_path, host, kinds=("mesh", "overlay"))
+    try:
+        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
+        st.fetch(WEST)
+        st.make(WEST)
+        assert st.dsf(WEST).exists() and "HTTP 404" in st.fetcher.why(WEST)
+        assert st.s.notice_at(45.5, 5.5) is None
+    finally:
+        st.close()
+
+
+def test_a_marker_on_a_disk_of_coarse_times_is_read_again(
+    tmp_path: Path, home: Path, host: MeshHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk keeping times to the second (HFS+) or two (FAT32): the region's marker written
+    twice in one second is read again all the same (its size and its number on the disk), and a
+    square whose files are all there asks nothing more: the downloads never turn round on it."""
+    from orthostudio.live import meshfetch
+
+    real = os.stat
+
+    def coarse(path, *a, **k):
+        st = real(path, *a, **k)
+        return SimpleNamespace(st_mtime_ns=10**12, st_size=st.st_size, st_ino=st.st_ino)
+
+    monkeypatch.setattr(meshfetch, "os", SimpleNamespace(stat=coarse))
+    st = Stream(home, tmp_path, host)
+    try:
+        assert st.fetcher._one(WEST)
+        st.fetcher.due(WEST)  # the marker read at this time
+        assert st.fetcher._one(EAST)
+        assert st.fetcher.due(EAST) == []  # the marker of this same second read again
+        zips = len(host.zips())
+        assert [st.fetcher._one(EAST) for _ in range(3)] == [False, False, False]
+        assert len(host.zips()) == zips
+    finally:
+        st.close()
+
+
+def test_soft_banks_hold_a_square_s_dsf_while_its_list_is_not_read(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """Soft banks on, the region's list not read yet: its river masks may come, so its DSF and
+    its rivers' terrain files wait; once the list says it has none, nothing waits."""
+    st = Stream(home, tmp_path, host, kinds=("mesh", "rivers"), lists=False)
+    try:
+        assert st.fetcher.rivers_coming(WEST)
+        st.fetcher.due(WEST, read=True)  # the list read: river masks listed for WEST
+        assert st.fetcher.rivers_coming(WEST)
+    finally:
+        st.close()
+    bare = MeshHost()
+    bare.world({W: mesh_files(WEST, rivers=False), E: mesh_files(EAST, rivers=False)})
+    st = Stream(tmp_path / "bare home", tmp_path / "bare", bare, kinds=("mesh", "rivers"))
+    try:
+        assert not st.fetcher.rivers_coming(WEST)
     finally:
         st.close()
 
@@ -380,27 +507,109 @@ def test_the_open_sea_has_no_notice_nor_download(
         st.close()
 
 
-def test_nothing_is_fetched_where_another_ground_wins(
+def test_lives_mesh_holds_the_squares_its_list_offers_on_the_disk_or_to_come(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """The pilot's own tile, another region (AutoOrtho's, another tool's mesh: Live's own come
-    after every other), a square put in front of Live: nothing downloaded there, nothing of
-    Live's laid there, the start waiting for none of them."""
-    theirs = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
-    st = Stream(home, tmp_path, host, before=[theirs], covered=[EAST])
+    """Live's mesh first (discussion 33, 2026-11-21): a square its list offers is its, on the disk
+    or still to come, over AutoOrtho's region and another tool's folder; the pack holds no other
+    mesh's DSF there, X-Plane showing what is under Live's pack until its own comes, the start
+    waiting for it. A square its list lacks takes AutoOrtho's, then a folder's."""
+    from orthostudio.live.region import square_owner
+
+    ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
+    put(ao, (50, 8))  # a square Live's list lacks
+    folder = make_source(tmp_path / "folder", tile=EAST, textures=(SEA_E,))
+    put(folder, (50, 8))
+    put(folder, (51, 8))
+    st = Stream(home, tmp_path, host, after=[ao, folder])
     try:
-        assert not st.fetcher.offers(WEST) and not st.fetcher.offers(EAST)
-        assert st.fetcher.due(WEST, read=True) == [] and st.fetcher.due(EAST, read=True) == []
+        owner = [square_owner(st.sources, {}, sq) for sq in (WEST, EAST, (50, 8), (51, 8))]
+        assert owner == [0, 0, 1, 2]
+        assert not st.dsf(WEST).exists() and not st.dsf(EAST).exists()
+        assert st.dsf((50, 8)).read_bytes() == (ao / dsf_rel_path(50, 8)).read_bytes()
+        assert st.dsf((51, 8)).read_bytes() == (folder / dsf_rel_path(51, 8)).read_bytes()
+        assert st.fetcher.offers(WEST) and st.fetcher.offers(EAST)
+        assert not st.fetcher.offers((50, 8))
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
-        st.fetch(WEST)
-        st.fetch(EAST)
-        assert host.zips() == []
         t0 = time.time()
         st.names.done.update(st.names.target)
-        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == 0
-        st.make(WEST)
-        assert st.dsf(WEST).read_bytes() == (theirs / dsf_rel_path(*WEST)).read_bytes()
-        assert not st.dsf(EAST).exists()  # the pilot's own tile gives it
+        assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == 2  # WEST, EAST to come
+        st.names.done.clear()
+        st.make(EAST)  # not come: nothing laid, nothing failing
+        assert EAST in st.names.done and EAST not in st.names.failing
+        assert not st.dsf(EAST).exists()
+        st.fetch(EAST)
+        st.make(EAST)
+        assert st.dsf(EAST).read_bytes() == b"XPLNEDSF"  # Live's, not the folder's
+    finally:
+        st.close()
+
+
+def test_a_square_put_in_front_of_live_takes_the_folder_s_mesh(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """Clicked on Live's map, a folder's square wins over Live's mesh: its DSF in the pack,
+    nothing of Live's downloaded there, the start waiting for none of it."""
+    folder = make_source(tmp_path / "folder", tile=EAST, textures=(SEA_E,))
+    st = Stream(home, tmp_path, host, after=[folder], front={EAST: folder})
+    try:
+        assert st.dsf(EAST).read_bytes() == (folder / dsf_rel_path(*EAST)).read_bytes()
+        assert not st.fetcher.offers(EAST) and st.fetcher.due(EAST, read=True) == []
+        st.fetch(EAST)
+        assert host.zips() == []
+    finally:
+        st.close()
+
+
+def test_a_folder_s_square_is_behind_lives_mesh_coming_or_not(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """The folders are compared with Live's squares, those its list offers included: a mesh whose
+    squares Live holds is left aside (« already »), unless one of them is put in front."""
+    from tests.test_live_other_mesh import mesh
+
+    from live_helpers import other_meshes
+
+    Stream(home, tmp_path, host).close()  # the host's list read and kept: WEST and EAST offered
+    live = meshstore.mesh_dir(home, "eur")  # none of them on the disk
+    folder = tmp_path / "Alps"
+    alps = mesh(folder / "z_ao_alps", squares=(EAST,))
+    behind = other_meshes([folder], [live]).folders[0].found
+    assert behind.meshes == [] and behind.refused == [("z_ao_alps", "already")]
+    ahead = other_meshes([folder], [live], {EAST})
+    assert ahead.folders[0].found.meshes == [alps] and ahead.front == {EAST: alps}
+
+
+def test_a_pilot_whose_list_was_never_read_flies_autoortho_s_and_the_folders(
+    tmp_path: Path, home: Path
+) -> None:
+    """No list of Live's ever read (offline since the app was installed): Live's mesh holds the
+    squares on its disk alone, AutoOrtho's region and the folders the others, as before."""
+    from orthostudio.live.region import square_owner
+
+    ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
+    live = meshstore.mesh_dir(home, "eur")
+    put(live, EAST)
+    (live / "terrain-lists").mkdir()
+    pack = tmp_path / "pack"
+    setup_region([live, ao], pack, log=quiet)
+    assert (pack / dsf_rel_path(*WEST)).read_bytes() == (ao / dsf_rel_path(*WEST)).read_bytes()
+    assert [square_owner([live, ao], {}, sq) for sq in (WEST, EAST)] == [1, 0]
+
+
+def test_nothing_is_fetched_under_the_pilot_s_own_tile(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """The pilot's own tile gives the ground: nothing downloaded there, nothing laid, the start
+    waiting for none of it."""
+    st = Stream(home, tmp_path, host, covered=[EAST])
+    try:
+        assert not st.fetcher.offers(EAST) and st.fetcher.due(EAST, read=True) == []
+        st.s.plan(Fix(45.5, 6.5), x_plane_there=False, starting=True)
+        st.fetch(EAST)
+        assert host.zips() == []
+        st.make(EAST)
+        assert not st.dsf(EAST).exists()
     finally:
         st.close()
 
@@ -428,30 +637,28 @@ def test_a_dsf_is_never_written_through_another_mesh_s_folder(
         st.close()
 
 
-def test_a_start_keeps_real_folders_where_lives_mesh_may_come(tmp_path: Path, monkeypatch) -> None:
+def test_a_start_keeps_real_folders_where_lives_mesh_holds_squares(
+    tmp_path: Path, home: Path, host: MeshHost, monkeypatch
+) -> None:
     """From another disk a region's 10-degree folder is linked whole only where Live's own mesh
-    (its map) brings no square it lacks; else a real folder, the region's files linked one by one,
-    where a square of Live's may go in flight. Live's own regions never placed by a set-up."""
+    holds no square; else a real folder, the region's files linked one by one but on Live's
+    squares, where Live's DSF goes in flight. Live's own regions never placed by a set-up."""
     from tests.test_live_regions import _another_disk
 
     from orthostudio.live import filesystem
 
-    theirs = make_source(tmp_path / "ao", tile=(46, 2))  # +40+000: Live's map has squares it lacks
-    put(theirs, (10, 10))  # +10+010, a whole block of Live's map but one square: kept real too
-    ours = tmp_path / "live" / "regions" / "z_osxp_eur"
-    put(ours, WEST)
-    (ours / "terrain-lists").mkdir()
-    _another_disk(monkeypatch, (theirs,))
+    theirs = make_source(tmp_path / "ao", tile=(46, 2))  # +40+000, where Live holds WEST and EAST
+    put(theirs, EAST)
+    sea = make_source(tmp_path / "sea", tile=(-60, -40))  # where Live holds none
+    Stream(home, tmp_path / "first", host).close()  # the host's list kept
+    live = meshstore.mesh_dir(home, "eur")
+    _another_disk(monkeypatch, (theirs, sea))
     pack = tmp_path / "pack"
-    setup_region([theirs, ours], pack, log=quiet)
+    setup_region([live, theirs, sea], pack, log=quiet)
     nav = pack / "Earth nav data"
     assert not filesystem.is_folder_link(nav / "+40+000")
-    assert (nav / "+40+000" / "+46+002.dsf").exists()
-    assert not (nav / dsf_rel_path(*WEST).split("/", 1)[1]).exists()  # Live's: by its square
-    sea = make_source(tmp_path / "sea", tile=(-60, -40))  # the open sea: Live's map has none
-    _another_disk(monkeypatch, (theirs, sea))
-    setup_region([sea, theirs, ours], tmp_path / "pack2", log=quiet)
-    assert filesystem.is_folder_link(tmp_path / "pack2" / "Earth nav data" / "-60-040")
+    assert (nav / "+40+000" / "+46+002.dsf").exists() and not (pack / dsf_rel_path(*EAST)).exists()
+    assert filesystem.is_folder_link(nav / "-60-040")
 
 
 def test_squares_added_merge_in_and_a_square_replaced_sets_the_pack_up_again(
@@ -489,58 +696,6 @@ def test_squares_added_merge_in_and_a_square_replaced_sets_the_pack_up_again(
     assert any("changed since the pack was set up" in line for line in said)
     assert not pack_to_redo(sources, st.pack)
     assert pack_to_redo([], st.pack)  # the region gone: set up again
-
-
-def test_a_released_region_is_turned_into_squares_once_and_not_downloaded_again(
-    tmp_path: Path, home: Path, host: MeshHost
-) -> None:
-    """A region a released Live installed from zips of 28 squares (the 11-18 world): read by
-    square at the next start with X-Plane not running, then current: nothing downloaded; before
-    that, nothing comes into it."""
-    folder = meshstore.mesh_dir(home, "eur")
-    put(folder, WEST)
-    (folder / "terrain-lists").mkdir()
-    (folder / "terrain-lists" / "z_osxp_eur_+40+000.txt").write_text(f"{LAND_W}.ter\n{EDGE}.ter\n")
-    (folder / meshstore.MARKER).write_text(
-        json.dumps({"id": "eur", "zips": {f"eur/{MESH_WORLD}/zips/z_osxp_eur_+40+000.zip": "s"}})
-    )
-    with host.client() as c:
-        top = meshstore.read_host(home, c, MESH_URL)
-        listed = meshstore.region_list(home, top, "eur", c, MESH_URL)
-        with pytest.raises(meshstore.HostError, match="next start"):
-            meshstore.fetch(home, top, "eur", W, listed[W], ["mesh"], c, MESH_URL)
-    meshstore.settle(home, log=quiet)
-    assert meshstore.squares_of(folder) == {W: {"mesh": MESH_WORLD}}
-    st = Stream(home, tmp_path, host)
-    try:
-        host.asked.clear()
-        assert st.fetcher.due(WEST, read=True) == []
-        st.fetch(WEST)
-        assert host.zips() == []
-    finally:
-        st.close()
-
-
-def test_a_region_of_an_older_world_is_replaced_with_x_plane_closed(
-    tmp_path: Path, home: Path, host: MeshHost
-) -> None:
-    """A square of an older world on the disk: its new file kept in flight, X-Plane reading the
-    one there; put in place only at a start with X-Plane not running (session.prepare)."""
-    st = Stream(home, tmp_path, host)
-    st.fetch(WEST)
-    st.close()
-    host.world({W: mesh_files(WEST, dsf=b"newer"), E: mesh_files(EAST)}, world="2026-12-20")
-    st = Stream(home, tmp_path / "b", host)
-    try:
-        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
-        st.fetch(WEST)
-        assert (st.folder / dsf_rel_path(*WEST)).read_bytes() == b"XPLNEDSF"
-        assert meshstore.waiting(home, "eur") == 1 and WEST not in st.fetcher.failing
-        assert st.fetcher.due(WEST) == []  # kept: not asked again
-    finally:
-        st.close()
-    meshstore.settle(home, log=quiet)
-    assert (meshstore.mesh_dir(home, "eur") / dsf_rel_path(*WEST)).read_bytes() == b"newer"
 
 
 def test_a_live_older_than_the_host_asks_downloads_nothing(

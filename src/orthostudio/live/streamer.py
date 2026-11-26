@@ -396,6 +396,7 @@ class Streamer:
         covered: Collection[tuple[int, int]] = (),
         simbrief_user: str = "",
         mesh_fetcher: Callable[..., MeshFetcher] | None = None,
+        overlay_of: Callable[[tuple[int, int]], tuple[Path, Path] | None] | None = None,
         tint_8192: bool = False,
         looks: dict[str, Look] | None = None,
         season: str = "summer",
@@ -413,7 +414,9 @@ class Streamer:
         ``looks``: each season's colours (``orthostudio.live.look``); ``season``: the one the
         textures are built in, until :meth:`choose_season` changes it. ``mesh_fetcher``: what makes
         the downloads of Live's own mesh (``meshfetch.MeshFetcher``), given the streamer's word
-        on a square's ground and its arrivals; None: none downloaded."""
+        on a square's ground and its arrivals; None: none downloaded. ``overlay_of``: where a
+        square of it has its overlay put, (its source, its place), by a start's rule
+        (``session._overlay_of``); None: none."""
         self.pack_dir = pack_dir
         # the disk's step for the night textures, set at the start (region.compress_nights)
         self.night_block = night_block(pack_dir)
@@ -581,9 +584,6 @@ class Streamer:
             if mesh_fetcher is not None and region is not None
             else None
         )
-        # a square's overlay in Live's overlay pack, (its source, its place), as a start's rule
-        # gives it (session._overlay_of); None: none
-        self.overlay_of: Callable[[tuple[int, int]], tuple[Path, Path] | None] = lambda sq: None
         # where Live's mesh of the square below did not come: why, for the window and X-Plane
         self.notice: dict | None = None
         self._said_own_ground: float | None = None  # the start whose own ground was said
@@ -626,7 +626,7 @@ class Streamer:
                 # Live's own mesh in flight: a square's DSF after its files, its overlay with
                 # them, its rivers' terrain files once its river masks are there
                 ground=region.dsf_of if region is not None else (lambda square: None),
-                overlay=lambda square: self.overlay_of(square),
+                overlay=overlay_of or (lambda square: None),
                 rivers_coming=self.fetcher.rivers_coming
                 if self.fetcher is not None
                 else (lambda square: False),
@@ -1341,17 +1341,18 @@ class Streamer:
         )
 
     def notice_at(self, lat: float | None, lon: float | None) -> dict | None:
-        """Where Live's own mesh of the square below could not come, X-Plane showing its own
-        scenery there: {"id", "why"}, the reason its download failed (``MeshFetcher.why``) or its
-        DSF could not go into the pack (``Names.failing``). None elsewhere, over Live's mesh and
-        over the open sea; a new one as the reason changes."""
+        """Where Live's own mesh of the square below could not come, its DSF missing from the pack
+        and X-Plane showing its own scenery there: {"id", "why"}, the reason its download failed
+        (``MeshFetcher.why``) or its files could not be made (``Names.why``). None elsewhere: over
+        Live's mesh (its overlay missing, say), over the open sea; a new one as the reason
+        changes."""
         why = None
         if lat is not None and lon is not None and self.fetcher is not None:
             square = (math.floor(lat), math.floor(lon))
-            why = self.fetcher.why(square)
-            failing = self.names.failing.get(square) if self.names is not None else None
-            if why is None and failing is not None and self.fetcher.offers(square):
-                why = failing[3]
+            if not os.path.lexists(self.pack_dir / dsf_rel_path(*square)):
+                why = self.fetcher.why(square)
+                if why is None and self.names is not None and self.fetcher.offers(square):
+                    why = self.names.why(square)
         if why is None:
             self.notice = None
         elif self.notice is None or self.notice["why"] != why:
