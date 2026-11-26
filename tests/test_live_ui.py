@@ -1062,7 +1062,7 @@ def test_the_flight_and_the_textures_show_every_figure() -> None:
             "figures": [
                 {
                     "value": "7",
-                    "label": "à construire, aucune urgente",
+                    "label": "à construire",
                     "more": "1 \u00d7 4096 px · 6 \u00d7 256 px",  # the multiplication sign
                 },
                 {"value": "24", "label": "en construction", "more": "12 morceaux attendus"},
@@ -1096,7 +1096,7 @@ def test_the_flight_and_the_textures_show_every_figure() -> None:
     assert [f["value"] for f in en["flight"]["figures"]] == ["8,820 ft", "231 kt", "44.218 · 1.705"]
     assert en["flight"]["rows"][0] == ["Sharp up to", "13 km (3,024 px image, 65° field of view)"]
     assert en["build"]["rate"] == ["Rate", "0.1 MB/s"]
-    assert en["build"]["figures"][0]["label"] == "to build, none urgent"
+    assert en["build"]["figures"][0]["label"] == "to build"
     assert en["build"]["figures"][3]["value"] == "1.55 GB"
     assert en["build"]["disk"]["text"] == "4.6 GB of 40 GB · 5 textures at 8192 px"
 
@@ -1113,11 +1113,13 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
     waiting["stream"]["streamer"].update(flight_plan=None, screen=None, at_8192=0)
     failing = _streaming(downloaded=0, downloaded_bytes=0, from_cache=0, failed=40, failing=True)
     late = _streaming(urgent=3)
+    closed = _streaming(urgent=3)  # X-Plane closed, the departure ready: nothing urgent
+    closed["checks"]["xplane_running"] = False
     holding = _streaming(urgent=1200)
     holding["stream"]["start"] = {"name": "LFBO", "ready": False, "held": True}
     done = _streaming(queued=[0] * 6, building=0, pieces_awaited=0)
     full = _streaming(disk_bytes=34_500_000_000)
-    views = _views([stopped, running, waiting, failing, late, holding, done, full])["fr"]
+    views = _views([stopped, running, waiting, failing, late, holding, done, full, closed])["fr"]
     assert [v["flight"]["state"] for v in views[:3]] == [
         ["X-Plane n'est pas lancé", ""],
         ["X-Plane est lancé", ""],
@@ -1137,6 +1139,9 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
     assert views[2]["build"]["figures"][1]["more"] is None  # nothing built, nothing awaited
     assert views[3]["build"]["figures"][3]["value"] == "0 Mo"
     assert views[4]["build"]["figures"][0]["label"] == "à construire, 3 urgentes"
+    assert views[5]["build"]["figures"][0]["label"] == "à construire, dont 1 200 pour le départ"
+    assert views[8]["build"]["state"] == ["En construction", "running"]
+    assert views[8]["build"]["figures"][0]["label"] == "à construire"
     assert views[7]["build"]["disk"] == {
         "text": "36,5 Go sur 40 Go · 5 textures en 8192 px",
         "share": 0.9125,
