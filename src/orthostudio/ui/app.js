@@ -216,10 +216,10 @@ const state = {
   searches: [],
   /** The tiles whose clouds are being forgotten now (`forgetClouds`): their cell turns. */
   forgetting: new Set(),
-  /** A run of the bar over the tiles picked, one after the other (Forget… of the clouds, the
-   * Night's Add and Remove), ``{say, i, n, stop}``: the ``i``-th of ``n`` under way, said by its
-   * line in ``say(i, n)``'s words, and whether Stop was asked (the run ends once that tile is
-   * done). */
+  /** A run of the bar over the tiles picked (Forget… of the clouds one after the other, the
+   * Night's Add and Remove two at a time), ``{say, i, n, stop}``: ``i`` tiles of ``n`` begun, said
+   * by its line in ``say(i, n)``'s words, and whether Stop was asked (the run ends once the tiles
+   * under way are done). */
   libraryRun: null,
   providers: [],
   settings: null,
@@ -7000,7 +7000,8 @@ export function moved(before, now) {
   return out;
 }
 
-/** The line of Forget… on the tiles picked: which of how many is forgotten now. */
+/** The line of the bar's run (Forget… of the clouds, the Night's Add and Remove): how many tiles of
+ * how many it has begun, and its Stop. */
 function renderLibraryRun() {
   const run = state.libraryRun;
   $("library-run").hidden = !run;
@@ -7008,7 +7009,7 @@ function renderLibraryRun() {
   $("library-run-stop").disabled = Boolean(run?.stop);
 }
 
-/** The run's Stop: the tile under way is finished, the next ones are left as they are. */
+/** The run's Stop: the tiles under way are finished, the next ones are left as they are. */
 function stopLibraryRun() {
   if (!state.libraryRun) return;
   state.libraryRun.stop = true;
@@ -7093,7 +7094,7 @@ function pickable(e, building) {
 export function bulkTargets(picked, building, jobs = 0, cells = {}) {
   const held = (e) => e.built_by === "osxp" && building.has(e.tile);
   const cell = (e, key) => cells?.[e.path]?.[key] === true && !held(e);
-  const ours = jobs ? [] : picked.filter((e) => e.built_by === "osxp" && e.present !== false && !held(e));
+  const ours = jobs ? [] : picked.filter((e) => fileable(e, building));
   const lit = (e) => Boolean(e.built?.facts?.night_textures);
   return {
     night: ours.filter((e) => !lit(e)),

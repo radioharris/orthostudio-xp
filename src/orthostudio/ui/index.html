@@ -395,7 +395,7 @@
           </div>
           <!-- the night textures of the tiles picked (2026-11-26): drawn in the folders of those
                OrthoStudio XP built that have none, as a build draws them, or taken out of those
-               that have them; between builds, one tile after the other. A menu as the Clouds' -->
+               that have them; between builds, two tiles at a time. A menu as the Clouds' -->
           <div class="library-act" id="library-act-night" role="group" aria-labelledby="library-act-night-name">
             <details class="library-menu" id="library-night-menu">
               <summary class="btn" id="library-act-night-name"><span data-i18n="library.act_night">Night</span><span class="library-menu-arrow" aria-hidden="true">▾</span></summary>
@@ -422,12 +422,13 @@
         <span id="library-searches-text"></span>
         <button type="button" class="btn" id="library-searches-stop" data-i18n="library.searches_stop">Stop</button>
       </p>
-      <!-- a run of the bar over the tiles picked, one after the other (Forget… of the clouds, the
-           Night's Add and Remove): which of how many now; Stop ends it once that tile is done -->
+      <!-- a run of the bar over the tiles picked (Forget… of the clouds one after the other, the
+           Night's Add and Remove two at a time): how many begun of how many; Stop ends it once the
+           tiles under way are done -->
       <p class="library-filing" id="library-run" hidden>
         <span class="spinner" aria-hidden="true"></span>
         <span id="library-run-text"></span>
-        <button type="button" class="btn" id="library-run-stop" data-i18n="library.filing_stop" data-i18n-title="library.run_stop_help" title="The tile under way is finished, the next ones are left as they are.">Stop</button>
+        <button type="button" class="btn" id="library-run-stop" data-i18n="library.run_stop" data-i18n-title="library.run_stop_help" title="The tiles under way are finished, the next ones are left as they are.">Stop</button>
       </p>
       <!-- while they run: it is long and takes the whole processor (a user, 2026-11-15; B14: some
            two minutes a tile, four at once, ten cores of fourteen) -->

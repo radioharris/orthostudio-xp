@@ -90,6 +90,7 @@ __all__ = [
     "library_pack",
     "library_packs",
     "links_to",
+    "night_listed",
     "overlay_link",
     "overlay_states",
     "pack_dir_name",
@@ -97,6 +98,7 @@ __all__ = [
     "pack_is_intact",
     "pack_to_delete",
     "read_manifest",
+    "sweep_night",
     "take_back_overlay",
     "uninstall_receipt",
     "write_manifest",
@@ -533,13 +535,7 @@ def write_pack(
             stale.unlink()
             removed += 1
     removed += _sweep_bak(textures_dest)
-    if night_dest.is_dir():
-        for stale in night_dest.iterdir():
-            if stale.name not in lit:
-                stale.unlink()
-                removed += 1
-        if not lit:
-            night_dest.rmdir()
+    removed += sweep_night(night_dest, lit)
 
     cfg_dest: Path | None = None
     if tile_cfg:
@@ -586,6 +582,27 @@ def write_pack(
         cfg=cfg_dest,
         night=len(lit),
     )
+
+
+def sweep_night(night_dest: Path, lit: Collection[str]) -> int:
+    """The files of ``night_dest`` (a pack's ``textures_night``) not among ``lit`` taken away, and
+    the folder with them when none is lit; how many went. A pack's (:func:`write_pack`) and the
+    Library's night (``night.add_night``, ``night.remove_night``)."""
+    removed = 0
+    if night_dest.is_dir():
+        for stale in night_dest.iterdir():
+            if stale.name not in lit:
+                stale.unlink()
+                removed += 1
+        if not lit:
+            night_dest.rmdir()
+    return removed
+
+
+def night_listed(count: int, lum: int) -> dict[str, int]:
+    """What a manifest's ``files`` say of a pack's night textures: how many, and how bright its
+    terrain files name them; nothing without any."""
+    return {"night": count, "night_lum": lum} if count else {}
 
 
 def _pack_locked(path: Path, exc: OSError) -> OsxpError:
@@ -824,8 +841,7 @@ def assemble_pack(
             # which decal the terrain files name: without it, two packs apart by their decal
             # alone had the same manifest, and ``pack_is_intact`` could not tell them apart
             **({"decal": decal, "decal_on_sea": decal_on_sea} if decal else {}),
-            # how many night textures, and how bright the terrain files name them
-            **({"night": files.night, "night_lum": night_lum} if files.night else {}),
+            **night_listed(files.night, night_lum),
         },
     )
     write_manifest(files.pack_dir, tile, manifest)

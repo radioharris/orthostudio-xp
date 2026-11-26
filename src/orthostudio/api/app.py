@@ -121,11 +121,10 @@ from orthostudio.install import (
     packs_of_their_own,
     xplane_running,
 )
-from orthostudio.install.library import PackFacts, ortho4xp_searched, own_searched
-from orthostudio.machine import cpu_workers
+from orthostudio.install.library import PackFacts, ortho4xp_searched, own_searched, pack_tile
 from orthostudio.model import TileRef, pack_dir_name
 from orthostudio.net.fetch import FetchRequest
-from orthostudio.pipeline.build import MEMORY_SHARES, BuildEnv, night_workers, patched_tiles
+from orthostudio.pipeline.build import BuildEnv, library_night_workers, patched_tiles
 from orthostudio.pipeline.filing import (
     ROOM_MARGIN,
     FilingStoppedError,
@@ -964,46 +963,27 @@ def create_app(
     # Held while a tile is deleted: deletes run one at a time, and no build starts meanwhile, since
     # the store clean that ends a delete could take an artefact a new build is about to reuse.
     deleting = asyncio.Lock()
-    # Held while a tile changes in its folder: filed elsewhere (the atelier, step 3), one at a
-    # time, or given or rid of its night textures (the Library's Night), two tiles at a time;
-    # nothing else changes a tile or starts a build meanwhile; the request lasts as long as the
-    # copy or the drawing
-    changing = asyncio.Lock()
+    # Held while a tile is filed elsewhere (the atelier, step 3): one at a time, and nothing else
+    # changes a tile or starts a build meanwhile; the request lasts as long as the copy
+    filing_lock = asyncio.Lock()
     # one change of the settings or of the profiles at a time: leaving a profile reads the settings
     # it keeps, then writes the next one's
     settings_lock = asyncio.Lock()
     filing_stop = threading.Event()
     filing_progress: dict[str, Any] = {}
     deleting_now: set[str] = set()  # the tiles being deleted, the cloud mode none of them
-    night_now: set[str] = set()  # the tiles whose night changes, the cloud mode none of them
-    # what holds ``changing`` ("filing" or "night", ``what``), and how many requests of it (``n``)
-    change: dict[str, Any] = {}
+    # the folders whose night textures change (the Library's Night), by the row's path, each with
+    # its tile: two at a time (``TILES_AT_ONCE``), never one folder twice, the cloud mode none of
+    # them; nothing else changes a tile or starts a build meanwhile, as while a tile is filed
+    night_now: dict[str, str] = {}
 
-    def may_change(what: str, at_once: int = 1) -> bool:
-        """Whether a request for ``what`` may change a tile now: ``changing`` free, or held by
-        fewer than ``at_once`` requests of the same ``what``."""
-        return not changing.locked() or (change.get("what") == what and change["n"] < at_once)
-
-    @contextlib.asynccontextmanager
-    async def tile_change(what: str) -> AsyncIterator[None]:
-        """``changing`` held for ``what``, which the refusals and the filing's routes read, and
-        shared by the requests of the same ``what`` that ``may_change`` let in: taken at once, with
-        no wait between that answer and this (the loop's one thread), let go by the last one."""
-        if changing.locked():
-            change["n"] += 1
-        else:
-            await changing.acquire()
-            change.update(what=what, n=1)
-        try:
-            yield
-        finally:
-            change["n"] -= 1
-            if not change["n"]:
-                change.clear()
-                changing.release()
+    def tiles_changing() -> bool:
+        """Whether a tile changes in its folder: filed elsewhere, or its night textures drawn or
+        taken out. The one rule of the routes that change a tile or start a build."""
+        return filing_lock.locked() or bool(night_now)
 
     def busy_changing() -> JSONResponse:
-        if change.get("what") == "night":
+        if night_now:
             return _plain_error(
                 "SYS_BUSY",
                 "A tile's night textures are changing, and nothing else changes the tiles "
@@ -1017,6 +997,33 @@ def create_app(
             "Wait for the filing to end, or stop it, then try again.",
             status=409,
         )
+
+    async def built_here(name: str, path: str | None, imported: tuple[str, str]) -> Any:
+        """The Library's row ``name`` (``path``) of a tile OrthoStudio XP built whose folder is
+        where the row says, or the refusal to answer with: ``SYS_PACK_IMPORTED`` in the action's
+        own words (``imported``: what follows the tile's name, and the remedy), or
+        ``SYS_TILE_MISSING``. Filing a tile elsewhere and its night take only those."""
+        entry = await asyncio.to_thread(
+            library_pack, name, path=path, library_path=default_library_path()
+        )
+        context = {"tile": entry.tile.name, "path": str(entry.path)}
+        if entry.built_by != "osxp":
+            return _plain_error(
+                "SYS_PACK_IMPORTED",
+                f"{entry.tile.name} was imported from Ortho4XP: {imported[0]}",
+                imported[1],
+                status=409,
+                context=context,
+            )
+        if not await asyncio.to_thread(Path(entry.path).is_dir):
+            return _plain_error(
+                "SYS_TILE_MISSING",
+                f"{entry.tile.name} is not where the Library says, {entry.path}.",
+                "Find it again first.",
+                status=409,
+                context=context,
+            )
+        return entry
 
     def busy_deleting() -> JSONResponse:
         return _plain_error(
@@ -2053,12 +2060,12 @@ def create_app(
             tile: "in_build" if how == "running" else "queued"
             for tile, how in manager.building_states().items()
         }
-        filed = filing_progress.get("tile") if changing.locked() else None
+        filed = filing_progress.get("tile") if filing_lock.locked() else None
         if filed:
             out.setdefault(filed, "filing")
         for tile in list(deleting_now):
             out.setdefault(tile, "deleting")
-        for tile in list(night_now):
+        for tile in list(night_now.values()):
             out.setdefault(tile, "night")
         return out
 
@@ -2087,7 +2094,7 @@ def create_app(
             request["profile"] = profile
         if deleting.locked():
             return busy_deleting()
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
         try:
             job = manager.start(specs, install=req.install, request=request, queue=req.queue)
@@ -2164,7 +2171,7 @@ def create_app(
         )
         if deleting.locked():
             return busy_deleting()
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
         try:
             new = manager.retry(job_id, where=where, queue=req.queue)
@@ -2258,7 +2265,7 @@ def create_app(
         imported, and those OrthoStudio XP built, taken back where the Library lost them
         (``own``, ``pack.find_tiles_receipt``). Its name is the first version's, which imported
         Ortho4XP's alone. Refused while a tile is filed elsewhere, as *Find again…* is."""
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
 
         def run() -> dict[str, Any]:
@@ -2302,8 +2309,8 @@ def create_app(
         start and when the Library is opened. Nothing while a tile is filed elsewhere or its night
         textures change, or while another such look is under way (``skipped``): the next one does
         it."""
-        if changing.locked():
-            return {"skipped": change.get("what", "filing")}
+        if tiles_changing():
+            return {"skipped": "night" if night_now else "filing"}
 
         def run() -> dict[str, Any]:
             if not workshop_scan.acquire(blocking=False):
@@ -2322,7 +2329,7 @@ def create_app(
 
     @app.post("/api/library/{name}/install")
     async def library_install(name: str, req: InstallRequest | None = None) -> Any:
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
         req = req or InstallRequest()
 
@@ -2351,7 +2358,7 @@ def create_app(
 
     @app.post("/api/library/{name}/uninstall")
     async def library_uninstall(name: str, req: UninstallRequest | None = None) -> Any:
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
         req = req or UninstallRequest()
 
@@ -2401,7 +2408,7 @@ def create_app(
         """Leave the roads, forests and buildings of squares to the other packs' overlays
         (AutoOrtho's, XPME's, Ortho4XP's), or draw the tiles' own again.
         Refused while X-Plane runs, and for a tile in a build under way or waiting."""
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
 
         def run() -> dict[str, Any]:
@@ -2451,7 +2458,7 @@ def create_app(
         Refused for a tile OrthoStudio XP built, whose way out is Delete; and while X-Plane shows
         the tile, whose link the Library would otherwise no longer know to take out.
         """
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
         req = req or ForgetRequest()
 
@@ -2506,7 +2513,7 @@ def create_app(
         the Library row. Refused for an imported tile, which importing the folder it went to lists
         again; for a tile whose folder is where the Library says; and for a tile in a build under
         way or waiting, whose end decides what X-Plane shows of it."""
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
         entry = await asyncio.to_thread(
             library_pack, name, path=req.path, library_path=default_library_path()
@@ -2602,10 +2609,10 @@ def create_app(
         lasts as long as the copy: ``GET /api/library/filing`` says how far it is, ``POST
         /api/library/filing/stop`` stops it before its next file. One at a time, and not while a
         build runs or waits, nor a tile is deleted."""
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
         # held before anything is read: a build or a delete asked meanwhile is refused
-        async with tile_change("filing"):
+        async with filing_lock:
             filing_stop.clear()  # before any wait: a Stop asked from now on is this filing's
             if deleting.locked() or manager.active() is not None:
                 return _plain_error(
@@ -2614,27 +2621,14 @@ def create_app(
                     "Wait for the build to finish, or cancel it, then file the tile again.",
                     status=409,
                 )
-            entry = await asyncio.to_thread(
-                library_pack, name, path=req.path, library_path=default_library_path()
+            imported = (
+                "its folder is Ortho4XP's to move.",
+                "Move it by hand, then import the folder it went to.",
             )
+            entry = await built_here(name, req.path, imported)
+            if isinstance(entry, JSONResponse):
+                return entry
             context = {"tile": entry.tile.name, "path": str(entry.path)}
-            if entry.built_by != "osxp":
-                return _plain_error(
-                    "SYS_PACK_IMPORTED",
-                    f"{entry.tile.name} was imported from Ortho4XP: its folder is Ortho4XP's to "
-                    "move.",
-                    "Move it by hand, then import the folder it went to.",
-                    status=409,
-                    context=context,
-                )
-            if not await asyncio.to_thread(Path(entry.path).is_dir):
-                return _plain_error(
-                    "SYS_TILE_MISSING",
-                    f"{entry.tile.name} is not where the Library says, {entry.path}.",
-                    "Find it again first.",
-                    status=409,
-                    context=context,
-                )
             filing_progress.clear()
             filing_progress.update(tile=entry.tile.name, phase="start", done=0, total=0)
             await asyncio.to_thread(clouds.tasks.end, {entry.tile.name})  # its folder is moved
@@ -2669,14 +2663,13 @@ def create_app(
     async def library_filing() -> Any:
         """How far the tile being filed is: ``{tile, phase, done, total}`` (``copy`` then
         ``check``, in bytes), or ``null`` when no tile is being filed."""
-        filing = change.get("what") == "filing"
-        return {"progress": dict(filing_progress) if filing else None}
+        return {"progress": dict(filing_progress) if filing_lock.locked() else None}
 
     @app.post("/api/library/filing/stop")
     async def library_filing_stop() -> Any:
         """Stop the tile being filed before its next file: it stays where it was, whole."""
         filing_stop.set()
-        return {"stopping": change.get("what") == "filing"}
+        return {"stopping": filing_lock.locked()}
 
     @app.post("/api/library/{name}/night")
     async def library_night(name: str, req: NightRequest) -> Any:
@@ -2684,12 +2677,23 @@ def create_app(
         draws them, at Live's strength (``on``: ``night.add_night``), or take them out
         (``night.remove_night``); nothing else of the tile changes, and the Library reads it again.
         Returns ``{tile, night}``, how many night textures it holds. The request lasts as long as
-        the drawing. Two tiles at a time (``night.TILES_AT_ONCE``), between builds, nothing else
-        changing a tile meanwhile, as filing one elsewhere; not while its clouds are searched or
-        applied."""
-        if not may_change("night", TILES_AT_ONCE):
+        the drawing. Two folders at a time (``night.TILES_AT_ONCE``), never one folder twice,
+        between builds and never while a tile is filed elsewhere (``tiles_changing``); not while
+        its clouds are searched or applied."""
+        if filing_lock.locked() or len(night_now) >= TILES_AT_ONCE:
             return busy_changing()
-        async with tile_change("night"):  # held before anything is read: a build is refused
+        if req.path in night_now:
+            return _plain_error(
+                "SYS_BUSY",
+                f"The night textures of {name} are changing already.",
+                "Wait for them to end, then try again.",
+                status=409,
+            )
+        # taken before anything is read, from the cloud mode and from what changes a tile or
+        # starts a build
+        tile = pack_tile(name)
+        night_now[req.path] = tile.name if tile is not None else name
+        try:
             if deleting.locked() or manager.active() is not None:
                 return _plain_error(
                     "SYS_BUSY",
@@ -2697,68 +2701,43 @@ def create_app(
                     "Wait for the build to finish, or cancel it, then try again.",
                     status=409,
                 )
-            entry = await asyncio.to_thread(
-                library_pack, name, path=req.path, library_path=default_library_path()
+            imported = (
+                "night textures go on the tiles OrthoStudio XP built.",
+                "Build the tile with OrthoStudio XP to give it night textures.",
             )
-            context = {"tile": entry.tile.name, "path": str(entry.path)}
-            if entry.built_by != "osxp":
-                return _plain_error(
-                    "SYS_PACK_IMPORTED",
-                    f"{entry.tile.name} was imported from Ortho4XP: night textures go on the tiles "
-                    "OrthoStudio XP built.",
-                    "Build the tile with OrthoStudio XP to give it night textures.",
-                    status=409,
-                    context=context,
-                )
-            if not await asyncio.to_thread(Path(entry.path).is_dir):
-                return _plain_error(
-                    "SYS_TILE_MISSING",
-                    f"{entry.tile.name} is not where the Library says, {entry.path}.",
-                    "Find it again first.",
-                    status=409,
-                    context=context,
-                )
-            if entry.tile.name in night_now:
+            entry = await built_here(name, req.path, imported)
+            if isinstance(entry, JSONResponse):
+                return entry
+            if clouds.tasks.busy(entry.tile.name):
                 return _plain_error(
                     "SYS_BUSY",
-                    f"The night textures of {entry.tile.name} are changing already.",
-                    "Wait for them to end, then try again.",
+                    f"The clouds of {entry.tile.name} are being searched or applied.",
+                    "Wait for them to end, or stop them, then try again.",
                     status=409,
-                    context=context,
+                    context={"tile": entry.tile.name, "path": str(entry.path)},
                 )
-            night_now.add(entry.tile.name)  # taken from the cloud mode, said first
-            try:
-                if clouds.tasks.busy(entry.tile.name):
-                    return _plain_error(
-                        "SYS_BUSY",
-                        f"The clouds of {entry.tile.name} are being searched or applied.",
-                        "Wait for them to end, or stop them, then try again.",
-                        status=409,
-                        context=context,
-                    )
 
-                def run() -> int:
-                    if not req.on:
-                        remove_night(entry.path)
-                        return 0
-                    memory = MEMORY_SHARES[settings().expert.build_memory]
-                    return add_night(
-                        entry.path,
-                        global_scenery=global_scenery(),
-                        workers=night_workers(cpu_workers(), memory),
-                    )
+            def run() -> int:
+                if not req.on:
+                    remove_night(entry.path)
+                    return 0
+                return add_night(
+                    entry.path,
+                    global_scenery=global_scenery(),
+                    workers=library_night_workers(settings().expert.build_memory),
+                )
 
-                count = await asyncio.to_thread(run)
-            finally:
-                night_now.discard(entry.tile.name)
-            await asyncio.to_thread(_measure_again, [Path(entry.path)])
-            return {"tile": entry.tile.name, "night": count}
+            count = await asyncio.to_thread(run)
+        finally:
+            night_now.pop(req.path, None)
+        await asyncio.to_thread(_measure_again, [Path(entry.path)])
+        return {"tile": entry.tile.name, "night": count}
 
     @app.post("/api/library/{name}/delete")
     async def library_delete(name: str, req: DeleteRequest | None = None) -> Any:
         """Delete a tile OrthoStudio XP built, for good (``delete_receipt``): out of X-Plane when it
         is installed there, its folder, its library rows, and the store space no pack needs."""
-        if changing.locked():
+        if tiles_changing():
             return busy_changing()
         req = req or DeleteRequest()
 
@@ -2912,7 +2891,7 @@ def create_app(
         req = req or CleanRequest()
         async with deleting:  # no build starts meanwhile, and deletes wait
             # asked once this lock is held: a filing that starts now finds it held and refuses
-            if changing.locked():
+            if tiles_changing():
                 return busy_changing()
             if manager.active() is not None:
                 return busy_building(other=False)

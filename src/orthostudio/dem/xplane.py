@@ -36,6 +36,7 @@ __all__ = [
     "dem_rasters",
     "elevation_posts",
     "read_elevation_posts",
+    "xp12_squares",
 ]
 
 F32 = NDArray[np.float32]
@@ -60,6 +61,18 @@ XP12_INPUTS: dict[str, tuple[int, int]] = {
 """Inputs of the rule ``orthostudio.dem``: the Global Scenery DSF of each cell of the 3x3 block, as
 ``(dlat, dlon)`` from the tile. Their digests enter the key, so an X-Plane update that changes
 a DSF rebuilds the relief."""
+
+
+def xp12_squares(tile: TileRef) -> dict[str, TileRef]:
+    """The squares of the tile's 3x3 block, by their input name (:data:`XP12_INPUTS`), none past a
+    pole: those X-Plane may have a Global Scenery DSF for. A build's inputs and the Library's
+    night read the same squares."""
+    return {
+        name: tile.neighbour(dlat, dlon)
+        for name, (dlat, dlon) in XP12_INPUTS.items()
+        if -90 <= tile.lat + dlat < 90
+    }
+
 
 NODATA_I16 = -32768
 """The void post of a signed 16-bit raster; OrthoStudio XP's ``NODATA`` has the same value."""

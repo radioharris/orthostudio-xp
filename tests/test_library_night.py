@@ -17,6 +17,8 @@ import pytest
 
 import test_api_fakes as fakes
 from orthostudio.api import app as api_app
+from orthostudio.clouds.tasks import Tasks
+from orthostudio.errors import OsxpError
 from orthostudio.install import Library, default_library_path
 from orthostudio.install.library import LibraryEntry
 from orthostudio.live import nightwork
@@ -71,6 +73,7 @@ def _built_pack(root: Path, dsf_dir: Path, **night: Any) -> Path:
 def _add(pack: Path, lum: int = 20) -> int:
     """The Library's Night on ``pack``, the town's roads given for every square."""
     with (
+        mock.patch.object(night, "global_roads", lambda gs, t: {(t.lat, t.lon): Path("x.dsf")}),
         mock.patch.object(nightwork, "roads_from", lambda *_: _town()),
         mock.patch.object(night, "grid_of", lambda tile: None),
         mock.patch.object(night, "luminance", lambda: lum),
@@ -159,6 +162,26 @@ def test_live_s_strength_reaches_a_tile_given_its_night_by_the_library(tmp_path:
     assert night.set_strength([pack], 34) == 1
     assert _lines(pack, TOWN_TEX)[1] == "LUMINANCE 34"
     assert read_manifest(pack).files["night_lum"] == 34
+
+
+def test_without_x_plane_s_scenery_of_the_square_nothing_is_written(tmp_path: Path) -> None:
+    """Its roads are the lights: without X-Plane's own scenery of the square (no X-Plane folder,
+    its disk away, the region not installed), nothing would be lit, and a tile said to have its
+    night would show none. Refused before anything is written."""
+    pack = _built_pack(tmp_path / "plain", _dsf_dir(tmp_path / "src"))
+
+    def files() -> dict[str, bytes]:
+        return {str(p.relative_to(pack)): p.read_bytes() for p in pack.rglob("*") if p.is_file()}
+
+    before, built_on = files(), (pack / "orthostudio.toml").stat().st_mtime_ns
+    with pytest.raises(OsxpError) as err:
+        night.add_night(pack, global_scenery=None, workers=1)
+    assert err.value.code == "DSF_GLOBAL_SCENERY_MISSING"
+    assert err.value.context["tile"] == T.name
+    assert files() == before and (pack / "orthostudio.toml").stat().st_mtime_ns == built_on
+    assert sorted(p.name for p in pack.iterdir()) == sorted(
+        p.name for p in pack.iterdir() if not p.name.startswith(".night-")
+    )
 
 
 def test_x_plane_s_roads_are_its_dsfs_round_the_tile(tmp_path: Path) -> None:
@@ -268,49 +291,67 @@ async def test_nothing_else_changes_a_tile_while_its_night_is_drawn(
 
 
 @pytest.mark.anyio
-async def test_two_tiles_at_a_time_and_never_one_tile_twice(
+async def test_two_folders_at_a_time_and_never_one_folder_twice(
     app: Any, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two tiles' night are drawn at once (``night.TILES_AT_ONCE``, measured), a third waits its
-    turn as a build does, and a tile already under way is not drawn twice; once both are done,
-    the tiles may change again."""
+    """Two folders' night are drawn at once (``night.TILES_AT_ONCE``, measured), two folders of one
+    tile included; a third waits its turn, and a folder already under way is not drawn twice. Once
+    both are done, the tiles may change again."""
     application, _mgr = app
-    names = ("+43+005", "+43+006", "+43+007")
-    entries = {}
-    for n in names:
-        folder = tmp_path / f"zOrthoStudio_{n}"
-        folder.mkdir()
-        entries[n] = LibraryEntry(TileRef.parse(n), "ortho", folder, "BI", 16, "osxp", None, 0, 0)
-    started = {n: threading.Event() for n in names}
+    rows = {}
+    folders = (("a", "+43+005", "one"), ("b", "+43+005", "two"), ("c", "+43+007", "one"))
+    for key, n, where in folders:
+        folder = tmp_path / where / f"zOrthoStudio_{n}"
+        folder.mkdir(parents=True)
+        rows[key] = LibraryEntry(TileRef.parse(n), "ortho", folder, "BI", 16, "osxp", None, 0, 0)
+    by_path = {str(e.path): e for e in rows.values()}
+    started = {key: threading.Event() for key in rows}
     release = threading.Event()
 
     def slow(path: Path, **kwargs: Any) -> int:
-        started[Path(path).name[-7:]].set()
+        started[next(k for k, e in rows.items() if e.path == Path(path))].set()
         release.wait(10)
         return 1
 
-    monkeypatch.setattr(api_app, "library_pack", lambda name, **kwargs: entries[name[-7:]])
+    monkeypatch.setattr(api_app, "library_pack", lambda name, path=None, **kw: by_path[path])
     monkeypatch.setattr(api_app, "add_night", slow)
     monkeypatch.setattr(api_app, "_measure_again", lambda packs: None)
 
-    def ask(c: Any, n: str) -> Any:
-        return c.post(f"/api/library/{n}/night", json={"path": str(entries[n].path)})
+    def ask(c: Any, key: str) -> Any:
+        e = rows[key]
+        return c.post(f"/api/library/{e.tile.name}/night", json={"path": str(e.path)})
 
     assert night.TILES_AT_ONCE == 2
     async with client_for(application) as c:
-        first = asyncio.create_task(ask(c, names[0]))
-        assert await asyncio.to_thread(started[names[0]].wait, 10)
-        twice = await ask(c, names[0])
-        second = asyncio.create_task(ask(c, names[1]))
-        assert await asyncio.to_thread(started[names[1]].wait, 10)
-        third = await ask(c, names[2])
-        build = await c.post("/api/jobs", json={"tiles": ["+44+005"]})
+        first = asyncio.create_task(ask(c, "a"))
+        assert await asyncio.to_thread(started["a"].wait, 10)
+        twice = await ask(c, "a")
+        second = asyncio.create_task(ask(c, "b"))  # the same tile, its other folder
+        assert await asyncio.to_thread(started["b"].wait, 10)
+        third = await ask(c, "c")
         release.set()
         done = [await first, await second]
-        after = await ask(c, names[2])
+        after = await ask(c, "c")
     assert twice.status_code == 409 and "changing already" in twice.json()["error"]["message"]
-    for busy in (third, build):
-        assert busy.status_code == 409 and busy.json()["error"]["code"] == "SYS_BUSY", busy.text
-        assert "night textures" in busy.json()["error"]["message"]
+    assert third.status_code == 409 and third.json()["error"]["code"] == "SYS_BUSY", third.text
+    assert "night textures" in third.json()["error"]["message"]
     assert [r.status_code for r in done] == [200, 200]
     assert after.status_code == 200, after.text
+
+
+@pytest.mark.anyio
+async def test_a_tile_whose_clouds_are_at_work_keeps_them(
+    app: Any, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A search or an Apply of its clouds under way: the tile's night waits, nothing drawn, and
+    the tile is free again at once."""
+    application, _mgr = app
+    pack = _built(home)
+    monkeypatch.setattr(api_app, "add_night", lambda *a, **k: pytest.fail("drawn"))
+    monkeypatch.setattr(Tasks, "busy", lambda self, tile=None: tile == BUILT_T.name)
+    async with client_for(application) as c:
+        r = await _ask(c, pack)
+        look = (await c.post("/api/library/find-in-workshop")).json()
+    assert r.status_code == 409 and r.json()["error"]["code"] == "SYS_BUSY", r.text
+    assert "clouds" in r.json()["error"]["message"]
+    assert look.get("skipped") != "night"

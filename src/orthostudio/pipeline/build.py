@@ -48,7 +48,7 @@ from orthostudio.dem.sources import (
     default_elevation_dir,
     hem_latlon,
 )
-from orthostudio.dem.xplane import XP12_INPUTS, XP12_SOURCE
+from orthostudio.dem.xplane import XP12_INPUTS, XP12_SOURCE, xp12_squares
 from orthostudio.dsf import DsfParams, Xp12Rasters, airport_covers, build_dsf
 from orthostudio.dsf.xp12 import global_scenery_dsf, rasters_from_dsf, read_global_scenery_dsf
 from orthostudio.dsf.zones import lowest_zl
@@ -1853,6 +1853,13 @@ def night_workers(workers: int, memory_share: float) -> int:
     )
 
 
+def library_night_workers(build_memory: str) -> int:
+    """Processes the Library's night of a tile is drawn by: a build's (:func:`night_workers`), of
+    the computer's processors and Settings' memory for building (``expert.build_memory``), as a
+    build without ``--workers`` takes them."""
+    return night_workers(cpu_workers(), MEMORY_SHARES[build_memory])
+
+
 def _night_run(env: BuildEnv, workers: int) -> Callable[[NodeContext], Any]:
     def run(ctx: NodeContext) -> ArtifactRef:
         with _active_env(env, ctx), night_rules.night_job(workers):
@@ -2260,16 +2267,13 @@ def dem_declaration(
     return _stamp_own_file(params, spec), inputs
 
 
-def xp12_block[S](
-    tile: TileRef, global_source: Callable[[TileRef], S | None]
-) -> dict[str, S | None]:
-    """X-Plane's Global Scenery DSF of the tile and of each square round it (``XP12_INPUTS``), as
-    ``global_source`` gives it (the store's reference, or its path for the Library's night):
+def xp12_block(
+    tile: TileRef, global_source: Callable[[TileRef], ArtifactRef | None]
+) -> dict[str, ArtifactRef | None]:
+    """X-Plane's Global Scenery DSF of the tile and of each square round it (``XP12_INPUTS``):
     None past a pole, or where X-Plane has none."""
-    return {
-        name: global_source(tile.neighbour(dlat, dlon)) if -90 <= tile.lat + dlat < 90 else None
-        for name, (dlat, dlon) in XP12_INPUTS.items()
-    }
+    squares = xp12_squares(tile)
+    return {name: global_source(squares[name]) if name in squares else None for name in XP12_INPUTS}
 
 
 LAID_IN = "2"
