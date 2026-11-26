@@ -330,10 +330,15 @@ def cold_source(xp: Path, series: list[scenarios.Scenario]) -> Path | None:
     the scenarios: the one Live installed in the user's own folder (OrthoStudio XP's, else
     AutoOrtho's), which the cold folder does not
     hold (a Shadow PC without AutoOrtho, 2026-10-01). None where X-Plane holds AutoOrtho's, found
-    there as always (the developer's Mac), or where the scenarios start over no region's mesh."""
+    there as always (the developer's Mac), or where the scenarios start over no region's mesh; none
+    where Live's own mesh comes from its host in flight, as for a new user (2026-11-26)."""
     from orthostudio.live import aoregions
+    from orthostudio.live.osxpregions import shipped_host
     from orthostudio.live.pack import live_root
     from orthostudio.live.scenery import autoortho_regions
+
+    if shipped_host()[0]:
+        return None
 
     wanted = {aoregions.region_of(sc.start.lat, sc.start.lon) for sc in series} - {None}
     theirs = {p.name.removeprefix("z_ao_") for p in autoortho_regions(xp)}
