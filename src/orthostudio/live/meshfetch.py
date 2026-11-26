@@ -51,12 +51,14 @@ class Backoff(NamedTuple):
 
 class Outage(NamedTuple):
     """Every download waiting (:meth:`MeshFetcher._fell`): until when, for how long this time,
-    why, and whether the host is asked before any square when it ends (not for a full disk)."""
+    why, whether the host is asked before any square when it ends (not for our disk), and whether
+    the wait still holds (else over, its doubling kept until a file comes)."""
 
     until: float
     pause: float
     why: str
     ask: bool
+    holds: bool
 
 
 class MeshFetcher:
@@ -95,12 +97,12 @@ class MeshFetcher:
         self.held = held
         self.log = log
         self._lists: dict[str, dict] = {}  # each region's list, once read
+        self._lists_waiting: dict[str, Backoff] = {}  # a region whose list does not read
         self._markers: dict[str, tuple[int, dict]] = {}  # each region's marker, by its time
         self.target: list[Square] = []
         self.failing: dict[Square, Backoff] = {}  # the squares waiting alone (_fell)
         self.outage: Outage | None = None  # every download waiting (_fell)
         self.now = time.monotonic  # the clock of every wait (a test's own)
-        self.fetched = 0  # squares whose files came, for the log and the tests
         self._cond = threading.Condition()
         self._stop = False
         self._thread: threading.Thread | None = None
@@ -137,9 +139,26 @@ class MeshFetcher:
             if listed is None and not read:
                 return None
             if listed is None:
-                listed = meshstore.region_list(self.root, self.host, region, self.client, self.url)
+                listed = self._region_list(region)
             self._lists[region] = listed
         return listed.get(tile_name(*square), {})
+
+    def _region_list(self, region: str) -> dict:
+        """The region's list read from the host, the one place lists are fetched in flight: one
+        that does not read (``meshstore.ListError``) makes the whole region wait as one, 10 s
+        doubled up to 300 s, no square of it asking the list again meanwhile."""
+        waiting = self._lists_waiting.get(region)
+        if waiting is not None and waiting.until > self.now():
+            raise meshstore.ListError(waiting.why)
+        try:
+            listed = meshstore.region_list(self.root, self.host, region, self.client, self.url)
+        except meshstore.ListError as e:
+            tries = 0 if waiting is None else waiting.tries
+            wait = min(FAIL_RETRY_MAX_S, FAIL_RETRY_S * 2**tries)
+            self._lists_waiting[region] = Backoff(self.now() + wait, tries + 1, str(e))
+            raise
+        self._lists_waiting.pop(region, None)
+        return listed
 
     def _marker(self, region: str) -> dict:
         """The region's marker, read again only when its file changed: its time, its size and its
@@ -186,7 +205,8 @@ class MeshFetcher:
         failure, else the host's while every download waits, in the pilot's words
         (``meshstore.why``)."""
         with self._cond:
-            failing = self.failing.get(square) or self.outage
+            outage = self.outage if self.outage is not None and self.outage.holds else None
+            failing = self.failing.get(square) or outage
         return None if failing is None or not self.offers(square) else failing.why
 
     # --- the thread ---------------------------------------------------------------------------
@@ -228,14 +248,13 @@ class MeshFetcher:
         (0: at once)."""
         with self._cond:
             outage = self.outage
-        if outage is not None:
+        if outage is not None and outage.holds:
             if outage.until > self.now():
                 return outage.until - self.now()
             if outage.ask and not meshstore.answers(self.client, self.url):
                 self._paused(outage.why, ask=True)
                 return 0.0
-            if outage.ask:
-                self._over()
+            self._answered()
         wait = IDLE_S
         for square in target:
             with self._cond:
@@ -297,14 +316,17 @@ class MeshFetcher:
     def _fell(self, square: Square, e: BaseException) -> None:
         """The one rule of a square that failed, its failure classed by ``meshstore.failure``.
         Its file's own fault (missing on the host, of another size or fingerprint, a zip that does
-        not read): the square waits alone (:meth:`_wait_alone`). The disk full: every download
-        waits (:meth:`_paused`), nothing asked of the host. Any other: the host's entry is read
-        once (``meshstore.answers``); answering, the failure is the square's, which waits alone;
-        not, the host is down: every download waits, 10 s doubled up to :data:`PAUSE_MAX_S`, said
-        once, the entry asked again after each wait before any square (:meth:`_step`), its answer
-        ending the outage (:meth:`_over`), the squares going on nearest first. A square waiting
-        alone waits 10 s doubled up to 300 s, said at its first failure, the others going on; the
-        first file that comes ends any outage (:meth:`_came`)."""
+        not read, its region's list that does not read, the region then waiting as one,
+        :meth:`_region_list`): the square waits alone (:meth:`_wait_alone`). Our disk full or
+        refusing: every download waits (:meth:`_paused`), nothing asked of the host. Any other:
+        the host's entry is read once (``meshstore.answers``); answering, the failure is the
+        square's, which waits alone; not, the host is down: every download waits, 10 s doubled up
+        to :data:`PAUSE_MAX_S`, said once, the entry asked again after each wait before any square
+        (:meth:`_step`), its answer ending the wait (:meth:`_answered`), the squares going on
+        nearest first. A wait of another cause is a new one. A square waiting alone waits 10 s
+        doubled up to 300 s, said at its first failure, the others going on. Only a file that comes
+        forgets the doubling and ends the outage, said (:meth:`_came`): a line that cuts every big
+        file while its entry answers waits longer each time."""
         why, kind = meshstore.why(e), meshstore.failure(e)
         if kind == meshstore.DISK:
             self._paused(why, ask=False)
@@ -317,9 +339,10 @@ class MeshFetcher:
         """Every download waits (:meth:`_fell`), the wait doubled while it lasts."""
         now = self.now()
         with self._cond:
-            first = self.outage is None
-            pause = FAIL_RETRY_S if first else min(PAUSE_MAX_S, self.outage.pause * 2)  # type: ignore[union-attr]
-            self.outage = Outage(now + pause, pause, why, ask)
+            was = self.outage
+            first = was is None or was.ask != ask
+            pause = FAIL_RETRY_S if first else min(PAUSE_MAX_S, was.pause * 2)  # type: ignore[union-attr]
+            self.outage = Outage(now + pause, pause, why, ask, True)
         if first:
             self.log(f"  {why}: the mesh downloads wait, tried again in {pause:.0f} s")
 
@@ -337,16 +360,17 @@ class MeshFetcher:
                 f"again in {wait:.0f} s"
             )
 
-    def _came(self) -> None:
-        """A file came (:meth:`_fell`): any outage over."""
+    def _answered(self) -> None:
+        """The host answers again, or our disk's wait is over (:meth:`_fell`): the wait ends, its
+        doubling kept until a file comes."""
         with self._cond:
-            self.fetched += 1
-        self._over()
+            if self.outage is not None:
+                self.outage = self.outage._replace(holds=False)
 
-    def _over(self) -> None:
-        """The outage over, said, its doubling forgotten (:meth:`_fell`)."""
+    def _came(self) -> None:
+        """A file came (:meth:`_fell`): any outage over, said, its doubling forgotten."""
         with self._cond:
             was, self.outage = self.outage, None
         if was is not None:
-            what = "the server answers again" if was.ask else "the disk has room again"
+            what = "the server answers again" if was.ask else "the disk takes files again"
             self.log(f"  {what}: the mesh downloads go on, the nearest first")

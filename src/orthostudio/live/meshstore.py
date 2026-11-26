@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import errno
 import functools
 import hashlib
 import io
@@ -89,8 +88,9 @@ class DiskFullError(HostError):
 
 
 class ListError(HostError):
-    """A region's list that does not read: missing on the host, damaged, or not a list. Every
-    square of its region's failure, never one file's (:func:`failure`)."""
+    """A region's list that does not read: missing on the host, damaged, or not a list: its own
+    fault, as a square's file's (:func:`failure`), its whole region waiting as one
+    (``meshfetch.MeshFetcher``)."""
 
 
 TOO_OLD = (
@@ -166,15 +166,15 @@ FILE, HOST, DISK, STOP = "file", "host", "disk", "stop"
 def failure(e: BaseException) -> str:
     """The one classification of a failed file of the host, which the flight's downloads
     (``meshfetch``) and a region's (:class:`Download`) both read. :data:`FILE`, that file's own:
-    missing on the host (404, or another answer of the 400s but those below), or come whole but
-    not as listed (:class:`DamagedError`, a zip that does not read). :data:`HOST`, the host failing
-    a moment for every file: no connection, a time out, a transfer cut, 429, 5xx; waited out.
-    :data:`DISK`, the disk full (:class:`DiskFullError`, or the system's word). :data:`STOP`,
-    what waiting does not mend: Live's key refused (401, 403), the disk refusing, a region's list
-    that does not read (:class:`ListError`), Live's own words."""
+    missing on the host (404, or another answer of the 400s but those below), come whole but not
+    as listed (:class:`DamagedError`, a zip that does not read), or a region's list that does not
+    read (:class:`ListError`). :data:`HOST`, the host failing a moment for every file: no
+    connection, a time out, a transfer cut, 429, 5xx; waited out. :data:`DISK`, our side: the disk
+    full (:class:`DiskFullError`) or refusing (any system error, read-only, no rights, failing).
+    :data:`STOP`, what waiting does not mend: Live's key refused (401, 403), Live's own words."""
     import httpx
 
-    if isinstance(e, DiskFullError) or (isinstance(e, OSError) and e.errno == errno.ENOSPC):
+    if isinstance(e, (DiskFullError, OSError)):
         return DISK
     if isinstance(e, httpx.HTTPStatusError):
         code = e.response.status_code
@@ -183,7 +183,7 @@ def failure(e: BaseException) -> str:
         return HOST if code == 429 or code >= 500 else FILE
     if isinstance(e, httpx.TransportError):
         return HOST
-    if isinstance(e, (DamagedError, zipfile.BadZipFile, zlib.error, EOFError)):
+    if isinstance(e, (DamagedError, ListError, zipfile.BadZipFile, zlib.error, EOFError)):
         return FILE
     return STOP
 

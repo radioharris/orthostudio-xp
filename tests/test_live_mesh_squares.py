@@ -386,17 +386,23 @@ def due_now(fetcher: MeshFetcher, square) -> None:
 
 class Sim:
     """A fetcher over the squares (45, 0) to (45, n - 1), nearest first, on a clock of its own:
-    each request takes a second (a square's file, or the host's entry asked whether it answers);
-    ``down``: the host answers nothing, its entry neither; ``fails``: a square failing alone, by
-    an HTTP status, "list" (its region's list that does not read) or "disk" (the disk full). No
-    host and no disk: the fetcher's rule alone (from the reviewers' simulations)."""
+    each request takes a second (a square's file, a region's list, or the host's entry asked
+    whether it answers); ``down``: the host answers nothing, its entry neither; ``cut``: every
+    square's file cut on the way, the entry not answering for 2 s after; ``fails``: a square
+    failing alone, by an HTTP status or "disk" (the disk full); ``na``: the squares of the region
+    "na", whose list does not read where ``broken_list``. No host and no disk: the fetcher's rule
+    alone (from the reviewers' simulations)."""
 
     def __init__(self, monkeypatch, n: int):
         import httpx
 
         self.t = 0.0
         self.down = False
+        self.cut = False
+        self.cut_at = -10.0
         self.fails: dict = {}
+        self.na: set = set()
+        self.broken_list = False
         self.asked: list = []  # (when, a square or the entry)
         self.came: dict = {}  # square: when
         self.said: list[str] = []
@@ -405,7 +411,17 @@ class Sim:
         def answers(c, url):
             sim.asked.append((sim.t, meshstore.ENTRY))
             sim.t += 1.0
-            return not sim.down
+            return not sim.down and sim.t - sim.cut_at > 2
+
+        def region_list(root, host, region, c, url):
+            sim.asked.append((sim.t, f"list {region}"))
+            sim.t += 1.0
+            if region == "na" and sim.broken_list:
+                raise meshstore.ListError("the list of region na did not read")
+            return {
+                tile_name(*square): {"mesh": meshstore.File("p", 1, "x", 1)}
+                for square in sim.target
+            }
 
         def fetch(root, host, region, square, listed, kinds, c, url):
             at = (int(square[:3]), int(square[3:]))
@@ -415,6 +431,9 @@ class Sim:
             how = sim.fails.get(at)
             if sim.down:
                 raise httpx.ConnectError("down", request=request)
+            if sim.cut:
+                sim.cut_at = sim.t
+                raise httpx.ReadError("cut", request=request)
             if how == "disk":
                 raise meshstore.DiskFullError("the disk is full")
             if how is not None:
@@ -425,21 +444,20 @@ class Sim:
 
         monkeypatch.setattr(meshstore, "answers", answers)
         monkeypatch.setattr(meshstore, "fetch", fetch)
+        monkeypatch.setattr(meshstore, "region_list", region_list)
+        monkeypatch.setattr(meshstore, "kept_list", lambda root, host, region: None)
 
         class Fetcher(MeshFetcher):
             def region_of(self, square):
-                return "eur"
+                return "na" if square in sim.na else "eur"
 
             def due(self, square, read=False):
-                if read and sim.fails.get(square) == "list":
-                    raise meshstore.ListError("the list of region na did not read")
-                return [] if square in sim.came else ["mesh"]
+                listed = self._listed(square, read)
+                return [] if square in sim.came or not listed else ["mesh"]
 
-            def _listed(self, square, read):
-                return {"mesh": meshstore.File("p", 1, "x", 1)}
-
-        top = meshstore.Host("w", "0", {"eur": meshstore.File("eur.json", 1, "x", 1)})
-        folders = {"eur": Path("nowhere") / "z_osxp_eur"}
+        lists = {r: meshstore.File(f"{r}.json", 1, "x", 1) for r in ("eur", "na")}
+        top = meshstore.Host("w", "0", lists)
+        folders = {r: Path("nowhere") / f"z_osxp_{r}" for r in ("eur", "na")}
         self.f = Fetcher(Path("nowhere"), top, folders, None, MESH_URL, ["mesh"], held={})
         self.f.log = self.said.append
         self.f.now = lambda: self.t
@@ -490,14 +508,18 @@ def test_squares_failing_for_good_leave_every_other_coming(monkeypatch, broken: 
     assert set(sim.f.failing) == set(sim.target[:broken])
 
 
-def test_a_region_s_list_that_does_not_read_holds_its_squares_alone(monkeypatch) -> None:
-    """Flying near a border, one region's list damaged on the host: its squares wait alone, each
-    one's notice saying why; the other region's squares come."""
+def test_a_region_s_list_that_does_not_read_holds_its_region_as_one_wait(monkeypatch) -> None:
+    """Flying near a border, one region's list damaged on the host: that region waits as one, its
+    list asked once a wait (10 s doubled up to five minutes), never once a square, each square's
+    notice saying why; the other region's squares come."""
     sim = Sim(monkeypatch, 12)
-    sim.fails = {square: "list" for square in sim.target[:6]}
-    sim.run(300)
+    sim.na = set(sim.target[:6])
+    sim.broken_list = True
+    sim.run(600)
     assert set(sim.came) == set(sim.target[6:]) and sim.f.outage is None
     assert "list of region na" in sim.f.why(sim.target[0])
+    asked = [t for t, what in sim.asked if what == "list na"]
+    assert len(asked) <= 7 and min(b - a for a, b in itertools.pairwise(asked)) >= 9
 
 
 def test_two_broken_squares_while_new_ones_come_pause_nothing(monkeypatch) -> None:
@@ -513,6 +535,32 @@ def test_two_broken_squares_while_new_ones_come_pause_nothing(monkeypatch) -> No
     assert sim.lines("the mesh downloads wait") == 0 and sim.lines("answers again") == 0
 
 
+def test_a_line_that_cuts_every_big_file_waits_longer_each_time(monkeypatch) -> None:
+    """A line cutting every square's file while the host's small entry answers a moment later:
+    each answer ends a wait but not its doubling, which only a file forgets; so the waits grow to
+    a minute, few requests and one line in half an hour, and the first file ends it."""
+    sim = Sim(monkeypatch, 6)
+    sim.cut = True
+    sim.run(1800)
+    assert len(sim.asked) <= 100 and sim.lines("the mesh downloads wait") == 1
+    assert sim.f.outage is not None and sim.f.outage.pause == 60
+    sim.cut = False
+    sim.run(sim.t + 120)
+    assert set(sim.came) == set(sim.target) and sim.lines("the server answers again") == 1
+
+
+def test_a_full_disk_then_the_host_down_opens_a_new_wait(monkeypatch) -> None:
+    """Our disk's wait over and the host failing after it: another cause, a new wait, said, from
+    10 s."""
+    sim = Sim(monkeypatch, 3)
+    sim.fails = {square: "disk" for square in sim.target}
+    sim.run(30)
+    sim.fails.clear()
+    sim.down = True
+    sim.run(sim.t + 60)
+    assert sim.lines("could not be reached") == 1 and sim.f.outage.ask
+
+
 def test_a_full_disk_pauses_every_download_without_asking_the_host(monkeypatch) -> None:
     """The disk full: every download waits, 10 s doubled, one line, the host never asked; room
     again, the squares come."""
@@ -523,7 +571,7 @@ def test_a_full_disk_pauses_every_download_without_asking_the_host(monkeypatch) 
     assert not any(what == meshstore.ENTRY for _, what in sim.asked)
     sim.fails.clear()
     sim.run(sim.t + 120)
-    assert set(sim.came) == set(sim.target) and sim.lines("the disk has room again") == 1
+    assert set(sim.came) == set(sim.target) and sim.lines("the disk takes files again") == 1
 
 
 def test_a_square_s_own_file_failing_waits_alone_up_to_five_minutes(monkeypatch) -> None:
@@ -566,6 +614,42 @@ def test_the_host_not_answering_its_entry_pauses_every_download(
         st.close()
 
 
+def test_a_file_answering_503_while_the_host_s_entry_answers_waits_alone(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """A square's file answering 503, the host's entry read for real and answering: the failure is
+    that square's, which waits alone; no download paused, the next square comes."""
+    host.answers[f"/eur/{MESH_WORLD}/squares/{W}.zip"] = 503
+    st = Stream(home, tmp_path, host)
+    try:
+        host.asked.clear()
+        assert st.fetcher._step([WEST, EAST]) == 0.0
+        assert f"/{meshstore.ENTRY}" in host.asked and st.fetcher.outage is None
+        assert "HTTP 503" in st.fetcher.why(WEST)
+        st.fetcher._step([WEST, EAST])
+        assert host.zips()[-1] == f"/eur/{MESH_WORLD}/squares/{E}.zip"
+    finally:
+        st.close()
+
+
+def test_a_full_disk_from_its_check_pauses_every_download(
+    tmp_path: Path, home: Path, host: MeshHost, monkeypatch
+) -> None:
+    """The disk keeping less than its 2 GB free at a square's file (``meshstore._room``): every
+    download waits, one line, the host's entry never asked."""
+    monkeypatch.setattr(meshstore, "SPARE_BYTES", 10**18)
+    st = Stream(home, tmp_path, host)
+    try:
+        host.asked.clear()
+        assert st.fetcher._step([WEST, EAST]) == 0.0
+        assert st.fetcher.outage is not None and not st.fetcher.outage.ask
+        assert 9 < st.fetcher._step([WEST, EAST]) <= 10 and st.fetcher.failing == {}
+        assert f"/{meshstore.ENTRY}" not in host.asked
+        assert sum("the mesh downloads wait" in line for line in st.said) == 1
+    finally:
+        st.close()
+
+
 def test_one_square_s_damaged_file_holds_back_that_square_alone(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
@@ -584,7 +668,7 @@ def test_one_square_s_damaged_file_holds_back_that_square_alone(
         assert host.zips()[-1] == f"/eur/{MESH_WORLD}/squares/{E}.zip"
         assert EAST not in st.fetcher.failing and st.fetcher.why(EAST) is None
         st.fetcher._paused("the server could not be reached", ask=True)
-        st.fetcher._over()
+        st.fetcher._came()
         assert st.fetcher.outage is None and "damaged" in st.fetcher.why(WEST)
     finally:
         st.close()
@@ -796,7 +880,7 @@ def test_the_folders_compared_with_live_s_squares_read_the_pack_s_claims_with_x_
 
     def found(running: bool):
         monkeypatch.setattr(scenery, "xplane_running", lambda: running)
-        read = read_folders([folder], [live], lambda: scenery.live_held(home, default_pack_dir()))
+        read = read_folders([folder], [live], scenery.live_held(home, default_pack_dir()))
         return _given_by([folder], read, ()).folders[0].found
 
     assert found(True).meshes == [alps]
@@ -828,7 +912,7 @@ def test_a_start_with_x_plane_open_goes_on_the_pack_s_claims_when_the_lists_move
     assert (pack / dsf_rel_path(*WEST)).read_bytes() == theirs
     monkeypatch.setattr(osxpregions, "shipped_host", lambda: (MESH_URL, "token"))
     monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
-    monkeypatch.setattr(session, "default_meshes", lambda xp, other=None: Meshes([live, ao], {}))
+    monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: Meshes([live, ao], {}))
     session.prepare(options, log=quiet)  # the list read now: X-Plane open, accepted
     assert (pack / dsf_rel_path(*WEST)).read_bytes() == theirs
     monkeypatch.setattr(session, "xplane_running", lambda: False)
@@ -867,7 +951,7 @@ def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(scenery, "other_mesh_found", found)
-    monkeypatch.setattr(cli, "default_meshes", lambda xp, other=None: Meshes([ao], {}))
+    monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: Meshes([ao], {}))
     other = tmp_path / "other pack"
     done = runner.invoke(cli.app, ["setup", "--xplane", str(xp), "--pack", str(other)])
     assert done.exit_code == 0, done.output

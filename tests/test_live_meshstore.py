@@ -5,7 +5,9 @@ added any time and replaced at a start, an old region turned into squares once."
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -355,6 +357,13 @@ def test_the_entry_s_min_live_is_read_first_and_new_fields_left_aside(tmp_path: 
         read = meshstore.read_host(tmp_path, c, URL)
     assert read.too_old() and read.lists == {}
     assert read.too_old("98.9.9") and not read.too_old("99.0.0") and not read.too_old("99.10.1")
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EACCES, errno.EROFS, errno.EIO])
+def test_our_disk_refusing_is_the_disk_s_failure(code: int):
+    """Full, read-only, without rights or failing: our side, every download waiting, never the
+    host asked nor the file downloaded again square after square."""
+    assert meshstore.failure(OSError(code, os.strerror(code))) == meshstore.DISK
 
 
 def test_a_full_disk(tmp_path: Path, host: Host, monkeypatch):

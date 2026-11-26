@@ -459,12 +459,13 @@ with X-Plane closed; a start with X-Plane open keeps the squares as they were.
 
 **When a square does not come.** The squares already there fly. When a square's file is missing
 on the server or arrives damaged, that square waits alone: tried again 10 s later, then 20, 40, up
-to every five minutes, the other squares going on. When the disk is full (Live keeps 2 GB free),
-every download waits. For any other failure Live asks the server for its small list of regions:
-if it answers, the failure was that square's, which waits alone; if not, the server is down and
-every download waits, 10 s, then 20, 40, up to a minute, Live asking the server again after each
-wait, and once it answers the squares come again, the nearest first. Where a square's mesh is
-missing, X-Plane shows its own scenery, and Live says why, once, in its window
+to every five minutes, the other squares going on; a region whose list cannot be read waits so
+as one. When the disk is full or refuses the files (Live keeps 2 GB free), every download waits,
+10 s, then 20, 40, up to a minute, and tries again after each wait. For any other failure Live
+asks the server for its small list of regions: if it answers, the failure was that square's,
+which waits alone; if not, the server is down and every download waits, 10 s, then 20, 40, up to
+a minute, Live asking the server again after each wait, and once it answers the squares come
+again, the nearest first. Where a square's mesh is missing, X-Plane shows its own scenery, and Live says why, once, in its window
 and in a small panel in X-Plane (« Live: the mesh of this square could not be downloaded (the
 server could not be reached): X-Plane shows its own scenery here »). Over the open sea, where no
 region has any mesh, it says nothing.
