@@ -1174,6 +1174,7 @@ class StartBarTest(unittest.TestCase):
             urgent_building=lambda: 0,
             built_copy=lambda: {},
             squares_left=lambda *points, **start: StartSquares(),
+            plan_behind=lambda: False,
             stalled_s=lambda: 0.0,
         )
         a = Arrival(43.63, 1.37, "LFBO", "plugin", 0.0)
@@ -1181,6 +1182,35 @@ class StartBarTest(unittest.TestCase):
         day.left, night.left = 0, 250
         shown = start_count(s, a, 1.0, fresh=True)
         self.assertEqual((shown["left"], shown["night"], shown["progress"]), (250, 250, 0.75))
+
+    def test_a_start_is_counted_from_a_plan_with_every_square_come(self):
+        """A square of mesh come since the last plan: the start planned again before it is
+        counted, its textures in the count, never ready without them (X-Plane went on at LFPG the
+        second the last square came, its 322 textures built after, 2026-11-26)."""
+        from types import SimpleNamespace
+
+        from orthostudio.live.streamer import Arrival, StartSquares, start_count
+
+        state = {"grown": 1, "planned": 0, "left": 0}
+
+        def plan(fix, x_plane_there=True, starting=False):
+            state["planned"], state["left"] = state["grown"], 322  # the square's textures queued
+
+        s = SimpleNamespace(
+            night=None,
+            plan=plan,
+            plan_behind=lambda: state["planned"] != state["grown"],
+            urgent_left=lambda: state["left"],
+            urgent_building=lambda: 0,
+            squares_left=lambda *points, **start: StartSquares(0, 12, 12),
+            stalled_s=lambda: 0.0,
+        )
+        a = Arrival(49.01, 2.55, "LFPG", "click", 0.0)
+        shown = start_count(s, a, 0.0, fresh=True)
+        self.assertEqual((shown["left"], shown["ready"]), (322, False))
+        state["left"] = 0  # built: the plan up to date, no plan again
+        self.assertTrue(start_count(s, a, 1.0, fresh=True)["ready"])
+        self.assertEqual(state["planned"], 1)
 
     def test_a_start_stalled_after_its_night_textures(self):
         """No piece for STALL_S: NIGHT_WAIT_S at most, then stalled."""
@@ -1199,6 +1229,7 @@ class StartBarTest(unittest.TestCase):
             urgent_building=lambda: 0,
             built_copy=lambda: {},
             squares_left=lambda *points, **start: StartSquares(),
+            plan_behind=lambda: False,
             stalled_s=lambda: quiet[0],
         )
         a = Arrival(46.24, 6.11, "LSGG", "plugin", 0.0)
@@ -1235,6 +1266,7 @@ class StartBarTest(unittest.TestCase):
             urgent_building=lambda: 0,
             built_copy=lambda: {},
             squares_left=lambda *points, **start: StartSquares(),
+            plan_behind=lambda: False,
             stalled_s=lambda: STALL_S + 1,
             plan=plan,
         )
@@ -1504,6 +1536,7 @@ class NightDiskTest(unittest.TestCase):
             urgent_building=lambda: 0,
             built_copy=lambda: {},
             squares_left=lambda *points, **start: StartSquares(),
+            plan_behind=lambda: False,
             stalled_s=lambda: 0.0,
         )
         a = Arrival(46.24, 6.11, "LSGG", "plugin", 0.0, held_time=(171, 15.5))

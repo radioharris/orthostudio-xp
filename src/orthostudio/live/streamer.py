@@ -608,6 +608,10 @@ class Streamer:
         self.notice: dict | None = None
         self._said_own_ground: float | None = None  # the start whose own ground was said
         self.lock = threading.Lock()
+        # squares whose textures came into the index (mesh_arrived), and of them those the last
+        # plan saw: a start counts its textures from a plan that has them all (plan_behind)
+        self.grown = 0
+        self.planned_grown = 0
         self.queue: dict[str, tuple[float, int]] = {}  # name -> (urgency km, level)
         self.in_flight: dict[str, tuple[float, int]] = {}
         self.stop = threading.Event()
@@ -951,6 +955,8 @@ class Streamer:
             return  # a region the start did not take: switched on or listed since
         if "mesh" in came and isinstance(self.index.by_tile, SquareTextures):
             self.index.by_tile.grow(folder, square)
+            with self.lock:
+                self.grown += 1
         if self.names is not None:
             self.names.arrived(square)
 
@@ -1222,6 +1228,7 @@ class Streamer:
         start X-Plane has read nothing of yet: it waits for every 8192 px level around
         (:meth:`_sharpest`).
         """
+        grown = self.grown  # what this plan sees of the index (plan_behind)
         jumped = x_plane_there and (
             self.last_fix is None
             or haversine_m(fix.lat, fix.lon, self.last_fix.lat, self.last_fix.lon) > JUMP_KM * 1000
@@ -1314,8 +1321,16 @@ class Streamer:
                 self.read_early = True
                 self.refresh_flight_plan()  # X-Plane flying somewhere new: its plan may be new
             self.last_fix = fix
+            self.planned_grown = grown
         self._want_squares(fix, starting)
         return jobs
+
+    def plan_behind(self) -> bool:
+        """Whether a square's textures came into the index since the last plan: a start's count
+        from that plan lacks them. X-Plane went on at LFPG the second the last square of its
+        window came, its 322 textures built after (2026-11-26)."""
+        with self.lock:
+            return self.planned_grown != self.grown
 
     def urgent_building(self) -> int:
         """Of the textures X-Plane may already be showing, those with all their photos, being
@@ -2243,19 +2258,23 @@ def start_count(streamer: Streamer, arrival: Arrival, now: float, fresh: bool = 
     pause window and the start's readiness take it as it is (``fresh``), Live's window as it was
     at most :data:`COUNT_EVERY_S` before, X-Plane held or not; the start is ready when no texture
     and no square is left. No piece for STALL_S: NIGHT_WAIT_S at most, then stalled
-    (:meth:`Arrival.count`). The night beginning here (the time the plugin read), the start is
-    planned again at once (:meth:`Streamer.plan`)."""
+    (:meth:`Arrival.count`). The start is planned again at once (:meth:`Streamer.plan`) before it
+    is counted where what it waits for changed since the last plan: the night beginning here (the
+    time the plugin read), or a square's textures come (:meth:`Streamer.plan_behind`)."""
     if not fresh and arrival.shown is not None and now - arrival.counted < COUNT_EVERY_S:
         return arrival.shown
     arrival.counted = now
+    began = False
+    if streamer.night is not None:
+        was = streamer.night.night
+        streamer.night.tick((arrival.lat, arrival.lon), arrival.held_time, streamer.built_copy)
+        began = streamer.night.night and not was
+    if began or streamer.plan_behind():
+        streamer.plan(Fix(arrival.lat, arrival.lon), x_plane_there=False, starting=True)
     left = streamer.urgent_left()
     nothing_comes = left > 0 and streamer.stalled_s() > STALL_S
     night_left, night = 0, False
     if streamer.night is not None:
-        was = streamer.night.night
-        streamer.night.tick((arrival.lat, arrival.lon), arrival.held_time, streamer.built_copy)
-        if streamer.night.night and not was:
-            streamer.plan(Fix(arrival.lat, arrival.lon), x_plane_there=False, starting=True)
         night_left = streamer.night.start_left(0 if nothing_comes else left)
         night = streamer.night.start_night
     held_at = [arrival.held_at] if arrival.held_at is not None else []

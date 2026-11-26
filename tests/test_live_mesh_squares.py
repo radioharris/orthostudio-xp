@@ -167,7 +167,10 @@ def test_a_start_with_no_region_downloads_its_squares_and_waits_for_them(
         assert 2 < st.s.squares_left((45.5, 5.5), since=t0, now=t0).left <= window
         st.fetcher.due(WEST, read=True)  # the fetcher's first look reads it
         assert st.s.squares_left((45.5, 5.5), since=t0, now=t0) == StartSquares(2, 0, 2)
+        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
+        assert not st.s.plan_behind()
         st.fetch(WEST)
+        assert st.s.plan_behind()  # its textures came into the index: a start plans again first
         assert (st.folder / dsf_rel_path(*WEST)).exists() and not st.dsf(WEST).exists()
         assert WEST not in st.names.done  # come: among those to make again
         st.make(WEST)
