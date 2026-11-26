@@ -148,7 +148,7 @@
   "overlay": null,
   "photo": null,
   "built": {
-   "facts": {},
+   "facts": {"night_textures": true},
    "at": 1790000000
   }
  },

@@ -1743,7 +1743,7 @@ def photos_workers(env: BuildEnv) -> int:
     if env.workers <= 0:
         return env.workers  # encoded in the images' own process
     return pool_workers(
-        env,
+        env.memory_share,
         env.workers,
         share=PHOTOS_BUDGET_SHARE,
         base_mb=PHOTOS_BASE_MB,
@@ -1841,11 +1841,12 @@ def _masks_run(env: BuildEnv, params: OsxpMasksParams) -> Callable[[NodeContext]
     return run
 
 
-def night_workers(env: BuildEnv) -> int:
-    """Processes the night textures of a tile are drawn by (:func:`pool_workers`)."""
+def night_workers(workers: int, memory_share: float) -> int:
+    """Processes the night textures of a tile are drawn by (:func:`pool_workers`), of a build's
+    ``workers`` and ``memory_share`` (``BuildEnv``) or the Library's."""
     return pool_workers(
-        env,
-        min(night_rules.MAX_WORKERS, env.workers),
+        memory_share,
+        min(night_rules.MAX_WORKERS, workers),
         share=night_rules.BUDGET_SHARE,
         base_mb=night_rules.BASE_MB,
         worker_mb=night_rules.WORKER_MB,
@@ -2114,7 +2115,7 @@ def masks_workers(env: BuildEnv, params: OsxpMasksParams) -> int:
     if explicit is not None:
         return explicit
     return pool_workers(
-        env,
+        env.memory_share,
         min(MASKS_MAX_WORKERS, env.workers),
         share=MASKS_BUDGET_SHARE,
         base_mb=MASKS_BASE_MB,
@@ -2259,10 +2260,11 @@ def dem_declaration(
     return _stamp_own_file(params, spec), inputs
 
 
-def xp12_block(
-    tile: TileRef, global_source: Callable[[TileRef], ArtifactRef | None]
-) -> dict[str, ArtifactRef | None]:
-    """X-Plane's Global Scenery DSF of the tile and of each square round it (``XP12_INPUTS``):
+def xp12_block[S](
+    tile: TileRef, global_source: Callable[[TileRef], S | None]
+) -> dict[str, S | None]:
+    """X-Plane's Global Scenery DSF of the tile and of each square round it (``XP12_INPUTS``), as
+    ``global_source`` gives it (the store's reference, or its path for the Library's night):
     None past a pole, or where X-Plane has none."""
     return {
         name: global_source(tile.neighbour(dlat, dlon)) if -90 <= tile.lat + dlat < 90 else None
@@ -2795,7 +2797,7 @@ def declare(
         )
         night: Node | None = None
         if cfg.get("night_textures"):
-            workers = night_workers(env)
+            workers = night_workers(env.workers, env.memory_share)
             night = reg.node(
                 f"{name}/{spec.level}/night",
                 night_rules.TILE_NIGHT,
@@ -3026,13 +3028,16 @@ def ram_budget_mb(share: float = MEMORY_SHARES["medium"]) -> int | None:
     return None if mem is None else int(mem * share)
 
 
-def pool_workers(env: BuildEnv, most: int, *, share: int, base_mb: int, worker_mb: int) -> int:
+def pool_workers(
+    memory_share: float, most: int, *, share: int, base_mb: int, worker_mb: int
+) -> int:
     """The processes a step's pool starts: ``most`` at the most, as many as ``1 / share`` of the
-    RAM budget holds beside the step's own ``base_mb``, at ``worker_mb`` each, one at least;
+    RAM budget (``memory_share`` of the memory) holds beside the step's own ``base_mb``, at
+    ``worker_mb`` each, one at least;
     ``most`` when the system does not say how much memory it has. One rule for the images'
     encoders (:func:`photos_workers`), the masks' workers (:func:`masks_workers`) and the night's
     (:func:`night_workers`)."""
-    budget = ram_budget_mb(env.memory_share)
+    budget = ram_budget_mb(memory_share)
     if budget is None:
         return max(1, most)
     return max(1, min(most, (budget // share - base_mb) // worker_mb))

@@ -80,7 +80,10 @@ the disk is in [how-it-works.md](how-it-works.md). To fly without building tiles
   Black Marble sees there. They are as bright as Live's *Night lights* are set, and follow them at
   once when you change them there, Live's *No* included. A tile takes 4 to 6 % more disk space;
   built again with the box unticked, it loses them, and built again from the Library, it keeps
-  them. Tiles imported from Ortho4XP have none.
+  them. A tile already built gets them, or loses them, from the Library: tick it, then *Night* in
+  the bar, *Add night textures* or *Remove night textures*. Nothing else of the tile changes, no
+  photo is downloaded again; adding took 37 s for a ZL16 tile, removing half a second. Tiles
+  imported from Ortho4XP have none.
 - **The squares of a flight plan.** Your last SimBrief plan, or a plan file from Little Navmap
   (`.lnmpln`) or exported for X-Plane (`.fms`), chooses the squares along its route, within the
   radius you set.

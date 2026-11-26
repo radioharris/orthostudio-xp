@@ -5728,6 +5728,7 @@ def test_the_library_says_what_each_tile_was_built_with() -> None:
         ["Colours", "as delivered"],
         ["Zones", "3: 2 at ZL17, 1 at ZL18"],
         ["Patches", "CBH2.patch.osm"],
+        ["Night textures", "no"],
     ]
     assert got["head"]
     # a pack written before 0.1.10 knows its imagery, detail and colours, and says no more
@@ -8706,6 +8707,36 @@ def test_each_button_of_the_bar_takes_the_tiles_picked_it_applies_to() -> None:
     assert got["forgettable"] == [False, False, False, False, True, True, True]
 
 
+def test_the_night_s_buttons_take_the_tiles_built_here_by_what_their_build_says() -> None:
+    """Add night textures takes the tiles OrthoStudio XP built here without them, Remove those with
+    them (what their build or the Library's Night wrote, ``built.facts.night_textures``); never an
+    imported tile, one whose files are gone or one a build holds, and none while a build runs or
+    waits (2026-11-26)."""
+    got = _step1(
+        """(() => {
+          const t = (tile, by, extra) =>
+            ({ tile, built_by: by, present: true, installed: false, ...extra });
+          const lit = { built: { at: 1, facts: { night_textures: true } } };
+          const picked = [
+            t("+40+000", "osxp"),
+            t("+41+000", "osxp", lit),
+            t("+42+000", "osxp", { present: false }),
+            t("+43+000", "osxp", lit),  // a build holds it
+            t("+44+000", "ortho4xp"),
+            t("+45+000", "osxp", { built: null }),
+          ];
+          const names = (o) => ({ night: o.night.map((e) => e.tile),
+                                  nightOff: o.nightOff.map((e) => e.tile) });
+          return {
+            free: names(m.bulkTargets(picked, new Set(["+43+000"]), 0)),
+            building: names(m.bulkTargets(picked, new Set(["+43+000"]), 1)),
+          };
+        })()"""
+    )
+    assert got["free"] == {"night": ["+40+000", "+45+000"], "nightOff": ["+41+000"]}
+    assert got["building"] == {"night": [], "nightOff": []}
+
+
 def test_find_clouds_takes_the_tiles_picked_the_engine_offers_it_on() -> None:
     """Find clouds (a user's ask, 2026-11-12) takes a tile picked whose Clouds cell says so (the
     engine's ``find``: never searched, nothing of it at work), never one a build holds; a tile
@@ -8901,12 +8932,12 @@ def test_a_zone_that_takes_no_square_adds_nothing_to_the_sizes() -> None:
     assert fetch.index("renderList();") < fetch.index("renderSizes();")
 
 
-def test_the_bar_s_actions_stand_in_four_groups_with_their_counts() -> None:
-    """The box and the count on a line, the actions on the next in four groups: X-Plane's two,
-    the tiles' own two, their clouds' three (a user, 2026-11-15), and off the list and Delete…
-    apart at the right end; no blue button in the bar. Each button says how many tiles it takes and
-    nothing when it takes none, and a group whose buttons are all hidden goes with them (eight
-    buttons on one line were too many to read, a user, 2026-10-16)."""
+def test_the_bar_s_actions_stand_in_five_groups_with_their_counts() -> None:
+    """The box and the count on a line, the actions on the next in five groups: X-Plane's two,
+    the tiles' own two, their clouds' three (a user, 2026-11-15), their night's two (2026-11-26),
+    and off the list and Delete… apart at the right end; no blue button in the bar. Each button
+    says how many tiles it takes and nothing when it takes none, and a group whose buttons are all
+    hidden goes with them (eight buttons on one line were too many to read, a user, 2026-10-16)."""
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
     bar = html[html.index('id="library-pick"') : html.index('id="library-filing"')]
     assert bar.index('class="library-pick-line"') < bar.index('class="library-acts"')
@@ -8922,8 +8953,12 @@ def test_the_bar_s_actions_stand_in_four_groups_with_their_counts() -> None:
     assert '<details class="library-menu" id="library-clouds-menu">' in groups[2]
     for b in ("find", "apply", "forget"):
         assert f'id="library-clouds-{b}"' in groups[2], b
-    assert 'library-act-end" id="library-act-end"' in groups[3]
-    assert 'id="library-forget"' in groups[3] and 'id="library-delete-picked"' in groups[3]
+    # the night's two in a menu too, as the clouds'
+    assert 'id="library-act-night"' in groups[3] and 'data-i18n="library.act_night"' in groups[3]
+    assert '<details class="library-menu" id="library-night-menu">' in groups[3]
+    assert 'id="library-night-add"' in groups[3] and 'id="library-night-remove"' in groups[3]
+    assert 'library-act-end" id="library-act-end"' in groups[4]
+    assert 'id="library-forget"' in groups[4] and 'id="library-delete-picked"' in groups[4]
     assert "btn-primary" not in bar
     for b in (
         "add",
@@ -8933,6 +8968,8 @@ def test_the_bar_s_actions_stand_in_four_groups_with_their_counts() -> None:
         "clouds-find",
         "clouds-apply",
         "clouds-forget",
+        "night-add",
+        "night-remove",
         "forget",
         "delete-picked",
     ):

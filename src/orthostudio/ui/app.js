@@ -216,8 +216,11 @@ const state = {
   searches: [],
   /** The tiles whose clouds are being forgotten now (`forgetClouds`): their cell turns. */
   forgetting: new Set(),
-  /** Forget… on the tiles picked under way, ``{i, n}`` (the ``i``-th of ``n``): its line says it. */
-  forgetRun: null,
+  /** A run of the bar over the tiles picked, one after the other (Forget… of the clouds, the
+   * Night's Add and Remove), ``{say, i, n, stop}``: the ``i``-th of ``n`` under way, said by its
+   * line in ``say(i, n)``'s words, and whether Stop was asked (the run ends once that tile is
+   * done). */
+  libraryRun: null,
   providers: [],
   settings: null,
   schema: null,
@@ -1685,6 +1688,24 @@ export async function mockApi(method, path, body, options = {}) {
     entry.path = `${String(body?.folder || "").replace(/[\\/]+$/, "")}/${entryName(entry)}`;
     return { format: "osxp-file-1", tile: entry.tile, from: was, to: entry.path, xplanes: [], moved: false, left: null, overlay_lost: false };
   }
+  m = p.match(/^\/api\/library\/([^/]+)\/night$/);
+  if (m && method === "POST") {
+    // Like the engine: a tile OrthoStudio XP built gets its night textures, or loses them, and
+    // its row says so; nothing on the disk in the mock.
+    if (!mock.library) mock.library = await mockFile("library");
+    const entry = mockLibraryRow(decodeURIComponent(m[1]), body?.path ?? null);
+    if (entry.built_by !== "osxp") {
+      throw mockError(409, "SYS_PACK_IMPORTED", `${entry.tile} was imported from Ortho4XP: night textures go on the tiles OrthoStudio XP built.`, "Build the tile with OrthoStudio XP to give it night textures.");
+    }
+    if (mockActiveRun()) throw mockError(409, "SYS_BUSY", "A build is running, and night textures change only between builds.", "Wait for the build to finish, or cancel it, then try again.");
+    await delay(1200);
+    const on = body?.on !== false;
+    const facts = { ...entry.built?.facts };
+    if (on) facts.night_textures = true;
+    else delete facts.night_textures;
+    entry.built = { ...entry.built, facts };
+    return { tile: entry.tile, night: on ? 42 : 0 };
+  }
   m = p.match(/^\/api\/library\/([^/]+)\/find$/);
   if (m) {
     // Like the engine: a tile OrthoStudio XP built, whose folder moved, is found where the user
@@ -2573,7 +2594,7 @@ function routeFromHash() {
 // ------------------------------------------------------------------ status bar
 
 /** The engine API this page needs (orthostudio.api.app.API_LEVEL); a test keeps the two equal. */
-const PAGE_API_LEVEL = 58;
+const PAGE_API_LEVEL = 59;
 
 async function loadStatus() {
   try {
@@ -6118,6 +6139,10 @@ export function builtLines(e, providers = []) {
     lines.push([t("library.built_zones"), zonesWords(facts.zones)]);
     lines.push([t("library.built_patches"), (facts.patches || []).length ? facts.patches.join(", ") : t("library.built_none")]);
   }
+  // given by its build or by the Library's Night: a tile built before 0.1.10 says it once given them
+  if (!old || facts.night_textures) {
+    lines.push([t("library.built_night"), facts.night_textures ? t("library.built_night_yes") : t("library.built_night_no")]);
+  }
   return { head, lines };
 }
 
@@ -6851,15 +6876,47 @@ async function forgetPickedClouds() {
   if (!go.length) return;
   const question = { title: t("library.clouds_forget_n_title", { n: fmtInt(go.length) }), body: [t("clouds.forget_text")], go: "delete", words: t("clouds.forget_go") };
   if (!(await confirmBulk(question))) return;
-  const errors = clear($("library-errors"));
   state.bulk = "forget-clouds";
+  const say = (i, n) => t("library.forgetting_n", { i, n });
+  const done = await runOverTiles(go, say, (e) => forgetClouds(e.tile));
+  if (done) toast(t("library.clouds_forgotten_n", { n: fmtInt(done) }));
+}
+
+/** "Add" and "Remove" of the Night group (2026-11-26): the night textures of the tiles picked and
+ * shown that it takes (`bulkTargets`' ``night``, ``nightOff``) drawn in their folders as a build
+ * draws them, or taken out, one tile after the other (``POST /api/library/{name}/night``), between
+ * builds. Nothing else of a tile changes. */
+async function nightLibraryTiles(on) {
+  if (state.filing || state.bulk) return;
+  const picked = pickedShown(shownLibraryRows(libraryTiles(state.library)));
+  const go = bulkTargets(picked, tilesInBuilds(activeJobs()), activeJobs().length)[on ? "night" : "nightOff"];
+  if (!go.length) return;
+  state.bulk = on ? "night" : "night-off";
+  const say = (i, n) => (on ? t("library.night_adding_n", { i, n }) : t("library.night_removing_n", { i, n }));
+  const done = await runOverTiles(go, say, (e) => {
+    const req = libraryRequest(e, "night");
+    return api("POST", req.path, { ...req.body, on });
+  });
+  const n = fmtInt(done);
+  if (done) toast(on ? t("library.night_added_n", { n }) : t("library.night_removed_n", { n }));
+}
+
+/** ``work(e)`` for each tile of ``go``, one after the other, the bar's run (``state.bulk``, set by
+ * the caller) said by its line in ``say(i, n)``'s words with Stop, which ends it once the tile
+ * under way is done; a tile that fails is said, the others go on, and the Library is read again at
+ * the end. Returns how many were done. */
+async function runOverTiles(go, say, work) {
+  const errors = clear($("library-errors"));
+  state.libraryRun = { say, i: 0, n: go.length, stop: false };
+  renderLibrary();
   let done = 0;
   try {
     for (const [i, e] of go.entries()) {
-      state.forgetRun = { i: i + 1, n: go.length };
-      renderForgetRun();
+      if (state.libraryRun.stop) break;
+      state.libraryRun.i = i + 1;
+      renderLibraryRun();
       try {
-        await forgetClouds(e.tile);
+        await work(e);
         done += 1;
       } catch (err) {
         errors.append(libraryErrorCard(err, e));
@@ -6867,12 +6924,12 @@ async function forgetPickedClouds() {
     }
   } finally {
     state.bulk = null;
-    state.forgetRun = null;
-    renderForgetRun();
+    state.libraryRun = null;
+    renderLibraryRun();
     await loadLibrary();
     showLibraryErrors();
   }
-  if (done) toast(t("library.clouds_forgotten_n", { n: fmtInt(done) }));
+  return done;
 }
 
 /** The searches under way and waiting, read every second while there are some, one reading at a
@@ -6927,10 +6984,18 @@ export function moved(before, now) {
 }
 
 /** The line of Forget… on the tiles picked: which of how many is forgotten now. */
-function renderForgetRun() {
-  const run = state.forgetRun;
-  $("library-forgetting").hidden = !run;
-  setText($("library-forgetting-text"), run ? t("library.forgetting_n", { i: fmtInt(run.i), n: fmtInt(run.n) }) : "");
+function renderLibraryRun() {
+  const run = state.libraryRun;
+  $("library-run").hidden = !run;
+  setText($("library-run-text"), run ? run.say(fmtInt(run.i), fmtInt(run.n)) : "");
+  $("library-run-stop").disabled = Boolean(run?.stop);
+}
+
+/** The run's Stop: the tile under way is finished, the next ones are left as they are. */
+function stopLibraryRun() {
+  if (!state.libraryRun) return;
+  state.libraryRun.stop = true;
+  renderLibraryRun();
 }
 
 function renderSearches() {
@@ -7004,12 +7069,18 @@ function pickable(e, building) {
  * filed elsewhere or built again, and those the Clouds group's buttons take, as the engine says
  * in their Clouds cell (``cells``, by row path): ``clouds`` Find's (``find``: never searched,
  * nothing of it at work), ``cloudsApply`` Find and apply's (``apply``: those, and those searched
- * whose found clouds wait), ``cloudsForget`` Forget's (``forget``). ``building`` the tiles a build
+ * whose found clouds wait), ``cloudsForget`` Forget's (``forget``), and those of the Night group,
+ * between builds: ``night`` the tiles OrthoStudio XP built here without night textures, ``nightOff``
+ * those with (what their build says, ``built.facts.night_textures``). ``building`` the tiles a build
  * holds (`tilesInBuilds`). */
 export function bulkTargets(picked, building, jobs = 0, cells = {}) {
   const held = (e) => e.built_by === "osxp" && building.has(e.tile);
   const cell = (e, key) => cells?.[e.path]?.[key] === true && !held(e);
+  const ours = jobs ? [] : picked.filter((e) => e.built_by === "osxp" && e.present !== false && !held(e));
+  const lit = (e) => Boolean(e.built?.facts?.night_textures);
   return {
+    night: ours.filter((e) => !lit(e)),
+    nightOff: ours.filter(lit),
     clouds: picked.filter((e) => cell(e, "find")),
     cloudsApply: picked.filter((e) => cell(e, "apply")),
     cloudsForget: picked.filter((e) => cell(e, "forget")),
@@ -7089,6 +7160,13 @@ function renderLibraryPick(rows, shown) {
   $("library-clouds-find").disabled = !take.clouds.length || busy;
   $("library-clouds-apply").disabled = !take.cloudsApply.length || busy;
   $("library-clouds-forget").disabled = !take.cloudsForget.length || busy;
+  // the night changes between builds, as a tile is filed: its buttons say why they wait
+  $("library-act-night").hidden = !ours;
+  const nightWait = waits ? t("library.night_wait_build") : null;
+  $("library-night-add").disabled = !take.night.length || busy;
+  setAttr($("library-night-add"), "title", nightWait || t("library.night_add_help"));
+  $("library-night-remove").disabled = !take.nightOff.length || busy;
+  setAttr($("library-night-remove"), "title", nightWait || t("library.night_remove_help"));
   $("library-add").disabled = !take.install.length || busy;
   $("library-remove").disabled = !take.uninstall.length || busy;
   const del = $("library-delete-picked");
@@ -7102,7 +7180,8 @@ function renderLibraryPick(rows, shown) {
   // are all hidden goes with them
   const takes = { "library-add": take.install, "library-remove": take.uninstall, "library-rebuild": take.file,
     "library-file": take.file, "library-clouds-find": take.clouds, "library-clouds-apply": take.cloudsApply,
-    "library-clouds-forget": take.cloudsForget, "library-forget": take.forget, "library-delete-picked": take.delete };
+    "library-clouds-forget": take.cloudsForget, "library-night-add": take.night, "library-night-remove": take.nightOff,
+    "library-forget": take.forget, "library-delete-picked": take.delete };
   for (const [id, tiles] of Object.entries(takes)) {
     setText($(`${id}-n`), $(id).disabled ? "" : `(${fmtInt(tiles.length)})`);
   }
@@ -8484,23 +8563,29 @@ async function boot() {
   $("library-delete-picked").addEventListener("click", () => bulkLibraryAction("delete"));
   $("library-forget").addEventListener("click", () => bulkLibraryAction("forget"));
   $("library-filing-stop").addEventListener("click", stopFiling);
-  // the Clouds menu: closed as one of its actions starts, by a click elsewhere, or by Escape
-  const cloudsMenu = $("library-clouds-menu");
+  $("library-run-stop").addEventListener("click", stopLibraryRun);
+  // the Clouds and Night menus: closed as one of their actions starts, by a click elsewhere, or by
+  // Escape
+  const menus = [$("library-clouds-menu"), $("library-night-menu")];
   const fromMenu = (work) => () => {
-    cloudsMenu.open = false;
+    for (const menu of menus) menu.open = false;
     work();
   };
   $("library-clouds-find").addEventListener("click", fromMenu(() => findLibraryClouds(false)));
   $("library-clouds-apply").addEventListener("click", fromMenu(() => findLibraryClouds(true)));
   $("library-clouds-forget").addEventListener("click", fromMenu(forgetPickedClouds));
+  $("library-night-add").addEventListener("click", fromMenu(() => nightLibraryTiles(true)));
+  $("library-night-remove").addEventListener("click", fromMenu(() => nightLibraryTiles(false)));
   document.addEventListener("click", (ev) => {
-    if (cloudsMenu.open && !cloudsMenu.contains(ev.target)) cloudsMenu.open = false;
+    for (const menu of menus) if (menu.open && !menu.contains(ev.target)) menu.open = false;
   });
-  cloudsMenu.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape" || !cloudsMenu.open) return;
-    cloudsMenu.open = false;
-    cloudsMenu.querySelector("summary").focus();
-  });
+  for (const menu of menus) {
+    menu.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape" || !menu.open) return;
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    });
+  }
   $("library-searches-stop").addEventListener("click", stopSearches);
   // The Library's sort stays from one visit to the next.
   try {

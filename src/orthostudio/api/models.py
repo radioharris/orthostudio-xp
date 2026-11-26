@@ -283,6 +283,16 @@ class FileRequest(BaseModel):
     xplane_dir: str | None = Field(default=None, max_length=1024)
 
 
+class NightRequest(BaseModel):
+    """``POST /api/library/{name}/night``: give one tile OrthoStudio XP built its night textures
+    (``on``), or take them out."""
+
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(max_length=4096)
+    """The ``path`` of the library row, as ``GET /api/library`` gives it."""
+    on: bool = True
+
+
 class FindRequest(BaseModel):
     """``POST /api/library/{name}/find``: find again a tile whose folder was moved by hand."""
 
