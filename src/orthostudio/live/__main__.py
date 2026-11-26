@@ -284,18 +284,23 @@ def setup(
     from orthostudio.live import machine
     from orthostudio.live.pack import live_root
     from orthostudio.live.region import Zooms, setup_region
-    from orthostudio.live.scenery import live_held
+    from orthostudio.live.scenery import live_held, other_mesh_found
     from orthostudio.live.settings import load_settings
 
     saved = load_settings()
     xp_dir = _xplane(xplane)
-    sources, front = Meshes([source], {}) if source else default_meshes(xp_dir)
+    target = pack or default_pack_dir()
+    held = live_held(live_root(), target)  # the target's record where X-Plane runs, as a start's
+    if source:
+        sources, front = Meshes([source], {}), {}
+    else:
+        other = other_mesh_found(xp_dir, live_root(), held=held, fresh=True)
+        sources, front = default_meshes(xp_dir, other=other)
     if not sources:
         raise typer.Exit(
             _fail("no AutoOrtho region installed: install one first (Europe: z_ao_eur)")
         )
     with machine.background_io():  # the disk left to every other program (as a stream's setup)
-        target = pack or default_pack_dir()
         setup_region(
             sources,
             target,
@@ -303,7 +308,7 @@ def setup(
             log=typer.echo,
             zooms=Zooms(saved.max_zoom, saved.max_zoom_airports),
             front=front,
-            held=live_held(live_root(), target),
+            held=held(),
         )
 
 

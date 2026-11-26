@@ -457,13 +457,14 @@ Live's mesh lacks. When Live's mesh starts covering a square another mesh gave (
 the first time, a new version of the mesh on the server), the change comes at Live's next start
 with X-Plane closed; a start with X-Plane open keeps the squares as they were.
 
-**When a square does not come.** The squares already there fly. When the server cannot be
+**When a square does not come.** The squares already there fly. When one square's file is
+missing on the server, or arrives whole but damaged, that square alone is tried again 10 s later,
+then 20, 40, up to every five minutes, the others coming meanwhile. When the server cannot be
 reached or refuses Live, a download is cut off on the way, or the disk is full (Live keeps 2 GB
-free), every download waits together and tries again 10 s later, then 20, 40, up to every minute;
-once that is over, the square nearest the aircraft comes first. When one square's file is missing
-on the server, or arrives whole but damaged, that square alone is tried again 10 s later, then 20,
-40, up to every five minutes, the others coming meanwhile. Where
-a square's mesh is missing, X-Plane shows its own scenery, and Live says why, once, in its window
+free), the square is tried again 10 s later, then 20, 40, up to every minute; when two squares
+fail so one after the other, every download waits together, 10 s, then 20, 40, up to a minute,
+and once the server answers again the square nearest the aircraft comes first. Where a square's
+mesh is missing, X-Plane shows its own scenery, and Live says why, once, in its window
 and in a small panel in X-Plane (« Live: the mesh of this square could not be downloaded (the
 server could not be reached): X-Plane shows its own scenery here »). Over the open sea, where no
 region has any mesh, it says nothing.

@@ -8,6 +8,7 @@ stand-in for the host, no network (``live_helpers.MeshHost``)."""
 from __future__ import annotations
 
 import functools
+import itertools
 import json
 import os
 import time
@@ -42,6 +43,7 @@ from orthostudio.live.meshfetch import MeshFetcher
 from orthostudio.live.names import GIVE_UP_S, LINKED, mask_name
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import pack_to_redo, set_water
+from orthostudio.live.scenery import Meshes
 from orthostudio.live.streamer import Fix, Streamer, notice_text
 from orthostudio.live.waterphoto import water_name
 
@@ -244,7 +246,7 @@ def test_soft_banks_wait_for_the_river_masks(tmp_path: Path, home: Path, host: M
         assert st.ter(f"{LAND_W}.ter").exists()
         assert not st.ter(f"{LAND_W}_water_overlay.ter").exists() and not st.dsf(WEST).exists()
         host.files[rivers] = kept
-        st.fetcher.failing[WEST][0] = 0.0  # its next try now
+        due_now(st.fetcher, WEST)
         st.fetch(WEST)
         assert not st.fetcher.rivers_coming(WEST) and WEST not in st.names.done
         st.make(WEST)
@@ -358,7 +360,7 @@ def test_a_square_that_does_not_come_says_why_and_comes_on_a_later_try(
         spoil(host)
         st.fetch(WEST)
         assert why in st.fetcher.why(WEST)
-        assert st.fetcher.failing[WEST][0] - time.monotonic() > 9  # 10 s later
+        assert st.fetcher.failing[WEST].until - time.monotonic() > 9  # 10 s later
         notice = st.s.notice_at(45.5, 5.5)
         assert why in notice["why"] and why in notice_text(notice)
         assert st.s.notice_at(45.5, 5.6) is notice  # the same reason: the same notice
@@ -368,7 +370,7 @@ def test_a_square_that_does_not_come_says_why_and_comes_on_a_later_try(
         host.files.update(good)
         monkeypatch.undo()
         monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
-        st.fetcher.failing[WEST][0] = 0.0
+        due_now(st.fetcher, WEST)
         st.fetch(WEST)
         assert WEST not in st.fetcher.failing and st.s.notice_at(45.5, 5.5) is None
         st.make(WEST)
@@ -377,45 +379,135 @@ def test_a_square_that_does_not_come_says_why_and_comes_on_a_later_try(
         st.close()
 
 
-def test_the_host_down_pauses_every_download_and_the_nearest_comes_first_when_it_is_back(
-    tmp_path: Path, home: Path, host: MeshHost
-) -> None:
-    """No answer from the host (no connection here; a time out, 429 or 5xx alike): every download
-    waits together, 10 s doubled up to a minute, one line in the log for the outage, its reason in
-    the notice. The square that failed failing again at the pause's end, the next one is tried,
-    whose failure lets it go: the host's. The host back, the nearest square comes first, at the end
-    of the pause running."""
-    st = Stream(home, tmp_path, host)
-    target = [WEST, EAST]  # the nearest first
+def due_now(fetcher: MeshFetcher, square) -> None:
+    """``square`` waiting alone tried at the next look, as once its time is over."""
+    fetcher.failing[square] = fetcher.failing[square]._replace(until=0.0)
 
-    def next_pause() -> float:
-        st.fetcher.outage[0] = 0.0  # the pause over
-        while st.fetcher._step(target) == 0.0:
-            pass
-        return st.fetcher.outage[1]
 
-    try:
-        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
-        host.down = True
-        assert st.fetcher._step(target) == 0.0  # the nearest tried: the host fails
-        assert 9 < st.fetcher._step(target) <= 10  # every download waits
-        assert st.fetcher.failing == {} and host.zips() == [f"/eur/{MESH_WORLD}/squares/{W}.zip"]
-        assert "could not be reached" in st.fetcher.why(EAST)
-        assert "could not be reached" in st.s.notice_at(45.5, 5.5)["why"]
-        assert [next_pause() for _ in range(4)] == [20.0, 40.0, 60.0, 60.0]
-        assert st.fetcher.failing == {}  # a host's failure lets every square go
-        assert sum("the mesh downloads wait" in line for line in st.said) == 1
-        host.down = False
-        st.fetcher.outage[0] = 0.0
-        host.asked.clear()
-        assert st.fetcher._step(target) == 0.0
-        assert host.zips() == [f"/eur/{MESH_WORLD}/squares/{W}.zip"]  # the nearest first
-        assert st.fetcher.outage is None and st.fetcher.why(EAST) is None
-        assert sum("the server answers again" in line for line in st.said) == 1
-        st.fetcher._step(target)
-        assert host.zips()[-1] == f"/eur/{MESH_WORLD}/squares/{E}.zip"
-    finally:
-        st.close()
+class Sim:
+    """A fetcher over the squares (45, 0) to (45, n - 1), nearest first, on a clock of its own:
+    each request takes a second and comes, or fails as ``fails`` says of its square (an HTTP
+    status, or "down" for no connection); no host and no disk, the fetcher's rule alone (the
+    reviewers' simulation of round 4)."""
+
+    def __init__(self, monkeypatch, n: int):
+        import httpx
+
+        self.t = 0.0
+        self.fails: dict = {}
+        self.asked: list = []  # (when, square)
+        self.came: dict = {}  # square: when
+        self.said: list[str] = []
+        sim = self
+
+        def fetch(root, host, region, square, listed, kinds, c, url):
+            at = (int(square[:3]), int(square[3:]))
+            sim.asked.append((sim.t, at))
+            sim.t += 1.0
+            how = sim.fails.get(at)
+            request = httpx.Request("GET", f"{MESH_URL}/{square}")
+            if how == "down":
+                raise httpx.ConnectError("down", request=request)
+            if how is not None:
+                answer = httpx.Response(how, request=request)
+                raise httpx.HTTPStatusError("failed", request=request, response=answer)
+            sim.came.setdefault(at, sim.t)
+            return meshstore.Came(["mesh"], [])
+
+        monkeypatch.setattr(meshstore, "fetch", fetch)
+
+        class Fetcher(MeshFetcher):
+            def region_of(self, square):
+                return "eur"
+
+            def due(self, square, read=False):
+                return [] if square in sim.came else ["mesh"]
+
+            def _listed(self, square, read):
+                return {"mesh": meshstore.File("p", 1, "x", 1)}
+
+        top = meshstore.Host("w", "0", {"eur": meshstore.File("eur.json", 1, "x", 1)})
+        folders = {"eur": Path("nowhere") / "z_osxp_eur"}
+        self.f = Fetcher(Path("nowhere"), top, folders, None, MESH_URL, ["mesh"], held={})
+        self.f.log = self.said.append
+        self.f.now = lambda: self.t
+        self.target = [(45, i) for i in range(n)]
+
+    def run(self, until: float, target=None) -> None:
+        while self.t < until:
+            self.t += self.f._step(self.target if target is None else target)
+
+    def gaps(self, square=None, since: int = 0) -> list[float]:
+        times = [t for t, at in self.asked[since:] if square is None or at == square]
+        return [b - a for a, b in itertools.pairwise(times)]
+
+    def lines(self, words: str) -> int:
+        return sum(words in line for line in self.said)
+
+
+def test_an_outage_pauses_every_download_one_try_a_pause(monkeypatch) -> None:
+    """The host down for twenty minutes under six squares: every failure after the first follows
+    another square's, so every download waits, 10 s doubled up to a minute, one line in the log,
+    about one try a pause and never a minute without one. The host back, the nearest square comes
+    within a minute, then every other."""
+    sim = Sim(monkeypatch, 6)
+    sim.fails = {square: "down" for square in sim.target}
+    sim.run(1200)
+    assert sim.lines("the mesh downloads wait") == 1
+    assert len(sim.asked) <= 1200 // 60 + 10
+    assert max(sim.gaps()) <= 61
+    back = sim.t
+    sim.fails.clear()
+    sim.run(back + 300)
+    assert sim.came[(45, 0)] - back <= 62
+    assert set(sim.came) == set(sim.target)
+    assert sim.lines("the server answers again") == 1
+
+
+def test_two_squares_failing_for_good_leave_the_others_coming(monkeypatch) -> None:
+    """Two files answering 503 while the host serves the others: the others all come at once; the
+    two wait alone, a minute at most, a pause now and then as both come due one after the other,
+    so tried at most a minute and a pause apart."""
+    sim = Sim(monkeypatch, 6)
+    sim.fails = {(45, 0): 503, (45, 1): 503}
+    sim.run(1200)
+    others = sim.target[2:]
+    assert set(sim.came) == set(others) and max(sim.came.values()) <= 30
+    assert max(sim.gaps((45, 0)) + sim.gaps((45, 1))) <= 122
+    assert len(sim.asked) <= 4 + 2 * 1200 // 50
+
+
+def test_a_square_alone_in_an_outage_is_tried_every_minute_at_most(monkeypatch) -> None:
+    """One square due while the host is down, from the start or once the others are left behind:
+    it waits alone, at most a minute apart, an outage under way never ended while the host is
+    down; the host back, it comes within a minute."""
+    sim = Sim(monkeypatch, 1)
+    sim.fails = {(45, 0): "down"}
+    sim.run(600)
+    assert max(sim.gaps()) <= 61 and sim.f.outage is None  # no other square to tell the host
+    sim = Sim(monkeypatch, 2)
+    sim.fails = {square: "down" for square in sim.target}
+    sim.run(100)
+    assert sim.f.outage is not None
+    start = len(sim.asked)
+    sim.run(1000, target=[(45, 0)])
+    assert max(sim.gaps(since=start)) <= 61 and sim.f.outage is not None
+    back = sim.t
+    sim.fails.clear()
+    sim.run(back + 120, target=[(45, 0)])
+    assert sim.came[(45, 0)] - back <= 62 and sim.f.outage is None
+
+
+def test_a_square_s_own_file_failing_waits_alone_up_to_five_minutes(monkeypatch) -> None:
+    """The nearest square's file missing on the host (404): it waits alone, 10 s doubled up to
+    five minutes, the others coming meanwhile, no download paused."""
+    sim = Sim(monkeypatch, 6)
+    sim.fails = {(45, 0): 404}
+    sim.run(2000)
+    assert set(sim.came) == set(sim.target[1:]) and sim.f.outage is None
+    gaps = sim.gaps((45, 0))
+    assert gaps[:3] == pytest.approx([10, 20, 40], abs=7) and 299 <= max(gaps) <= 302
+    assert sim.lines("the mesh downloads wait") == 0
 
 
 @pytest.mark.parametrize(
@@ -429,65 +521,23 @@ def test_the_host_down_pauses_every_download_and_the_nearest_comes_first_when_it
     ],
     ids=["key refused", "forbidden", "busy", "disk full", "damaged list"],
 )
-def test_a_failure_of_every_file_pauses_every_download(
+def test_a_failure_of_every_file_on_two_squares_pauses_every_download(
     tmp_path: Path, home: Path, host: MeshHost, monkeypatch, spoil, why, lists
 ) -> None:
-    """The host refusing Live's key or busy, the disk full, the region's list damaged: no square's
-    own fault, so every download waits, one line in the log, the reason in every square's notice;
-    no square backs off alone."""
+    """The host refusing Live's key or busy, the disk full, the region's list damaged: the first
+    square waits alone, the second failing so too after it makes it the host's, every download
+    waiting, one line in the log, the reason in every square's notice."""
     monkeypatch.setattr(meshstore, "SPARE_BYTES", meshstore.SPARE_BYTES)
     st = Stream(home, tmp_path, host, lists=lists)
     try:
-        spoil(host)
-        assert st.fetcher._step([WEST, EAST]) == 0.0
-        assert 9 < st.fetcher._step([WEST, EAST]) <= 10
-        assert st.fetcher.failing == {} and why in st.fetcher.why(EAST)
-        assert sum("the mesh downloads wait" in line for line in st.said) == 1
-    finally:
-        st.close()
-
-
-def test_a_square_whose_failure_keeps_pausing_every_download_backs_off_alone(
-    tmp_path: Path, home: Path, host: MeshHost
-) -> None:
-    """One file answering 503 while the host serves the others (a 403 on it alone, a path the disk
-    refuses alike): it pauses every download once; failing again at the pause's end, that square
-    backs off alone, the others come, and its later tries fail alone, never pausing them again."""
-    host.answers[f"/eur/{MESH_WORLD}/squares/{W}.zip"] = 503
-    st = Stream(home, tmp_path, host)
-    target = [WEST, EAST]
-    try:
-        assert st.fetcher._step(target) == 0.0 and st.fetcher.outage is not None
-        st.fetcher.outage[0] = 0.0
-        st.fetcher._step(target)  # failing again: alone now
-        st.fetcher._step(target)
-        assert host.zips()[-1] == f"/eur/{MESH_WORLD}/squares/{E}.zip"
-        assert st.fetcher.outage is None and "HTTP 503" in st.fetcher.why(WEST)
-        st.fetcher.failing[WEST][0] = 0.0  # its next try
-        st.fetcher._step(target)
-        assert st.fetcher.outage is None and st.fetcher.failing[WEST][1] == 2
-        assert sum("the mesh downloads wait" in line for line in st.said) == 1
-    finally:
-        st.close()
-
-
-def test_a_pass_with_no_failure_ends_the_outage(tmp_path: Path, home: Path, host: MeshHost) -> None:
-    """The host back while nothing is due round X-Plane: the notice no longer says it cannot be
-    reached, and the next outage starts at 10 s again, said again."""
-    st = Stream(home, tmp_path, host)
-    try:
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
-        host.down = True
-        st.fetcher._step([WEST])
-        host.down = False
-        st.fetcher.outage[0] = 0.0
-        st.fetcher._step([(0, 0)])  # X-Plane where nothing is due
-        assert st.fetcher.outage is None and st.fetcher.why(WEST) is None
-        assert st.s.notice_at(45.5, 5.5) is None
-        host.down = True
-        st.fetcher._step([WEST])
-        assert st.fetcher.outage[1] == 10.0
-        assert sum("the mesh downloads wait" in line for line in st.said) == 2
+        spoil(host)
+        assert st.fetcher._step([WEST, EAST]) == 0.0  # WEST alone
+        assert st.fetcher._step([WEST, EAST]) == 0.0  # EAST after it: the host's
+        assert 9 < st.fetcher._step([WEST, EAST]) <= 10
+        assert st.fetcher.failing[WEST].longest == 60 and EAST not in st.fetcher.failing
+        assert why in st.fetcher.why(EAST) and why in st.s.notice_at(45.5, 5.6)["why"]
+        assert sum("the mesh downloads wait" in line for line in st.said) == 1
     finally:
         st.close()
 
@@ -495,24 +545,21 @@ def test_a_pass_with_no_failure_ends_the_outage(tmp_path: Path, home: Path, host
 def test_one_square_s_damaged_file_holds_back_that_square_alone(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """The nearest square's file damaged while the host serves the others: it backs off alone,
-    the next square downloaded at once, no download paused; an outage over leaves its backoff,
-    its file still damaged."""
+    """The nearest square's file damaged while the host serves the others: it waits alone, up to
+    five minutes, the next square downloaded at once, no download paused; the first file coming
+    after an outage leaves it waiting, its file still damaged."""
     path = f"eur/{MESH_WORLD}/squares/{W}.zip"
     host.files[path] = host.files[path][:-1] + b"x"
     st = Stream(home, tmp_path, host)
     try:
         assert st.fetcher._step([WEST, EAST]) == 0.0
         assert "damaged" in st.fetcher.why(WEST) and st.fetcher.outage is None
+        assert st.fetcher.failing[WEST].longest == 300
         assert st.fetcher._step([WEST, EAST]) == 0.0
         assert host.zips()[-1] == f"/eur/{MESH_WORLD}/squares/{E}.zip"
-        assert WEST in st.fetcher.failing and EAST not in st.fetcher.failing
-        assert st.fetcher.why(EAST) is None
-        host.down = True
-        st.fetcher._paused(EAST, "the server could not be reached")
-        host.down = False
-        st.fetcher.outage[0] = 0.0
-        st.fetcher._step([WEST, EAST])
+        assert EAST not in st.fetcher.failing and st.fetcher.why(EAST) is None
+        st.fetcher._paused("the server could not be reached", frozenset({WEST, EAST}))
+        st.fetcher._came()
         assert st.fetcher.outage is None and "damaged" in st.fetcher.why(WEST)
     finally:
         st.close()
@@ -724,11 +771,45 @@ def test_the_folders_compared_with_live_s_squares_read_the_pack_s_claims_with_x_
 
     def found(running: bool):
         monkeypatch.setattr(scenery, "xplane_running", lambda: running)
-        held = scenery.live_held(home)
-        return _given_by([folder], read_folders([folder], [live], held), ()).folders[0].found
+        read = read_folders([folder], [live], scenery.live_held(home))
+        return _given_by([folder], read, ()).folders[0].found
 
     assert found(True).meshes == [alps]
     assert found(False).refused == [("z_ao_alps", "already")]
+
+
+def test_a_start_with_x_plane_open_goes_on_the_pack_s_claims_when_the_lists_move_a_square(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Through a whole start (``session.prepare``): the pack set up while Live's list could not be
+    read, AutoOrtho's DSF on a square the list offers once read. With X-Plane open the start is
+    accepted on the claims the pack was set up with, the pack as it was; with X-Plane closed the
+    next start sets it up again, Live's square then."""
+    from live_helpers import under_x_plane
+    from orthostudio.live import osxpregions, scenery
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    options = under_x_plane(tmp_path, monkeypatch, pack)
+    host = MeshHost()
+    world(host)
+    root = live_root()
+    live = meshstore.mesh_dir(root, "eur")
+    ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
+    theirs = (ao / dsf_rel_path(*WEST)).read_bytes()
+    with host.client() as c:
+        meshstore.read_host(root, c, MESH_URL)  # its entry, not its list
+    set_up([live, ao], pack, log=quiet)
+    assert (pack / dsf_rel_path(*WEST)).read_bytes() == theirs
+    monkeypatch.setattr(osxpregions, "shipped_host", lambda: (MESH_URL, "token"))
+    monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
+    monkeypatch.setattr(session, "default_meshes", lambda xp, other=None: Meshes([live, ao], {}))
+    session.prepare(options, log=quiet)  # the list read now: X-Plane open, accepted
+    assert (pack / dsf_rel_path(*WEST)).read_bytes() == theirs
+    monkeypatch.setattr(session, "xplane_running", lambda: False)
+    monkeypatch.setattr(scenery, "xplane_running", lambda: False)
+    session.prepare(options, log=quiet)
+    assert not (pack / dsf_rel_path(*WEST)).exists()
 
 
 def test_a_new_world_offering_a_square_another_mesh_gave_sets_the_pack_up_again(

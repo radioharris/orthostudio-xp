@@ -278,7 +278,7 @@ def other_meshes(folders, given=(), front=()):
 
     folders, given = list(folders), list(given)
     held = start_held(given, Path("no pack"), xplane_running=False)
-    return _given_by(folders, read_folders(folders, given, held), front)
+    return _given_by(folders, read_folders(folders, given, lambda: held), front)
 
 
 def set_up(source, pack: Path, **kw):
@@ -313,7 +313,7 @@ def under_x_plane(tmp_path: Path, monkeypatch, pack: Path):
     """A start (``session.Options``) on Live's pack ``pack``, set up already, with X-Plane running
     and Live's line in its list, nothing else looked at: the meshes it sets the pack up from the
     test's (``session.default_meshes``, or the option ``source``)."""
-    from orthostudio.live import osxpregions, session, winsearch
+    from orthostudio.live import osxpregions, scenery, session, winsearch
     from orthostudio.live.filesystem import folder_link
     from orthostudio.live.pack import LINK_NAME
 
@@ -326,6 +326,7 @@ def under_x_plane(tmp_path: Path, monkeypatch, pack: Path):
     monkeypatch.setattr(session, "is_installed", lambda *a: True)
     folder_link(pack, xp / "Custom Scenery" / LINK_NAME)  # as Live links it there
     monkeypatch.setattr(session, "xplane_running", lambda: True)
+    monkeypatch.setattr(scenery, "xplane_running", lambda: True)  # what a start's claims read
     return session.Options(xplane=xp, pack=pack, no_plugin=True)
 
 
