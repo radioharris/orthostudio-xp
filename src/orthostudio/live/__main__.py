@@ -279,7 +279,6 @@ def setup(
     force: Annotated[bool, typer.Option(help="set it up again")] = False,
 ) -> None:
     """Make the pack hold a whole AutoOrtho region, once (stream does it too)."""
-    from orthostudio.live import machine
     from orthostudio.live.region import Zooms, setup_region
     from orthostudio.live.scenery import start_meshes
     from orthostudio.live.settings import load_settings
@@ -292,16 +291,15 @@ def setup(
         raise typer.Exit(
             _fail("no AutoOrtho region installed: install one first (Europe: z_ao_eur)")
         )
-    with machine.background_io():  # the disk left to every other program (as a stream's setup)
-        setup_region(
-            sources,
-            target,
-            force=force,
-            log=typer.echo,
-            zooms=Zooms(saved.max_zoom, saved.max_zoom_airports),
-            front=front,
-            held=held,
-        )
+    setup_region(
+        sources,
+        target,
+        force=force,
+        log=typer.echo,
+        zooms=Zooms(saved.max_zoom, saved.max_zoom_airports),
+        front=front,
+        held=held,
+    )
 
 
 @app.command()

@@ -450,59 +450,56 @@ def prepare(options: Options, log: Log) -> Prepared:
         raise RefusedError(
             redo_refused(any(not source.is_dir() for source in sources_of_pack(pack_dir)))
         )
-    from orthostudio.live import machine
-
-    # the pack's one-time work (hundreds of thousands of files) in the system's background mode for
-    # the disk: every other program keeps it (machine.background_io)
-    with machine.background_io():
-        try:
-            setup_region(
-                sources,
-                pack_dir,
-                log=log,
-                zooms=zooms,
-                xplane_running=xplane_running,
-                lists=aoregions.lists_dir(live_root()),
-                front=front,
-                held=held,
-            )
-        except OsxpError as e:
-            if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":
-                raise
-            # its error named Live's pack, not the folders the pilot chose, the likeliest cause:
-            # Windows' junctions reach no network drive
-            used = ", ".join(str(one.folder) for one in other.folders if one.found.meshes)
+    try:
+        setup_region(
+            sources,
+            pack_dir,
+            log=log,
+            zooms=zooms,
+            xplane_running=xplane_running,
+            lists=aoregions.lists_dir(live_root()),
+            front=front,
+            held=held,
+        )
+    except OsxpError as e:
+        if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":
+            raise
+        # its error named Live's pack, not the folders the pilot chose, the likeliest cause:
+        # Windows' junctions reach no network drive
+        used = ", ".join(str(one.folder) for one in other.folders if one.found.meshes)
+        raise RefusedError(
+            f"{e.message} If it is a region of another tool's mesh, in {used}, on a network "
+            "drive: Windows links it only with Developer Mode. Turn it on, or copy the mesh "
+            "onto a disk of this computer"
+        ) from e
+    clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
+    set_decal(pack_dir, options.decal, log=log, xplane_running=xplane_running)
+    set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
+    set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
+    clock.done("terrain")
+    left = remove_temps(pack_dir)  # before anything writes there
+    if left:
+        log(f"{left} unfinished files a stopped Live left among the textures removed")
+    compress_nights(pack_dir, log)
+    laid_out, layout = region_layout(pack_dir)
+    if (laid_out, layout) != (zooms, LAYOUT_FIXED):  # each texture at its new size
+        if xplane_running() and needs_relayout(pack_dir, zooms):
             raise RefusedError(
-                f"{e.message} If it is a region of another tool's mesh, in {used}, on a network "
-                "drive: Windows links it only with Developer Mode. Turn it on, or copy the mesh "
-                "onto a disk of this computer"
-            ) from e
-        clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
-        set_decal(pack_dir, options.decal, log=log, xplane_running=xplane_running)
-        set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
-        set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
-        clock.done("terrain")
-        left = remove_temps(pack_dir)  # before anything writes there
-        if left:
-            log(f"{left} unfinished files a stopped Live left among the textures removed")
-        compress_nights(pack_dir, log)
-        laid_out, layout = region_layout(pack_dir)
-        if (laid_out, layout) != (zooms, LAYOUT_FIXED):  # each texture at its new size
-            if xplane_running() and needs_relayout(pack_dir, zooms):
-                raise RefusedError(
-                    "the zoom changed and X-Plane is running: it keeps a texture at the size it "
-                    "first read. Quit X-Plane, then start again"
-                )
-            if layout < LAYOUT_FIXED:  # a pack of before: laid out once, every texture
-                relayout(pack_dir, zooms, log, workers=machine.share().encoders)
-            else:  # each texture as its square is made (region.set_zooms)
-                set_zooms(pack_dir, zooms, log)
-        elif any(pack_dir.glob(".terrain-old-*")):  # a start that stopped before they were gone
-            import threading
+                "the zoom changed and X-Plane is running: it keeps a texture at the size it "
+                "first read. Quit X-Plane, then start again"
+            )
+        if layout < LAYOUT_FIXED:  # a pack of before: laid out once, every texture
+            from orthostudio.live import machine
 
-            threading.Thread(target=remove_aside, args=(pack_dir,), daemon=True).start()
-        if options.fresh:
-            reset(pack_dir, log)
+            relayout(pack_dir, zooms, log, workers=machine.share().encoders)
+        else:  # each texture as its square is made (region.set_zooms)
+            set_zooms(pack_dir, zooms, log)
+    elif any(pack_dir.glob(".terrain-old-*")):  # a start that stopped before they were gone
+        import threading
+
+        threading.Thread(target=remove_aside, args=(pack_dir,), daemon=True).start()
+    if options.fresh:
+        reset(pack_dir, log)
     clock.done("region")
     covered = own_ground(xp_dir, pack_dir, options, log)
     try:

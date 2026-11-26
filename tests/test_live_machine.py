@@ -242,27 +242,6 @@ def test_this_computer_s_memory_pressure_reads() -> None:
     assert machine.memory_pressure() in (machine.NORMAL, machine.SHORT, machine.VERY_SHORT)
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="macOS's I/O policy")
-def test_background_io_throttles_this_thread_and_gives_it_back() -> None:
-    libc = ctypes.CDLL(ctypes.util.find_library("c"))
-    before = libc.getiopolicy_np(0, 1)
-    with machine.background_io():
-        assert libc.getiopolicy_np(0, 1) == 3  # IOPOL_THROTTLE, this thread only
-    assert libc.getiopolicy_np(0, 1) == before
-
-
-def test_background_io_where_the_system_says_no(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Nothing breaks: the work is done at its usual priority."""
-
-    def refused() -> None:
-        raise OSError("not allowed")
-
-    monkeypatch.setattr(machine, "_enter_background_io", refused)
-    with machine.background_io():
-        done = True
-    assert done
-
-
 def _name_this_thread(name: str) -> None:
     """This thread named as X-Plane names its own: macOS's and Linux's pthread_setname_np (Linux
     keeps 15 characters), Windows' SetThreadDescription."""
