@@ -901,14 +901,13 @@ class LiveControl:
         """Live's own mesh as the page lists it: the regions on the disk (:func:`our_regions`, how
         many squares and their size, where), then every region of the host's entry with what
         « Tout télécharger » downloads (``meshstore.todo``, as the Settings take the overlays and
-        the river masks): ``download`` the bytes of all it lacks or has older, ``unpacked`` what the
-        whole region takes on the disk, ``rivers_bytes`` what soft banks would download for the
-        squares on the disk, ``waiting`` whether files wait for Live's next start with X-Plane not
-        running, its place in the window's queue (``queued``: 1 for the next to start, None where it
-        does not wait) and why its last download failed (``failed``); whether this Live is too old
-        for the host (``too_old``); the download under way, for its progress or its stop. With
-        ``fetch`` (the page's own request, not its status), the host's entry is read again in the
-        background when old."""
+        the river masks): ``download`` the bytes of all it lacks or has older, ``rivers_bytes`` what
+        soft banks would download for the squares on the disk, ``waiting`` whether files wait for
+        Live's next start with X-Plane not running, its place in the window's queue (``queued``: 1
+        for the next to start, None where it does not wait) and why its last download failed
+        (``failed``); whether this Live is too old for the host (``too_old``); the download under
+        way, for its progress or its stop. With ``fetch`` (the page's own request, not its status),
+        the host's entry is read again in the background when old."""
         with self._lock:
             reading = self._lists_thread is not None and self._lists_thread.is_alive()
             stale = time.monotonic() - self._lists_at > LISTS_S
@@ -963,7 +962,7 @@ class LiveControl:
             return kept[2]
         marker = meshstore.read_marker(folder)
         if meshstore.unread(marker):  # a released Live's, read by square at the next start
-            row = {"unread": True, "download": 0, "unpacked": 0, "rivers_bytes": 0}
+            row = {"unread": True, "download": 0, "rivers_bytes": 0}
             self._rows[region_id] = (key, files, row)
             return row
         todo = meshstore.todo(marker, files, kinds)
@@ -971,9 +970,6 @@ class LiveControl:
         row = {
             "unread": False,
             "download": sum(files[sq][k].size for sq, ks in todo.items() for k in ks),
-            "unpacked": sum(
-                f.unpacked for fs in files.values() for k, f in fs.items() if k in kinds
-            ),
             # what soft banks chosen would download for the squares on the disk: their river masks
             "rivers_bytes": sum(
                 files[sq]["rivers"].size

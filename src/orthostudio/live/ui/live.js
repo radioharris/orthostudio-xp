@@ -1043,7 +1043,7 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
       state = r.download ? t("regions.to_download", { gb: gb(r.download) }) : t("regions.installed");
     }
   } else if (r.download) {
-    size = t("regions.sizes", { download: gb(r.download), disk: gb(r.unpacked) });
+    size = t("regions.sizes", { download: gb(r.download) });
   }
   const buttons = [];
   // its Delete armed: a short « Sure? » on the button, what it deletes on a line under the row (the
@@ -1133,7 +1133,8 @@ function drawRegions(status) {
     if (!byFolder.has(r.folder)) byFolder.set(r.folder, []);
     byFolder.get(r.folder).push(t(`region.${r.id}`));
   }
-  const places = [...byFolder].map(([folder, names]) => `${folder} (${names.join(", ")})`);
+  // the regions named only where they lie in more than one folder (one on another disk)
+  const places = [...byFolder].map(([folder, names]) => (byFolder.size > 1 ? `${folder} (${names.join(", ")})` : folder));
   const shape = JSON.stringify([language(), rows, places]);
   if (shape !== regionsDrawn) {
     regionsDrawn = shape;
@@ -1193,8 +1194,6 @@ function drawRegions(status) {
     $("regions-where").hidden = places.length === 0;
     $("regions-where").textContent = places.length ? t("regions.where", { places: places.join(" · ") }) : "";
   }
-  // "none installed" once the list came (or could not): not while it is asked for
-  $("regions-ours-none").hidden = ids.length > 0 || !$("regions-loading").hidden;
   // why the buttons are grey, by the rules of regionRow, download_region and _deleting
   const why = folder ? t("checks.folder_problem", { problem: status.checks.folder_problem })
     : ours.size && !idle ? t("regions.wait_live")

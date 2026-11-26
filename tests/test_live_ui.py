@@ -1563,7 +1563,6 @@ def test_the_regions_the_page_lists(home: Path, tmp_path: Path, monkeypatch) -> 
         "id": "eur",
         "installed": False,
         "download": 13,  # its mesh and its overlay; its river masks with soft banks only
-        "unpacked": 20,
         "rivers_bytes": 0,
         "unread": False,
         "waiting": False,
@@ -1980,12 +1979,12 @@ def test_the_regions_sizes_follow_the_rivers_setting(home: Path) -> None:
     put_region("eur", SQ_EUR, {"mesh": "2026-11-18"})
     ready(c)
     eur, na = listed(c)["eur"], listed(c)["na"]
-    assert (eur["download"], eur["unpacked"], eur["rivers_bytes"]) == (0, 17, 4)
-    assert (na["download"], na["unpacked"], na["rivers_bytes"]) == (20, 34, 0)  # not on the disk
+    assert (eur["download"], eur["rivers_bytes"]) == (0, 4)
+    assert (na["download"], na["rivers_bytes"]) == (20, 0)  # not on the disk
     chosen["rivers_fade"] = True
     eur, na = listed(c)["eur"], listed(c)["na"]
-    assert (eur["download"], eur["unpacked"], eur["rivers_bytes"]) == (4, 23, 4)
-    assert (na["download"], na["unpacked"]) == (25, 41)
+    assert (eur["download"], eur["rivers_bytes"]) == (4, 4)
+    assert na["download"] == 25
     c.download_region("eur")
     assert c._download.kinds == ("mesh", "rivers")
     c.cancel_download()
@@ -2015,11 +2014,10 @@ def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> Non
     said = json.loads(out.stdout)
     en, fr = said["en"], said["fr"]
     assert en["regions.confirm_remove"] == (
-        "Click Sure? to delete Europe from the disk: its squares come back as you fly over them."
+        "Click Sure? to delete Europe: its squares come back as you fly."
     )
     assert fr["regions.confirm_remove"] == (
-        "Cliquez sur Sûr ? pour supprimer Europe du disque : ses carrés reviennent quand vous les "
-        "survolez."
+        "Cliquez sur Sûr ? pour supprimer Europe : ses carrés reviendront en vol."
     )
     for words in (en, fr):  # the folder to add and the button, in the page's own words
         assert "Custom Scenery/z_autoortho/scenery" in words["other_mesh.help"]
@@ -2210,7 +2208,7 @@ def test_a_region_s_row() -> None:
     then; the running one's Stop says it empties the queue, and where no download shows one, the
     first queued row has it. A failure is the region's own word, never the download's."""
     eur = {"region": "eur", "phase": "downloading"}
-    na = {"id": "na", "download": 1e9, "unpacked": 2e9}
+    na = {"id": "na", "download": 1e9}
     mine = {"id": "na", "squares": 3, "size": 1e9}
 
     def args(region_id, mine, r, progress, running=True) -> list:
@@ -2219,7 +2217,7 @@ def test_a_region_s_row() -> None:
 
     cases = [
         args("na", mine, {**na, "queued": 1, "failed": "x"}, eur),
-        args("sa", None, {"id": "sa", "download": 5e9, "unpacked": 6e9, "queued": 2}, eur),
+        args("sa", None, {"id": "sa", "download": 5e9, "queued": 2}, eur),
         args("na", mine, {**na, "failed": "x"}, eur),
         args("eur", {"id": "eur"}, {"id": "eur", "download": 1e9}, eur),
         args(
@@ -2228,7 +2226,7 @@ def test_a_region_s_row() -> None:
         args("na", mine, {**na, "queued": 1}, None, False),  # behind a deletion or the night grids
         args("na", mine, {**na, "download": 0}, None, False),
         args("na", mine, na, None, False),
-        args("afr", None, {"id": "afr", "download": 1e9, "unpacked": 2e9}, None, False),
+        args("afr", None, {"id": "afr", "download": 1e9}, None, False),
     ]
     rows = [
         {
@@ -2261,9 +2259,9 @@ def test_a_region_s_row() -> None:
     assert rows[4]["line"] is None  # a failed download says nothing by itself
     assert rows[5]["acts"] == ["cancel", "arm"] and rows[5]["why"] == [True, True]
     assert rows[6]["acts"] == ["arm"] and rows[6]["greyed"] == [False]
-    assert rows[6]["state"] == "The whole region, up to date"
+    assert rows[6]["state"] == "The whole region"
     assert rows[7]["acts"] == ["download", "arm"]
-    assert rows[7]["state"].endswith("to download for the whole region, up to date")
+    assert rows[7]["state"] == "1.0 GB left for the whole region"
     assert rows[8]["acts"] == ["download"] and rows[8]["state"] == ""
 
 
