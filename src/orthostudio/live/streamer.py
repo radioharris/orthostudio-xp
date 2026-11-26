@@ -72,6 +72,9 @@ from .names import (
     SquareTextures,
     built_files,
     distance,
+    named_by,
+    own_mesh,
+    square_list,
     squares_round,
 )
 from .nightwork import ROADS_KEPT_MB, NightWork
@@ -611,6 +614,7 @@ class Streamer:
         # plan saw: a start counts its textures from a plan that has them all (plan_behind)
         self.grown = 0
         self.planned_grown = 0
+        self._named: dict[tuple[int, int], tuple[int, frozenset[str]]] = {}  # shows, by square
         self.queue: dict[str, tuple[float, int]] = {}  # name -> (urgency km, level)
         self.in_flight: dict[str, tuple[float, int]] = {}
         self.stop = threading.Event()
@@ -1329,6 +1333,31 @@ class Streamer:
         self._want_squares(fix, starting)
         return jobs
 
+    def shows(self, name: str, held: Collection[tuple[int, int]]) -> bool:
+        """Whether a DSF of the squares ``held`` names texture ``name``: a square of Live's own
+        mesh by its list (``names.named_by``, kept until that list changes), never every texture
+        on it, one on its edge being named by the square beside it alone, which came after the
+        start and put 2 to 4 of them in « Late » a second (LFPG, 2026-11-26); a square of another
+        region every texture on it, its region's files not saying which DSF names which."""
+        texture = parse_texture_name(name)
+        if texture is None or self.region is None:
+            return False
+        for square in tiles_of(texture) & set(held):
+            i = self.region.owner(square)
+            if i is None or not own_mesh(self.region.sources[i]):
+                return True
+            source = self.region.sources[i]
+            try:
+                stamp = square_list(source, square).stat().st_mtime_ns
+            except OSError:
+                continue  # not come: X-Plane shows its own ground there
+            kept = self._named.get(square)
+            if kept is None or kept[0] != stamp:
+                kept = self._named[square] = (stamp, named_by(source, square))
+            if name in kept[1]:
+                return True
+        return False
+
     def x_plane_holds(self) -> set[tuple[int, int]]:
         """The squares X-Plane may hold now: its window round the aircraft, wherever its lag may
         have left it, and round a start it loads, which it takes from the aircraft's position there
@@ -2034,8 +2063,8 @@ class Streamer:
     def snapshot(self) -> dict:
         """What the streamer is doing, counted by level (0 the sharpest, 4 the 256 px one): the
         status line's figures, and the Live window's. ``urgent``, what its « Late » says: the
-        textures queued urgent on a square X-Plane may hold (:meth:`x_plane_holds`), those it may
-        be showing now. Urgency alone takes in every 256 px level within LOAD_KM, squares X-Plane
+        textures queued urgent that a DSF X-Plane may hold names (:meth:`shows`), those it may be
+        showing now. Urgency alone takes in every 256 px level within LOAD_KM, squares X-Plane
         holds not yet among them: their mesh coming after a start, the window said « Late » for
         nothing X-Plane showed (2026-11-26)."""
         held = self.x_plane_holds()
@@ -2046,7 +2075,7 @@ class Streamer:
             built = dict(self.built)
             done = dict(self.done)
             patched = self.patched_built
-        urgent = sum(1 for name in pressing if tiles_of(parse_texture_name(name)) & held)
+        urgent = sum(1 for name in pressing if self.shows(name, held))
         dl = self.downloader
         return {
             "first_level": MIN_LEVEL,  # the lists below: levels -1 (8192 px) to 4 (256 px)

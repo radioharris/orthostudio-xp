@@ -1240,3 +1240,29 @@ def test_soft_banks_chosen_later_put_lives_squares_in_again_with_their_masks(
         assert st.ter(f"{LAND_W}_water_overlay.ter").exists() and st.dsf(WEST).exists()
     finally:
         st.close()
+
+
+def test_late_counts_the_textures_a_held_dsf_of_live_s_mesh_names(
+    tmp_path: Path, home: Path, host: MeshHost
+) -> None:
+    """« Late » counts a texture of Live's own mesh only where a DSF X-Plane holds names it, by
+    that square's list: one on the square's edge named by the square beside it alone, come after
+    the start, put 2 to 4 textures in « Late » a second at LFPG (2026-11-26); none on a square
+    whose mesh has not come, X-Plane's own ground there."""
+    from orthostudio.live.evict import tiles_of
+    from orthostudio.live.geo import parse_texture_name
+
+    st = Stream(home, tmp_path, host)
+    try:
+        held = {WEST, EAST}
+        st.fetch(WEST)
+        assert st.s.shows(f"{LAND_W}.dds", held) and st.s.shows(f"{EDGE}.dds", held)
+        beside = "23440_33776_BI16.dds"  # on WEST, its DSF not naming it
+        assert tiles_of(parse_texture_name(beside)) == {WEST}
+        assert not st.s.shows(beside, held)
+        assert not st.s.shows(f"{SEA_E}.dds", held)  # EAST not come
+        st.fetch(EAST)
+        assert st.s.shows(f"{SEA_E}.dds", held)
+        assert not st.s.shows(f"{SEA_E}.dds", {WEST})  # X-Plane holding WEST alone
+    finally:
+        st.close()

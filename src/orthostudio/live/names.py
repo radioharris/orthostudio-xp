@@ -295,6 +295,22 @@ def _listed(source: Path) -> tuple[dict[str, int], dict[str, list[str]]]:
     return _kinds_of(files)
 
 
+def square_list(source: Path, square: Square) -> Path:
+    """The terrain list of a square of Live's own mesh: the ``.ter`` files its DSF names."""
+    return source / TERRAIN_LISTS / f"{square[0]:+03d}{square[1]:+04d}.txt"
+
+
+def named_by(source: Path, square: Square) -> frozenset[str]:
+    """The textures the DSF of ``square`` of Live's own mesh names (:func:`square_list`), none
+    where it has not come. Not every texture on a square: one on its edge may be named by the
+    square beside it alone (27 such round LFPG, 2026-11-26)."""
+    try:
+        files = square_list(source, square).read_text(encoding="ascii").split()
+    except OSError:
+        return frozenset()
+    return frozenset(_kinds_of(files)[0])
+
+
 def _kinds_of(files: Iterable[str]) -> tuple[dict[str, int], dict[str, list[str]]]:
     """The textures terrain files are of, {name: kinds}, and their files of another kind."""
     kinds: dict[str, int] = {}
@@ -391,9 +407,7 @@ class RegionTextures:
         away), under :attr:`lock`. Returns the squares whose textures may have changed, the
         square's and those round it: a texture on its edge has its centre next to it."""
         try:
-            names = (source / TERRAIN_LISTS / f"{square[0]:+03d}{square[1]:+04d}.txt").read_text(
-                encoding="ascii"
-            )
+            names = square_list(source, square).read_text(encoding="ascii")
         except OSError:
             names = ""
         kinds, others = _kinds_of(names.split())
