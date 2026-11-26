@@ -183,7 +183,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         osxpregions, "catalog", lambda *a, **k: {r: _region(r, d) for r, d in zips.items()}
     )
     monkeypatch.setattr(
-        osxpregions, "_client", lambda token: httpx.Client(transport=httpx.MockTransport(answer))
+        osxpregions, "client", lambda token: httpx.Client(transport=httpx.MockTransport(answer))
     )
     monkeypatch.setattr("orthostudio.live.pack.live_root", lambda: tmp_path / "live")
     monkeypatch.setattr(night, "grids_folder", lambda: tmp_path / "grids")

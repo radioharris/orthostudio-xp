@@ -50,10 +50,11 @@ from orthostudio.install.xplane import SCENERY_OF_ITS_OWN, custom_scenery_dir
 from . import aoregions
 from .filesystem import place_file
 from .geo import dsf_rel_path, dsf_tile_of
+from .meshstore import OVERLAYS
 from .pack import LINK_NAME, OVERLAY_LINK_NAME
 from .scenery import _ini
 
-OSXP_OVERLAYS = "y_osxp_overlays"  # Live's own, in its regions folder
+OSXP_OVERLAYS = OVERLAYS  # Live's own, in its regions folder (meshstore)
 AUTOORTHO_OVERLAYS = "yAutoOrtho_Overlays"  # where AutoOrtho's installer puts every region's
 OVERLAY_PACK = re.compile(r"^y.*overlays", re.IGNORECASE)  # Ortho4XP's, AutoOrtho's, OSXP's...
 Square = tuple[int, int]

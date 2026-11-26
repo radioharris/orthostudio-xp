@@ -1,15 +1,13 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """OrthoStudio XP's regions on the disk (orthostudio.live.osxpregions): what a released Live left
-made right at a start, a stage waiting whole put in place with X-Plane not running; a region's
+made right at a start, an update it staged deleted with X-Plane not running; a region's
 deletion, its kept old mesh taking its place; the kept mesh deleted alone. Live's own mesh comes
 square by square now (tests/test_live_meshstore.py, tests/test_live_mesh_squares.py)."""
 
 from __future__ import annotations
 
-import io
 import json
-import zipfile
 from pathlib import Path
 
 import pytest
@@ -44,20 +42,26 @@ def hidden(root: Path) -> list[str]:
     return sorted(p.name for p in osxpregions.regions_dir(root).iterdir() if p.name[0] == ".")
 
 
-def test_a_stage_a_released_live_left_waiting_is_put_in_place_with_x_plane_closed(
+def test_an_update_a_released_live_left_staged_is_deleted_with_x_plane_closed(
     tmp_path: Path,
 ) -> None:
-    """An update a released Live made whole beside the region and left waiting for its next start:
-    put in place at a start with X-Plane not running (``swap``), never while it runs."""
+    """An update a released Live made whole beside the region, and its river masks', left waiting
+    for its next start: deleted at a start with X-Plane not running (``swap``), freeing its room,
+    the region as it was (its changed squares come again by square), never while X-Plane runs."""
     real = region(tmp_path, b"before")
     stage = osxpregions.stage_dir(tmp_path, "eur")
     put(stage, SQ, b"after")
     (stage / aoregions.MARKER).write_text(json.dumps({"id": "eur", "zips": {}}))
-    osxpregions.settle(tmp_path, log=lambda _: None, swap=False)  # X-Plane running
+    rivers = real / osxpregions.RIVERS_STAGE
+    rivers.mkdir()
+    (rivers / aoregions.MARKER).write_text("{}")
+    said: list[str] = []
+    osxpregions.settle(tmp_path, log=said.append, swap=False)  # X-Plane running
+    assert stage.exists() and rivers.exists()
+    osxpregions.settle(tmp_path, log=said.append, swap=True)
+    assert not stage.exists() and not rivers.exists()
     assert (real / dsf_rel_path(*SQ)).read_bytes() == b"before"
-    osxpregions.settle(tmp_path, log=lambda _: None, swap=True)
-    assert (real / dsf_rel_path(*SQ)).read_bytes() == b"after"
-    assert not stage.exists()
+    assert any("staged deleted" in line for line in said)
 
 
 def test_a_region_deleted_takes_its_overlays_with_it(tmp_path: Path) -> None:
@@ -104,17 +108,6 @@ def test_what_a_quit_left_set_aside_is_deleted_at_the_next_opening(tmp_path: Pat
     put(left, SQ)
     assert osxpregions.take_up_deletions(tmp_path) == 1
     assert ".z_osxp_eur.old.123" not in hidden(tmp_path)
-
-
-def test_a_zip_that_would_write_outside(tmp_path: Path) -> None:
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w") as zf:
-        zf.writestr("z_osxp_eur_+45+005/../../escape.txt", b"no")
-    bad = tmp_path / "bad.zip"
-    bad.write_bytes(out.getvalue())
-    with pytest.raises(osxpregions.InstallError):
-        osxpregions.unpack(bad, tmp_path / "region")
-    assert not (tmp_path / "escape.txt").exists()
 
 
 def test_a_swap_keeps_a_mesh_an_earlier_one_could_not_rename_yet(tmp_path: Path) -> None:

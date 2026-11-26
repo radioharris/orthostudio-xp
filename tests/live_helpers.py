@@ -291,7 +291,7 @@ def under_x_plane(tmp_path: Path, monkeypatch, pack: Path):
     (tmp_path / "home").mkdir()
     xp = make_xplane(tmp_path)
     monkeypatch.setattr(winsearch, "keep_out", lambda folder, log=None: None)
-    monkeypatch.setattr(osxpregions, "settle", lambda root, log, swap, only=None: None)
+    monkeypatch.setattr(osxpregions, "settle", lambda root, log, swap: None)
     monkeypatch.setattr(session, "_overlays", lambda *args, **kwargs: None)
     monkeypatch.setattr(session, "is_installed", lambda *a: True)
     folder_link(pack, xp / "Custom Scenery" / LINK_NAME)  # as Live links it there

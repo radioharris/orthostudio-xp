@@ -42,6 +42,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 from orthostudio import __version__
 from orthostudio.fsutil import atomic_write_text
@@ -59,7 +60,7 @@ KINDS = ("mesh", "rivers", "overlay")
 LISTS = ".lists"  # in Live's regions folder: the entry and the regions' lists read, kept
 NEXT = ".next"  # in Live's regions folder: a square's new file, put in place at the next start
 OLDEST = ""  # the world of a region laid without a dated zip: older than any, every square due
-OVERLAYS = "y_osxp_overlays"  # Live's overlay store in its regions folder (osxpregions)
+OVERLAYS = "y_osxp_overlays"  # Live's overlay store in its regions folder
 SPARE_BYTES = 2 * 10**9  # left free on the disk after a square's files
 TERRAIN_LISTS = "terrain-lists"
 SQUARE = re.compile(r"^[+-]\d{2}[+-]\d{3}$")
@@ -124,8 +125,9 @@ def client(token: str = ""):
 
 
 def why(e: BaseException) -> str:
-    """Why a file of the host did not come, in the pilot's words, as the notice and the window say
-    it."""
+    """Why a file of the host did not come, in the pilot's words, the host's address never in it
+    (the notice, the window and the logs say it): the server's answer, the server out of reach,
+    the disk refusing, Live's own words, or else an answer that does not read."""
     import httpx
 
     if isinstance(e, httpx.HTTPStatusError):
@@ -134,7 +136,20 @@ def why(e: BaseException) -> str:
         return "the server could not be reached"
     if isinstance(e, OSError):
         return f"the disk refused it ({e.strerror or e})"
-    return str(e) or type(e).__name__
+    if isinstance(e, HostError):
+        return str(e)
+    return "the server's answer did not read: try again later"
+
+
+def passing(e: BaseException) -> bool:
+    """Whether a failure is the host's for every file, not one file's: no connection, a time out,
+    a busy host or a fault of its own (429, 5xx). Waited out (``meshfetch``, :class:`Download`);
+    a file missing, damaged or of another size is that file's alone."""
+    import httpx
+
+    if isinstance(e, httpx.HTTPStatusError):
+        return e.response.status_code == 429 or e.response.status_code >= 500
+    return isinstance(e, httpx.TransportError)
 
 
 def _get(c, url: str, expected: File | None = None) -> bytes:
@@ -199,11 +214,22 @@ def kept_host(root: Path) -> Host | None:
 
 
 def _host(doc: dict) -> Host:
-    return Host(
-        str(doc["world"]),
-        str(doc["min_live"]),
-        {region: File(**f) for region, f in doc["regions"].items()},
-    )
+    """The entry as a Live reads it: ``min_live`` first, so that a Live too old for the rest of it
+    still says so; fields it does not know left aside (:func:`_file`)."""
+    min_live = str(doc["min_live"])
+    if _version(__version__) < _version(min_live):
+        return Host(str(doc.get("world", "")), min_live, {})
+    lists = {region: _file(f) for region, f in doc["regions"].items()}
+    return Host(str(doc["world"]), min_live, lists)
+
+
+def _file(f: Mapping) -> File:
+    """A file of the host from its entry, the fields this Live knows alone: one a newer host adds
+    is left aside, never the whole list refused."""
+    return File(**{k: f[k] for k in _FIELDS if k in f})
+
+
+_FIELDS = tuple(field.name for field in dataclasses.fields(File))
 
 
 def region_list(root: Path, host: Host, region: str, c, url: str) -> dict[str, dict[str, File]]:
@@ -225,11 +251,45 @@ def region_list(root: Path, host: Host, region: str, c, url: str) -> dict[str, d
 
 def kept_list(root: Path, host: Host, region: str) -> dict[str, dict[str, File]] | None:
     """A region's list as the host's entry names it, from the copy kept, never asking the host:
-    None where none is kept."""
+    None where none is kept (:func:`_read_kept`)."""
+    read = _read_kept(_kept_list_file(root, host, region))
+    return None if read is None else read[0]
+
+
+def offered(folder: Path) -> frozenset[tuple[int, int]]:
+    """The squares a region of Live's own mesh (``regions/z_osxp_<id>``) gives the pack, on the
+    disk or still to come: those its list offers, as last read and kept (:func:`kept_list`); none
+    where no list was ever read, for a Live too old for the host, and for any other folder (a kept
+    old mesh, AutoOrtho's, another tool's). Live's mesh owns them (``region.square_owner``)."""
+    if not folder.name.startswith("z_osxp_"):
+        return frozenset()
+    root, region = folder.parent.parent, folder.name.removeprefix("z_osxp_")
+    host = kept_host(root)
+    if host is None or region not in host.lists:
+        return frozenset()
+    read = _read_kept(_kept_list_file(root, host, region))
+    return frozenset() if read is None else read[1]
+
+
+def _read_kept(path: Path) -> tuple[dict[str, dict[str, File]], frozenset] | None:
+    """A kept list and the squares whose mesh it offers, read once a file (:data:`_READ`): the
+    start, the fetcher, the window and the owner of each square read the same lists."""
     try:
-        return _squares(_kept_list_file(root, host, region).read_bytes())
+        st = os.stat(path)
+        stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+        read = _READ.get(str(path))
+        if read is None or read[0] != stamp:
+            listed = _squares(path.read_bytes())
+            squares = frozenset(
+                (int(sq[:3]), int(sq[3:])) for sq, f in listed.items() if "mesh" in f
+            )
+            read = _READ[str(path)] = (stamp, listed, squares)
+        return read[1], read[2]
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+_READ: dict[str, tuple] = {}  # each kept list read: its stamp, its squares' files, its squares
 
 
 def _kept_list_file(root: Path, host: Host, region: str) -> Path:
@@ -239,7 +299,7 @@ def _kept_list_file(root: Path, host: Host, region: str) -> Path:
 def _squares(data: bytes) -> dict[str, dict[str, File]]:
     doc = json.loads(data)
     return {
-        square: {kind: File(**f) for kind, f in files.items()}
+        square: {kind: _file(f) for kind, f in files.items()}
         for square, files in doc["squares"].items()
     }
 
@@ -251,16 +311,27 @@ def mesh_dir(root: Path, region: str) -> Path:
     return regions_dir(root) / f"z_osxp_{region}"
 
 
-def read_marker(folder: Path) -> dict:
+def read_json(path: Path) -> dict:
+    """A record of Live's (a region's marker, a stage's record), {} where it is none."""
     try:
-        doc = json.loads((folder / MARKER).read_text(encoding="utf-8"))
+        doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return doc if isinstance(doc, dict) else {}
 
 
+def write_json(path: Path, doc: dict) -> None:
+    """A record written whole, flushed to the disk before it takes its name: a power cut leaves
+    the one of before or this one."""
+    atomic_write_text(path, json.dumps(doc), fsync=True)
+
+
+def read_marker(folder: Path) -> dict:
+    return read_json(folder / MARKER)
+
+
 def write_marker(folder: Path, doc: dict) -> None:
-    atomic_write_text(folder / MARKER, json.dumps(doc), fsync=True)
+    write_json(folder / MARKER, doc)
 
 
 def squares_of(folder: Path) -> dict[str, dict[str, str]]:
@@ -280,13 +351,6 @@ def due(on_disk: Mapping[str, str], listed: Mapping[str, File], kinds: Iterable[
     """The kinds of a square to download: those wanted that the list has and the disk has not, or
     has from a world before the list's ``since``."""
     return [k for k in kinds if k in listed and on_disk.get(k, OLDEST) < listed[k].since]
-
-
-def whole(folder: Path, listed: Mapping[str, Mapping[str, File]]) -> bool:
-    """Whether a region has the mesh of every square its list has: nothing comes into its folder in
-    flight (``region.setup_region`` may then link its folders from another disk)."""
-    have = squares_of(folder)
-    return all("mesh" in have.get(square, {}) for square in listed)
 
 
 def size_of(folder: Path, listed: Mapping[str, Mapping[str, File]]) -> int:
@@ -310,25 +374,23 @@ def _lock(folder: Path) -> threading.Lock:
         return _LOCKS.setdefault(str(folder), threading.Lock())
 
 
-def _members(data: bytes) -> list[tuple[str, bytes]]:
-    """A square's file's members, its DSF last (never a DSF without what it names)."""
+def unpack(data: bytes, dest: Path, over: bool) -> int:
+    """A zip's files written into ``dest``, each whole (:func:`_write_whole`), the DSF last (never
+    a DSF without what it names), each member's CRC checked as it is read; one already there left
+    unless ``over`` (a file is added, never replaced, while X-Plane may read it). A name that would
+    leave ``dest`` is refused. How many were written."""
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        out = [(i.filename, zf.read(i)) for i in zf.infolist() if not i.is_dir()]
-    return sorted(out, key=lambda m: (m[0].endswith(".dsf"), m[0]))
-
-
-def _place(dest: Path, members: list[tuple[str, bytes]], over: bool) -> None:
-    """Members written into ``dest``, each whole (:func:`_write_whole`); one already there left
-    (``over`` False: a file is added, never replaced, while X-Plane may read it). A name that
-    would leave ``dest`` is refused."""
-    root = dest.resolve()
-    for name, data in members:
+        members = [(i.filename, zf.read(i)) for i in zf.infolist() if not i.is_dir()]
+    root, done = dest.resolve(), 0
+    for name, body in sorted(members, key=lambda m: (m[0].endswith(".dsf"), m[0])):
         path = (dest / name).resolve()
         if not path.is_relative_to(root):
             raise HostError(f"a file's name leaves its folder: {name}")
         if not over and path.exists():
             continue
-        _write_whole(path, data)
+        _write_whole(path, body)
+        done += 1
+    return done
 
 
 def _room(folder: Path, need: int) -> None:
@@ -343,6 +405,14 @@ def next_file(root: Path, region: str, square: str, kind: str) -> Path:
     return regions_dir(root) / NEXT / region / f"{square}-{kind}.zip"
 
 
+class Came(NamedTuple):
+    """What a square's download brought (:func:`fetch`): the kinds put in place now, which X-Plane
+    may read, and those kept for the next start."""
+
+    placed: list[str]
+    kept: list[str]
+
+
 def fetch(
     root: Path,
     host: Host,
@@ -352,15 +422,14 @@ def fetch(
     kinds: Iterable[str],
     c,
     url: str,
-) -> list[str]:
-    """A square's due files downloaded (:func:`due`), each whole and checked; the kinds put in
-    place now, which X-Plane may read. A file the square has not yet is unpacked at once into its
-    region (the overlay into Live's overlay store), adding only; a file it has from a world before
-    is kept in :data:`NEXT` for the next start with X-Plane not running (:func:`settle`), the
-    marker's ``waiting`` saying its world. The region's marker is written before the first file of
-    a new region, and records each file once it is in place."""
+) -> Came:
+    """A square's due files downloaded (:func:`due`), each whole and checked. A file the square has
+    not yet is unpacked at once into its region (the overlay into Live's overlay store), adding
+    only; a file it has from a world before is kept in :data:`NEXT` for the next start with X-Plane
+    not running (:func:`settle`), the marker's ``waiting`` saying its world. The region's marker is
+    written before the first file of a new region, and records each file once it is in place."""
     folder = mesh_dir(root, region)
-    placed = []
+    came = Came([], [])
     with _lock(folder):
         marker = read_marker(folder)
         if not marker:
@@ -377,13 +446,14 @@ def fetch(
             if kind in on_disk:
                 _write_whole(next_file(root, region, square, kind), data)
                 marker.setdefault("waiting", {}).setdefault(square, {})[kind] = f.since
+                came.kept.append(kind)
             else:
                 dest = regions_dir(root) / OVERLAYS if kind == "overlay" else folder
-                _place(dest, _members(data), over=False)
+                unpack(data, dest, over=False)
                 marker["squares"].setdefault(square, {})[kind] = f.since
-                placed.append(kind)
+                came.placed.append(kind)
             write_marker(folder, marker)
-    return placed
+    return came
 
 
 def waiting(root: Path, region: str) -> int:
@@ -424,21 +494,35 @@ def todo(
     return out
 
 
-ATTEMPTS = 5  # a file's tries in a region's download, 10 s apart, doubled
-PASSING = frozenset({429, 500, 502, 503, 504})  # the host's answers that pass: tried again
+ATTEMPTS = 5  # a file's tries in a region's download where the host fails a moment (passing)
+
+
+@dataclass
+class Progress:
+    """A region's download as the window shows it (:meth:`Download.snapshot`)."""
+
+    region: str
+    phase: str = "starting"  # downloading, done, waiting, failed, cancelled
+    done_bytes: int = 0
+    total_bytes: int = 0
+    squares: int = 0  # to download
+    squares_done: int = 0
+    error: str = ""
+    started: float = dataclasses.field(default_factory=time.time)
+    mbs: float = 0.0  # megabytes a second since it started
 
 
 class Download:
     """A region's squares downloaded, one after the other, by the one way a square's files come
-    (:func:`fetch`): « Tout télécharger » (``every``), else « Mettre à jour », the squares on the
-    disk whose files the list changed since (:func:`todo`). :meth:`run` blocks; :meth:`cancel`
-    stops it after the square under way, a later one going on from there; :meth:`snapshot` its
-    progress (``aoregions.Progress``: ``zips`` the squares, ``unpacked`` those done). Each square
-    told to ``on_square`` once its files are in place (a running stream takes them in). New files
-    of a square on the disk wait for the next start with X-Plane not running, or are put in place
-    at the end where ``may_settle`` says Live is stopped and X-Plane not running; the phase is then
-    ``done``, else ``waiting``. ``keep_old``: the pilot's answer to « keep the old mesh? »
-    (:func:`keep_old`), None where not asked."""
+    (:func:`fetch`): « Mettre à jour », the squares on the disk whose files the list changed since,
+    where it has some; else « Tout télécharger », every square it lacks (:func:`todo`). :meth:`run`
+    blocks; :meth:`cancel` stops it after the square under way, a later one going on from there;
+    :meth:`snapshot` its progress (:class:`Progress`). Each square told to ``on_square`` once its
+    files are in place (a running stream takes them in). New files of a square on the disk wait for
+    the next start with X-Plane not running, or are put in place at the end where ``may_settle``
+    says Live is stopped and X-Plane not running; the phase is then ``done``, else ``waiting``.
+    ``keep``: the pilot's answer to « keep the old mesh? » (:func:`keep_old`), None where not
+    asked."""
 
     def __init__(
         self,
@@ -446,7 +530,6 @@ class Download:
         region: str,
         kinds: Iterable[str],
         *,
-        every: bool,
         url: str,
         token: str = "",
         log: Log = print,
@@ -455,9 +538,7 @@ class Download:
         keep: bool | None = None,
         client=None,
     ):
-        from .aoregions import Progress
-
-        self.root, self.region_id, self.kinds, self.every = root, region, tuple(kinds), every
+        self.root, self.region_id, self.kinds = root, region, tuple(kinds)
         self.url, self.token, self.log = url, token, log
         self.may_settle, self.on_square, self.keep = may_settle, on_square, keep
         self.client = client
@@ -470,14 +551,14 @@ class Download:
 
     def snapshot(self) -> dict:
         with self.lock:
-            return dataclasses.replace(self.progress).as_dict()
+            return dataclasses.asdict(self.progress)
 
     def _set(self, **changes) -> None:
         with self.lock:
             for k, v in changes.items():
                 setattr(self.progress, k, v)
 
-    def run(self):
+    def run(self) -> Progress:
         what = f"download of {self.region_id}"
         c = self.client or client(self.token)
         t0 = time.monotonic()
@@ -491,24 +572,25 @@ class Download:
                 raise HostError(f"the host lists no region {self.region_id}")
             listed = region_list(self.root, host, self.region_id, c, self.url)
             folder = mesh_dir(self.root, self.region_id)
-            squares = todo(read_marker(folder), listed, self.kinds, self.every)
+            marker = read_marker(folder)
+            squares = todo(marker, listed, self.kinds, every=False) or todo(
+                marker, listed, self.kinds, every=True
+            )
             if self.keep is not None:
                 keep_old(self.root, self.region_id, self.keep)
             total = sum(listed[sq][k].size for sq, kinds in squares.items() for k in kinds)
-            self._set(phase="downloading", total_bytes=total, zips=len(squares))
+            self._set(phase="downloading", total_bytes=total, squares=len(squares))
             for square, kinds in squares.items():
                 if self.stop.is_set():
-                    self._set(phase="cancelled")
-                    self.log(f"{what} stopped: it goes on from there the next time")
-                    return self.progress
-                placed = self._fetch(host, square, listed[square], kinds, c)
+                    raise HostError("stopped")
+                came = self._fetch(host, square, listed[square], kinds, c)
                 with self.lock:
                     self.progress.done_bytes += sum(listed[square][k].size for k in kinds)
-                    self.progress.unpacked += 1
+                    self.progress.squares_done += 1
                     elapsed = time.monotonic() - t0
                     self.progress.mbs = self.progress.done_bytes / 1e6 / elapsed if elapsed else 0.0
-                if placed:
-                    self.on_square(folder, (int(square[:3]), int(square[3:])), placed)
+                if came.placed:
+                    self.on_square(folder, (int(square[:3]), int(square[3:])), came.placed)
             if waiting(self.root, self.region_id) and self.may_settle():
                 settle(self.root, self.log)
             left = waiting(self.root, self.region_id)
@@ -518,7 +600,7 @@ class Download:
                 + (f", {left} files for Live's next start with X-Plane closed" if left else "")
             )
         except Exception as e:
-            if self.stop.is_set():  # stopped while a file was tried again
+            if self.stop.is_set():
                 self._set(phase="cancelled")
                 self.log(f"{what} stopped: it goes on from there the next time")
             else:
@@ -529,22 +611,17 @@ class Download:
                 c.close()
         return self.progress
 
-    def _fetch(self, host: Host, square: str, files: Mapping[str, File], kinds, c) -> list[str]:
-        """A square's files, tried again 10 s later, doubled, where the host or the line fails a
-        moment (:data:`PASSING`), :data:`ATTEMPTS` times at most; at once else (a file damaged,
+    def _fetch(self, host: Host, square: str, files: Mapping[str, File], kinds, c) -> Came:
+        """A square's files, tried again 10 s later, doubled, where the host fails for every file
+        a moment (:func:`passing`), :data:`ATTEMPTS` times at most; at once else (a file damaged,
         a full disk)."""
-        import httpx
-
         for attempt in range(ATTEMPTS):
             try:
                 return fetch(self.root, host, self.region_id, square, files, kinds, c, self.url)
-            except (httpx.TransportError, httpx.HTTPStatusError) as e:
-                status = getattr(getattr(e, "response", None), "status_code", None)
-                if attempt == ATTEMPTS - 1 or (status is not None and status not in PASSING):
+            except Exception as e:
+                if not passing(e) or attempt == ATTEMPTS - 1 or self.stop.wait(10.0 * 2**attempt):
                     raise
-                if self.stop.wait(10.0 * 2**attempt):
-                    raise HostError("stopped") from e
-        return []
+        raise AssertionError("unreachable")
 
 
 # --- at a start with X-Plane not running ----------------------------------------------------------
@@ -554,7 +631,7 @@ def settle(root: Path, log: Log = print) -> None:
     """Every region in today's form (:func:`convert`), and the new files kept in :data:`NEXT` put
     in place, the region's masks no square names then taken away (:func:`prune`). Only with
     X-Plane not running: files are replaced here. A region whose pilot asked to keep its old mesh
-    is set aside first (:func:`_set_aside`). A file Windows refuses to replace (another program
+    is set aside first (:func:`_keep_aside`). A file Windows refuses to replace (another program
     holding it) stops that region where it is: that square's file kept and its marker unchanged,
     the rest at the next start."""
     regions = regions_dir(root)
@@ -579,25 +656,31 @@ def _settle_region(root: Path, region_dir: Path, log: Log) -> None:
     with _lock(folder):
         marker = read_marker(folder) or {"world": OLDEST, "squares": {}}
         if marker.get("keep_old"):
-            _set_aside(root, region, folder, log)
+            _keep_aside(root, region, folder, log)
             marker.pop("keep_old")
             write_marker(folder, marker)
+        placed = 0
         for path in files:
             square, kind = path.stem.rsplit("-", 1)
-            dest = regions_dir(root) / OVERLAYS if kind == "overlay" else folder
-            _place(dest, _members(path.read_bytes()), over=True)
-            kept = marker.setdefault("waiting", {}).setdefault(square, {})
-            since = kept.pop(kind, OLDEST)  # none said: of the oldest world, due again
-            if not kept:
-                del marker["waiting"][square]
-            marker.setdefault("squares", {}).setdefault(square, {})[kind] = since
-            write_marker(folder, marker)
+            kept = (marker.get("waiting") or {}).get(square, {})
+            # one its marker waits for no more is one put in place already, whose delete Windows
+            # refused, or one whose marker was never written: never put in place over a newer one
+            if kind in kept:
+                dest = regions_dir(root) / OVERLAYS if kind == "overlay" else folder
+                unpack(path.read_bytes(), dest, over=True)
+                since = kept.pop(kind)
+                if not kept:
+                    del marker["waiting"][square]
+                marker.setdefault("squares", {}).setdefault(square, {})[kind] = since
+                write_marker(folder, marker)
+                placed += 1
             path.unlink()
         prune(folder)
-    log(f"  {region}: {len(files)} squares' files of a newer world put in place")
+    if placed:
+        log(f"  {region}: {placed} squares' files of a newer world put in place")
 
 
-def _set_aside(root: Path, region: str, folder: Path, log: Log) -> None:
+def _keep_aside(root: Path, region: str, folder: Path, log: Log) -> None:
     """The region as it is, kept as its old mesh (``osxpregions.kept_dir``, one a region, a newer
     one replacing it), before a file of it is replaced: each file a clone, else a hard link, as
     the region's files are only ever replaced by a rename, never written into; nothing compares
@@ -617,6 +700,7 @@ def _set_aside(root: Path, region: str, folder: Path, log: Log) -> None:
                 place_file(Path(top) / name, here / name)
     marker = read_marker(folder)
     marker.pop("keep_old", None)
+    marker.pop("waiting", None)  # what came for the region, not for its mesh of before
     write_marker(kept, marker)
     log(f"  {region}: its mesh of before kept as its old mesh")
 
@@ -671,7 +755,7 @@ def convert(folder: Path, log: Log = print) -> bool:
             if (overlays / dsf_rel_path(lat, lon)).exists():
                 files["overlay"] = world
             squares[square] = files
-        write_marker(folder, {"world": world, "squares": squares, "converted": True})
+        write_marker(folder, {"world": world, "squares": squares})
         log(f"  {folder.name}: {len(present)} squares, now listed by square")
     for piece in pieces:
         piece.unlink(missing_ok=True)

@@ -17,8 +17,9 @@ A region is ``regions/z_osxp_<id>`` in Live's folder (a link to a folder on anot
 overlays in the one overlay store, ``regions/y_osxp_overlays``. A released Live made an update
 whole beside the region, in ``.z_osxp_<id>.new`` (its stage), and put it in place with one rename;
 its river masks the same way, in ``.rivers.new``. What a stop or a power cut left of that is made
-right, and a stage left waiting whole is put in place, at Live's start with X-Plane not running
-(:func:`settle`), before :func:`meshstore.settle` reads each region by square.
+right, and a stage left waiting is deleted, freeing its room (its changed squares come again by
+square), at Live's start with X-Plane not running (:func:`settle`), before
+:func:`meshstore.settle` reads each region by square.
 
 A region's kept old mesh (:func:`kept_dir`, ``.z_osxp_<id>.kept`` beside it, on its disk) never
 changes: nothing compares it to a list, updates it nor downloads it again. Live streams onto it, in
@@ -39,8 +40,7 @@ import re
 import shutil
 import threading
 import time
-import zipfile
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -62,9 +62,19 @@ from orthostudio.live.filesystem import (
     remove_folder_link,
 )
 from orthostudio.live.filesystem import replace as replace_file
+from orthostudio.live.meshstore import (
+    ATTEMPTS,
+    OVERLAYS,
+    client,
+    mesh_dir,
+    passing,
+    read_json,
+    unpack,
+    why,
+    write_json,
+)
 
 HOST_FILE = "host.json"
-OVERLAY_PACK = "y_osxp_overlays"
 CHUNK = 1 << 20
 MANIFEST = "manifest-2.json"
 """The host's list of Live's regions, the light mesh's (2026-11-18): ``manifest.json`` stays the
@@ -73,10 +83,6 @@ CATALOG = "osxp-catalog-2.json"
 """Where Live keeps the list it read, in its ``regions`` folder: never ``osxp-catalog.json``, which
 a Live up to 2.2 on the same folder reads as its own list."""
 CATALOG_MAX_AGE_S = 3600.0
-ATTEMPTS = 5
-PASSING = frozenset({429, 500, 502, 503, 504})
-"""The host's answers that pass (busy, or a fault of its own): tried again as a cut line is. Until
-2026-11-14 a single 500 stopped the whole install, the pilot left to click Install again."""
 OVERLAY_RECORD = ".live-overlays.json"  # in the overlay pack: {zip path: SHA-256}
 STEP = ".live-install.json"  # a stage: zips unpacked so far, overlays waiting, keep_old, held
 RIVERS = "rivers"  # a region's river masks, rivers/textures (orthostudio.live.names.RIVER_MASKS)
@@ -153,15 +159,6 @@ class OsxpRegion:
     rivers: tuple[Zip, ...] = ()
 
 
-def _client(token: str):
-    import httpx
-
-    headers = {"User-Agent": "OrthoStudio-XP-Live"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return httpx.Client(timeout=httpx.Timeout(30.0, connect=15.0), headers=headers)
-
-
 def parse_manifest(doc: dict) -> dict[str, OsxpRegion]:
     """The regions of the host's list, each kind of zip read by its name: a kind this Live does not
     know is left aside, as every Live since 2.0 does. A zip entry has its four fields and no other:
@@ -181,32 +178,12 @@ def parse_manifest(doc: dict) -> dict[str, OsxpRegion]:
     return out
 
 
-def _answered(status: int) -> str:
-    """The server's answer, said one way wherever it comes from."""
-    return f"the server answered HTTP {status}"
-
-
 UNREADABLE = (ValueError, TypeError, KeyError, AttributeError)
 """What reading a list that is not one raises (cut short, not JSON, not the list's shape)."""
 
 
-def _why(e: BaseException) -> str:
-    """What went wrong, in the pilot's words, the host's address never in it (the window and the
-    logs show it): the server's answer, the server out of reach, the disk refusing, or else an
-    answer that does not read (:data:`UNREADABLE`)."""
-    import httpx
-
-    if isinstance(e, httpx.HTTPStatusError):
-        return _answered(e.response.status_code)
-    if isinstance(e, httpx.HTTPError):
-        return "the server could not be reached: check the internet connection"
-    if isinstance(e, OSError):
-        return f"the disk refused it ({e.strerror or e})"
-    return "the server's answer did not read: try again later"
-
-
 def catalog(
-    root: Path, *, refresh: bool = False, client=None, host: tuple[str, str] | None = None
+    root: Path, *, refresh: bool = False, host: tuple[str, str] | None = None
 ) -> dict[str, OsxpRegion]:
     """OrthoStudio XP's regions: from the host's :data:`MANIFEST` at most every hour, else the list
     kept in Live's folder (:data:`CATALOG`), which also stands in when the host does not answer."""
@@ -220,22 +197,17 @@ def catalog(
         fresh = False
     if not fresh and url:
         try:
-            own = client is None
-            c = client or _client(token)
-            try:
+            with client(token) as c:
                 r = c.get(f"{url}/{MANIFEST}")
                 r.raise_for_status()
                 doc = r.json()
-                regions = parse_manifest(doc)
-            finally:
-                if own:
-                    c.close()
+            regions = parse_manifest(doc)
             if regions:
                 atomic_write_text(path, json.dumps(doc))
                 return regions
         except (OSError, httpx.HTTPError, *UNREADABLE) as e:
             if not path.exists():
-                raise CatalogError(_why(e)) from e  # the window says what did not come
+                raise CatalogError(why(e)) from e  # the window says what did not come
     if not path.exists():
         raise CatalogError("this build of Live carries no address for its regions")
     try:
@@ -275,10 +247,8 @@ def fetch_zip(
                     have = 0
                 elif r.status_code == 401:
                     raise InstallError("the host refused Live's key: a newer Live has another")
-                elif r.status_code in PASSING:
-                    r.raise_for_status()  # an httpx.HTTPError: tried again below
                 elif r.status_code not in (200, 206):
-                    raise InstallError(f"{z.local}: {_answered(r.status_code)}")
+                    r.raise_for_status()  # tried again below where it passes (meshstore.passing)
                 with open(path, "ab" if have else "wb") as f:
                     for chunk in r.iter_bytes():  # as it comes: a cut loses nothing
                         if stop is not None and stop.is_set():
@@ -286,11 +256,11 @@ def fetch_zip(
                         f.write(chunk)
                         add(len(chunk))
         except (httpx.HTTPError, OSError) as e:
-            # the line, or on Windows a file held a moment (fsutil's rule): tried again; the
-            # disk otherwise would refuse again
-            again = isinstance(e, httpx.HTTPError) or (WINDOWS and isinstance(e, PermissionError))
+            # the host failing for every file a moment, or on Windows a file held a moment
+            # (fsutil's rule): tried again; the disk otherwise would refuse again
+            again = passing(e) or (WINDOWS and isinstance(e, PermissionError))
             if not again or attempt == ATTEMPTS - 1:
-                raise InstallError(f"{z.local}: {_why(e)}") from e
+                raise InstallError(f"{z.local}: {why(e)}") from e
             _pause(attempt, stop)
     size = path.stat().st_size
     if size != z.size:
@@ -318,10 +288,10 @@ def night_grids(region: str, dest: Path) -> None:
     if found is None:
         return
     dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=dest, prefix=".fetch-") as tmp, _client(token) as client:
+    with tempfile.TemporaryDirectory(dir=dest, prefix=".fetch-") as tmp, client(token) as c:
         for z in found.night:
             unpacked = Path(tmp) / z.download
-            unpack(fetch_zip(client, url, z, Path(tmp) / z.name), unpacked)
+            unpack(fetch_zip(c, url, z, Path(tmp) / z.name).read_bytes(), unpacked, over=True)
             for png in unpacked.rglob("*.png"):
                 replace_file(png, dest / png.name)
 
@@ -329,12 +299,8 @@ def night_grids(region: str, dest: Path) -> None:
 # --- the regions on the disk ----------------------------------------------------------------------
 
 
-def mesh_dir(root: Path, region: str) -> Path:
-    return regions_dir(root) / f"z_osxp_{region}"
-
-
 def overlay_pack(root: Path) -> Path:
-    return regions_dir(root) / OVERLAY_PACK
+    return regions_dir(root) / OVERLAYS
 
 
 def download_dir(root: Path, region: str) -> Path:
@@ -354,20 +320,6 @@ def installed(root: Path) -> dict[str, dict]:
                         (Path(entry.path) / MARKER).read_text(encoding="utf-8")
                     )
     return out
-
-
-def _read(path: Path) -> dict:
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return doc if isinstance(doc, dict) else {}
-
-
-def _write(path: Path, doc: dict) -> None:
-    """A record written whole, flushed to the disk before it takes its name: a power cut leaves
-    the one of before or this one."""
-    atomic_write_text(path, json.dumps(doc), fsync=True)
 
 
 # --- where a region is ----------------------------------------------------------------------------
@@ -414,7 +366,7 @@ def kept_mesh(root: Path, region: str) -> Path | None:
 def _keeping(real: Path) -> bool:
     """Whether the region of before waits beside ``real`` to be renamed as its kept old mesh: it
     is there, and the record the swap carried into the region says to keep it (``keep_old``)."""
-    return _old_dir(real).exists() and bool(_read(real / STEP).get("keep_old"))
+    return _old_dir(real).exists() and bool(read_json(real / STEP).get("keep_old"))
 
 
 def keeps_old(root: Path, region: str) -> bool:
@@ -455,69 +407,12 @@ def present(root: Path, region: str) -> bool:
     )
 
 
-def _rivers_waiting(root: Path, region: str) -> bool:
-    """Whether the region's river masks wait whole in their stage, its marker written."""
-    return (mesh_dir(root, region) / RIVERS_STAGE / MARKER).is_file()
-
-
-def _waiting_stage(root: Path, region: str) -> Path | None:
-    """The stage of the region's update waiting whole (:func:`staged_whole`): its own, else its
-    river masks'."""
-    for stage in (stage_dir(root, region), mesh_dir(root, region) / RIVERS_STAGE):
-        if (stage / MARKER).is_file():
-            return stage
-    return None
-
-
-def _hold(root: Path, region: str, why: str | None) -> None:
-    """The refusal :func:`held` says, kept in the waiting stage's record, or forgotten (None) as
-    the pilot installs the region again."""
-    stage = _waiting_stage(root, region)
-    record = _read(stage / STEP) if stage is not None else {}
-    if stage is None or record.get("held") == why:
-        return
-    record.pop("held", None)
-    _write(stage / STEP, {**record, "held": why} if why else record)
-
-
 # --- what a region wants and has --------------------------------------------------------------
-
-
-def unpack(path: Path, dest: Path, stop: threading.Event | None = None) -> int:
-    """A zip's files into ``dest``, its top folder taken off; each written beside its place and
-    renamed onto it whole, so that a stop leaves the file of before or the new one, never half of
-    one. Each member's CRC is checked as it is read. Returns the files unpacked."""
-    count = 0
-    with zipfile.ZipFile(path) as zf:
-        tops = {n.split("/")[0] for n in zf.namelist() if "/" in n}
-        if len(tops) != 1:
-            raise InstallError(f"{path.name}: {len(tops)} top folders, not 1")
-        prefix = f"{next(iter(tops))}/"
-        root = dest.resolve()
-        for info in zf.infolist():
-            if stop is not None and stop.is_set():
-                raise CancelledError
-            relative = info.filename[len(prefix) :]
-            if info.is_dir() or not relative:
-                continue
-            target = (root / relative).resolve()
-            if root not in target.parents:
-                raise InstallError(f"{path.name}: {info.filename} would go outside the region")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            part = target.with_name(f".{target.name}.part")
-            with zf.open(info) as src, open(part, "wb") as out:
-                shutil.copyfileobj(src, out, CHUNK)
-            replace_file(part, target)
-            count += 1
-    if count == 0:
-        raise InstallError(f"nothing in {path.name}")
-    return count
 
 
 # --- a region put in place, and what a stop left -----------------------------------------------
 
 
-UPDATE_AGAIN = "try again, which downloads nothing more"
 DELETE_AGAIN = "delete it again"
 """What the pilot does once the program holding a folder is closed (:func:`_in_use`): an update
 tried again downloads nothing it has, a deletion is asked again."""
@@ -548,7 +443,7 @@ def _swap_in(
     what: str,
     touch: Sequence[str] = (),
     beside: Path | None = None,
-    again: str = UPDATE_AGAIN,
+    again: str = DELETE_AGAIN,
 ) -> bool:
     """``new`` put in ``real``'s place with one rename, the one of before renamed aside first
     (:func:`_old_dir`), put back where the rename is refused, then kept or deleted
@@ -616,89 +511,6 @@ DATED = ("Earth nav data", "terrain", "terrain-lists")
 set-up compares (``region._fingerprints``)."""
 
 
-def put_in_place(root: Path, region: str, log: Log = print) -> bool:
-    """A whole stage (its marker written) put in the region's place (:func:`_swap_in`), the region
-    of before kept or deleted as its record says (:func:`_settle_old`), then the overlays that
-    waited with it unpacked (:func:`_unpack_waiting`). False, nothing done, where no whole stage
-    waits. The caller says whether it may: Live stopped and X-Plane not running, or a region not
-    installed yet."""
-    with _SWAP:
-        stage = stage_dir(root, region)
-        if not (stage / MARKER).is_file():
-            return False
-        real = _real(root, region)
-        if _swap_in(stage, real, real.name, touch=DATED):
-            log(f"  the mesh of before of {region} kept beside it, {_kept_of(real).name}")
-    _unpack_waiting(root, region, log)
-    return True
-
-
-def put_rivers_in_place(root: Path, region: str) -> bool:
-    """A region's river masks waiting whole in their stage (its marker written) put in place as
-    ``rivers`` (:func:`_swap_in`), then recorded in the region's marker, last; the stage deleted.
-    False, nothing done, where none wait. The caller says whether it may, as for a region: Live
-    stopped and X-Plane not running, since the next start's set-up makes the region's terrain
-    files again for them, and a start with X-Plane running on a region changed is refused."""
-    with _SWAP:
-        folder = mesh_dir(root, region)
-        beside = _real(root, region).parent  # what is set aside goes there, out of the region
-        stage = folder / RIVERS_STAGE
-        done = _read(stage / MARKER)
-        if not done:
-            return False
-        if (stage / RIVERS).is_dir():
-            what = f"the river masks of {region}"
-            _swap_in(stage / RIVERS, folder / RIVERS, what, beside=beside)
-        elif not (folder / RIVERS).is_dir():  # neither here nor there: downloaded again
-            _discard(stage, beside)
-            return False
-        # else a stop between their rename and their record: in place already
-        marker = _read(folder / MARKER)
-        have = marker.get("zips") or {}
-        if any(have.get(p) != s for p, s in done["zips"].items()):  # else recorded before a stop
-            size = int(marker.get("size") or 0) + done["adds"]  # :meth:`Installer._rivers_done`
-            _write(folder / MARKER, {**marker, "zips": {**have, **done["zips"]}, "size": size})
-        _discard(stage, beside)
-    return True
-
-
-def _unpack_waiting(root: Path, region: str, log: Log) -> None:
-    """The overlays an update downloaded, unpacked once its region is in place, in the list's order:
-    new roads, forests and buildings never stand on the mesh of before. One whose zip is gone is
-    left to the next install, which downloads it again."""
-    folder = mesh_dir(root, region)
-    marker = _read(folder / MARKER)
-    waiting = dict(marker.get("overlays_waiting") or {})
-    if not waiting:
-        return
-    download = download_dir(root, region)
-    pack = overlay_pack(root)
-    pack.mkdir(parents=True, exist_ok=True)
-    done = 0
-    for path, sha in waiting.items():
-        zipped = download / _download_name(path, sha)
-        if not zipped.is_file():
-            continue
-        try:
-            unpack(zipped, pack)
-        except OSError:
-            raise
-        except Exception as e:  # a zip that cannot be unpacked: downloaded again
-            name = path.rsplit("/", 1)[-1]
-            log(f"  {name} could not be unpacked ({e}): it is downloaded again the next time")
-            zipped.unlink(missing_ok=True)
-            continue
-        record = _read(pack / OVERLAY_RECORD)
-        record[path] = sha
-        _write(pack / OVERLAY_RECORD, record)
-        zipped.unlink(missing_ok=True)
-        done += 1
-    marker.pop("overlays_waiting", None)
-    _write(folder / MARKER, marker)
-    shutil.rmtree(download, ignore_errors=True)
-    log(f"  {done} overlay zips of {region} unpacked with it")
-
-
 ASIDE = re.compile(r"\..+\.(?:new|old|kept)\.\d+")
 """A folder set aside to be deleted (:func:`_set_aside`): ``.z_osxp_eur.old.<n>``,
 ``.z_osxp_eur.new.<n>``, ``.z_osxp_eur.kept.<n>``, ``.rivers.new.<n>``..."""
@@ -736,14 +548,13 @@ def _aside(path: Path, beside: Path | None = None) -> Path | None:
         return None
 
 
-def _discard(path: Path, beside: Path | None = None, *, wait: bool = False) -> None:
+def _discard(path: Path, beside: Path | None = None) -> None:
     """A stage, or a region or river masks of before, deleted, the one way: set aside
-    (:func:`_aside`), then deleted, in the background (hundreds of thousands of files take a
-    minute or more, which a start waits for nowhere), or before returning with ``wait``, where
-    the room they leave is counted next (:func:`_drop_stale`)."""
+    (:func:`_aside`), then deleted in the background (hundreds of thousands of files take a
+    minute or more, which a start waits for nowhere)."""
     aside = _aside(path, beside)
     if aside is not None:
-        (_delete if wait else _delete_aside)(aside)
+        _delete_aside(aside)
 
 
 def _delete(*folders: Path, links: Sequence[Path] = ()) -> None:
@@ -848,31 +659,26 @@ def _repair(real: Path, log: Log, what: str) -> bool:
     return True
 
 
-def settle(root: Path, log: Log = print, *, swap: bool, only: Iterable[str] | None = None) -> None:
+def settle(root: Path, log: Log = print, *, swap: bool) -> None:
     """What a stop or a power cut left, made right (:func:`_repair`), for each region and for its
-    river masks; with ``swap`` (Live stopped and X-Plane not running), each whole stage put in its
-    region's place and the overlays that waited with it unpacked, then the river masks waiting
-    whole put in place. At an install's start, as Live's window opens (``swap`` False) and at
-    Live's start, before anything reads the regions."""
-    for region in sorted(only if only is not None else _region_ids(root)):
+    river masks; with ``swap`` (Live stopped and X-Plane not running), an update a released Live
+    left staged beside a region deleted, freeing its room: « Mettre à jour » and the flights bring
+    the squares that changed (``meshstore``). As Live's window opens (``swap`` False) and at Live's
+    start, before anything reads the regions."""
+    for region in sorted(_region_ids(root)):
         real = _real(root, region)
         with _SWAP:
             if not _repair(real, log, f"OrthoStudio XP's region {region}"):
                 continue
             _repair(real / RIVERS, log, f"the river masks of {region}")
-        if not swap:
-            continue
-        try:
-            if put_in_place(root, region, log):
-                log(f"OrthoStudio XP's region {region}: its update put in place")
-            else:
-                _unpack_waiting(root, region, log)  # a stop after it took its place
-            if put_rivers_in_place(root, region):
-                log(f"OrthoStudio XP's region {region}: its river masks put in place")
-        except (InstallError, OSError) as e:
-            log(f"OrthoStudio XP's region {region}: its update waits ({e})")
-            with contextlib.suppress(OSError):
-                _hold(root, region, str(e))  # the window says why
+            if not swap:
+                continue
+            stages = [p for p in (stage_dir(root, region), real / RIVERS_STAGE) if p.exists()]
+            for stage in stages:
+                _discard(stage, real.parent)
+            shutil.rmtree(download_dir(root, region), ignore_errors=True)
+        if stages:
+            log(f"OrthoStudio XP's region {region}: an update an older Live staged deleted")
 
 
 def _set_aside_whole(path: Path) -> Path:
@@ -923,10 +729,10 @@ def remove(root: Path, region: str, squares: Sequence[tuple[int, int]], log: Log
     # its overlays out of the record before their files: a stop between leaves files the record no
     # longer names, which an install of the region downloads again over them, never a record naming
     # files that are gone (that region's roads and forests then missing for good)
-    record = _read(pack / OVERLAY_RECORD)
+    record = read_json(pack / OVERLAY_RECORD)
     if record:
         others = {k: v for k, v in record.items() if not k.startswith(f"{region}/")}
-        _write(pack / OVERLAY_RECORD, others)
+        write_json(pack / OVERLAY_RECORD, others)
     gone = 0
     for lat, lon in squares:
         tens = f"{lat // 10 * 10:+03d}{lon // 10 * 10:+04d}"
@@ -953,13 +759,13 @@ def _kept_back(root: Path, region: str, log: Log) -> None:
     real = _real(root, region)
     with _SWAP:
         stage = stage_dir(root, region)
-        waiting = _read(stage / MARKER)
+        waiting = read_json(stage / MARKER)
         (stage / MARKER).unlink(missing_ok=True)
         try:
             _swap_in(_kept_of(real), real, real.name, touch=DATED, again=DELETE_AGAIN)
         except InstallError:
             if waiting:  # refused, nothing deleted: the update waiting is whole again
-                _write(stage / MARKER, waiting)
+                write_json(stage / MARKER, waiting)
             raise
         _discard(stage)
     shutil.rmtree(download_dir(root, region), ignore_errors=True)
@@ -976,23 +782,17 @@ def _forget_list(root: Path, *folders: Path) -> None:
         region_list_file(lists_dir(root), folder).unlink(missing_ok=True)
 
 
-def remove_kept(root: Path, region: str, *, wait: bool = False, log: Log = print) -> None:
+def remove_kept(root: Path, region: str, *, log: Log = print) -> None:
     """A region's kept old mesh deleted from the disk (:func:`kept_dir`), alone: the region, its
-    stage, its downloads and the overlays of the overlay pack stay, which its new mesh has too.
-    Set aside first, in one rename (:func:`_set_aside_whole`, refused while a program holds it
-    open: nothing deleted then; never taken for a kept mesh), then deleted in the background, or
-    before returning with ``wait``: the room an update makes is counted once it is free
-    (:meth:`Installer._make_room`). The caller says whether it may (``LiveControl._deleting``,
-    ``Installer.may_swap``). The window's Delete on the kept mesh's line, and its « Delete the kept
-    old one and install the new one »."""
+    downloads and the overlays of the overlay pack stay, which its new mesh has too. Set aside
+    first, in one rename (:func:`_set_aside_whole`, refused while a program holds it open: nothing
+    deleted then; never taken for a kept mesh), then deleted in the background. The caller says
+    whether it may (``LiveControl._deleting``): the window's Delete on the kept mesh's line."""
     folder = kept_dir(root, region)
     with _SWAP:
         if not folder.exists():
             return
         aside = _set_aside_whole(folder)
     _forget_list(root, folder)
-    if wait:
-        _delete(aside)
-    else:
-        _delete_aside(aside)
+    _delete_aside(aside)
     log(f"the old mesh of OrthoStudio XP's region {region} deleted")

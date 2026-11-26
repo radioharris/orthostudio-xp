@@ -5,88 +5,23 @@ added any time and replaced at a start, an old region turned into squares once."
 
 from __future__ import annotations
 
-import hashlib
-import io
 import json
-import zipfile
 from pathlib import Path
 
 import httpx
 import pytest
 
+from live_helpers import MeshHost as Host
+from live_helpers import zipped
 from orthostudio.live import meshstore
 from orthostudio.live.evict import tiles_of
 from orthostudio.live.geo import parse_texture_name
 
-URL = "https://host.example"
+URL = "https://host.test"
 WORLD = "2026-11-18"
 SQ = "+45+005"
 DSF = f"Earth nav data/+40+000/{SQ}.dsf"
 TEX = "23440_33760_BI16"  # a texture on +45+005 (checked below)
-
-
-def zipped(members: dict[str, bytes]) -> bytes:
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w") as zf:
-        for name, data in members.items():
-            zf.writestr(name, data)
-    return out.getvalue()
-
-
-def entry(path: str, data: bytes, since: str = WORLD, unpacked: int = 0) -> dict:
-    return {
-        "path": path,
-        "size": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "unpacked": unpacked or len(data),
-        "since": since,
-    }
-
-
-class Host:
-    """A stand-in for the Worker: files by path, a count of requests, a switch to go down."""
-
-    def __init__(self):
-        self.files: dict[str, bytes] = {}
-        self.down = False
-        self.asked: list[str] = []
-        self.agents: set[str] = set()
-
-    def client(self) -> httpx.Client:
-        def answer(request: httpx.Request) -> httpx.Response:
-            self.asked.append(request.url.path)
-            self.agents.add(request.headers.get("user-agent", ""))
-            if self.down:
-                raise httpx.ConnectError("down", request=request)
-            data = self.files.get(request.url.path.lstrip("/"))
-            return httpx.Response(404) if data is None else httpx.Response(200, content=data)
-
-        return httpx.Client(
-            transport=httpx.MockTransport(answer), headers={"User-Agent": meshstore.USER_AGENT}
-        )
-
-    def world(self, squares: dict[str, dict[str, bytes]], world: str = WORLD, since=None) -> None:
-        """A world of squares {square: {kind: zip bytes}} in region eur, live.json naming it."""
-        listed = {}
-        for square, kinds in squares.items():
-            listed[square] = {}
-            for kind, data in kinds.items():
-                path = (
-                    f"eur/overlay-squares/{square}.zip"
-                    if kind == "overlay"
-                    else f"eur/{world}/squares/{'rivers/' if kind == 'rivers' else ''}{square}.zip"
-                )
-                self.files[path] = data
-                listed[square][kind] = entry(path, data, (since or {}).get((square, kind), world))
-        lst = json.dumps({"format": 3, "region": "eur", "release": world, "squares": listed})
-        self.files[f"eur/{world}/squares.json"] = lst.encode()
-        top = {
-            "format": 3,
-            "min_live": "2.6.0",
-            "world": world,
-            "regions": {"eur": entry(f"eur/{world}/squares.json", lst.encode())},
-        }
-        self.files[meshstore.ENTRY] = json.dumps(top).encode()
 
 
 def mesh_zip(dsf: bytes = b"dsf", mask: bytes = b"mask") -> bytes:
@@ -108,17 +43,18 @@ def host() -> Host:
 
 
 def fetch(root: Path, h: Host, kinds=("mesh", "overlay")) -> list[str]:
+    """The kinds of the square put in place now (those kept for the next start apart)."""
     with h.client() as c:
         top = meshstore.read_host(root, c, URL)
         squares = meshstore.region_list(root, top, "eur", c, URL)
-        return meshstore.fetch(root, top, "eur", SQ, squares[SQ], kinds, c, URL)
+        return meshstore.fetch(root, top, "eur", SQ, squares[SQ], kinds, c, URL).placed
 
 
 def test_the_texture_of_the_fixture_lies_on_its_square():
     assert (45, 5) in tiles_of(parse_texture_name(f"{TEX}.ter"))
 
 
-def test_a_square_comes_whole_its_dsf_last(tmp_path: Path, host: Host):
+def test_a_square_comes_whole_its_dsf_last(tmp_path: Path, host: Host, monkeypatch):
     assert fetch(tmp_path, host) == ["mesh", "overlay"]
     folder = meshstore.mesh_dir(tmp_path, "eur")
     assert (folder / DSF).read_bytes() == b"dsf"
@@ -126,8 +62,13 @@ def test_a_square_comes_whole_its_dsf_last(tmp_path: Path, host: Host):
     assert (tmp_path / "regions" / meshstore.OVERLAYS / DSF).read_bytes() == b"roads"
     assert meshstore.squares_of(folder) == {SQ: {"mesh": WORLD, "overlay": WORLD}}
     assert all(a.startswith("OrthoStudio-XP-Live/") for a in host.agents)  # its version said
-    names = [n for n, _ in meshstore._members(mesh_zip())]
-    assert names[-1] == DSF  # never a DSF before what it names
+    written: list[str] = []
+    real = meshstore._write_whole
+    monkeypatch.setattr(
+        meshstore, "_write_whole", lambda path, data: (written.append(path.name), real(path, data))
+    )
+    meshstore.unpack(mesh_zip(), tmp_path / "again", over=False)
+    assert written[-1] == f"{SQ}.dsf"  # never a DSF before what it names
 
 
 def test_a_square_there_is_not_asked_again(tmp_path: Path, host: Host):
@@ -208,6 +149,47 @@ def test_a_kept_old_mesh_is_set_aside_before_the_first_file_replaced(tmp_path: P
     assert meshstore.squares_of(kept)[SQ]["mesh"] == WORLD  # as it was, never compared again
     assert "keep_old" not in meshstore.read_marker(folder)
     assert "keep_old" not in meshstore.read_marker(kept)
+
+
+def test_an_old_mesh_put_back_by_delete_is_of_its_own_world(
+    tmp_path: Path, host: Host, monkeypatch
+):
+    """« Supprimer » on a region keeping its old mesh puts the old one back as it was: the files of
+    the newer world that waited when it was kept are due again, never taken for there."""
+    from orthostudio.live import osxpregions
+
+    monkeypatch.setattr(osxpregions, "_delete_aside", osxpregions._delete)
+    fetch(tmp_path, host)
+    host.world({SQ: {"mesh": mesh_zip(b"new dsf", b"new mask")}}, world="2026-12-20")
+    fetch(tmp_path, host, kinds=("mesh",))
+    meshstore.keep_old(tmp_path, "eur", True)
+    meshstore.settle(tmp_path, log=lambda _: None)
+    osxpregions.remove(tmp_path, "eur", [], log=lambda _: None)
+    folder = meshstore.mesh_dir(tmp_path, "eur")
+    assert (folder / DSF).read_bytes() == b"dsf"
+    marker = meshstore.read_marker(folder)
+    assert "waiting" not in marker and marker["squares"][SQ]["mesh"] == WORLD
+    fetch(tmp_path, host, kinds=("mesh",))  # due again: kept for the next start
+    assert meshstore.waiting(tmp_path, "eur") == 1
+
+
+def test_a_file_put_in_place_whose_delete_was_refused_is_never_put_in_place_again(
+    tmp_path: Path, host: Host
+):
+    """A file put in place at a start whose delete Windows refused (another program holding it):
+    its marker waits for it no more, so the next start deletes it, never laying it again over
+    what came since."""
+    fetch(tmp_path, host)
+    folder = meshstore.mesh_dir(tmp_path, "eur")
+    host.world({SQ: {"mesh": mesh_zip(b"new dsf")}}, world="2026-12-20")
+    fetch(tmp_path, host, kinds=("mesh",))
+    pending = meshstore.next_file(tmp_path, "eur", SQ, "mesh")
+    left = pending.read_bytes()
+    meshstore.settle(tmp_path, log=lambda _: None)
+    pending.write_bytes(left)  # its delete refused
+    (folder / DSF).write_bytes(b"newer dsf")  # what came since
+    meshstore.settle(tmp_path, log=lambda _: None)
+    assert (folder / DSF).read_bytes() == b"newer dsf" and not pending.exists()
 
 
 def test_a_file_windows_will_not_replace_waits_whole_for_the_next_start(
@@ -302,10 +284,24 @@ def test_the_entry_kept_stands_in_and_says_why_without_one(tmp_path: Path, host:
             meshstore.read_host(tmp_path / "other", c, URL)
 
 
-def test_a_live_too_old_for_the_host(tmp_path: Path, host: Host):
+def test_the_entry_s_min_live_is_read_first_and_new_fields_left_aside(tmp_path: Path, host: Host):
+    """A field a newer host adds, in the entry or a list, never refuses them (nor hides the
+    « too old » behind the copy kept); ``min_live`` is read before anything else, so that a Live
+    too old for an entry it cannot read says so all the same."""
+    top = json.loads(host.files[meshstore.ENTRY])
+    top["regions"]["eur"]["signed"] = "a field of a later format"
+    host.files[meshstore.ENTRY] = json.dumps(top).encode()
     with host.client() as c:
-        top = meshstore.read_host(tmp_path, c, URL)
-    assert not top.too_old("2.6.0") and top.too_old("2.5.0") and not top.too_old("2.10.1")
+        read = meshstore.read_host(tmp_path, c, URL)
+        assert read.lists["eur"].path.endswith("squares.json") and not read.too_old()
+        assert "+45+005" in meshstore.region_list(tmp_path, read, "eur", c, URL)
+    top["min_live"] = "99.0.0"
+    top["regions"] = "a shape of a later format"
+    host.files[meshstore.ENTRY] = json.dumps(top).encode()
+    with host.client() as c:
+        read = meshstore.read_host(tmp_path, c, URL)
+    assert read.too_old() and read.lists == {}
+    assert read.too_old("98.9.9") and not read.too_old("99.0.0") and not read.too_old("99.10.1")
 
 
 def test_a_full_disk(tmp_path: Path, host: Host, monkeypatch):
@@ -316,7 +312,7 @@ def test_a_full_disk(tmp_path: Path, host: Host, monkeypatch):
 
 def test_a_name_leaving_its_folder_is_refused(tmp_path: Path):
     with pytest.raises(meshstore.HostError, match="leaves"):
-        meshstore._place(tmp_path / "r", [("../escaped.txt", b"x")], over=False)
+        meshstore.unpack(zipped({"../escaped.txt": b"x"}), tmp_path / "r", over=False)
     assert not (tmp_path / "escaped.txt").exists()
 
 
@@ -333,8 +329,12 @@ def old_region(root: Path, zips: dict) -> Path:
     return folder
 
 
-def test_an_old_region_turned_into_squares_once(tmp_path: Path):
+def test_an_old_region_turned_into_squares_once(tmp_path: Path, host: Host):
+    """A region a released Live installed from zips: nothing comes into it until a start with
+    X-Plane not running reads it by square, once, at the world of its zips."""
     folder = old_region(tmp_path, {f"eur/{WORLD}/zips/z_osxp_eur_+45+005.zip": "sha"})
+    with pytest.raises(meshstore.HostError, match="next start"):
+        fetch(tmp_path, host)
     assert meshstore.convert(folder, log=lambda _: None)
     assert (folder / "terrain-lists" / f"{SQ}.txt").read_text().split() == [
         f"{TEX}.ter",
