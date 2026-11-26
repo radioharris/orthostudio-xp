@@ -8,12 +8,15 @@ on the host, ``meshstore``) is downloaded when X-Plane is about to need it: X-Pl
 (``Streamer._want``); unless the pack gives its ground otherwise (``wants``, the streamer's word:
 the pilot's own tile, another tool's mesh, a square put in front of Live, a region already on the
 disk), or its files are there and current with every kind Live takes (``meshstore.due``). One GET
-a file, checked against the list (``meshstore.fetch``). A failure the host gives for every file
-(no connection, a time out, a transfer cut, 401, 403, 429, 5xx), a full disk or a region's list that
-does not come pauses every download, 10 s doubled up to 60 s (:data:`PAUSE_S`), said once, then the
-nearest square is tried first again; a file of one square missing on the host or come whole but
-not as listed (``meshstore.one_file``) backs that square alone off, 10 s doubled up to 300 s
-(``names.FAIL_RETRY_S``). Either reason is kept for the notice (:meth:`why`).
+a file, checked against the list (``meshstore.fetch``). A failure is classed once
+(``meshstore.failure``) and met by one rule (:meth:`MeshFetcher._fell`): a file of the square's own
+missing or damaged, or any failure of a square that failed already since a file of it came (the
+pause before was its, or it backs off), backs that square alone off, 10 s doubled up to 300 s
+(``names.FAIL_RETRY_S``); any other pauses every download, 10 s doubled up to 60 s
+(:data:`PAUSE_S`), said once, a square backing off for such a failure let go (another failing so
+too, it was the host), the nearest square tried first when the pause ends; the first file that
+comes, or a whole pass with no failure, ends it. Either reason is kept for the notice
+(:meth:`why`).
 Once files of a square are in place the streamer is told (``arrived``): the region's list grows
 and the square is made again, which only adds what the pack lacks, its DSF last
 (``names.Names.make``). A region a released Live installed is read by square at Live's next start
@@ -82,8 +85,9 @@ class MeshFetcher:
         self._lists: dict[str, dict] = {}  # each region's list, once read
         self._markers: dict[str, tuple[int, dict]] = {}  # each region's marker, by its time
         self.target: list[Square] = []
-        self.failing: dict[Square, list] = {}  # square: [next try, tries, why], its file's own
-        self.outage: list | None = None  # [next try, pause, why] while the host fails for all
+        # square: [next try, tries, why, its file's own], a square backing off alone (_fell)
+        self.failing: dict[Square, list] = {}
+        self.outage: list | None = None  # [next try, pause, why, the square that failed] (_paused)
         self.fetched = 0  # squares whose files came, for the log and the tests
         self._cond = threading.Condition()
         self._stop = False
@@ -230,19 +234,14 @@ class MeshFetcher:
 
     def _one(self, square: Square) -> bool:
         """``square``'s due files downloaded where it has some, a kind at a time, its mesh first
-        (``meshstore.wanted_kinds``): whether something came, or failed. A failure of the square's
-        own file (``meshstore.one_file``: missing on the host, or come whole but not as listed)
-        backs that square alone off; any other is every download's, its region's list that does
-        not come included, and pauses them all (:meth:`_paused`). What came is taken in even where
-        a kind after it fails (its river masks, say)."""
+        (``meshstore.wanted_kinds``): whether something came, or failed (:meth:`_fell`). What
+        came is taken in even where a kind after it fails (its river masks, say)."""
         came = meshstore.Came([], [])
         t0 = time.monotonic()
         region = self.region_of(square)
-        listing = True  # its region's list read first: a failure there is every square's
         try:
             kinds = self.due(square, read=True)
             listed = self._listed(square, read=True) or {}
-            listing = False
             for kind in kinds:
                 got = meshstore.fetch(
                     self.root,
@@ -257,10 +256,7 @@ class MeshFetcher:
                 came.placed.extend(got.placed)
                 came.kept.extend(got.kept)
         except Exception as e:  # never the end of the downloads: said, tried again later
-            if not listing and meshstore.one_file(e):
-                self._failed(square, meshstore.why(e))
-            else:
-                self._paused(meshstore.why(e))
+            self._fell(square, e)
             failed = True
         else:
             failed = False
@@ -281,15 +277,33 @@ class MeshFetcher:
                 self.log(f"  square {tile_name(*square)}'s files not taken in: {e!r}")
         return failed or bool(came.placed or came.kept)
 
-    def _paused(self, why: str) -> None:
-        """A failure of every file (the host out of reach, busy or refusing Live's key, a full
-        disk, a list that does not come): every download waits, :data:`PAUSE_S` doubled up to
-        :data:`PAUSE_MAX_S`, said once an outage."""
+    def _fell(self, square: Square, e: BaseException) -> None:
+        """The one rule of a square that failed, its failure classed once
+        (``meshstore.failure``): a file of its own missing or come damaged, or any failure of a
+        square that failed already since a file of it came (the pause before was its, or it backs
+        off: a 5xx or a refused key on that file alone, a path the disk refuses), backs that square
+        alone off (:meth:`_failed`), the others going on; any other pauses every download
+        (:meth:`_paused`)."""
+        why, kind = meshstore.why(e), meshstore.failure(e)
+        with self._cond:
+            again = square in self.failing or (self.outage is not None and self.outage[3] == square)
+        if kind == meshstore.FILE or again:
+            self._failed(square, why, own=kind == meshstore.FILE)
+        else:
+            self._paused(square, why)
+
+    def _paused(self, square: Square, why: str) -> None:
+        """A failure of every file, ``square``'s (the host out of reach, busy or refusing Live's
+        key, a full disk, a list that does not read): every download waits, :data:`PAUSE_S`
+        doubled up to :data:`PAUSE_MAX_S`, said once an outage. A square backing off alone for
+        such a failure is let go: another failing so too, it was the host's."""
         now = time.monotonic()
         with self._cond:
             first = self.outage is None
             pause = PAUSE_S if first else min(PAUSE_MAX_S, self.outage[1] * 2)  # type: ignore[index]
-            self.outage = [now + pause, pause, why]
+            self.outage = [now + pause, pause, why, square]
+            for other in [sq for sq, f in self.failing.items() if not f[3]]:
+                del self.failing[other]
         if first:
             self.log(f"  {why}: the mesh downloads wait, tried again in {pause:.0f} s")
 
@@ -303,17 +317,19 @@ class MeshFetcher:
 
     def _over(self) -> bool:
         """The outage over, its reason no longer said: whether there was one. A square backing
-        off for its own file stays so: its file is still damaged or missing."""
+        off alone stays so: its file is still damaged, missing or refused."""
         with self._cond:
             back, self.outage = self.outage is not None, None
         return back
 
-    def _failed(self, square: Square, why: str) -> None:
+    def _failed(self, square: Square, why: str, own: bool) -> None:
+        """``square`` backing off alone, 10 s doubled up to 300 s; ``own``: for a file of its own
+        missing or damaged, which no pause of the host lets go (:meth:`_paused`)."""
         now = time.monotonic()
         with self._cond:
-            _, tries, _ = self.failing.get(square, [now, 0, ""])
+            _, tries, *_ = self.failing.get(square, [now, 0, "", own])
             wait = min(FAIL_RETRY_MAX_S, FAIL_RETRY_S * 2**tries)
-            self.failing[square] = [now + wait, tries + 1, why]
+            self.failing[square] = [now + wait, tries + 1, why, own]
         if tries == 0:
             self.log(
                 f"  the mesh of square {tile_name(*square)} could not be downloaded ({why}): tried "

@@ -64,10 +64,11 @@ from orthostudio.live.filesystem import (
 from orthostudio.live.filesystem import replace as replace_file
 from orthostudio.live.meshstore import (
     ATTEMPTS,
+    HOST,
     OVERLAYS,
     client,
+    failure,
     mesh_dir,
-    passing,
     read_json,
     unpack,
     why,
@@ -248,7 +249,7 @@ def fetch_zip(
                 elif r.status_code == 401:
                     raise InstallError("the host refused Live's key: a newer Live has another")
                 elif r.status_code not in (200, 206):
-                    r.raise_for_status()  # tried again below where it passes (meshstore.passing)
+                    r.raise_for_status()  # tried again below where it passes (meshstore.failure)
                 with open(path, "ab" if have else "wb") as f:
                     for chunk in r.iter_bytes():  # as it comes: a cut loses nothing
                         if stop is not None and stop.is_set():
@@ -258,7 +259,7 @@ def fetch_zip(
         except (httpx.HTTPError, OSError) as e:
             # the host failing for every file a moment, or on Windows a file held a moment
             # (fsutil's rule): tried again; the disk otherwise would refuse again
-            again = passing(e) or (WINDOWS and isinstance(e, PermissionError))
+            again = failure(e) == HOST or (WINDOWS and isinstance(e, PermissionError))
             if not again or attempt == ATTEMPTS - 1:
                 raise InstallError(f"{z.local}: {why(e)}") from e
             _pause(attempt, stop)

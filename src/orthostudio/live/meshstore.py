@@ -39,6 +39,7 @@ import shutil
 import threading
 import time
 import zipfile
+import zlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,7 +78,12 @@ class HostError(Exception):
 
 class DamagedError(HostError):
     """A file that came whole but not as listed: of another size or fingerprint, or naming a file
-    outside its folder (:func:`one_file`)."""
+    outside its folder (:func:`failure`: that file's own)."""
+
+
+class ListError(HostError):
+    """A region's list that does not read: missing on the host, damaged, or not a list. Every
+    square of its region's failure, never one file's (:func:`failure`)."""
 
 
 TOO_OLD = (
@@ -146,27 +152,30 @@ def why(e: BaseException) -> str:
     return "the server's answer did not read: try again later"
 
 
-def passing(e: BaseException) -> bool:
-    """Whether a failure is the host's for every file, not one file's: no connection, a time out,
-    a busy host or a fault of its own (429, 5xx). Waited out (``meshfetch``, :class:`Download`);
-    a file missing, damaged or of another size is that file's alone."""
+FILE, HOST, STOP = "file", "host", "stop"
+"""The classes of a failed file of the host (:func:`failure`)."""
+
+
+def failure(e: BaseException) -> str:
+    """The one classification of a failed file of the host, which the flight's downloads
+    (``meshfetch``) and a region's (:class:`Download`) both read. :data:`FILE`, that file's own:
+    missing on the host (404, or another answer of the 400s but those below), or come whole but
+    not as listed (:class:`DamagedError`, a zip that does not read). :data:`HOST`, the host failing
+    a moment for every file: no connection, a time out, a transfer cut, 429, 5xx; waited out.
+    :data:`STOP`, what waiting does not mend: Live's key refused (401, 403), the disk full or
+    refusing, a region's list that does not read (:class:`ListError`), Live's own words."""
     import httpx
 
     if isinstance(e, httpx.HTTPStatusError):
-        return e.response.status_code == 429 or e.response.status_code >= 500
-    return isinstance(e, httpx.TransportError)
-
-
-def one_file(e: BaseException) -> bool:
-    """Whether a failure is one file's own: missing on the host (404), or come whole but not as
-    listed (:class:`DamagedError`, a zip that does not read). Any other is every file's: the host
-    out of reach, busy or refusing Live's key, a transfer cut, the disk full or refusing
-    (``meshfetch`` pauses every download for it)."""
-    import httpx
-
-    if isinstance(e, httpx.HTTPStatusError):
-        return e.response.status_code == 404
-    return isinstance(e, (DamagedError, zipfile.BadZipFile))
+        code = e.response.status_code
+        if code in (401, 403):
+            return STOP
+        return HOST if code == 429 or code >= 500 else FILE
+    if isinstance(e, httpx.TransportError):
+        return HOST
+    if isinstance(e, (DamagedError, zipfile.BadZipFile, zlib.error, EOFError)):
+        return FILE
+    return STOP
 
 
 def _get(c, url: str, expected: File | None = None) -> bytes:
@@ -253,17 +262,25 @@ def region_list(root: Path, host: Host, region: str, c, url: str) -> dict[str, d
     """A region's squares and their files, {square: {kind: File}}: read from the host once, kept
     under its SHA-256 (:func:`kept_list`), so that a list of before is read again only when the
     entry names another."""
+    import httpx
+
     found = kept_list(root, host, region)
     if found is not None:
         return found
     listed = host.lists[region]
-    data = _get(c, f"{url}/{listed.path}", listed)
+    try:
+        data = _get(c, f"{url}/{listed.path}", listed)
+        squares = _squares(data)
+    except Exception as e:  # its own fault is its region's, never one square's
+        if failure(e) == FILE or not isinstance(e, httpx.HTTPError):
+            raise ListError(f"the list of region {region} did not read ({why(e)})") from e
+        raise
     kept = _kept_list_file(root, host, region)
     _write_whole(kept, data)
     for old in kept.parent.glob(f"{region}-*.json"):
         if old != kept:
             old.unlink(missing_ok=True)
-    return _squares(data)
+    return squares
 
 
 def kept_list(root: Path, host: Host, region: str) -> dict[str, dict[str, File]] | None:
@@ -518,7 +535,7 @@ def todo(
     return out
 
 
-ATTEMPTS = 5  # a file's tries in a region's download where the host fails a moment (passing)
+ATTEMPTS = 5  # a file's tries in a region's download where the host fails a moment (HOST)
 
 
 @dataclass
@@ -637,13 +654,13 @@ class Download:
 
     def _fetch(self, host: Host, square: str, files: Mapping[str, File], kinds, c) -> Came:
         """A square's files, tried again 10 s later, doubled, where the host fails for every file
-        a moment (:func:`passing`), :data:`ATTEMPTS` times at most; at once else (a file damaged,
-        a full disk)."""
+        a moment (:func:`failure`: :data:`HOST`), :data:`ATTEMPTS` times at most; stopped at once
+        else (a file damaged, a key refused, a full disk)."""
         for attempt in range(ATTEMPTS):
             try:
                 return fetch(self.root, host, self.region_id, square, files, kinds, c, self.url)
             except Exception as e:
-                if not passing(e) or attempt == ATTEMPTS - 1 or self.stop.wait(10.0 * 2**attempt):
+                if failure(e) != HOST or attempt == ATTEMPTS - 1 or self.stop.wait(10 * 2**attempt):
                     raise
         raise AssertionError("unreachable")
 
