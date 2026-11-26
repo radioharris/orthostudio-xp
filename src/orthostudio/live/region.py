@@ -416,7 +416,8 @@ def set_zooms(pack_dir: Path, zooms: Zooms, log: Callable[[str], None] = print) 
     while X-Plane does not run, as :func:`relayout`."""
     marker = pack_dir / REGION_MARKER
     meta = json.loads(marker.read_text())
-    _terrain_out(pack_dir, log)
+    if needs_relayout(pack_dir, zooms):  # else every terrain file names its texture's size still
+        _terrain_out(pack_dir, log)
     meta["zooms"] = asdict(zooms)
     meta["layout"] = LAYOUT_FIXED
     marker.write_text(json.dumps(meta))
@@ -1061,6 +1062,8 @@ def drop_dsfs_of(pack_dir: Path, source: Path) -> int:
     (2026-11-26). A square in front of Live keeps its other mesh's. Returns how many."""
     from .overlays import squares_of
 
+    if region_version(pack_dir) < REGION_VERSION:  # its folders may be links into a region's own:
+        return 0  # its next start, with X-Plane closed, takes every DSF out (pack_to_redo)
     sources = sources_of_pack(pack_dir)
     owner = owners(sources, pack_held(pack_dir), front_of_pack(pack_dir))
     gone = 0

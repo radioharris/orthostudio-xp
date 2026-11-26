@@ -1229,3 +1229,22 @@ def test_a_neutral_name_made_neutral_again_and_a_stopped_live_s_files_leave_noth
     assert remove_temps(pack) == 3
     assert {p.name for p in textures.iterdir()} == before
     assert record.exists() and not list(record.parent.glob("ortho*tmp*"))
+
+
+def test_a_zoom_no_texture_changes_size_for_takes_nothing_away(tmp_path: Path) -> None:
+    """A new zoom no texture of the pack changes size for: nothing to make again, the terrain
+    files and the DSFs kept, X-Plane may be flying over them (the review of 2026-11-27: they went
+    in flight)."""
+    from orthostudio.live.geo import dsf_rel_path
+
+    pack = region(tmp_path)
+    make_squares(pack)
+    terrain = sorted(p.name for p in (pack / "terrain").iterdir())
+    dsfs = sorted(p.name for p in pack.glob("Earth nav data/*/*.dsf"))
+    assert terrain and dsfs and region_layout(pack)[0] != Zooms(16, 18)
+    assert not needs_relayout(pack, Zooms(16, 18))
+    set_zooms(pack, Zooms(16, 18), quiet)
+    assert region_layout(pack) == (Zooms(16, 18), LAYOUT_FIXED)
+    assert sorted(p.name for p in (pack / "terrain").iterdir()) == terrain
+    assert sorted(p.name for p in pack.glob("Earth nav data/*/*.dsf")) == dsfs
+    assert (pack / dsf_rel_path(46, 2)).exists()

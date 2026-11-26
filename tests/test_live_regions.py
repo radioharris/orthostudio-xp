@@ -616,7 +616,7 @@ def test_no_start_on_a_region_updated_while_xplane_runs(
     time.sleep(0.01)
     (src / "terrain" / "extra.ter").write_text("A\n800\nTERRAIN\n")  # an update
     os.utime(src / "terrain")
-    with pytest.raises(session.RefusedError, match="changed since its last start"):
+    with pytest.raises(session.RefusedError, match="set up again since its last start"):
         session.prepare(options, log=quiet)
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     session.prepare(options, log=quiet)  # X-Plane quit: the pack set up again
@@ -716,7 +716,7 @@ def test_no_start_on_a_mesh_changed_while_xplane_runs(
     assert not to_redo([new], pack) and not to_redo([new, old], pack)  # added: merged
     assert to_redo([old], pack) and to_redo([old, new], pack)  # another comes first
     switched = dataclasses.replace(under_x_plane(tmp_path, monkeypatch, pack), source=old)
-    with pytest.raises(session.RefusedError, match="the meshes Live streams onto changed") as e:
+    with pytest.raises(session.RefusedError, match="Live's scenery is set up again") as e:
         session.prepare(switched, log=quiet)
     said = str(e.value)
     # the folder of before on the disk: no disk to connect (test_live_front, a mesh gone)
@@ -733,7 +733,7 @@ def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: P
     those its squares brought in flight too, which no fingerprint taken at a start holds; left,
     the next start counted their mesh as there and was ready at once, every texture « Late »
     (2026-11-26). A square in front of Live keeps its other mesh's DSF, another region its own."""
-    from orthostudio.live.region import REGION_MARKER, drop_dsfs_of
+    from orthostudio.live.region import REGION_MARKER, REGION_VERSION, drop_dsfs_of
 
     pack = tmp_path / "pack"
     eur = tmp_path / "regions" / "z_osxp_eur"  # its folder still there: dropped before deleted
@@ -747,12 +747,15 @@ def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: P
         "sources": [str(eur), str(ao)],
         "held": {str(eur): ["+45+005", "+45+006"]},
         "front": {"+45+006": {"source": str(ao), "size": 2, "mtime_ns": 0}},
+        "version": 3,  # a pack of before: its folders may be links into a region's own
     }
     (pack / REGION_MARKER).write_text(json.dumps(marker))
     tens = pack / "Earth nav data" / "+40+000"
     tens.mkdir(parents=True)
     for name in ("+45+005", "+45+006", "+46+007", "+45+007"):
         (tens / f"{name}.dsf").write_bytes(b"XPLNEDSF")
+    assert drop_dsfs_of(pack, eur) == 0  # its next start takes every DSF out
+    (pack / REGION_MARKER).write_text(json.dumps({**marker, "version": REGION_VERSION}))
     assert drop_dsfs_of(pack, eur) == 2
     assert not (tens / "+45+005.dsf").exists()  # Live's own, its region deleted
     assert not (tens / "+45+007.dsf").exists()  # came in flight, held by no record

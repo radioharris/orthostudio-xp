@@ -67,13 +67,14 @@ class RefusedError(Exception):
 
 def redo_refused(unplugged: bool) -> str:
     """A start refused while X-Plane runs on a pack to set up again (``region.pack_to_redo``: a
-    region, another tool's mesh, the squares in front of Live), in one
-    sentence; the disk to connect said only when a mesh the pack was last set up from is no
+    region, another tool's mesh, the squares in front of Live, a pack an update lays out anew), in
+    one sentence; the disk to connect said only when a mesh the pack was last set up from is no
     longer on the disk (``unplugged``), else a disk is not the cause."""
     disk = ", or connect the disk holding a mesh" if unplugged else ""
     return (
-        "the meshes Live streams onto changed since its last start, and X-Plane may be reading "
-        f"those of before. Quit X-Plane{disk}, then start again"
+        "Live's scenery is set up again since its last start (a mesh it streams onto changed, or "
+        "Live was updated), and X-Plane may be reading the one of before. Quit X-Plane"
+        f"{disk}, then start again"
     )
 
 
