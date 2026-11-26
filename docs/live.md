@@ -592,8 +592,9 @@ there (above).
 Where no mesh has a square, X-Plane shows its own scenery, without photos. Live's own mesh has
 every square of the map of OrthoStudio XP's regions (`meshmap.json`): over the open sea, where no
 region has any mesh, Live says nothing. The map shades the squares of Live's mesh on your disk
-(every square of a region an older Live installed whole, until Live's next start with X-Plane
-closed reads it by square).
+(« Live's mesh on the disk »), each as it comes, in flight or by a region's download (every square
+of a region an older Live installed whole, until Live's next start with X-Plane closed reads it by
+square).
 
 ## What happens while you fly
 

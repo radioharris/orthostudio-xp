@@ -149,6 +149,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   let follow = true;
   let providerCode = "";
   let streaming = false;
+  let regionsKey = null; // how many squares each region of Live's mesh holds, as last drawn
   let builtTimer = 0;
 
   let builtVersion = -1; // what the map shows, as the engine counts its changes
@@ -506,7 +507,6 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     el.dispatchEvent(new CustomEvent("live-map-follow", { detail: false }));
   });
 
-  drawRegions();
   showRegions();
   drawBuilt();
   readOwn();
@@ -529,6 +529,13 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
       if (Date.now() - ownAt > OWN_EVERY_MS) { // a tile built or removed, a folder plugged in
         readOwn();
         readOther();
+      }
+      // the squares of Live's mesh on the disk, drawn again as they come, in flight or by a
+      // region's download, or go (a region deleted): the status says how many each region holds
+      const regionsNow = (status.regions?.ours || []).map((r) => `${r.id}:${r.squares}`).join(",");
+      if (regionsNow !== regionsKey) {
+        regionsKey = regionsNow;
+        drawRegions();
       }
       const stream = status.state === "streaming" ? status.stream : null;
       const wasStreaming = streaming;
