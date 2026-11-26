@@ -15,6 +15,7 @@ import pytest
 
 from live_helpers import (
     NAMES,
+    ground_of,
     make_source,
     make_squares,
     make_xplane,
@@ -26,6 +27,7 @@ from live_helpers import (
 from orthostudio import __version__
 from orthostudio.live import aoregions, session
 from orthostudio.live.filesystem import is_folder_link
+from orthostudio.live.geo import dsf_rel_path
 from orthostudio.live.names import region_list_file
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import (
@@ -58,7 +60,9 @@ def test_two_regions_in_one_pack(tmp_path: Path) -> None:
     assert sources_of(meta) == [str(eur), str(na)]
     assert len(textures(sources_of_pack(pack))) == 4
     nav = pack / "Earth nav data" / "+40+000"
-    assert (nav / "+45+006.dsf").exists() and (nav / "+46+002.dsf").exists()
+    assert list((pack / "Earth nav data").iterdir()) == []  # each DSF with its square's files
+    assert ground_of(pack, (45, 6)) == eur / dsf_rel_path(45, 6)
+    assert ground_of(pack, (46, 2)) is not None
     # the files the DSFs name: none until their squares are made, round the aircraft
     assert list((pack / "terrain").iterdir()) == []
     assert [p.name for p in (pack / "textures").iterdir()] == ["water_transition.png"]
@@ -67,6 +71,7 @@ def test_two_regions_in_one_pack(tmp_path: Path) -> None:
         assert (pack / "terrain" / f"{name}.ter").exists()
         assert (pack / "terrain" / f"{name}_water_overlay.ter").exists()
         assert (pack / "textures" / f"{name}.dds").exists()
+    assert (nav / "+45+006.dsf").exists() and (nav / "+46+002.dsf").exists()  # made: in last
     assert session.region_ready(pack, Meshes([eur, na], {}))
     assert not session.region_ready(pack, Meshes([eur], {}))
 
@@ -252,17 +257,17 @@ def test_the_page_lists_lives_own_regions_with_their_size(tmp_path: Path) -> Non
 
 def test_the_mesh_is_placed_file_by_file(tmp_path: Path) -> None:
     """Many short clones, not one call for the whole tree: 684,000 terrain files in one call held
-    the disk 53 s and froze other programs (2026-09-28). The DSFs at the setup; the terrain files
-    with their squares."""
+    the disk 53 s and froze other programs (2026-09-28). The terrain files and the DSF with their
+    squares, the DSF last."""
     eur = make_source(tmp_path / "eur", tile=(45, 6), textures=NAMES)
     pack = tmp_path / "pack"
-    lines: list[str] = []
-    set_up(eur, pack, log=lines.append)
+    set_up(eur, pack, log=quiet)
     for folder in ("terrain", "Earth nav data"):
         assert not (pack / folder).is_symlink()
-    assert any("folders and files of its mesh placed" in line for line in lines)
-    assert not is_folder_link(pack / "Earth nav data" / "+40+000")
     make_squares(pack)
+    assert not is_folder_link(pack / "Earth nav data" / "+40+000")
+    dsf = pack / dsf_rel_path(45, 6)
+    assert dsf.is_file() and not dsf.is_symlink()  # a clone, on the same disk
     ter = pack / "terrain" / f"{NAMES[0]}.ter"
     assert not ter.is_symlink()
     assert ter.read_text() == (eur / "terrain" / f"{NAMES[0]}.ter").read_text()
@@ -272,7 +277,7 @@ def _another_disk(monkeypatch, sources: tuple[Path, ...]) -> None:
     """The pack on another disk than ``sources``: no clone nor hard link from them crosses."""
     import errno
 
-    from orthostudio.live import filesystem, region
+    from orthostudio.live import filesystem
 
     real_clone, real_link = filesystem.clone, os.link
 
@@ -289,16 +294,14 @@ def _another_disk(monkeypatch, sources: tuple[Path, ...]) -> None:
             raise OSError(errno.EXDEV, "cross-device", str(dst))
         real_link(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr(region, "same_disk", lambda a, b: not across(a))
     monkeypatch.setattr(filesystem, "clone", no_clone_across)
     monkeypatch.setattr(os, "link", no_link_across)
 
 
 def test_a_pack_on_another_disk_links_the_mesh(tmp_path: Path, monkeypatch) -> None:
-    """Live's folder on another disk than AutoOrtho's region (an external disk): the DSFs are
-    linked, a 10-degree folder at a time in a real « Earth nav data », X-Plane reads them from
-    there; the files they name are real files on Live's disk, copies of the small ones, the
-    textures Live's own."""
+    """Live's folder on another disk than AutoOrtho's region (an external disk): each DSF is
+    linked as its square is made, in real folders, X-Plane reading it from there; the files they
+    name are real files on Live's disk, copies of the small ones, the textures Live's own."""
     eur = make_source(tmp_path / "eur", tile=(45, 6), textures=NAMES)
     _another_disk(monkeypatch, (eur,))
     pack = tmp_path / "pack"
@@ -306,13 +309,14 @@ def test_a_pack_on_another_disk_links_the_mesh(tmp_path: Path, monkeypatch) -> N
     set_up(eur, pack, log=lines.append)
     nav = pack / "Earth nav data"
     assert not is_folder_link(nav)
-    tens = nav / "+40+000"
-    assert is_folder_link(tens) and tens.resolve() == (eur / "Earth nav data" / "+40+000").resolve()
     assert not (pack / "terrain").is_symlink()
     shared = pack / "textures" / "water_transition.png"
     assert shared.is_file() and not shared.is_symlink()  # copied: small
     assert any("copied from another disk" in line for line in lines)
     make_squares(pack)
+    assert not is_folder_link(nav / "+40+000")
+    dsf = pack / dsf_rel_path(45, 6)
+    assert dsf.is_symlink() and dsf.resolve() == (eur / dsf_rel_path(45, 6)).resolve()
     ter = pack / "terrain" / f"{NAMES[0]}.ter"
     assert ter.is_file() and not ter.is_symlink()  # X-Plane finds ../textures beside it
     texture = pack / "textures" / f"{NAMES[0]}.dds"
@@ -322,8 +326,8 @@ def test_a_pack_on_another_disk_links_the_mesh(tmp_path: Path, monkeypatch) -> N
 def test_a_region_added_on_another_disk_writes_nothing_into_the_first(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """A second region merged into a linked mesh: the links made real folders of links first, so
-    that nothing is written into the first region's own folders."""
+    """A second region added on another disk: nothing is written into the first region's own
+    folders, each DSF linked into a real folder of the pack as its square is made."""
     eur, na = two_regions(tmp_path)
     _another_disk(monkeypatch, (eur, na))
     pack = tmp_path / "pack"
@@ -332,8 +336,9 @@ def test_a_region_added_on_another_disk_writes_nothing_into_the_first(
     set_up([eur, na], pack, log=quiet)
     make_squares(pack)
     assert sorted(p.relative_to(eur) for p in eur.rglob("*")) == before  # AO's folder untouched
-    assert not (pack / "Earth nav data").is_symlink()  # a real folder of links now
+    assert not (pack / "Earth nav data").is_symlink()
     nav = pack / "Earth nav data" / "+40+000"
+    assert not nav.is_symlink()
     assert (nav / "+45+006.dsf").exists() and (nav / "+46+002.dsf").exists()
     for name in (*NAMES, *OTHERS):
         ter = pack / "terrain" / f"{name}.ter"
@@ -359,7 +364,7 @@ def test_a_region_changed_under_the_pack_sets_it_up_again(tmp_path: Path) -> Non
     os.utime(eur / "terrain")
     set_up(eur, pack, log=lines.append)
     assert any("changed since the pack was set up" in line for line in lines)
-    assert any("of its mesh placed" in line for line in lines)  # its DSFs placed again
+    assert any("setting up the region" in line for line in lines)  # its DSFs of before out
     lines.clear()
     set_up(eur, pack, log=lines.append)
     assert lines == []
@@ -428,6 +433,8 @@ def test_a_region_put_before_the_others_takes_their_squares(tmp_path: Path) -> N
     meta = set_up([ours, theirs], pack, log=lines.append)
     assert not any(line.startswith("adding ") for line in lines)
     assert sources_of(meta) == [str(ours), str(theirs)]
+    assert ground_of(pack, (46, 2)) == ours / dsf
+    make_squares(pack)
     assert (pack / dsf).read_bytes() == (ours / dsf).read_bytes()
 
 
@@ -661,6 +668,7 @@ def test_a_region_updated_and_one_added_before_a_start(tmp_path: Path) -> None:
     na = make_source(tmp_path / "c", tile=(46, 7)).rename(regions / "z_osxp_na")
     lines: list[str] = []
     set_up([eur, na], pack, log=lines.append)
+    make_squares(pack)
     assert (pack / dsf).read_bytes() == b"the update's DSF"
     assert (pack / "Earth nav data/+40+000/+46+007.dsf").exists()
     assert any("changed since the pack was set up" in line for line in lines)
@@ -751,7 +759,9 @@ def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: P
     from orthostudio.live.region import REGION_MARKER, drop_dsfs_of
 
     pack = tmp_path / "pack"
-    eur = tmp_path / "regions" / "z_osxp_eur"  # deleted already: its folder gone
+    eur = tmp_path / "regions" / "z_osxp_eur"  # its folder still there: dropped before deleted
+    (eur / "Earth nav data" / "+40+000").mkdir(parents=True)
+    (eur / "Earth nav data" / "+40+000" / "+45+007.dsf").write_bytes(b"came in flight")
     ao = tmp_path / "ao" / "z_ao_eur"
     (ao / "Earth nav data" / "+40+000").mkdir(parents=True)
     (ao / "Earth nav data" / "+40+000" / "+46+007.dsf").write_bytes(b"ao")
@@ -764,9 +774,10 @@ def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: P
     (pack / REGION_MARKER).write_text(json.dumps(marker))
     tens = pack / "Earth nav data" / "+40+000"
     tens.mkdir(parents=True)
-    for name in ("+45+005", "+45+006", "+46+007"):
+    for name in ("+45+005", "+45+006", "+46+007", "+45+007"):
         (tens / f"{name}.dsf").write_bytes(b"XPLNEDSF")
-    assert drop_dsfs_of(pack, eur) == 1
+    assert drop_dsfs_of(pack, eur) == 2
     assert not (tens / "+45+005.dsf").exists()  # Live's own, its region deleted
+    assert not (tens / "+45+007.dsf").exists()  # came in flight, held by no record
     assert (tens / "+45+006.dsf").exists() and (tens / "+46+007.dsf").exists()
     assert drop_dsfs_of(pack, eur) == 0

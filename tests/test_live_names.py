@@ -68,14 +68,15 @@ def test_a_square_made_then_taken_away(tmp_path: Path) -> None:
     names = live_names(pack)
     assert list((pack / "terrain").iterdir()) == []  # nothing before X-Plane comes
     placed, named = names.make(HERE)
-    assert (placed, named) == (2 * 11, 11)  # its two .ter files and name for each of 11 textures
+    assert (placed, named) == (2 * 11 + 1, 11)  # two .ter files and a name each, its DSF last
     for name in ROW[:11]:
         assert all(f.exists() for f in files_of(pack, name))
         assert os.path.samefile(pack / "textures" / f"{name}.dds", pack / neutral_file(0))
     assert not (pack / "terrain" / f"{ROW[11]}.ter").exists()  # the next square's
     assert names.make(HERE) == (0, 0)  # made once
     names.done.add(HERE)
-    assert names.take_away(HERE) == 3 * 11
+    assert names.take_away(HERE) == 1 + 3 * 11  # its DSF first
+    assert not (pack / "Earth nav data" / "+40+000" / "+46+002.dsf").exists()
     for name in ROW:
         assert not any(f.exists() for f in files_of(pack, name))
     assert (pack / "textures" / "water_transition.png").exists()  # shared by every square
@@ -83,36 +84,35 @@ def test_a_square_made_then_taken_away(tmp_path: Path) -> None:
 
 
 def test_a_square_whose_dsf_stays_in_the_pack_keeps_its_files(tmp_path: Path) -> None:
-    """An AutoOrtho region's square: its DSF put in the pack at the set-up stays there, so its
-    files stay too; taken away, X-Plane loading it again (a jump in flight) read a DSF naming
-    files gone (2026-11-26)."""
-    from orthostudio.live.region import front_of_pack, pack_held
+    """A square whose DSF is seen through a link to its region's folder (a pack of before while
+    X-Plane runs, laid out anew at the next start with X-Plane closed) keeps its files: taken away
+    behind a DSF that stayed, X-Plane loading it again (a jump in flight) read a DSF naming files
+    gone (2026-11-26)."""
+    from orthostudio.live.filesystem import folder_link
 
     pack = region(tmp_path)
-    ground = RegionTextures(
-        sources_of_pack(pack), front=front_of_pack(pack), held=pack_held(pack)
-    ).dsf_of
-    names = live_names(pack, ground=ground)
+    tens = Path("Earth nav data") / "+40+000"
+    folder_link(sources_of_pack(pack)[0] / tens, pack / tens)
+    names = live_names(pack)
     names.make(HERE)
     names.done.add(HERE)
-    assert (pack / "Earth nav data" / "+40+000" / "+46+002.dsf").exists()
     assert names.take_away(HERE) == 0
     assert all(f.exists() for name in ROW[:11] for f in files_of(pack, name))
 
 
 def test_a_texture_on_the_edge_of_a_dsf_that_stays_keeps_its_files(tmp_path: Path) -> None:
-    """A square whose DSF stays in the pack (AutoOrtho's, or one whose region is not found) keeps
-    its files, and a texture on its edge keeps them when the square beside it goes, though the
-    first is no longer made: that DSF names it (the review of 2026-11-26)."""
+    """A texture on the edge of a square whose DSF is in the pack keeps its files when the square
+    beside it goes, though the first is no longer wanted (its own taking away refused, a file held
+    open on Windows): that DSF names it; nor is a texture built there given back to the neutral one
+    (``Names.holds``, the one rule of both, the review of 2026-11-26)."""
     pack = region(tmp_path)
-    (pack / "Earth nav data" / "+40+000" / "+46+003.dsf").unlink()  # EAST: none in the pack
     names = live_names(pack)
     for square in (HERE, EAST):
-        names.make(square)
-    assert names.take_away(HERE) == 0  # its DSF stays
+        names.make(square)  # neither wanted any more, HERE's DSF still in the pack
     names.take_away(EAST)
     assert all(f.exists() for f in files_of(pack, ROW[10]))  # on HERE's edge too
     assert not any(f.exists() for f in files_of(pack, ROW[11]))
+    assert names.holds(f"{ROW[10]}.dds") and not names.holds(f"{ROW[11]}.dds")
 
 
 def test_what_the_streamer_holds_stays(tmp_path: Path) -> None:

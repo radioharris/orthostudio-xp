@@ -96,6 +96,17 @@ def overlay_folders(
     return [f for f in out if (f / "Earth nav data").is_dir()]
 
 
+def overlay_source(square: Square, folders: Sequence[Path]) -> Path | None:
+    """The overlay ``square`` takes: its DSF in the first of ``folders`` that has one
+    (:func:`overlay_folders`), the one rule of a start (:func:`build`) and of a square made in
+    flight (``session._overlay_of``, ``names.Names.make``); None where none has it."""
+    for folder in folders:
+        dsf = folder / dsf_rel_path(*square)
+        if dsf.is_file():
+            return dsf
+    return None
+
+
 def other_overlays(xplane: Path) -> dict[Square, str]:
     """The squares whose roads and buildings another enabled pack draws, {square: what it is}: an
     overlay pack (``yAutoOrtho_Overlays``, ``yOrtho4XP_Overlays``, ``yOrthoStudio_Overlays``...), or
@@ -205,18 +216,14 @@ def build(
     drawn = other_overlays(xplane)
     ground = {square for square in mine if gives(square, covered, drawn)}
     elsewhere = mine - ground  # drawn by another pack
-    available: dict[Square, tuple[Path, bool]] = {}  # square: its overlay, whether Live's own
-    for folder in overlay_folders(xplane, sources, root, others):
-        own = folder.name == OSXP_OVERLAYS
-        for square, dsf in squares_of(folder).items():
-            available.setdefault(square, (dsf, own))
+    folders = overlay_folders(xplane, sources, root, others)
     wanted: dict[Path, Path] = {}  # place in the pack: its overlay
     ours = 0
     for square in sorted(ground):
-        found = available.get(square)
+        found = overlay_source(square, folders)
         if found is not None:
-            wanted[overlay_dir / dsf_rel_path(*square)] = found[0]
-            ours += found[1]
+            wanted[overlay_dir / dsf_rel_path(*square)] = found
+            ours += found.parents[2].name == OSXP_OVERLAYS  # Live's own store
     kept, gone = _prune(enav, wanted)
     for dst, src in wanted.items():
         if dst not in kept:

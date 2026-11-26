@@ -27,6 +27,7 @@ from live_helpers import (
     WEST,
     FakeDownloader,
     MeshHost,
+    ground_of,
     make_source,
     make_xplane,
     mesh_files,
@@ -784,8 +785,8 @@ def test_lives_mesh_holds_the_squares_its_list_offers_on_the_disk_or_to_come(
         owner = owners(st.sources, held_now(st.sources))
         assert [owner[sq] for sq in (WEST, EAST, (50, 8), (51, 8))] == [0, 0, 1, 2]
         assert not st.dsf(WEST).exists() and not st.dsf(EAST).exists()
-        assert st.dsf((50, 8)).read_bytes() == (ao / dsf_rel_path(50, 8)).read_bytes()
-        assert st.dsf((51, 8)).read_bytes() == (folder / dsf_rel_path(51, 8)).read_bytes()
+        assert st.s.region.dsf_of((50, 8)) == ao / dsf_rel_path(50, 8)
+        assert st.s.region.dsf_of((51, 8)) == folder / dsf_rel_path(51, 8)
         assert st.fetcher.offers(WEST) and st.fetcher.offers(EAST)
         assert not st.fetcher.offers((50, 8))
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
@@ -818,7 +819,7 @@ def test_a_list_read_after_the_pack_was_set_up_moves_a_square_with_x_plane_close
     Stream(home, tmp_path, host, after=[ao], lists=False).close()
     st = Stream(home, tmp_path, host, after=[ao], xplane_open=True)  # the list read now
     try:
-        assert st.dsf(WEST).read_bytes() == theirs
+        assert st.s.region.dsf_of(WEST).read_bytes() == theirs  # what the pack takes there
         held = start_held(st.sources, st.pack, xplane_running=True)
         assert not pack_to_redo(st.sources, st.pack, held=held)  # the start goes on
         assert to_redo(st.sources, st.pack)  # with X-Plane closed: set up again
@@ -863,7 +864,8 @@ def test_a_pack_set_up_before_its_claims_were_recorded_held_its_disk_s_squares_a
     st = Stream(home, tmp_path, host, after=[ao], xplane_open=xplane_open)
     try:
         if xplane_open:
-            assert st.s.region.owner(WEST) == 1 and st.dsf(WEST).read_bytes() == theirs
+            assert st.s.region.owner(WEST) == 1
+            assert st.s.region.dsf_of(WEST).read_bytes() == theirs
         else:
             assert st.s.region.owner(WEST) == 0 and not st.dsf(WEST).exists()
             assert not to_redo(st.sources, st.pack)  # set up again once: recorded now
@@ -923,16 +925,16 @@ def test_a_start_with_x_plane_open_goes_on_the_pack_s_claims_when_the_lists_move
     with host.client() as c:
         meshstore.read_host(root, c, MESH_URL)  # its entry, not its list
     set_up([live, ao], pack, log=quiet)
-    assert (pack / dsf_rel_path(*WEST)).read_bytes() == theirs
+    assert ground_of(pack, WEST).read_bytes() == theirs
     monkeypatch.setattr(osxpregions, "shipped_host", lambda: (MESH_URL, "token"))
     monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
     monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: Meshes([live, ao], {}))
     session.prepare(options, log=quiet)  # the list read now: X-Plane open, accepted
-    assert (pack / dsf_rel_path(*WEST)).read_bytes() == theirs
+    assert ground_of(pack, WEST).read_bytes() == theirs  # as the pack was set up
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     monkeypatch.setattr(scenery, "xplane_running", lambda: False)
     session.prepare(options, log=quiet)
-    assert not (pack / dsf_rel_path(*WEST)).exists()
+    assert ground_of(pack, WEST) is None  # Live's, still to come
 
 
 def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
@@ -956,7 +958,7 @@ def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
     args = ["setup", "--xplane", str(xp), "--source", str(ao), "--pack", str(pack)]
     done = runner.invoke(cli.app, args)
     assert done.exit_code == 0, done.output
-    assert sources_of_pack(pack) == [ao] and (pack / dsf_rel_path(*WEST)).exists()
+    assert sources_of_pack(pack) == [ao] and ground_of(pack, WEST) == ao / dsf_rel_path(*WEST)
     asked: list[dict] = []
     real = scenery.other_mesh_found
 
@@ -981,7 +983,7 @@ def test_a_new_world_offering_a_square_another_mesh_gave_sets_the_pack_up_again(
     host.world({E: mesh_files(EAST)})
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
     st = Stream(home, tmp_path, host, after=[ao])
-    assert st.dsf(WEST).read_bytes() == (ao / dsf_rel_path(*WEST)).read_bytes()
+    assert st.s.region.dsf_of(WEST) == ao / dsf_rel_path(*WEST)
     st.close()
     host.world({W: mesh_files(WEST), E: mesh_files(EAST)}, world="2026-12-20")
     st = Stream(home, tmp_path, host, after=[ao])
@@ -1003,7 +1005,7 @@ def test_a_square_put_in_front_of_live_takes_the_folder_s_mesh(
     folder = make_source(tmp_path / "folder", tile=EAST, textures=(SEA_E,))
     st = Stream(home, tmp_path, host, after=[folder], front={EAST: folder})
     try:
-        assert st.dsf(EAST).read_bytes() == (folder / dsf_rel_path(*EAST)).read_bytes()
+        assert st.s.region.dsf_of(EAST) == folder / dsf_rel_path(*EAST)
         assert not st.fetcher.offers(EAST) and st.fetcher.due(EAST, read=True) == []
         st.fetch(EAST)
         assert host.zips() == []
@@ -1043,7 +1045,7 @@ def test_a_pilot_whose_list_was_never_read_flies_autoortho_s_and_the_folders(
     (live / "terrain-lists").mkdir()
     pack = tmp_path / "pack"
     set_up([live, ao], pack, log=quiet)
-    assert (pack / dsf_rel_path(*WEST)).read_bytes() == (ao / dsf_rel_path(*WEST)).read_bytes()
+    assert ground_of(pack, WEST) == ao / dsf_rel_path(*WEST)
     owner = owners([live, ao], held_now([live, ao]))
     assert [owner[sq] for sq in (WEST, EAST)] == [1, 0]
 
@@ -1088,12 +1090,12 @@ def test_a_dsf_is_never_written_through_another_mesh_s_folder(
         st.close()
 
 
-def test_a_start_keeps_real_folders_where_lives_mesh_holds_squares(
+def test_a_set_up_puts_no_dsf_in_from_any_disk(
     tmp_path: Path, home: Path, host: MeshHost, monkeypatch
 ) -> None:
-    """From another disk a region's 10-degree folder is linked whole only where Live's own mesh
-    holds no square; else a real folder, the region's files linked one by one but on Live's
-    squares, where Live's DSF goes in flight. Live's own regions never placed by a set-up."""
+    """No region's DSF goes in at a set-up, Live's own nor another's, from the same disk or
+    another, where a region's 10-degree folder was linked whole until 2026-11-26: each comes in
+    with its square's files (``Names.make``), linked one by one into real folders."""
     from tests.test_live_regions import _another_disk
 
     from orthostudio.live import filesystem
@@ -1107,9 +1109,9 @@ def test_a_start_keeps_real_folders_where_lives_mesh_holds_squares(
     pack = tmp_path / "pack"
     set_up([live, theirs, sea], pack, log=quiet)
     nav = pack / "Earth nav data"
-    assert not filesystem.is_folder_link(nav / "+40+000")
-    assert (nav / "+40+000" / "+46+002.dsf").exists() and not (pack / dsf_rel_path(*EAST)).exists()
-    assert filesystem.is_folder_link(nav / "-60-040")
+    assert not filesystem.is_folder_link(nav) and list(nav.iterdir()) == []
+    assert ground_of(pack, (46, 2)) == theirs / dsf_rel_path(46, 2)
+    assert ground_of(pack, (-60, -40)) == sea / dsf_rel_path(-60, -40)
 
 
 def test_squares_added_merge_in_and_a_square_replaced_sets_the_pack_up_again(
@@ -1177,18 +1179,25 @@ def test_a_live_older_than_the_host_asks_downloads_nothing(
 def test_the_overlay_of_a_square_in_flight_follows_the_start_s_rule(
     tmp_path: Path, home: Path
 ) -> None:
-    """Placed in Live's overlay pack with the square's ground, by the rule of a start: never where
-    the pilot's own tile gives the ground, nor with the overlays switched off, nor where Live's
-    store has none."""
+    """Placed in Live's overlay pack with the square's ground, whatever mesh gives it, by the rule
+    of a start: Live's store first, then AutoOrtho's; never where the pilot's own tile gives the
+    ground, nor with the overlays switched off, nor where none has one."""
     store = meshstore.regions_dir(home) / meshstore.OVERLAYS
     put(store, WEST, b"roads")
     xp = make_xplane(tmp_path)
-    prepared = SimpleNamespace(xplane=xp, covered={EAST: "theirs"})
+    autoortho = xp / "Custom Scenery" / "yAutoOrtho_Overlays"
+    put(autoortho, WEST, b"AutoOrtho's roads")
+    put(autoortho, (50, 8), b"AutoOrtho's roads")
+    prepared = SimpleNamespace(xplane=xp, covered={EAST: "theirs"}, sources=[], other_overlays=[])
     of = session._overlay_of(prepared, session.Options(overlays="auto"))
     assert of(WEST) == (store / dsf_rel_path(*WEST), session.overlay_dir() / dsf_rel_path(*WEST))
+    assert of((50, 8)) == (
+        autoortho / dsf_rel_path(50, 8),
+        session.overlay_dir() / dsf_rel_path(50, 8),
+    )
     put(store, EAST, b"roads")
     assert of(EAST) is None  # the pilot's own tile
-    assert of((50, 8)) is None  # none in the store
+    assert of((51, 8)) is None  # none has one
     assert session._overlay_of(prepared, session.Options(overlays="off"))(WEST) is None
 
 

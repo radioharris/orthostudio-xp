@@ -38,12 +38,13 @@ class RegionTest(unittest.TestCase):
             (pack / "textures" / f"{NAMES[0]}.dds").write_bytes(b"built already")
             meta = set_up(src, pack, log=lambda _: None)
             self.assertEqual(meta["version"], REGION_VERSION)
-            self.assertTrue((pack / "Earth nav data" / "+40+000" / "+45+006.dsf").exists())
+            dsf = pack / "Earth nav data" / "+40+000" / "+45+006.dsf"
+            self.assertFalse(dsf.exists())  # put in with its square's files, last
             self.assertTrue((pack / "textures" / "water_transition.png").exists())
             water = pack / "terrain" / f"{NAMES[1]}_water_overlay.ter"
             self.assertFalse(water.exists())  # made with its square, round the aircraft
             make_squares(pack)
-            self.assertTrue(water.exists())
+            self.assertTrue(water.exists() and dsf.exists())
             self.assertEqual((pack / "textures" / f"{NAMES[0]}.dds").read_bytes(), b"built already")
             neutral = (pack / "textures" / f"{NAMES[1]}.dds").read_bytes()
             self.assertEqual(neutral, (pack / NEUTRAL_FILE).read_bytes())
@@ -88,7 +89,10 @@ class RegionTest(unittest.TestCase):
             set_up(src, pack, log=logged.append)
             self.assertTrue(any("never black" in line for line in logged))
             self.assertTrue(any("made per square" in line for line in logged))
-            self.assertEqual(json.loads((pack / REGION_MARKER).read_text())["version"], 3)
+            self.assertEqual(
+                json.loads((pack / REGION_MARKER).read_text())["version"], REGION_VERSION
+            )
+            self.assertEqual(list((pack / "Earth nav data").iterdir()), [])
             self.assertFalse((pack / "textures" / f"{NAMES[1]}.dds").exists())
             self.assertEqual(list((pack / "terrain").iterdir()), [])
             self.assertTrue((pack / "textures" / "water_transition.png").exists())
@@ -119,9 +123,37 @@ class RegionTest(unittest.TestCase):
             self.assertEqual(len(s.index), 2)
             cache.close()
             set_up(src, pack, log=lambda _: None)  # X-Plane has quit
-            self.assertEqual(json.loads((pack / REGION_MARKER).read_text())["version"], 3)
+            self.assertEqual(
+                json.loads((pack / REGION_MARKER).read_text())["version"], REGION_VERSION
+            )
             self.assertFalse(other.exists())
             self.assertTrue(built.exists())
+
+    def test_a_pack_of_version_3_takes_its_dsfs_out_once(self):
+        """A pack of version 3 held every region's DSFs from its set-up, before their files: laid
+        out anew once X-Plane is not running, each DSF then put in with its square's files; its
+        terrain files and built textures stay."""
+        import shutil
+
+        from orthostudio.live.geo import dsf_rel_path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src, pack, built = self._pack_of_before(Path(tmp), 3)
+            dsf = pack / dsf_rel_path(46, 2)
+            shutil.rmtree(pack / "Earth nav data")
+            shutil.copytree(src / "Earth nav data", pack / "Earth nav data")  # as 3 set it up
+            ter = pack / "terrain" / f"{NAMES[1]}.ter"
+            set_up(src, pack, log=lambda _: None, xplane_running=lambda: True)
+            self.assertEqual(json.loads((pack / REGION_MARKER).read_text())["version"], 3)
+            self.assertTrue(dsf.exists())  # X-Plane may be reading it
+            set_up(src, pack, log=lambda _: None)
+            self.assertEqual(
+                json.loads((pack / REGION_MARKER).read_text())["version"], REGION_VERSION
+            )
+            self.assertEqual(list((pack / "Earth nav data").iterdir()), [])
+            self.assertTrue(ter.exists() and built.exists())
+            make_squares(pack)
+            self.assertTrue(dsf.exists())
 
 
 class PlanningTest(unittest.TestCase):

@@ -27,6 +27,7 @@ from live_helpers import (
     NAMES,
     fake_dsf,
     make_source,
+    make_squares,
     other_meshes,
     save_settings,
     set_up,
@@ -65,6 +66,12 @@ from test_api_fakes import client_for
 COURCHEVEL, BESIDE = (46, 2), (45, 6)  # the squares of the test sources' DSFs
 PYRENEES = (42, 0)  # a square of one folder alone
 DSF = Path("Earth nav data") / "+40+000" / "+46+002.dsf"
+
+
+def made(pack: Path) -> bytes:
+    """The pack's DSF of COURCHEVEL once its square is made, as X-Plane comes: put in last."""
+    make_squares(pack)
+    return (pack / DSF).read_bytes()
 
 
 @pytest.fixture(autouse=True)
@@ -127,14 +134,15 @@ def test_a_square_in_front_takes_the_other_mesh_s_dsf(tmp_path: Path) -> None:
     live, alps = live_and_alps(tmp_path)
     pack = tmp_path / "pack"
     set_up([live, alps], pack, log=quiet)
-    assert (pack / DSF).read_bytes() == (live / DSF).read_bytes()  # behind Live: Live's
+    assert made(pack) == (live / DSF).read_bytes()  # behind Live: Live's
     lines: list[str] = []
     front = {COURCHEVEL: alps}
     assert to_redo([live, alps], pack, front)
     assert not session.region_ready(pack, Meshes([live, alps], front))
     set_up([live, alps], pack, log=lines.append, front=front)
     assert any("1 squares in front of Live" in line for line in lines)
-    assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' own elevation"
+    assert not (pack / DSF).exists()  # Live's of before out of the pack
+    assert made(pack) == b"XPLNEDSF the Alps' own elevation"
     other = pack / "Earth nav data" / "+40+000" / "+45+006.dsf"
     assert other.read_bytes() == (live / "Earth nav data" / "+40+000" / "+45+006.dsf").read_bytes()
     recorded = json.loads((pack / REGION_MARKER).read_text())["front"]
@@ -148,7 +156,7 @@ def test_a_square_in_front_takes_the_other_mesh_s_dsf(tmp_path: Path) -> None:
     assert to_redo([alps, live], pack, front)  # a square's DSF another's
     assert to_redo([live, alps], pack, {})  # back behind Live
     set_up([live, alps], pack, log=quiet)
-    assert (pack / DSF).read_bytes() == (live / DSF).read_bytes()
+    assert made(pack) == (live / DSF).read_bytes()
     assert front_of_pack(pack) == {}
 
 
@@ -190,6 +198,7 @@ def test_a_dsf_in_front_edited_again_is_taken(tmp_path: Path) -> None:
     pack = tmp_path / "pack"
     front = {COURCHEVEL: alps}
     set_up([live, alps], pack, log=quiet, front=front)
+    made(pack)
     assert not to_redo([live, alps], pack, front)
     edited = alps / DSF.with_suffix(".new")  # as an editor saves it: a new file in its place
     edited.write_bytes(b"XPLNEDSF the Alps' relief, fixed again")
@@ -198,25 +207,31 @@ def test_a_dsf_in_front_edited_again_is_taken(tmp_path: Path) -> None:
     os.replace(edited, alps / DSF)
     assert to_redo([live, alps], pack, front)
     set_up([live, alps], pack, log=quiet, front=front)
-    assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' relief, fixed again"
+    assert made(pack) == b"XPLNEDSF the Alps' relief, fixed again"
     assert not to_redo([live, alps], pack, front)
 
 
 def as_an_app_of_before(pack: Path, regions: list[Path]) -> None:
     """The pack set up again by an app of before, which knows nothing of the squares in front:
-    its regions' DSFs everywhere, the record of the front kept as it was."""
+    its regions' DSFs everywhere from the set-up, the first's where two have one (version 3), the
+    record of the front kept as it was."""
     marker = json.loads((pack / REGION_MARKER).read_text())
     set_up(regions, pack, log=quiet, force=True)
+    for region in regions:
+        for dsf in sorted((region / "Earth nav data").glob("*/*.dsf")):
+            placed = pack / dsf.relative_to(region)
+            if not placed.exists():
+                placed.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dsf, placed)
     meta = json.loads((pack / REGION_MARKER).read_text())
-    (pack / REGION_MARKER).write_text(json.dumps({**meta, "front": marker["front"]}))
+    (pack / REGION_MARKER).write_text(json.dumps({**meta, "front": marker["front"], "version": 3}))
 
 
 @pytest.mark.parametrize("theirs", ["added", "same"])
 def test_a_pack_an_app_of_before_set_up_again(tmp_path: Path, theirs: str) -> None:
-    """After every set-up the pack holds the DSFs of the squares in front: one an app of before
-    set up again, the record of the front kept and not the DSFs, is set up again, as for a front
-    changed, whether the other mesh comes as a region added after those of before or as one of
-    them, so that the DSF and the files Live makes for it agree."""
+    """A pack an app of before set up again, the record of the front kept and not the DSFs, is set
+    up again, as for a front changed, whether the other mesh comes as a region added after those
+    of before or as one of them, so that the DSF and the files Live makes for it agree."""
     live, alps = live_and_alps(tmp_path)
     pack = tmp_path / "pack"
     front = {COURCHEVEL: alps}
@@ -226,7 +241,7 @@ def test_a_pack_an_app_of_before_set_up_again(tmp_path: Path, theirs: str) -> No
     assert to_redo([live, alps], pack, front)
     assert not session.region_ready(pack, Meshes([live, alps], front))
     set_up([live, alps], pack, log=quiet, front=front)
-    assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' own elevation"
+    assert made(pack) == b"XPLNEDSF the Alps' own elevation"
     owner = textures([live, alps], front=front_of_pack(pack)).owner(COURCHEVEL)
     assert owner == 1  # the files Live makes there: the other mesh's, as its DSF names them
 
@@ -234,15 +249,15 @@ def test_a_pack_an_app_of_before_set_up_again(tmp_path: Path, theirs: str) -> No
 def test_a_square_in_front_writes_nothing_into_a_region_on_another_disk(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """Live's region on another disk, its DSFs linked: the link made a real folder first, so that
+    """Live's region on another disk, its DSFs linked one by one into real folders of the pack:
     the other mesh's DSF never goes into the region's own folder."""
     live, alps = live_and_alps(tmp_path)
     _another_disk(monkeypatch, (live, alps))
     pack = tmp_path / "pack"
     before = (live / DSF).read_bytes()
     set_up([live, alps], pack, log=quiet, front={COURCHEVEL: alps})
+    assert made(pack) == b"XPLNEDSF the Alps' own elevation"
     assert (live / DSF).read_bytes() == before
-    assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' own elevation"
     assert not (pack / "Earth nav data").is_symlink()
 
 
@@ -778,13 +793,14 @@ def test_no_start_on_a_new_front_while_x_plane_runs(tmp_path: Path, monkeypatch,
     save_settings(LiveSettings(other_meshes=[str(alps.parent)], other_mesh_front=["+46+002"]))
     meshes = Meshes([live, alps], {COURCHEVEL: alps})
     monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: meshes)
+    before = sorted(p.name for p in pack.rglob("*.dsf"))
     with pytest.raises(session.RefusedError, match="the meshes Live streams onto changed"):
         session.prepare(options, log=quiet)
-    assert (pack / DSF).read_bytes() == (live / DSF).read_bytes()  # nothing written
+    assert sorted(p.name for p in pack.rglob("*.dsf")) == before  # nothing written
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     session.prepare(options, log=quiet)
     assert front_of_pack(pack) == {COURCHEVEL: alps}
-    assert (pack / DSF).read_bytes() == b"XPLNEDSF the Alps' own elevation"
+    assert made(pack) == b"XPLNEDSF the Alps' own elevation"
 
 
 @pytest.mark.anyio

@@ -1220,7 +1220,10 @@ class LiveControl:
             try:  # its DSFs out of Live's pack first, while its folder says which squares it has
                 gone = drop_dsfs_of(default_pack_dir(), meshstore.mesh_dir(root, region_id))
             except OSError as e:  # one held open: the region kept, its DSFs made again in flight
-                raise session.RefusedError(str(e)) from e
+                raise session.RefusedError(
+                    "a file of this region in Live's pack is held open by another program: try "
+                    "again in a moment"
+                ) from e
             if gone:
                 self.log(f"  {gone} squares of {region_id} taken out of Live's pack")
             try:

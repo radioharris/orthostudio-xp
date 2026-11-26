@@ -52,7 +52,7 @@ from orthostudio.fsutil import atomic_write_text
 from .aoregions import MARKER, regions_dir
 from .evict import tiles_of
 from .filesystem import replace
-from .geo import dsf_rel_path, dsf_tile_of, parse_texture_name
+from .geo import dsf_rel_path, dsf_tile_of, parse_texture_name, tile_name
 
 ENTRY = "live.json"
 """Live's one entry on the host, named so for good: a new world or format changes its content,
@@ -65,6 +65,10 @@ OLDEST = ""  # the world of a region laid without a dated zip: older than any, e
 OVERLAYS = "y_osxp_overlays"  # Live's overlay store in its regions folder
 SPARE_BYTES = 2 * 10**9  # left free on the disk after a square's files
 TERRAIN_LISTS = "terrain-lists"
+"""Where a region of Live's own mesh names its ``.ter`` files instead of holding them, a text file a
+square: each is made from its name as a square is made (``names.made_ter``). 698,351 files of a few
+hundred bytes took 2.9 GB of Europe's disk, a block each, and as many to unpack at an install
+(2026-10-19)."""
 SQUARE = re.compile(r"^[+-]\d{2}[+-]\d{3}$")
 RELEASE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 USER_AGENT = f"OrthoStudio-XP-Live/{__version__}"
@@ -763,7 +767,7 @@ def convert(folder: Path, log: Log = print) -> bool:
                 if tex is None:
                     continue
                 for lat, lon in tiles_of(tex):
-                    key = f"{lat:+03d}{lon:+04d}"
+                    key = tile_name(lat, lon)
                     if key in held:
                         by_square.setdefault(key, set()).add(name)
         for square, names in by_square.items():

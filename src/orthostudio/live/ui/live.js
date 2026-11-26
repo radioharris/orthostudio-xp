@@ -983,7 +983,7 @@ function regionsError(error) {
 }
 
 /** A region's request, the list drawn again with the server's answer; refused, said under the
- * list. Whether it was done. */
+ * list. */
 async function regionAct(path, method = "POST") {
   regionsError(null);
   try {
@@ -1093,7 +1093,7 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
 function regionAction(id, act) {
   if (act === "cancel") return () => regionAct("regions/cancel");
   if (act === "unqueue") return () => regionAct(`regions/${id}/queued`, "DELETE");
-  if (act === "download") return () => regionAct(`regions/${id}/download`, "POST");
+  if (act === "download") return () => regionAct(`regions/${id}/download`);
   if (act === "remove") {
     return () => {
       disarmRemove();

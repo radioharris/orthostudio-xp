@@ -87,9 +87,10 @@ def autoortho_regions(xplane: Path) -> list[Path]:
 
 def osxp_regions(root: Path) -> list[Path]:
     """Live's own mesh, region by region (``regions/z_osxp_eur``), installed in Live's folder: those
-    with a ``terrain`` folder (or the lists naming its files, ``names.TERRAIN_LISTS``) and the
+    with a ``terrain`` folder (or the lists naming its files, ``meshstore.TERRAIN_LISTS``) and the
     marker written once whole."""
     from orthostudio.live import aoregions
+    from orthostudio.live.meshstore import TERRAIN_LISTS
 
     try:
         folders = list(aoregions.regions_dir(root).iterdir())
@@ -99,7 +100,7 @@ def osxp_regions(root: Path) -> list[Path]:
         p
         for p in folders
         if p.name.startswith("z_osxp_")
-        and ((p / "terrain").is_dir() or (p / "terrain-lists").is_dir())
+        and ((p / "terrain").is_dir() or (p / TERRAIN_LISTS).is_dir())
         and (p / aoregions.MARKER).is_file()
     )
 

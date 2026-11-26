@@ -1089,8 +1089,10 @@ downloaded or still to come; AutoOrtho's regions, then other tools' meshes in Au
 give the squares it lacks. Those come from folders listed in the same tab in an order (where two
 have a square, the higher one gives it), and on the squares clicked on its map, put in front of
 Live, that mesh instead of Live's own, with Live's photos, Live downloading nothing there
-(AutoOrtho's own folder added, its regions all in front: AutoOrtho's mesh kept). Your own tiles come
-first: where you built one, X-Plane shows it, and Live downloads nothing there. A mesh in
+(AutoOrtho's own folder added, its regions all in front: AutoOrtho's mesh kept). Whatever mesh
+gives a square, its ground file goes into Live's pack only with every file it names, as X-Plane
+comes, and leaves before them, its overlay with it: X-Plane never reads a ground file whose files
+are missing. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads nothing there. A mesh in
 AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no photos
 there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
 instead.

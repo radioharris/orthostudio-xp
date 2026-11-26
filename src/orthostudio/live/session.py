@@ -798,7 +798,7 @@ def follow(
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
                     mesh_fetcher=mesh[0] if mesh is not None else None,
-                    overlay_of=_overlay_of(prepared, options) if mesh is not None else None,
+                    overlay_of=_overlay_of(prepared, options),
                     region_lists=aoregions.lists_dir(live_root()),
                     # as the pack's terrain files name them, made only when the settings say so:
                     # turned off while X-Plane ran, those made before were neither counted nor
@@ -897,10 +897,12 @@ def _mesh_fetcher(prepared: Prepared, options: Options, log: Log):
 
 
 def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, int]], Any]:
-    """Where a square of Live's own mesh downloaded in flight has its overlay put, (Live's overlay
-    store's, its place in Live's overlay pack), by the rule of a start (``overlays.gives``): None
-    with them switched off, where the pilot's own tile gives the ground or another pack draws its
-    roads (read once), or where Live's store has none."""
+    """Where a square made in flight has its overlay put, with its ground (its source, its place
+    in Live's overlay pack), by the rules of a start (``overlays.gives``,
+    ``overlays.overlay_source``: Live's overlay store first, where squares of Live's own mesh
+    bring theirs in flight, then AutoOrtho's and the other meshes'): None with them switched off,
+    where the pilot's own tile gives the ground or another pack draws its roads (read once), or
+    where none has one."""
     from orthostudio.live import overlays
     from orthostudio.live.geo import dsf_rel_path
     from orthostudio.live.osxpregions import overlay_pack
@@ -908,13 +910,17 @@ def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, in
     if options.overlays == "off":
         return lambda square: None
     drawn = set(overlays.other_overlays(prepared.xplane))
-    store = overlay_pack(live_root())
+    store = overlay_pack(live_root())  # there even before its first square comes
+    found = overlays.overlay_folders(
+        prepared.xplane, prepared.sources, live_root(), prepared.other_overlays
+    )
+    folders = [store, *(f for f in found if f != store)]
 
     def overlay_of(square: tuple[int, int]) -> tuple[Path, Path] | None:
-        src = store / dsf_rel_path(*square)
-        if not overlays.gives(square, prepared.covered, drawn) or not src.is_file():
+        if not overlays.gives(square, prepared.covered, drawn):
             return None
-        return src, overlay_dir() / dsf_rel_path(*square)
+        src = overlays.overlay_source(square, folders)
+        return None if src is None else (src, overlay_dir() / dsf_rel_path(*square))
 
     return overlay_of
 

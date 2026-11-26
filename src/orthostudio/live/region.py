@@ -2,13 +2,14 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """AutoOrtho's regions as one pack X-Plane can load from the start, and stream into later.
 
-The pack holds every DSF its regions have as a start sets it up (clones of AutoOrtho's, or hard
-links, on the same disk: 0.2 s for the 1,981 DSFs of ``z_ao_eur``; from another disk a link to each
-file, or to a 10-degree folder of a region nothing comes into in flight, :func:`_fill_in`).
-X-Plane looks for a square's DSF when it loads that square, not as it starts: one put in place
-while it ran was loaded, a 10-degree folder made meanwhile too, on a Mac and on Windows
-(2026-11-25). So a square of Live's own mesh downloaded in flight goes into the pack as it comes,
-its DSF after every file it names (``names.Names.make``). The files those DSFs name, their
+The pack holds a square's DSF only with every file it names: whatever region gives it (Live's own
+mesh, an AutoOrtho region, a folder put in front of Live), it is put in after them as X-Plane comes
+(``names.Names.make``: a clone or a hard link on the same disk, from another disk a link, a copy on
+Windows) and taken out before them (``names.Names.take_away``); a set-up puts none in. X-Plane looks
+for a square's DSF when it loads that square, not as it starts: one put in place while it ran was
+loaded, a 10-degree folder made meanwhile too, on a Mac and on Windows (2026-11-25). A set-up that
+put every region's DSFs in at once left them without their files until the square was made: a jump
+in flight X-Plane did not wait for read them so (2026-11-26). The files those DSFs name, their
 ``.ter`` files, water masks and textures, it holds only for the squares round the aircraft, made as
 X-Plane comes (:mod:`orthostudio.live.names`): a real texture where one was built, else a name of
 one neutral file, a dull uniform colour at every level. The streamer replaces textures with real
@@ -41,17 +42,14 @@ from orthostudio.install.library import tile_from_name
 from orthostudio.textures.ter import NIGHT_FOLDER
 
 from . import dds, filesystem
-from .clone import same_disk
 from .filesystem import (
-    folder_link,
     in_linked_folder,
     is_folder_link,
-    link_target,
     place_file,
     remove_folder_link,
 )
 from .filesystem import replace as replace_file
-from .geo import dsf_rel_path, dsf_tile_of, parse_texture_name, tile_name
+from .geo import dsf_rel_path, parse_texture_name, tile_name
 from .rings import file_top, zoom_for
 from .texture import write_sparse
 
@@ -59,9 +57,11 @@ NEUTRAL_RGB = (86, 92, 74)
 NEUTRAL_LEVEL = 5  # the "built level" of a neutral texture: coarser than any real one
 REGION_MARKER = Path("_live") / "region.json"
 NEUTRAL_FILE = Path("_live") / "neutral.dds"
-# 3: the files DSFs name made per square round the aircraft (orthostudio.live.names); 2: the neutral
-# texture complete at every level (1 had holes: black up close)
-REGION_VERSION = 3
+# 4: every DSF put in per square after the files it names (orthostudio.live.names), none at a
+# set-up; 3: the files DSFs name made per square round the aircraft; 2: the neutral texture
+# complete at every level (1 had holes: black up close)
+REGION_VERSION = 4
+PER_SQUARE = 3  # the version from which the pack makes its squares' files as X-Plane comes
 # region.json "layout": 1, every file at its zoom's size; 2, above the mesh's zoom 4096 px files
 # that grew to 8192 px in flight; 3, every file at its zoom's size, an 8192 px one with the copy of
 # its sharpest level built above it (orthostudio.live.texture.write_sparse)
@@ -712,7 +712,7 @@ def owners(
     sources: Sequence[Path], held: Held, front: Mapping[Square, Path] | None = None
 ) -> dict[Square, int]:
     """Each square's owner among ``sources``: the index of the one whose DSF the pack takes there,
-    the one rule of a set-up (:func:`_fill_in`, :func:`_merges`), of the folders' comparison
+    the one rule of a set-up (:func:`_merges`), of the folders' comparison
     (``scenery``) and of a flight (``names.RegionTextures``). The one put in front of Live there
     (``front``); else the first in their order that holds it: a region of Live's own mesh (a key
     of ``held``, :func:`start_held`) the squares it held as the pack was set up, those its list
@@ -736,130 +736,6 @@ def owners(
     return out
 
 
-def _holds_dsf(pack_dir: Path, square: tuple[int, int], source: Path) -> bool:
-    """Whether the pack's DSF of ``square`` is ``source``'s as it is now: the same file (a link),
-    or one of its size and time (a clone or a copy, given its time by :func:`_place_front`)."""
-    dsf = dsf_rel_path(*square)
-    try:
-        mine, theirs = os.stat(pack_dir / dsf), os.stat(source / dsf)
-    except OSError:
-        return False
-    same = (mine.st_size, mine.st_mtime_ns) == (theirs.st_size, theirs.st_mtime_ns)
-    return same or os.path.samestat(mine, theirs)
-
-
-def _place_front(pack_dir: Path, front: Mapping[tuple[int, int], Path]) -> None:
-    """The DSF of each square put in front of Live, its region's, in place of the one the regions'
-    order gave it, where the pack does not hold it already (:func:`_holds_dsf`): nothing written
-    for those it holds. Only in a set-up of the pack (:func:`setup_region`), which a start refuses
-    while X-Plane runs (:func:`pack_to_redo`). A folder of the pack that is a link to a region's
-    is made a real one first (:func:`_unlink_dir`), so that nothing is written into a region's own
-    folder."""
-    for square, source in sorted(front.items()):
-        if _holds_dsf(pack_dir, square, source):
-            continue
-        dsf = Path(dsf_rel_path(*square))
-        target = pack_dir / dsf
-        for folder in (pack_dir / "Earth nav data", target.parent):
-            if is_folder_link(folder):
-                _unlink_dir(folder)
-        target.parent.mkdir(exist_ok=True)
-        with contextlib.suppress(FileNotFoundError):
-            target.unlink()  # the pack's own name of another region's DSF
-        if place_file(source / dsf, target, symlink=True) in ("cloned", "copied"):
-            st = os.stat(source / dsf)  # its time, which the next set-up compares
-            os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
-
-
-def _lacks(src: Path, dst: Path) -> bool:
-    """Whether ``dst`` lacks an entry of ``src``, at any depth."""
-    for entry in os.scandir(src):
-        target = dst / entry.name
-        if not os.path.lexists(target):
-            return True
-        if entry.is_dir() and _lacks(Path(entry.path), target):
-            return True
-    return False
-
-
-def _merge_dir(
-    src: Path, dst: Path, unlink: bool, mine: Collection[Square], real: Collection[str] = ()
-) -> int:
-    """Put into ``dst`` what of ``src`` it lacks: a whole folder where ``dst`` has none of that
-    name, file by file where both have one; clones or hard links on the same disk, from another
-    disk a link to the folder, a link to each file in those named in ``real`` (a copy on Windows,
-    where a file's link needs Developer Mode), a DSF only for a square of ``mine``, those ``src``'s
-    region owns (:func:`owners`). A linked folder of ``dst`` is made a real
-    one first (:func:`_unlink_dir`) where it lacks something or is named in ``real``, so that
-    nothing is ever written into another region's own folder; never without ``unlink`` (X-Plane
-    running, which may be reading through it): that waits for a start with X-Plane not running.
-    Returns how many were put in."""
-    if is_folder_link(dst):
-        if not unlink or not (dst.name in real or _lacks(src, dst)):
-            return 0
-        _unlink_dir(dst)
-    same = same_disk(src, dst)
-    done = 0
-    for entry in os.scandir(src):
-        target = dst / entry.name
-        if entry.is_dir():
-            if entry.name in real:
-                if not os.path.lexists(target):
-                    target.mkdir()
-                done += _merge_dir(Path(entry.path), target, unlink, mine, {entry.name})
-            elif not os.path.lexists(target):
-                if same:
-                    _place_tree(Path(entry.path), target, lambda _: None, [0])
-                else:
-                    folder_link(Path(entry.path), target)
-                done += 1
-            else:
-                done += _merge_dir(Path(entry.path), target, unlink, mine)
-        elif not os.path.lexists(target) and _placed(entry.name, mine):
-            place_file(Path(entry.path), target, symlink=True)
-            done += 1
-    return done
-
-
-def _placed(name: str, mine: Collection[Square]) -> bool:
-    """Whether a file of a region's ``Earth nav data`` goes into the pack (:func:`_merge_dir`): a
-    DSF of a square its region owns; any other file."""
-    square = dsf_tile_of(name)
-    return square is None or square in mine
-
-
-def _unlink_dir(link: Path) -> None:
-    """A link to a folder made a real folder of links to what that one holds, so that another
-    region's files can go in beside them."""
-    target = link_target(link)
-    remove_folder_link(link)
-    link.mkdir()
-    for entry in os.scandir(target):
-        if entry.is_dir():
-            folder_link(Path(entry.path), link / entry.name)
-        else:
-            place_file(Path(entry.path), link / entry.name, symlink=True)
-
-
-def _place_tree(
-    src: Path, dst: Path, log: Callable[[str], None], done: list[int], symlink: bool = False
-) -> None:
-    """``dst`` made the same as ``src``, entry by entry, each file a clone, else a hard link (else
-    a link to it with ``symlink``, from another disk, else a copy): many short calls, where one
-    call for a whole tree (684,000 terrain files) held the disk for 53 s and froze other programs
-    twice (2026-09-28)."""
-    dst.mkdir()
-    for entry in os.scandir(src):
-        target = dst / entry.name
-        if entry.is_dir(follow_symlinks=False):
-            _place_tree(Path(entry.path), target, log, done, symlink)
-        else:
-            place_file(Path(entry.path), target, symlink=symlink)
-            done[0] += 1
-            if done[0] % 100_000 == 0:
-                log(f"  {done[0]} files placed...")
-
-
 def _new_dir(dst: Path, log: Callable[[str], None]) -> None:
     """``dst`` made a new empty folder, the one there renamed aside, then deleted."""
     old = dst.with_name(dst.name + ".old")
@@ -876,45 +752,6 @@ def _new_dir(dst: Path, log: Callable[[str], None]) -> None:
         remove_folder_link(old)
     elif old.exists():
         _remove_tree(old, log, "files")
-
-
-def _fill_in(
-    pack_dir: Path, sources: Sequence[Path], unlink: bool, log: Callable[[str], None], held: Held
-) -> int:
-    """What the regions hold that the pack lacks merged in, in their order (:func:`_merge_dir`): a
-    square's DSF from its owner only (:func:`owners`, with what Live's own regions hold for this
-    start, ``held``), which stays the region's that gave it (:func:`_merges`). At every start:
-    every region at a set-up, the regions added since, what X-Plane running kept out. Not Live's
-    own mesh (``names.own_mesh``): its DSFs go into the pack square by square, each after every
-    file it names (``names.Names.make``), never with a set-up; until its own comes on a square it
-    owns, X-Plane shows what is under Live's pack there. The pack's « Earth nav data » is a real
-    folder; its 10-degree folders where Live's own mesh owns a square are real folders, the other
-    regions' files placed one by one there, so that a square of Live's goes in in flight and never
-    through a link into another region's folder; elsewhere a region's own placed file by file, or
-    links to them from another disk, which neither clones nor hard links cross. One of before, a
-    link to a whole region's, is made a real folder (:func:`_unlink_dir`). Never without
-    ``unlink`` (X-Plane running, which may be reading through a link). Returns how many folders
-    and files went in."""
-    from .names import own_mesh
-
-    enav = pack_dir / "Earth nav data"
-    if not os.path.lexists(enav):
-        enav.mkdir(parents=True)
-    elif unlink and is_folder_link(enav):
-        _unlink_dir(enav)
-    owner = owners(sources, held)
-    live = {i for i, source in enumerate(sources) if own_mesh(source)}
-    real = {Path(dsf_rel_path(*sq)).parent.name for sq, i in owner.items() if i in live}
-    done = 0
-    for i, source in enumerate(sources):
-        if i in live or not (source / "Earth nav data").is_dir():
-            continue
-        mine = {sq for sq, at in owner.items() if at == i}
-        merged = _merge_dir(source / "Earth nav data", enav, unlink, mine, real)
-        if merged:
-            log(f"  {source.name}: {merged} folders and files of its mesh placed")
-        done += merged
-    return done
 
 
 def _shared_files(sources: Sequence[Path], textures: Path) -> tuple[int, int]:
@@ -1317,15 +1154,14 @@ def changed_regions(sources: Sequence[Path], pack_dir: Path) -> list[Path]:
 
 
 def _merges(had: Sequence[str], was: Held, keys: Sequence[str], now: Held) -> bool:
-    """Whether the pack set up from the regions ``had``, Live's own holding ``was``, becomes, once
-    what the regions of ``keys`` hold that it lacks is merged in (:func:`_fill_in`), the pack a
-    set-up from ``keys`` makes, Live's own holding ``now``: every region of before still one of
-    ``keys``, and every square keeping its DSF from the same region (:func:`owners`). The one rule
-    of a start's set-up: a region added after the others, or holding squares none of before holds,
-    merged in; a region of before gone (deleted, its disk not connected), one added before a
-    region of before on a square that one holds, or Live's own mesh holding now a square another
-    region gave (its list read since, a new world), the pack set up again: a merge never takes a
-    region's DSFs out."""
+    """Whether the pack set up from the regions ``had``, Live's own holding ``was``, is the pack a
+    set-up from ``keys`` makes, Live's own holding ``now``, its DSFs put in as squares were made
+    kept: every region of before still one of ``keys``, and every square keeping its DSF from the
+    same region (:func:`owners`). The one rule of a start's set-up: a region added after the
+    others, or holding squares none of before holds, merged in (its record alone); a region of
+    before gone (deleted, its disk not connected), one added before a region of before on a square
+    that one holds, or Live's own mesh holding now a square another region gave (its list read
+    since, a new world), the pack set up again, its DSFs of before taken out."""
     if list(had) == list(keys) and was == now:
         return True
     if any(key not in keys for key in had):
@@ -1337,11 +1173,28 @@ def _merges(had: Sequence[str], was: Held, keys: Sequence[str], now: Held) -> bo
 
 def front_changed(pack_dir: Path, front: Mapping[tuple[int, int], Path]) -> bool:
     """Whether the squares put in front of Live, or the DSF of one of them, are no longer those
-    the pack was set up with (:func:`_front_record`), or the pack does not hold their DSFs
-    (:func:`_holds_dsf`): after every set-up it holds them, whatever set it up."""
+    the pack was set up with (:func:`_front_record`), or the pack holds a DSF of one of them that
+    is not its folder's (:func:`_holds_dsf`: an app of before set it up again, its regions' DSFs
+    everywhere): the DSF and the files Live makes there would not agree."""
     if _marker(pack_dir).get("front", {}) != _front_record(front):
         return True
-    return not all(_holds_dsf(pack_dir, square, source) for square, source in front.items())
+    return any(
+        os.path.lexists(pack_dir / dsf_rel_path(*square))
+        and not _holds_dsf(pack_dir, square, source)
+        for square, source in front.items()
+    )
+
+
+def _holds_dsf(pack_dir: Path, square: tuple[int, int], source: Path) -> bool:
+    """Whether the pack's DSF of ``square`` is ``source``'s as it is now: the same file (a link),
+    or one of its size and time (a clone, or a copy dated as its source: ``names.run_ops``)."""
+    dsf = dsf_rel_path(*square)
+    try:
+        mine, theirs = os.stat(pack_dir / dsf), os.stat(source / dsf)
+    except OSError:
+        return False
+    same = (mine.st_size, mine.st_mtime_ns) == (theirs.st_size, theirs.st_mtime_ns)
+    return same or os.path.samestat(mine, theirs)
 
 
 def pack_to_redo(
@@ -1383,24 +1236,22 @@ def setup_region(
     *,
     held: Held,
 ) -> dict:
-    """Make ``pack_dir`` hold the AutoOrtho regions of ``source`` (one, or several: Europe, North
-    America...): their DSFs, a square's the first's that has one but on the squares of ``front``,
-    each one's from the region it names (those put in front of Live, :func:`_place_front`: after
-    every set-up the pack holds them, and one that does not is set up again,
-    :func:`front_changed`); their shared files, the neutral texture; keep the textures already
-    built. What the regions hold that the pack lacks is merged in at every start where that changes
-    no square's DSF (:func:`_merges`, :func:`_fill_in`: a region added; Live's own mesh's DSFs go
-    in square by square, ``names.Names.make``); one taken away, one added before another on a
-    square that one gave, a square of Live's own mesh put in place again or another ``front`` set
-    the pack up again. A pack of before, which had every
-    square's files, has them taken away once (:func:`_to_squares`), not while X-Plane runs, which
-    may be reading them. ``zooms``: what the textures are laid out for, the first time
-    (:func:`relayout` after). A region changed since (:func:`changed_regions`) sets the pack up
-    again, the textures built on its squares that no square names any more going too
-    (:func:`_unnamed`, read from the lists kept in ``lists``: ``names.one_region``); a start with
-    X-Plane running on a pack to set up again is refused before (:func:`pack_to_redo`,
-    ``session.prepare``). ``held``: what Live's own regions hold for this start
-    (:func:`start_held`), recorded with the pack for its flights (:func:`pack_held`)."""
+    """Make ``pack_dir`` stream onto the regions of ``source`` (one, or several: Europe, North
+    America...), a square's DSF the first's that has one but on the squares of ``front``, each
+    one's from the region it names: their shared files, the neutral texture, an empty « Earth nav
+    data », each DSF put in square by square after the files it names (``names.Names.make``);
+    keep the textures already built. A region added where that changes no square's DSF is merged
+    in, its record alone (:func:`_merges`); one taken away, one added before another on a square
+    that one gave, a square of Live's own mesh put in place again or another ``front``
+    (:func:`front_changed`) set the pack up again. A pack of before, which had every square's
+    files or every region's DSFs, is laid out anew once (:func:`_to_squares`, its « Earth nav
+    data » emptied), not while X-Plane runs, which may be reading them. ``zooms``: what the
+    textures are laid out for, the first time (:func:`relayout` after). A region changed since
+    (:func:`changed_regions`) sets the pack up again, the textures built on its squares that no
+    square names any more going too (:func:`_unnamed`, read from the lists kept in ``lists``:
+    ``names.one_region``); a start with X-Plane running on a pack to set up again is refused before
+    (:func:`pack_to_redo`, ``session.prepare``). ``held``: what Live's own regions hold for this
+    start (:func:`start_held`), recorded with the pack for its flights (:func:`pack_held`)."""
     sources = [source] if isinstance(source, Path) else list(source)
     keys = [str(s) for s in sources]
     front = dict(front or {})
@@ -1422,44 +1273,42 @@ def setup_region(
         if old.get("fingerprints") != now or old.get("held") != held_record:
             old["fingerprints"], old["held"] = now, held_record
             marker.write_text(json.dumps(old))
-        # what the pack lacks: a region of before behind a link while X-Plane ran (a real folder
-        # once X-Plane is closed), a folder where Live's own mesh may now bring a square
-        _fill_in(pack_dir, sources, not xplane_running(), log, held)
         if version < REGION_VERSION:
             if xplane_running():
                 log(
-                    "the pack keeps every square's files while X-Plane runs: they are made per "
-                    "square from Live's next start with X-Plane not running"
+                    "the pack stays as it is while X-Plane runs: laid out anew at Live's next "
+                    "start with X-Plane not running"
                 )
                 return old
             if version < 2:
                 _upgrade(pack_dir, log)
-            _to_squares(pack_dir, log)
+            if version < PER_SQUARE:
+                _to_squares(pack_dir, log)
+            _new_dir(pack_dir / "Earth nav data", log)  # the DSFs a set-up of before put in
             old["version"] = REGION_VERSION
             marker.write_text(json.dumps(old))
         return old
     t0 = time.monotonic()
     names_of = ", ".join(s.name for s in sources)
-    # what the regions add merged in where that gives the pack what a set-up from them makes
-    # (_merges, the one rule a start reads too: pack_to_redo); else set up again: a region that
-    # comes first must take the squares it has, which merged in kept the DSFs of before, read by
-    # X-Plane with that region's terrain files (2026-10-18); and a region of before changed would
-    # leave its DSFs of before beside its lists of now
+    # what the regions add merged in where that keeps the pack a set-up from them makes (_merges,
+    # the one rule a start reads too: pack_to_redo); else set up again: a region that comes first
+    # must take the squares it has, which merged in kept the DSFs of before, read by X-Plane with
+    # that region's terrain files (2026-10-18); and a region of before changed would leave its
+    # DSFs of before beside its lists of now
     adding = bool(old) and not redo
-    if old and (version < REGION_VERSION or not adding) and not xplane_running():
+    laid = not adding or not xplane_running()  # a pack of before laid out anew: X-Plane closed
+    if old and (version < REGION_VERSION or not adding) and laid:
         forget = _unnamed(pack_dir, sources, changed, lists) if changed else set()
         _to_squares(pack_dir, log, forget)  # the files of the regions of before
     if adding:
         new = [s.name for s in sources if str(s) not in had]
         log(f"adding {', '.join(new) or 'their new squares'} to the region in {pack_dir} (once)")
-        _fill_in(pack_dir, sources, not xplane_running(), log, held)
-    else:
-        log(f"setting up the region of {names_of} in {pack_dir} (once)")
+    if not adding or (version < REGION_VERSION and laid):
+        if not adding:
+            log(f"setting up the region of {names_of} in {pack_dir} (once)")
         (pack_dir / "_live").mkdir(parents=True, exist_ok=True)
-        _new_dir(pack_dir / "Earth nav data", log)  # nothing X-Plane may be reading through
-        _fill_in(pack_dir, sources, True, log, held)  # each region in its order
-    if front:  # after every set-up the pack holds them (front_changed), merged into too
-        _place_front(pack_dir, front)
+        _new_dir(pack_dir / "Earth nav data", log)  # each DSF put in with its square's files
+    if front:
         log(f"  {len(front)} squares in front of Live: their DSF from another tool's mesh")
 
     terrain = pack_dir / "terrain"  # made per square (orthostudio.live.names)
@@ -1486,7 +1335,7 @@ def setup_region(
         "source": keys[0] if keys else "",
         "sources": keys,
         "created": old.get("created") or time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "version": REGION_VERSION,
+        "version": REGION_VERSION if laid else version,
         "zooms": asdict(zooms),
         "layout": layout,
         "fingerprints": now,

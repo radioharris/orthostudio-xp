@@ -83,7 +83,7 @@ from .nightwork import ROADS_KEPT_MB, NightWork
 from .pack import copies_in, load_built, save_built
 from .region import (
     NEUTRAL_LEVEL,
-    REGION_VERSION,
+    PER_SQUARE,
     Zooms,
     ensure_neutral,
     front_of_pack,
@@ -547,7 +547,7 @@ class Streamer:
         # square round the aircraft (orthostudio.live.names). A pack of before, not made over yet
         # (X-Plane was running), has every texture's file already.
         self.sources = sources_of_pack(pack_dir)
-        per_square = bool(self.sources) and region_version(pack_dir) >= REGION_VERSION
+        per_square = bool(self.sources) and region_version(pack_dir) >= PER_SQUARE
         t0 = time.monotonic()
         region = (
             RegionTextures(
@@ -883,7 +883,7 @@ class Streamer:
         missing: set[tuple[int, int]] = set()
         if fetcher is not None:
             offered = {sq for sq in window if fetcher.offers(sq)}
-            missing = set(filter(self._mesh_missing, offered))
+            missing = set(filter(self._ground_missing, offered))
             given_up = since is not None and self._said_own_ground == since
             if missing and not given_up and since is not None:
                 last = max([since, *map(fetcher.came_at, offered)])
@@ -1339,26 +1339,29 @@ class Streamer:
         self._want_squares(fix, starting)
         return jobs
 
-    def _mesh_missing(self, square: tuple[int, int]) -> bool:
-        """Whether Live's own mesh has ``square`` (``MeshFetcher.offers``) and its DSF is not in
-        the pack yet: X-Plane loading it now shows its own ground there."""
-        return (
-            self.fetcher is not None
-            and self.fetcher.offers(square)
-            and not os.path.lexists(self.pack_dir / dsf_rel_path(*square))
-        )
+    def _ground_missing(self, square: tuple[int, int]) -> bool:
+        """Whether the pack lacks the DSF a mesh gives ``square``: Live's own, offered, still to
+        come or its files not made yet (``MeshFetcher.offers``), another region's, its files not
+        made yet (``RegionTextures.dsf_of``). X-Plane loading it now shows its own ground there."""
+        if os.path.lexists(self.pack_dir / dsf_rel_path(*square)):
+            return False
+        if self.fetcher is not None and self.fetcher.offers(square):
+            return True
+        return self.region is not None and self.region.dsf_of(square) is not None
 
     def _say_ground_at_jump(self, fix: Fix) -> None:
         """A jump in flight X-Plane did not wait for (its map, a plugin placing the aircraft): the
-        squares of its window where Live's own mesh was not in the pack yet, in the log, so that
-        what X-Plane shows there is said: its own ground where it loaded them first, until it
-        loads them again. No error in X-Plane on Live's own mesh: a square's DSF comes into the
-        pack with its files and leaves before them (``Names.make``, ``Names.take_away``)."""
-        missing = sorted(filter(self._mesh_missing, squares_round([(fix.lat, fix.lon)], 0, lag=0)))
+        squares of its window whose DSF was not in the pack yet (:meth:`_ground_missing`), in the
+        log, so that what X-Plane shows there is said: its own ground where it loaded them first,
+        until it loads them again. No error in X-Plane: a square's DSF, whatever mesh gives it,
+        comes into the pack with its files and leaves before them (``Names.make``,
+        ``Names.take_away``)."""
+        window = squares_round([(fix.lat, fix.lon)], 0, lag=0)
+        missing = sorted(filter(self._ground_missing, window))
         if missing:
             self.log(
-                f"  X-Plane jumped to {fix.lat:.3f} {fix.lon:.3f} without waiting: Live's mesh was "
-                f"not in the pack yet on {len(missing)} squares "
+                f"  X-Plane jumped to {fix.lat:.3f} {fix.lon:.3f} without waiting: no ground in "
+                f"Live's pack yet on {len(missing)} squares "
                 f"({' '.join(tile_name(*sq) for sq in missing)}): X-Plane shows its own ground "
                 "there if it loaded them first, until it loads them again"
             )

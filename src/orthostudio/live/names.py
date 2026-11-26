@@ -45,6 +45,7 @@ from orthostudio.textures.ter import with_night as ter_with_night
 from .evict import HYSTERESIS_DEG, tiles_of, xplane_tiles
 from .filesystem import BINARY, in_linked_folder, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name, tile_name
+from .meshstore import TERRAIN_LISTS
 from .region import Held, owners
 
 Square = tuple[int, int]
@@ -67,7 +68,8 @@ BEING_BUILT = "a texture being built"  # the reason of a square waiting for one,
 GIVE_UP_S = 60.0  # a square failing this long holds X-Plane no more at a start: the log says it
 LINKED = "its folder in Live's pack is another mesh's, on another disk: from Live's next start"
 """Why a square's DSF is not put into the pack (:func:`run_ops`): never written into another mesh's
-folder; the next start makes that folder of the pack a real one (``region._fill_in``)."""
+folder: a pack of before, laid out anew at the next start with X-Plane not running
+(``region.setup_region``)."""
 LIST_VERSION = 2  # of a region's list kept (one_region): another one is listed again
 
 
@@ -123,12 +125,6 @@ def squares_round(
                     out.add((row + dr, wrap(column + dc)))
     return out
 
-
-TERRAIN_LISTS = "terrain-lists"
-"""Where a region of Live's own mesh names its ``.ter`` files instead of holding them, a text file a
-zip: each is made from its name as a square is made
-(:func:`made_ter`). 698,351 files of a few hundred bytes took 2.9 GB of Europe's disk, a block
-each, and as many to unpack at an install (2026-10-19)."""
 
 LIVE_TER = TerParams(imprint_masks_to_dds=False, mask_zl=14, use_decal_on_terrain=True)
 """The terrain files of Live's mesh as they were first written: every one
@@ -1343,38 +1339,34 @@ class Names:
         """``square``'s files removed, those of a texture on a square still made kept, and every
         texture the streamer holds. Returns how many. Raises :class:`SquareError`.
 
-        A file goes only once no DSF in the pack names it, which X-Plane would read: a square of
-        Live's own mesh has its DSF taken out first, alone, and keeps its files where that fails
-        (Windows refusing a file held open); a square whose DSF stays in the pack (another
-        region's put in at the set-up, one seen through a link to a region's folder, one whose
-        region is not found) keeps its files, and so does a texture on its edge. Its DSF left
-        behind its files, a jump in flight back there had X-Plane read it without them (found
-        2026-11-26)."""
+        A file goes only once no DSF in the pack names it, which X-Plane would read: a square's
+        DSF, whatever mesh gave it, is taken out first, alone (it came in last, ``make``), and the
+        square keeps its files where that fails (Windows refusing a file held open); then its
+        overlay, which came in with it. A square whose DSF stays, seen through a link to a
+        region's folder (a pack of before while X-Plane runs), keeps its files, and so does a
+        texture on the edge of a square whose DSF is in the pack. Its DSF left behind its files, a
+        jump in flight back there had X-Plane read it without them (found 2026-11-26)."""
         placed = self.pack_dir / dsf_rel_path(*square)
         dropped = 0
         if os.path.lexists(placed):
-            source = self._source_of(square)
-            if source is None or not own_mesh(source) or in_linked_folder(placed):
+            if in_linked_folder(placed):
                 return 0
             first = self._run_ops([("drop", str(placed))])
             if first["errors"]:
                 raise SquareError(first["errors"])
             dropped = first["dropped"]
-        with self._cond:
-            wanted = (self.done | self.present | self.target) - {square}
-
-        def held(other: Square) -> bool:  # wanted, or its DSF in the pack naming the texture
-            return other in wanted or os.path.lexists(self.pack_dir / dsf_rel_path(*other))
-
         from .waterphoto import water_name
 
         ops: list[tuple] = []
+        overlay = self.overlay(square)
+        if overlay is not None and os.path.lexists(overlay[1]):
+            ops.append(("drop", str(overlay[1])))
         names = []
         own = self._own()
         textures = self.pack_dir / "textures"
         for entry in self.textures_on(square):
             name = entry.name
-            if any(held(other) for other in tiles_of(parse_texture_name(name)) - {square}):
+            if self.holds(name, besides=square):
                 continue
             files = self._files(entry, own)
             ops += [("drop", str(self.pack_dir / f / file)) for _, f, file in files]
@@ -1403,13 +1395,6 @@ class Names:
         if result["errors"]:
             raise SquareError(result["errors"])
         return dropped + result["dropped"]
-
-    def _source_of(self, square: Square) -> Path | None:
-        """The region whose DSF the pack takes for ``square`` (:attr:`ground`), None where none."""
-        dsf = self.ground(square)
-        if dsf is None:
-            return None
-        return next((s for s in self.sources if dsf.is_relative_to(s)), None)
 
     def why(self, square: Square) -> str | None:
         """Why ``square``'s files could not be made, for the notice; None where they were, or
@@ -1449,13 +1434,19 @@ class Names:
         if result["errors"]:  # black, they take no disk: dropped with their square, if made again
             self.log(f"  night textures left black: {SquareError(result['errors'])}")
 
-    def holds(self, name: str) -> bool:
-        """Whether a texture is on a square whose files are made: X-Plane may read it there."""
+    def holds(self, name: str, besides: Square | None = None) -> bool:
+        """Whether X-Plane may read a texture: a square it lies on (``besides`` aside) has its
+        files wanted or made, or its DSF in the pack, which names it. The one rule of what stays,
+        a square's files taken away (:meth:`take_away`) and a texture built given back to the
+        neutral one (``Streamer._neutral``)."""
         tex = parse_texture_name(name)
         if tex is None:
             return False
+        squares = tiles_of(tex) - {besides}
         with self._cond:
-            return bool(tiles_of(tex) & (self.done | self.present | self.target))
+            if squares & (self.done | self.present | self.target):
+                return True
+        return any(os.path.lexists(self.pack_dir / dsf_rel_path(*sq)) for sq in squares)
 
     def leads_to_neutral(self, name: str) -> bool:
         """Whether a texture's name leads to the neutral texture or one of its copies: nothing

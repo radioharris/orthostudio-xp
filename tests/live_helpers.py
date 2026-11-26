@@ -83,6 +83,7 @@ def live_names(
     def top_of(name: str) -> int:
         return zooms.top(parse_texture_name(name).zoom)
 
+    more.setdefault("ground", region.dsf_of)  # each DSF put in after its files, as in a flight
     return Names(
         pack,
         index.by_tile,
@@ -98,6 +99,16 @@ def live_names(
     )
 
 
+def ground_of(pack: Path, square: tuple[int, int]) -> Path | None:
+    """The DSF the pack takes for ``square`` (``names.RegionTextures.dsf_of``, from the claims it
+    was set up with): what ``Names.make`` puts in after the square's files."""
+    from orthostudio.live.names import RegionTextures
+    from orthostudio.live.region import front_of_pack, pack_held, sources_of_pack
+
+    region = RegionTextures(sources_of_pack(pack), front=front_of_pack(pack), held=pack_held(pack))
+    return region.dsf_of(square)
+
+
 def square_of(name: str) -> tuple[int, int]:
     """The square of a texture's centre."""
     import math
@@ -109,10 +120,11 @@ def square_of(name: str) -> tuple[int, int]:
 
 
 def make_squares(pack: Path, busy=lambda name: False):
-    """The files of every square of the pack's regions made, as Live makes those round the
-    aircraft (``orthostudio.live.names``): the ``Names`` that made them."""
+    """The files of every square of the pack's regions made, its DSF last, as Live makes those
+    round the aircraft (``orthostudio.live.names``): the ``Names`` that made them."""
     from orthostudio.live.evict import tiles_of
     from orthostudio.live.geo import parse_texture_name
+    from orthostudio.live.overlays import squares_of
 
     names = live_names(pack, busy)
     squares = {
@@ -120,7 +132,7 @@ def make_squares(pack: Path, busy=lambda name: False):
         for entries in names.by_tile.values()
         for entry in entries
         for square in tiles_of(parse_texture_name(entry[0]))
-    }
+    } | {square for source in names.sources for square in squares_of(source)}
     for square in sorted(squares):
         names.make(square)
         names.done.add(square)
@@ -282,8 +294,8 @@ def other_meshes(folders, given=(), front=()):
 
 
 def without_dsfs(pack: Path) -> Path:
-    """``pack`` with no DSF in it, as Live's own mesh before its squares are made: their files go
-    when taken away (``Names.take_away``); a DSF left in the pack keeps every file it names."""
+    """``pack`` with no DSF in it: its squares' files go when taken away (``Names.take_away``); a
+    DSF left in the pack keeps every file it names."""
     for dsf in (pack / "Earth nav data").glob("*/*.dsf"):
         assert not dsf.parent.is_symlink()  # a region's own folder, never deleted from
         dsf.unlink()
