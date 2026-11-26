@@ -165,14 +165,97 @@ def test_a_newer_file_waits_for_the_next_start(tmp_path: Path, host: Host):
         world=newer,
         since={(SQ, "overlay"): WORLD},
     )
-    assert fetch(tmp_path, host) == ["mesh"]  # the overlay did not change
+    assert fetch(tmp_path, host) == []  # nothing put in place now; the overlay did not change
     assert (folder / DSF).read_bytes() == b"dsf"  # X-Plane may be reading it
     pending = meshstore.next_file(tmp_path, "eur", SQ, "mesh")
-    assert pending.exists()
+    assert pending.exists() and meshstore.waiting(tmp_path, "eur") == 1
+    host.asked.clear()
+    assert fetch(tmp_path, host) == []  # kept: never downloaded again
+    assert not any(p.endswith(".zip") for p in host.asked)
     meshstore.settle(tmp_path, log=lambda _: None)  # a start with X-Plane not running
     assert (folder / DSF).read_bytes() == b"new dsf"
     assert meshstore.squares_of(folder)[SQ] == {"mesh": newer, "overlay": WORLD}
-    assert not pending.exists()
+    assert not pending.exists() and not meshstore.read_marker(folder).get("waiting")
+
+
+def test_a_kept_file_takes_the_world_it_came_from(tmp_path: Path, host: Host):
+    """A file kept for the next start is recorded at the world it was downloaded from, whatever
+    list the start reads then: a newer world published meanwhile leaves it due."""
+    fetch(tmp_path, host)
+    host.world({SQ: {"mesh": mesh_zip(b"new dsf")}}, world="2026-12-20")
+    fetch(tmp_path, host, kinds=("mesh",))
+    host.world({SQ: {"mesh": mesh_zip(b"newest dsf")}}, world="2027-01-20")
+    with host.client() as c:
+        meshstore.read_host(tmp_path, c, URL)
+        meshstore.region_list(tmp_path, meshstore.read_host(tmp_path, c, URL), "eur", c, URL)
+    meshstore.settle(tmp_path, log=lambda _: None)
+    folder = meshstore.mesh_dir(tmp_path, "eur")
+    assert meshstore.squares_of(folder)[SQ]["mesh"] == "2026-12-20"
+    assert fetch(tmp_path, host, kinds=("mesh",)) == []  # the newest kept for the next start
+    assert meshstore.waiting(tmp_path, "eur") == 1
+
+
+def test_a_kept_old_mesh_is_set_aside_before_the_first_file_replaced(tmp_path: Path, host: Host):
+    fetch(tmp_path, host)
+    folder = meshstore.mesh_dir(tmp_path, "eur")
+    host.world({SQ: {"mesh": mesh_zip(b"new dsf", b"new mask")}}, world="2026-12-20")
+    fetch(tmp_path, host, kinds=("mesh",))
+    meshstore.keep_old(tmp_path, "eur", True)
+    meshstore.settle(tmp_path, log=lambda _: None)
+    kept = tmp_path / "regions" / ".z_osxp_eur.kept"
+    assert (kept / DSF).read_bytes() == b"dsf" and (folder / DSF).read_bytes() == b"new dsf"
+    assert (kept / f"textures/{TEX[:12]}ZL16.png").read_bytes() == b"mask"
+    assert meshstore.squares_of(kept)[SQ]["mesh"] == WORLD  # as it was, never compared again
+    assert "keep_old" not in meshstore.read_marker(folder)
+    assert "keep_old" not in meshstore.read_marker(kept)
+
+
+def test_a_file_windows_will_not_replace_waits_whole_for_the_next_start(
+    tmp_path: Path, host: Host, monkeypatch
+):
+    """Windows refusing a rename (another program holding the file) stops the region's files
+    where they are: the square's file kept, its marker unchanged; the next start finishes it."""
+    fetch(tmp_path, host)
+    folder = meshstore.mesh_dir(tmp_path, "eur")
+    host.world({SQ: {"mesh": mesh_zip(b"new dsf", b"new mask")}}, world="2026-12-20")
+    fetch(tmp_path, host, kinds=("mesh",))
+
+    def held(src, dst):
+        raise PermissionError(13, "The process cannot access the file")
+
+    monkeypatch.setattr(meshstore, "replace", held)
+    said = []
+    meshstore.settle(tmp_path, log=said.append)
+    assert "wait for the next start" in said[-1]
+    assert (folder / DSF).read_bytes() == b"dsf"
+    assert meshstore.squares_of(folder)[SQ]["mesh"] == WORLD and meshstore.waiting(tmp_path, "eur")
+    monkeypatch.undo()
+    meshstore.settle(tmp_path, log=lambda _: None)
+    assert (folder / DSF).read_bytes() == b"new dsf"
+    assert meshstore.squares_of(folder)[SQ]["mesh"] == "2026-12-20"
+
+
+def test_a_new_file_windows_refuses_is_tried_again_adding_only(
+    tmp_path: Path, host: Host, monkeypatch
+):
+    """In flight a refused rename leaves the square unrecorded, its DSF never there without what it
+    names; the next try adds what is missing."""
+    real = meshstore.replace
+
+    def held_dsf(src, dst):
+        if str(dst).endswith(".dsf"):
+            raise PermissionError(13, "The process cannot access the file")
+        real(src, dst)
+
+    monkeypatch.setattr(meshstore, "replace", held_dsf)
+    with pytest.raises(PermissionError):
+        fetch(tmp_path, host, kinds=("mesh",))
+    folder = meshstore.mesh_dir(tmp_path, "eur")
+    assert not (folder / DSF).exists() and meshstore.squares_of(folder) == {}
+    assert (folder / f"textures/{TEX[:12]}ZL16.png").exists()
+    monkeypatch.undo()
+    assert fetch(tmp_path, host, kinds=("mesh",)) == ["mesh"]
+    assert (folder / DSF).read_bytes() == b"dsf"
 
 
 def test_a_start_takes_away_the_masks_no_square_names(tmp_path: Path, host: Host):

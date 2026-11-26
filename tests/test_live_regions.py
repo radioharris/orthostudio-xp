@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from live_helpers import NAMES, make_source, make_squares, make_xplane, under_x_plane
+from orthostudio import __version__
 from orthostudio.live import aoregions, session
 from orthostudio.live.filesystem import is_folder_link
 from orthostudio.live.names import RegionTextures, region_list_file
@@ -165,9 +166,10 @@ def test_the_regions_autoortho_installed(tmp_path: Path) -> None:
     assert default_meshes(tmp_path / "nowhere", live).sources == []
 
 
-def test_lives_own_mesh_comes_before_autoortho_s(tmp_path: Path) -> None:
-    """``regions/z_osxp_eur`` first: a square both have is Live's own;
-    one half unpacked (no marker yet) is left out."""
+def test_lives_own_mesh_comes_after_every_other(tmp_path: Path) -> None:
+    """``regions/z_osxp_eur`` last: a square both have is AutoOrtho's, Live's own downloaded only
+    where none has it (orthostudio.live.meshfetch); one half unpacked (no marker yet) is left
+    out, and a region of the host's entry kept comes in, on the disk or not yet."""
     from orthostudio.live.aoregions import MARKER, regions_dir
 
     xp = tmp_path / "X-Plane 12"
@@ -177,12 +179,37 @@ def test_lives_own_mesh_comes_before_autoortho_s(tmp_path: Path) -> None:
     (ours / "terrain").mkdir(parents=True)
     assert [p.name for p in default_meshes(xp, live).sources] == ["z_ao_eur"]
     (ours / MARKER).write_text("{}")
-    assert [p.name for p in default_meshes(xp, live).sources] == ["z_osxp_eur", "z_ao_eur"]
+    assert [p.name for p in default_meshes(xp, live).sources] == ["z_ao_eur", "z_osxp_eur"]
+    kept = regions_dir(live) / ".lists" / "live.json"
+    kept.parent.mkdir()
+    kept.write_text(
+        json.dumps(
+            {
+                "format": 3,
+                "min_live": __version__,
+                "world": "2026-11-18",
+                "regions": {
+                    "na": {
+                        "path": "na/2026-11-18/squares.json",
+                        "size": 1,
+                        "sha256": "s",
+                        "unpacked": 1,
+                    }
+                },
+            }
+        )
+    )
+    assert [p.name for p in default_meshes(xp, live).sources] == [
+        "z_ao_eur",
+        "z_osxp_eur",
+        "z_osxp_na",
+    ]
 
 
 def test_the_page_lists_lives_own_regions_with_their_size(tmp_path: Path) -> None:
     """The window's list of OrthoStudio XP's regions: one here, one on another disk linked from
-    Live's folder; the size its marker holds; one half unpacked (no marker) left out."""
+    Live's folder; how many squares, the size its marker holds where no list is read (one a
+    released Live installed); one half unpacked (no marker) left out."""
     from orthostudio.live.aoregions import MARKER, regions_dir
     from orthostudio.live.control import our_regions
 
@@ -198,11 +225,18 @@ def test_the_page_lists_lives_own_regions_with_their_size(tmp_path: Path) -> Non
     assert our_regions(live) == [
         {
             "id": "eur",
+            "squares": 0,
             "size": 38_000_000_000,
             "elsewhere": False,
             "folder": str(regions_dir(live).resolve()),
         },
-        {"id": "na", "size": None, "elsewhere": True, "folder": str(other.parent.resolve())},
+        {
+            "id": "na",
+            "squares": 0,
+            "size": None,
+            "elsewhere": True,
+            "folder": str(other.parent.resolve()),
+        },
     ]
 
 
@@ -216,7 +250,8 @@ def test_the_mesh_is_placed_file_by_file(tmp_path: Path) -> None:
     setup_region(eur, pack, log=lines.append)
     for folder in ("terrain", "Earth nav data"):
         assert not (pack / folder).is_symlink()
-    assert any("Earth nav data:" in line and "files placed" in line for line in lines)
+    assert any("folders and files of its mesh placed" in line for line in lines)
+    assert not is_folder_link(pack / "Earth nav data" / "+40+000")
     make_squares(pack)
     ter = pack / "terrain" / f"{NAMES[0]}.ter"
     assert not ter.is_symlink()
@@ -251,19 +286,21 @@ def _another_disk(monkeypatch, sources: tuple[Path, ...]) -> None:
 
 def test_a_pack_on_another_disk_links_the_mesh(tmp_path: Path, monkeypatch) -> None:
     """Live's folder on another disk than AutoOrtho's region (an external disk): the DSFs are
-    linked, X-Plane reads them from there; the files they name are real files on Live's disk,
-    copies of the small ones, the textures Live's own."""
+    linked, a 10-degree folder at a time in a real « Earth nav data », X-Plane reads them from
+    there; the files they name are real files on Live's disk, copies of the small ones, the
+    textures Live's own."""
     eur = make_source(tmp_path / "eur", tile=(45, 6), textures=NAMES)
     _another_disk(monkeypatch, (eur,))
     pack = tmp_path / "pack"
     lines: list[str] = []
     setup_region(eur, pack, log=lines.append)
     nav = pack / "Earth nav data"
-    assert is_folder_link(nav) and nav.resolve() == (eur / "Earth nav data").resolve()
+    assert not is_folder_link(nav)
+    tens = nav / "+40+000"
+    assert is_folder_link(tens) and tens.resolve() == (eur / "Earth nav data" / "+40+000").resolve()
     assert not (pack / "terrain").is_symlink()
     shared = pack / "textures" / "water_transition.png"
     assert shared.is_file() and not shared.is_symlink()  # copied: small
-    assert any("linked to" in line for line in lines)
     assert any("copied from another disk" in line for line in lines)
     make_squares(pack)
     ter = pack / "terrain" / f"{NAMES[0]}.ter"
@@ -312,7 +349,7 @@ def test_a_region_changed_under_the_pack_sets_it_up_again(tmp_path: Path) -> Non
     os.utime(eur / "terrain")
     setup_region(eur, pack, log=lines.append)
     assert any("changed since the pack was set up" in line for line in lines)
-    assert any("Earth nav data:" in line for line in lines)  # its DSFs placed again
+    assert any("of its mesh placed" in line for line in lines)  # its DSFs placed again
     lines.clear()
     setup_region(eur, pack, log=lines.append)
     assert lines == []
@@ -449,11 +486,8 @@ def test_live_s_decal_is_one_of_osxp_s() -> None:
 def test_a_set_up_stopped_midway_does_not_refuse_the_next(tmp_path: Path) -> None:
     """``Earth nav data.old`` left by a set-up stopped while taking it away (a Ctrl-C) goes
     first: renamed onto, it refused the start with "Directory not empty"."""
-    from orthostudio.live.region import _place_dir
+    from orthostudio.live.region import _new_dir
 
-    src = tmp_path / "region" / "Earth nav data" / "+40+000"
-    src.mkdir(parents=True)
-    (src / "+45+005.dsf").write_bytes(b"XPLNEDSF")
     pack = tmp_path / "pack"
     dst = pack / "Earth nav data"
     (dst / "+40+000").mkdir(parents=True)
@@ -461,9 +495,9 @@ def test_a_set_up_stopped_midway_does_not_refuse_the_next(tmp_path: Path) -> Non
     left = pack / "Earth nav data.old" / "+30+000"
     left.mkdir(parents=True)
     (left / "+35+005.dsf").write_bytes(b"left")
-    _place_dir(src.parent, dst, log=lambda _: None)
+    _new_dir(dst, log=lambda _: None)
     assert not (pack / "Earth nav data.old").exists()
-    assert (dst / "+40+000" / "+45+005.dsf").read_bytes() == b"XPLNEDSF"
+    assert dst.is_dir() and not any(dst.iterdir())
 
 
 def test_a_region_updated_drops_the_textures_no_square_names_any_more(tmp_path: Path) -> None:

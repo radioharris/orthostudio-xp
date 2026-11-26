@@ -28,14 +28,16 @@ X-Plane reads the scenery. It sends one line per datagram over UDP on 127.0.0.1:
   - lang is the Live window's language, ``en`` or ``fr``, which the plugin's words take;
   - night is how many of the textures left are night ones;
   - sq is how many squares round the start have files not made yet
-    (``orthostudio.live.names``), which X-Plane waits for too;
+    (``orthostudio.live.names``), or Live's own mesh not in the pack yet (a minute from the start
+    at most, ``Streamer.squares_left``), which X-Plane waits for too;
   - at is the start's name in that language (``LFMN piste 04R``), the rest of the line.
 
   The plugin's loading window shows all of it.
 
 - ``LIVE1 ASK``, every second of a flight: whether the streamer has a notice for the pilot. Where
-  the aircraft has no mesh under it but a region has one, the gate answers ``LIVE1 NOTE id lang=fr
-  text`` ("Live : pas de mesh ici, installez Amérique du Nord dans la fenêtre de Live"), which the
+  Live's own mesh of the square under the aircraft could not come (``Streamer.notice_at``, ``{id,
+  why}``), the gate answers ``LIVE1 NOTE id lang=fr text`` ("Live : le mesh de ce carré n'a pas pu
+  être téléchargé (…) : X-Plane affiche sa propre scène ici", the reason filled in), which the
   plugin shows in a small panel with its cross; ``id`` tells one notice from the next. Else
   ``LIVE1 NONE lang=en``. (It offered a reload of the scenery too, for the 8192 px textures built
   after a start, until a test showed X-Plane's reload does not read again the textures it holds,
@@ -350,9 +352,9 @@ class Gate:
         notice: dict | None = None,
         lang: str = "en",
     ) -> None:
-        """The answer to ``LIVE1 ASK``: the notice of a place with no mesh (``LIVE1 NOTE id lang=xx
-        text``, its words in the window's language), else ``LIVE1 NONE``. Each says the language
-        the plugin's own words take."""
+        """The answer to ``LIVE1 ASK``: the notice of a square whose mesh did not come (``LIVE1 NOTE
+        id lang=xx text``, its words in the window's language), else ``LIVE1 NONE``. Each says the
+        language the plugin's own words take."""
         if note and notice:
             line = f"LIVE1 NOTE {notice['id']} lang={lang} {note}"
         else:

@@ -16,7 +16,7 @@ and checked automatically at every release.
 | Build your tiles: **OrthoStudio XP** | Fly now: **OrthoStudio XP Live** |
 |---|---|
 | ![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](docs/images/plan.png) | ![Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures](docs/images/live/flight.png) |
-| Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. | Choose a flight anywhere: the imagery is downloaded while you fly, ahead of the aircraft, with no tiles to build. X-Plane never waits in flight. It needs the internet, and the mesh of the regions you fly over, installed from the app. |
+| Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. | Choose a flight anywhere: the imagery is downloaded while you fly, ahead of the aircraft, with no tiles to build. X-Plane never waits in flight. It needs the internet: the mesh of each square comes as you fly, or download a whole region to fly offline. |
 | [The guide to building tiles](docs/build.md) | [The guide to flying with Live](docs/live.md) |
 
 Both at once: build your tiles where you want them (your airport, your region), and Live takes
@@ -73,11 +73,11 @@ again unless you deleted them.
 
 At its first start the app asks what you want to do: build your tiles, or fly now with
 OrthoStudio XP Live (from 2.0). Both are in its one window, Build | Live at the top. To
-fly with Live: install the mesh of where you fly (Live's Settings, first question), or add meshes
-in AutoOrtho's format you already have, one folder or several in the order you choose (on Live's
-map, click their squares to fly them there in front of Live's own, with Live's photos), then Start
-Live
-and Start X-Plane; the steps are in [docs/live.md](docs/live.md#a-flight-step-by-step).
+fly with Live: Start Live and Start X-Plane; the mesh of each square comes as you fly. Meshes in
+AutoOrtho's format you already have come first, one folder or several in the order you choose
+(on Live's map, click their squares to fly them there in front of Live's own, with Live's photos);
+download a whole region of Live's mesh to fly without the internet. The steps are in
+[docs/live.md](docs/live.md#a-flight-step-by-step).
 
 OrthoStudio XP runs entirely on your computer: its screens are a page it serves itself, at
 127.0.0.1, shown in a window of its own. Nothing goes through a server of ours, and its downloads
@@ -163,11 +163,11 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
 - **Water at once**: the photo fades into the sea from the first second, with no light
   triangles while it loads; rivers and lakes evenly see-through, or with soft banks, whose masks
   only those who choose them download.
-- **Its mesh by region, updated whole**: an update of a region comes complete beside the one in
-  use and takes its place in one go, with Live stopped and X-Plane closed, nothing of the old one
-  left behind, or the old one kept to go back to; a stop, a full disk or a power cut leaves the
-  region as it was.
-- **Regions in a queue**: click the next region while one installs, or « Update all »: each
+- **Its mesh square by square**: nothing to install before a flight; the mesh of each square is
+  downloaded as X-Plane comes near it, a few megabytes. Download a whole region to fly without the
+  internet. A square that changed in a new world is downloaded while you fly and takes its place
+  at Live's next start with X-Plane closed; the old mesh can be kept to go back to.
+- **Regions in a queue**: click the next region while one downloads, or « Update all »: each
   starts as the one before ends.
 
 Its guide, with the steps of a flight, the window and the measurements:

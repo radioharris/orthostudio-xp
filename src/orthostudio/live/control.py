@@ -37,7 +37,7 @@ from typing import Any, NamedTuple
 from orthostudio.decals import DECALS
 from orthostudio.errors import OsxpError
 from orthostudio.install.xplane import other_xplane_dirs
-from orthostudio.live import aoregions, osxpregions, session, supported
+from orthostudio.live import aoregions, meshstore, osxpregions, session, supported
 from orthostudio.live.evict import usage
 from orthostudio.live.meshmap import REGION_NAMES, squares_of
 from orthostudio.live.pack import (
@@ -78,9 +78,7 @@ from orthostudio.live.settings import (
 
 API = 3  # the page's /api/live answers, as the page reads them
 CHECKS_S = 3.0  # the checks are looked at again this often: pgrep and disks, not every second
-CATALOG_S = (
-    600.0  # the list of OrthoStudio XP's regions asked for again this often (the host: hourly)
-)
+LISTS_S = 600.0  # the host's entry of Live's own mesh, and its regions' lists, read this often
 OWN_S = 30.0  # the user's own tiles looked for again this often, or when X-Plane's list changes
 INSTALL_STOP_S = 30.0  # an install told to stop is waited for this long at most (next megabyte)
 LOG_LINES = 2000
@@ -100,17 +98,16 @@ class Refusal(NamedTuple):
 
 
 class UpdateChanged(session.RefusedError):
-    """A region's update no longer replacing its mesh as it did when the window asked its
-    questions, or now replacing it unasked (``LiveControl._may_install``)."""
+    """A region's update no longer replacing squares on the disk as it did when the window asked
+    its questions, or now replacing some unasked (``LiveControl._may_install``)."""
 
 
 class Queued(NamedTuple):
-    """A region's install in the window's queue, with the answers given at its click, and whether
-    its update replaced the mesh then (``whole``: the keep question is asked only then)."""
+    """A region's download in the window's queue, with the answer given at its click, and whether
+    it replaced squares on the disk then (``whole``: the keep question is asked only then)."""
 
     region: str
     keep_old: bool
-    make_room: bool
     whole: bool
 
 
@@ -127,9 +124,6 @@ def resolve_departure(text: str) -> tuple[float, float]:
 
 LEAVE_HINT = "Leave it installed, in the window, to stop waiting"
 STOP_HINT = "Stop in the window to end"
-INSTALLING = (
-    "a region is being downloaded or installed: Start once it is done, or stop it in Settings"
-)
 
 
 SOURCE_ENV = "OSXP_LIVE_SOURCE"
@@ -337,16 +331,21 @@ def _other_meshes_said(xp: Path | None) -> dict[str, Any] | None:
     }
 
 
-def our_regions(root: Path) -> list[dict[str, Any]]:
-    """Live's own mesh as the page lists it: each region installed (``regions/z_osxp_<id>``, a
-    folder or a link to one on another disk) with its size on the disk, written in its marker once
-    at the install: counting millions of small files at every status would take minutes."""
+def our_regions(root: Path, lists: dict | None = None) -> list[dict[str, Any]]:
+    """Live's own mesh as the page lists it: each region on the disk (``regions/z_osxp_<id>``, a
+    folder or a link to one on another disk) with how many squares it holds and their size, as its
+    list gives it (``meshstore.size_of``: counting thousands of files at every status would take
+    minutes), else as its marker holds it (a region a released Live installed, its list not read
+    yet)."""
     out = []
     for folder in osxp_regions(root):
+        region = folder.name.removeprefix("z_osxp_")
+        listed = (lists or {}).get(region)
         out.append(
             {
-                "id": folder.name.removeprefix("z_osxp_"),
-                "size": _size_of(folder),
+                "id": region,
+                "squares": len(meshstore.squares_of(folder)),
+                "size": meshstore.size_of(folder, listed) if listed else _size_of(folder),
                 "elsewhere": folder.is_symlink(),
                 # where it really is: the folder holding it, the link's target's for one elsewhere
                 "folder": str(folder.resolve().parent),
@@ -355,16 +354,31 @@ def our_regions(root: Path) -> list[dict[str, Any]]:
     return out
 
 
-def _takes(settings: LiveSettings) -> tuple[bool, bool]:
-    """What an install of a region takes as the Settings say: its overlays (X-Plane's roads,
-    forests and buildings), and its river masks (soft banks)."""
-    return settings.overlays != "off", settings.rivers_fade
+def _takes(settings: LiveSettings) -> tuple[str, ...]:
+    """What a download of a region takes as the Settings say: its mesh, its overlays (X-Plane's
+    roads, forests and buildings), its river masks (soft banks)."""
+    return meshstore.wanted_kinds(settings.overlays != "off", settings.rivers_fade)
 
 
-def _whole(root: Path, region: Any, installed: bool) -> bool:
-    """Whether the region's update replaces its mesh (``osxpregions.made_whole``), the window then
-    asking whether to keep the one of before: the page's ``whole`` and a queued update's alike."""
-    return installed and osxpregions.made_whole(root, region)
+def _replaced(marker: dict, listed: dict, kinds: tuple[str, ...]) -> dict[str, list[str]]:
+    """The squares on the disk whose files the list changed since, the kinds of each: what
+    « Mettre à jour » downloads (``meshstore.todo``), the window asking whether to keep the mesh of
+    before where a square's mesh is among them (its ``whole``)."""
+    return meshstore.todo(marker, listed, kinds, every=False)
+
+
+def mesh_lists(root: Path) -> tuple[meshstore.Host, dict[str, dict]]:
+    """The host's entry of Live's own mesh and each region's list (``meshstore``), read for the
+    page, the copies kept standing in; none of the lists for a Live older than the host's format
+    asks (``Host.too_old``). Raises ``meshstore.HostError``."""
+    url, token = osxpregions.shipped_host()
+    if not url:
+        raise meshstore.HostError("this build of Live carries no address for its mesh")
+    with meshstore.client(token) as c:
+        host = meshstore.read_host(root, c, url)
+        if host.too_old():
+            return host, {}
+        return host, {r: meshstore.region_list(root, host, r, c, url) for r in host.lists}
 
 
 def _size_of(folder: Path) -> int | None:
@@ -403,8 +417,8 @@ class LiveControl:
         checks: Callable[[], dict[str, Any]] = gather_checks,
         settings: Callable[[], LiveSettings] = load_settings,
         echo: Callable[[str], None] = print,
-        catalog: Callable[..., dict] | None = None,
-        installer: Callable[..., Any] | None = None,
+        lists: Callable[[Path], tuple[Any, dict]] | None = None,
+        download: Callable[..., Any] | None = None,
         log_file: Path | None = None,
         resolve: Callable[[str], tuple[float, float]] = resolve_departure,
         simbrief: Callable[[str], tuple[Any, str]] | None = None,
@@ -439,34 +453,27 @@ class LiveControl:
         self.in_frame = False
         self._thread: threading.Thread | None = None
         self._checked: tuple[float, dict[str, Any] | None] = (0.0, None)
-        # OrthoStudio XP's regions: the host's list, read in the background; the installs' one
-        # place (_install_thread), held by one install at a time, the others waiting in the queue
-        self._catalog_of = catalog or osxpregions.catalog
-        self._installer_of = installer or osxpregions.Installer
-        self._catalog: dict | None = None
-        self._catalog_error: str | None = None
-        self._catalog_at = 0.0
-        self._catalog_thread: threading.Thread | None = None
+        # Live's own mesh: the host's entry and its regions' lists, read in the background; the
+        # downloads' one place (_install_thread), held by one region at a time, the others waiting
+        # in the queue
+        self._lists_of = lists or mesh_lists
+        self._download_of = download or meshstore.Download
+        self._host: Any = None
+        self._lists: dict[str, dict] | None = None
+        self._lists_error: str | None = None
+        self._lists_at = 0.0
+        self._lists_thread: threading.Thread | None = None
+        self._rows: dict[str, tuple[tuple, dict]] = {}  # each region's row, by what it reads
         self._installer: Any = None
         self._install_thread: threading.Thread | None = None
-        # the window's queue of regions to install (:meth:`install_region`): those waiting, and
-        # the one taken from it whose install holds the place; and why each region's last install
-        # failed, the one source the page reads (:meth:`_run_shown`, :meth:`_note_failed`),
-        # cleared where the region is asked again: queued again (:meth:`install_region`), its river
-        # masks fetched again (:meth:`_rivers`), deleted (:meth:`remove_region`), and at Live's
-        # start (:meth:`start`)
+        # the window's queue of regions to download (:meth:`install_region`): those waiting, and
+        # the one taken from it whose download holds the place; and why each region's last
+        # download failed, the one source the page reads (:meth:`_run_shown`, :meth:`_note_failed`),
+        # cleared where the region is asked again: queued again (:meth:`install_region`), deleted
+        # (:meth:`remove_region`), and at Live's start (:meth:`start`)
         self._queue: list[Queued] = []
         self._turn: Queued | None = None
         self._failed: dict[str, str] = {}
-        # the night grids of the regions installed before them, fetched by Live itself, unseen:
-        # the pilot's own install goes first (:meth:`_fetch_night_grids`); set as that download
-        # takes the installs' place, unset as it is asked to stop or the place is freed
-        self._quiet = False
-        self._night_thread: threading.Thread | None = None
-        # the river masks soft banks brings, region after region, in the installs' one place and
-        # seen on the page (:meth:`rivers_chosen`); its Stop ends the whole round
-        self._rivers_thread: threading.Thread | None = None
-        self._rivers_stop = threading.Event()
         # the window's "Prepare": a departure for the running stream, and SimBrief's suggestion
         self._resolve = resolve
         self._simbrief = simbrief
@@ -570,13 +577,12 @@ class LiveControl:
     def start(self, *, departure: str | None = None) -> bool:
         """Start streaming, building round ``departure`` straight away where given (an airport's
         ICAO code, as ``--from``); False when a stream is already on its way (or on its way
-        out). Refused (:class:`session.RefusedError`) while a region is being downloaded or
-        installed (:meth:`installing`): the start would read a region an install is changing."""
+        out). A region's download goes on meanwhile: it only adds files, its replacements waiting
+        for a start with X-Plane not running (``meshstore``), and the stream takes its squares in
+        as they come (:meth:`_arrived`)."""
         with self._lock:
             if self._state != IDLE:
                 return False
-            if self._installing():
-                raise session.RefusedError(INSTALLING)
             if self._install_thread is None:  # an install over ends with this start, and the
                 self._installer = None  # line of one stopped with it
             self._failed.clear()
@@ -674,27 +680,19 @@ class LiveControl:
             return self._state != IDLE or self._installing()
 
     def installing(self) -> bool:
-        """Whether a region is being downloaded or installed, its river masks too, or regions wait
-        in the queue: Start waits for them. The night grids' own download is unseen: alone, it
-        never holds the app nor a start (an install starts again where it stopped)."""
+        """Whether a region is being downloaded, or regions wait in the queue: the app, started
+        from its icon, does not let Live's process go then (:meth:`busy`)."""
         with self._lock:
             return self._installing()
 
     def _installing(self) -> bool:
-        """The lock held: the installs' place held by anything but the night grids' own download
-        (stopping or not, it never counts alone), a turn of the queue starting in it, or regions
-        queued, which that download may hold up a while (:meth:`install_region` stops it, waiting
-        for it 30 s at most)."""
-        holder = self._install_thread
-        return (
-            bool(self._queue)
-            or self._turn is not None
-            or (holder is not None and holder is not self._night_thread)
-        )
+        """The lock held: the downloads' place held, a turn of the queue starting in it, or regions
+        queued."""
+        return bool(self._queue) or self._turn is not None or self._install_thread is not None
 
-    def _may_swap(self) -> bool:
-        """Whether a region installed already may take its new version now: Live stopped and
-        X-Plane not running, which may be reading it (``osxpregions.Installer``)."""
+    def _may_settle(self) -> bool:
+        """Whether a region's files kept for the next start may be put in place now: Live stopped
+        and X-Plane not running, which may be reading them (``meshstore.settle``)."""
         return self._state == IDLE and not xplane_running()
 
     def quit(self, *, force: bool = False) -> bool:
@@ -725,7 +723,6 @@ class LiveControl:
         if self._state != IDLE:
             self.stop()
         self.cancel_install()
-        self._stop_night_grids(wait=False)
 
     def gone(self) -> bool:
         """Whether the window and its process go: the welcome's answer was OrthoStudio XP's
@@ -909,175 +906,122 @@ class LiveControl:
 
     # --- OrthoStudio XP's regions ------------------------------------------------------------
 
-    def _read_catalog(self) -> None:
+    def _read_lists(self) -> None:
         try:
-            got = self._catalog_of(live_root())
+            host, lists = self._lists_of(live_root())
             with self._lock:
-                self._catalog, self._catalog_error = got, None
+                self._host, self._lists, self._lists_error = host, lists, None
         except Exception as e:
             with self._lock:
-                self._catalog_error = str(e)
-            return
+                self._lists_error = str(e)
         finally:
             with self._lock:
-                self._catalog_at = time.monotonic()
-        self._fetch_night_grids(got)
-
-    def _fetch_night_grids(self, catalog: dict) -> None:
-        """The night lights' grids of the regions installed before them (2.0), a few megabytes
-        each, downloaded by Live itself, in the background and unseen on the page,
-        while it streams too: they are no file X-Plane reads, and the night's process takes each
-        one as it comes. Not while the installs' place is held (an install brings them; the place
-        is never free while regions wait in the queue: :meth:`_take_turn`), nor once Live goes
-        (:meth:`gone`: a read of the list ending after Quit); the pilot's own install stops this
-        one and goes first. A failure is tried again at the next read of the list."""
-        root = live_root()
-        mine = osxpregions.installed(root)
-        regions = [
-            catalog[r]
-            for r in REGION_NAMES
-            if r in mine and r in catalog and osxpregions.night_to_fetch(root, catalog[r])
-        ]
-        if not regions:
-            return
-        with self._lock:
-            if self._install_thread is not None or self.gone():
-                return
-            self._quiet = True
-            thread = threading.Thread(
-                target=self._holding,
-                args=(self._night_grids, root, regions),
-                name="live-night-grids",
-                daemon=True,
-            )
-            self._install_thread = self._night_thread = thread
-        self._start_holder(thread)
-
-    def _night_grids(self, root: Path, regions: list) -> None:
-        for region in regions:
-            installer = self._installer_of(
-                root, region, overlays=False, log=self.log, night_only=True, may_swap=self._may_swap
-            )
-            with self._lock:
-                if not self._quiet:  # the pilot's install took over
-                    return
-                self._installer = installer
-            installer.run()
-            if installer.snapshot().get("phase") != "done":
-                return
-
-    def _stop_night_grids(self, *, wait: bool = True) -> None:
-        """The quiet download of night grids stopped, for the pilot's install or delete (waited
-        for, ``wait``) or Live closing (:meth:`close`): it goes on from there the next time."""
-        with self._lock:
-            if not self._quiet:
-                return
-            self._quiet = False
-            installer, thread = self._installer, self._install_thread
-            self._installer = None
-        if installer is not None:
-            installer.cancel()
-        if thread is not None and wait:
-            _join(thread, INSTALL_STOP_S)
+                self._lists_at = time.monotonic()
 
     def regions(self, *, fetch: bool = False) -> dict[str, Any]:
-        """OrthoStudio XP's regions as the page lists them: those installed (:func:`our_regions`,
-        their size on the disk and where), then every region of the host's list with what it
-        downloads (``osxpregions.wanted``: its river masks only with soft banks or once it has
-        them; the overlays only when the pilot takes them), whether it is installed, how many of
-        its zips an update brings (the region whole once its mesh changed) and what it downloads,
-        whether its update waits whole for Live's next start (``waiting``) and why the last start
-        that tried did not put it in place (``held``), and what soft banks would download for it
-        (``rivers_bytes``: its river masks it has not, the Settings' question sums them), whether
-        its update replaces its mesh (``whole``: the window asks the room it lacks,
-        :meth:`update_room`, and whether to keep the one of before), its kept old mesh (``kept``:
-        its size), its place in the window's queue (``queued``: 1 for the next to start, None
-        where it does not wait) and why its last install failed or was refused at its turn
-        (``failed``, the one word of a failure the page reads); the install under way, for its
-        progress or its stop. With ``fetch`` (the page's own request, not its status), the host's
-        list is read again in the background when old."""
+        """Live's own mesh as the page lists it: the regions on the disk (:func:`our_regions`, how
+        many squares and their size, where), then every region of the host's entry with what it
+        downloads (``meshstore.todo``, as the Settings take the overlays and the river masks):
+        ``download`` the bytes of all it lacks or has older (« Tout télécharger »), ``unpacked``
+        what the whole region takes on the disk, ``missing`` its squares not on the disk,
+        ``changed`` those on it whose files the list changed since and ``changed_bytes`` theirs
+        (« Mettre à jour »), ``whole`` whether that replaces a square's mesh (the window asks
+        whether to keep the mesh of before), ``rivers_bytes`` what soft banks would download for
+        the squares on the disk, ``waiting`` whether files wait for Live's next start
+        with X-Plane not running, its kept old mesh (``kept``: its size), its place in the
+        window's queue (``queued``: 1 for the next to start, None where it does not wait) and why
+        its last download failed (``failed``); whether this Live is too old for the host
+        (``too_old``); the download under way, for its progress or its stop. With ``fetch`` (the
+        page's own request, not its status), the host's entry is read again in the background
+        when old."""
         with self._lock:
-            reading = self._catalog_thread is not None and self._catalog_thread.is_alive()
-            stale = time.monotonic() - self._catalog_at > CATALOG_S
-            if fetch and not reading and (self._catalog is None or stale):
-                self._catalog_thread = threading.Thread(
-                    target=self._read_catalog, name="live-regions", daemon=True
+            reading = self._lists_thread is not None and self._lists_thread.is_alive()
+            stale = time.monotonic() - self._lists_at > LISTS_S
+            if fetch and not reading and (self._lists is None or stale):
+                self._lists_thread = threading.Thread(
+                    target=self._read_lists, name="live-regions", daemon=True
                 )
-                self._catalog_thread.start()
-            catalog, error = self._catalog, self._catalog_error
-            installer = None if self._quiet else self._installer
+                self._lists_thread.start()
+            host, lists, error = self._host, self._lists, self._lists_error
+            installer = self._installer
             queued = [q.region for q in self._queue]
             failed = dict(self._failed)
         root = live_root()
-        mine = osxpregions.installed(root)
-        settings = self._settings()
-        overlays, rivers = _takes(settings)
+        kinds = _takes(self._settings())
+        ours = our_regions(root, lists)
+        mine = {r["id"] for r in ours}
         listed = []
         for region_id in REGION_NAMES:
-            region = (catalog or {}).get(region_id)
-            if region is None and region_id not in mine:
+            files = (lists or {}).get(region_id)
+            if files is None and region_id not in mine:
                 continue
             item: dict[str, Any] = {"id": region_id, "installed": region_id in mine}
-            # the disk's word, whether the list came or not
-            item["waiting"] = region_id in mine and osxpregions.staged_whole(root, region_id)
-            item["held"] = osxpregions.held(root, region_id)
+            item["waiting"] = meshstore.waiting(root, region_id) > 0
             item["queued"] = queued.index(region_id) + 1 if region_id in queued else None
             item["failed"] = failed.get(region_id)
             kept = osxpregions.kept_mesh(root, region_id) if region_id in mine else None
             if kept is not None:
                 item["kept"] = {"size": _size_of(kept)}
-            if region is not None:
-                installed = region_id in mine
-                mesh, ovl = osxpregions.to_fetch(root, region, overlays, rivers)
-                mesh = [z for z in mesh if z not in region.night]  # those come by themselves
-                want = osxpregions.wanted(root, region, rivers) + (
-                    region.overlays if overlays else ()
-                )
-                item["download"] = sum(z.size for z in want)
-                item["unpacked"] = sum(z.unpacked for z in want)
-                # zips downloaded already but not recorded count too: an update has them to put
-                # in place (a whole stage waiting, river masks whose swap was refused), with nothing
-                # to download, and keeps its Update
-                changed = osxpregions.not_installed(root, region, rivers)
-                changed = [z for z in changed if z not in region.night]
-                item["changed"] = len(changed) + len(ovl) if installed else 0
-                item["changed_bytes"] = sum(z.size for z in (*mesh, *ovl))
-                adds, _ = osxpregions.to_fetch(root, region, False, rivers=True)
-                item["rivers_bytes"] = (
-                    sum(z.size for z in adds if z in region.rivers) if installed else 0
-                )
-                item["whole"] = _whole(root, region, installed)
+            if files is not None:
+                item.update(self._row(root, region_id, files, kinds))
             listed.append(item)
         progress = installer.snapshot() if installer is not None else None
         return {
-            "ours": our_regions(root),
+            "ours": ours,
             "list": listed,
-            "error": error if catalog is None else None,
+            "error": error if lists is None else None,
+            "too_old": host is not None and host.too_old(),
             "install": progress,
         }
 
-    def update_room(self, region_id: str) -> dict | None:
-        """The room an update of the region lacks beside it (``osxpregions.update_room``: None where
-        it has room, or where it does not make the region whole), which the window asks as Update
-        is clicked, never at each look (a stale stage is read whole)."""
-        with self._lock:
-            region = (self._catalog or {}).get(region_id)
-        if region is None:
-            return None
-        return osxpregions.update_room(live_root(), region, *_takes(self._settings()))
+    def _row(self, root: Path, region_id: str, files: dict, kinds: tuple[str, ...]) -> dict:
+        """What a region downloads (:meth:`regions`), worked out again only when its marker, its
+        list or what the Settings take changed: its marker of a whole region is read and compared
+        square by square."""
+        folder = meshstore.mesh_dir(root, region_id)
+        try:
+            stamp = os.stat(folder / aoregions.MARKER).st_mtime_ns
+        except OSError:
+            stamp = 0
+        key = (stamp, id(files), kinds)
+        kept = self._rows.get(region_id)
+        if kept is not None and kept[0] == key:
+            return kept[1]
+        marker = meshstore.read_marker(folder)
+        every = meshstore.todo(marker, files, kinds, every=True)
+        changed = _replaced(marker, files, kinds)
+        on_disk = marker.get("squares") or {}
 
-    def install_region(
-        self, region_id: str, *, whole: bool, keep_old: bool = False, make_room: bool = False
-    ) -> None:
-        """The window's Install or Update of one of OrthoStudio XP's regions: refused at once by
-        the checks of every install (:meth:`_may_install`), else put in the window's queue with
-        its answers and started when the installs' one place is free (:meth:`_start`), at once
-        where it is; nothing more for a region queued already or whose install holds the place.
-        The night grids' own download gives way. ``whole``: whether the update replaced the mesh
-        as the window asked its questions (the keep question is asked only then). ``keep_old``:
-        the window's answer, the region of before kept at the swap as its old mesh. ``make_room``:
-        the window's « Delete the kept old one and install the new one » where the disk lacks room
-        (``osxpregions.Installer.make_room``, checked again as it deletes)."""
+        def size(squares: dict[str, list[str]]) -> int:
+            return sum(files[sq][k].size for sq, ks in squares.items() for k in ks)
+
+        row = {
+            "download": size(every),
+            "unpacked": sum(
+                f.unpacked for fs in files.values() for k, f in fs.items() if k in kinds
+            ),
+            "missing": sum(1 for sq in files if sq not in on_disk),
+            "changed": len(changed),
+            "changed_bytes": size(changed),
+            "whole": any("mesh" in ks for ks in changed.values()),
+            # what soft banks chosen would download for the squares on the disk: their river masks
+            "rivers_bytes": sum(
+                files[sq]["rivers"].size
+                for sq, have in on_disk.items()
+                if sq in files and "rivers" in files[sq] and "rivers" not in have
+            ),
+        }
+        self._rows[region_id] = (key, row)
+        return row
+
+    def install_region(self, region_id: str, *, whole: bool, keep_old: bool = False) -> None:
+        """The window's « Tout télécharger » or « Mettre à jour » of a region of Live's own mesh:
+        refused at once by the checks of every download (:meth:`_may_install`), else put in the
+        window's queue with its answer and started when the downloads' one place is free
+        (:meth:`_start`), at once where it is; nothing more for a region queued already or whose
+        download holds the place. ``whole``: whether it replaced squares' mesh on the disk as the
+        window asked its question (asked only then); ``keep_old``: the answer, the region set aside
+        as its old mesh before its first square is replaced (``meshstore.keep_old``)."""
         try:
             self._may_install(region_id, whole)
         except UpdateChanged as e:  # at the click, with nothing on its row yet
@@ -1085,9 +1029,8 @@ class LiveControl:
         with self._lock:
             if not self._in_queue(region_id):
                 self._failed.pop(region_id, None)
-                self._queue.append(Queued(region_id, keep_old, make_room, whole))
+                self._queue.append(Queued(region_id, keep_old, whole))
             turn = self._take_turn()
-        self._stop_night_grids()  # where it holds the place, its end starts the queue
         self._start(turn)
 
     def _in_queue(self, region_id: str) -> bool:
@@ -1097,28 +1040,28 @@ class LiveControl:
         queue = self._queue if self._turn is None else [self._turn, *self._queue]
         return any(q.region == region_id for q in queue)
 
-    def _may_install(self, region_id: str, whole: bool) -> Any:
-        """The checks of a region's install, at its click and again at its turn in the queue: the
-        region in the host's list, Live's folder fit (never a region on the computer's own disk
-        while the disk of Live's folder is unplugged), Live not streaming where the region is
-        installed (the pack reads its files), and its update replacing the mesh as it did when
-        the window asked its questions (``whole``, :func:`_whole`: a release made since may have
-        made it so, the keep question never asked). The region as listed; refused
-        (:class:`session.RefusedError`) otherwise."""
+    def _may_install(self, region_id: str, whole: bool) -> dict:
+        """The checks of a region's download, at its click and again at its turn in the queue: the
+        region in the host's entry, this Live not too old for it, Live's folder fit (never a region
+        on the computer's own disk while the disk of Live's folder is unplugged), and the squares
+        on the disk it replaces as they were when the window asked its question (``whole``, a world
+        published since may replace some, the keep question never asked). The region's list;
+        refused (:class:`session.RefusedError`) otherwise."""
         with self._lock:
-            region = (self._catalog or {}).get(region_id)
-        if region is None:
-            raise session.RefusedError(f"no region {region_id!r} in the list of Live's regions")
+            host, files = self._host, (self._lists or {}).get(region_id)
+        if host is not None and host.too_old():
+            raise session.RefusedError(meshstore.TOO_OLD)
+        if files is None:
+            raise session.RefusedError(f"no region {region_id!r} in the list of Live's mesh")
         root = live_root()
         problem = folder_problem(root, session.xplane_or_none(), create=True)
         if problem is not None:
             raise session.RefusedError(f"Live's folder: {problem}")
-        installed = region_id in osxpregions.installed(root)
-        if self._state != IDLE and installed:
-            raise session.RefusedError("Live is streaming over this region: stop it first")
-        if _whole(root, region, installed) != whole:
+        marker = meshstore.read_marker(meshstore.mesh_dir(root, region_id))
+        replaced = _replaced(marker, files, _takes(self._settings()))
+        if any("mesh" in kinds for kinds in replaced.values()) != whole:
             raise UpdateChanged("this region's update changed")
-        return region
+        return files
 
     def _take_turn(self) -> Queued | None:
         """The lock held: where the installs' place is free, the region first in the queue takes
@@ -1177,36 +1120,49 @@ class LiveControl:
             return False
 
     def _installer_for(self, turn: Queued) -> Any:
-        """A turn's installer, with the answers of its click, once its checks are made again
-        (:meth:`_may_install`, with its click's ``whole``); None where refused, which is noted as
-        the region's failure."""
+        """A turn's download, with the answer of its click, once its checks are made again
+        (:meth:`_may_install`, with its click's ``whole``): the squares on the disk whose files
+        changed where some have (« Mettre à jour »), else every square the region lacks (« Tout
+        télécharger »); None where refused, which is noted as the region's failure."""
         try:
-            region = self._may_install(turn.region, turn.whole)
-            overlays, rivers = _takes(self._settings())
-            return self._installer_of(
-                live_root(),
-                region,
-                overlays=overlays,
+            files = self._may_install(turn.region, turn.whole)
+            kinds = _takes(self._settings())
+            root = live_root()
+            marker = meshstore.read_marker(meshstore.mesh_dir(root, turn.region))
+            url, token = osxpregions.shipped_host()
+            return self._download_of(
+                root,
+                turn.region,
+                kinds,
+                every=not _replaced(marker, files, kinds),
+                url=url,
+                token=token,
                 log=self.log,
-                rivers=rivers,
-                may_swap=self._may_swap,
-                keep_old=turn.keep_old,
-                make_room=turn.make_room,
+                may_settle=self._may_settle,
+                on_square=self._arrived,
+                keep=turn.keep_old if turn.whole else None,
             )
         except Exception as e:  # said on its row: a turn's thread has nobody else to tell
             said = str(e) if isinstance(e, session.RefusedError) else f"{type(e).__name__}: {e}"
             self._note_failed(turn.region, said)
             return None
 
+    def _arrived(self, folder: Path, square: tuple[int, int], came: list[str]) -> None:
+        """A square of a region's download in place: a running stream takes it in, as one of its
+        own downloads (``Streamer.mesh_arrived``)."""
+        streamer = self.streamer
+        if streamer is not None:
+            streamer.mesh_arrived(folder, square, came)
+
     def _install(self, installer: Any) -> None:
         self._run_shown(installer)
-        self._mesh_follows_kept()  # a kept old mesh deleted to make room
+        self.checks_changed()
 
     def _run_shown(self, installer: Any) -> str:
         """An install the page shows run, a region's or its river masks': its failure kept as the
         region's (``failed``), in its installer's words or, raised outside them (its client made,
         say), in the error's; its last phase."""
-        region_id = installer.region.id
+        region_id = installer.region_id
         try:
             installer.run()
         except Exception as e:
@@ -1229,34 +1185,30 @@ class LiveControl:
         self.log(f"install of {region_id} failed: {said}")
 
     def _holding(self, work: Callable[..., None], *args: Any) -> None:
-        """The body of every thread holding the installs' one place (a region's install, the river
-        masks' or the night grids' round): ``work``, then the place given on, however it ended."""
+        """The body of every thread holding the downloads' one place (a region's download, a
+        deletion): ``work``, then the place given on, however it ended."""
         try:
             work(*args)
         finally:
             self._give_place()
 
     def _give_place(self) -> None:
-        """The one way the installs' one place is freed: by the thread holding it, as it ends
+        """The one way the downloads' one place is freed: by the thread holding it, as it ends
         (:meth:`_holding`, a deletion) or gives up a turn it took (:meth:`_start`), never by that
-        thread's death; the night grids' quiet download's progress dropped with it, unseen; and
-        taken by the next region in the queue in the same hold of the lock (:meth:`_take_turn`)."""
+        thread's death; and taken by the next region in the queue in the same hold of the lock
+        (:meth:`_take_turn`)."""
         with self._lock:
             if self._install_thread is threading.current_thread():
-                if self._quiet:
-                    self._installer = None
-                self._install_thread, self._turn, self._quiet = None, None, False
+                self._install_thread, self._turn = None, None
             turn = self._take_turn()
         self._start(turn)
 
     def cancel_install(self) -> None:
-        """The window's Stop: the install under way, the round of river masks it is part of, and
-        every region waiting in the queue."""
-        self._rivers_stop.set()
+        """The window's Stop: the download under way, and every region waiting in the queue."""
         with self._lock:
             self._queue.clear()
-            self._turn = None  # an install starting as Stop came does not start
-            installer = None if self._quiet else self._installer
+            self._turn = None  # a download starting as Stop came does not start
+            installer = self._installer
         if installer is not None:
             installer.cancel()
 
@@ -1266,80 +1218,17 @@ class LiveControl:
         with self._lock:
             self._queue = [q for q in self._queue if q.region != region_id]
 
-    def rivers_chosen(self) -> bool:
-        """Soft banks saved in the Settings: the river masks of each region installed whose mesh
-        is the list's, and that has not got them, downloaded alone (``osxpregions.rivers_to_add``),
-        one region after the other, in the installs' one place with its line on the page; a region
-        whose mesh changed shows its update, which brings it whole, rivers in. Downloaded while
-        Live streams too; put in place as a region's update is (``osxpregions.Installer``,
-        :meth:`_may_swap`): at once with Live stopped and X-Plane not running, else whole in their
-        stage until Live's next start with X-Plane not running, whose set-up makes the region's
-        terrain files again for them (``region._fingerprints``). The night grids' own download
-        gives way; an install under way keeps its place, and the regions then show Update. False
-        when nothing started."""
-        self._stop_night_grids()
-        thread = threading.Thread(
-            target=self._holding, args=(self._rivers,), name="live-rivers", daemon=True
-        )
-        with self._lock:
-            if self._install_thread is not None:
-                busy = True
-            else:
-                busy = False
-                self._rivers_stop.clear()
-                self._install_thread = self._rivers_thread = thread
-        if busy:
-            self.log("the river masks come with Update once the install under way is done")
-            return False
-        return self._start_holder(thread)
-
-    def _rivers(self) -> None:
-        root = live_root()
-        with self._lock:
-            catalog = self._catalog
-        if catalog is None:  # the list not read yet: read here, the place held meanwhile
-            try:
-                catalog = self._catalog_of(root)
-            except Exception as e:
-                self.log(f"the river masks wait for the list of regions: {e}")
-                return
-            with self._lock:
-                self._catalog, self._catalog_error = catalog, None
-                self._catalog_at = time.monotonic()
-        for region_id in REGION_NAMES:
-            region = catalog.get(region_id)
-            try:
-                if region is None or region_id not in osxpregions.installed(root):
-                    continue
-                if not osxpregions.rivers_to_add(root, region):
-                    continue
-            except OSError as e:  # its folder unreadable this moment: its Update stays offered
-                self.log(f"the river masks of {region_id} wait: {e}")
-                continue
-            installer = self._installer_of(
-                root, region, overlays=False, log=self.log, rivers=True, may_swap=self._may_swap
-            )
-            with self._lock:
-                if self._rivers_stop.is_set():
-                    return
-                self._installer = installer
-                self._failed.pop(region_id, None)
-            # river masks whole and waiting for Live's next start (X-Plane open) are done too
-            if self._run_shown(installer) not in ("done", "waiting"):
-                return
-
     @contextlib.contextmanager
     def _deleting(self, region_id: str) -> Iterator[None]:
         """The one rule of a deletion from the disk, a region's and its kept old mesh's alike: not
-        while Live streams, nor while the region is being installed (any region, by the night
-        grids' or the river masks' rounds) or waits in the window's queue, whose turn would install
-        it again, nor while X-Plane runs, which reads the region's roads, forests and buildings
-        straight from it (:meth:`_may_swap`, ``osxpregions.XPLANE_READS``). Nothing else reads a
-        kept old mesh then, and a start with X-Plane running on a mesh that changed is refused
-        (``region.pack_to_redo``). One check and one taking, as an install's: the installs' one
-        place is held meanwhile where it is free, and given on after (:meth:`_give_place`). Mesh
-        back to new after, once no region keeps an old mesh (:meth:`_mesh_follows_kept`)."""
-        self._stop_night_grids()
+        while Live streams, nor while the region is being downloaded or waits in the window's
+        queue, whose turn would download it again, nor while X-Plane runs, which reads the region's
+        roads, forests and buildings straight from it (:meth:`_may_settle`,
+        ``osxpregions.XPLANE_READS``). Nothing else reads a kept old mesh then, and a start with
+        X-Plane running on a mesh that changed is refused (``region.pack_to_redo``). One check and
+        one taking, as a download's: the downloads' one place is held meanwhile where it is free,
+        and given on after (:meth:`_give_place`). Mesh back to new after, once no region keeps an
+        old mesh (:meth:`_mesh_follows_kept`)."""
         with self._lock:
             running = self._install_thread
             if self._state != IDLE:
@@ -1349,18 +1238,16 @@ class LiveControl:
                     "this region waits in the queue: take it out of the queue first"
                 )
             if self._in_queue(region_id) or (
-                running is not None
-                and (
-                    running in (self._night_thread, self._rivers_thread)  # any region, one by one
-                    or (self._installer is not None and self._installer.region.id == region_id)
-                )
+                self._installer is not None
+                and running is not None
+                and self._installer.region_id == region_id
             ):
-                raise session.RefusedError("this region is being installed: stop that first")
+                raise session.RefusedError("this region is being downloaded: stop that first")
             taken = None if running is not None else threading.current_thread()
             if taken is not None:
                 self._install_thread = taken
         try:
-            if not self._may_swap():
+            if not self._may_settle():
                 raise session.RefusedError(osxpregions.XPLANE_READS)
             yield
             self.checks_changed()
@@ -1382,19 +1269,22 @@ class LiveControl:
         self.log("no region keeps an old mesh any more: Mesh is New again")
 
     def remove_region(self, region_id: str) -> None:
-        """The window's Delete on one of OrthoStudio XP's regions, by the rule of every deletion
-        (:meth:`_deleting`): its installed mesh deleted, its kept old mesh taking its place where
-        it keeps one, else the region with its overlays (``osxpregions.remove``)."""
+        """The window's « Supprimer » on a region of Live's own mesh, by the rule of every deletion
+        (:meth:`_deleting`): its squares deleted, its kept old mesh taking its place where it keeps
+        one, else the region with its overlays (``osxpregions.remove``), and its files kept for the
+        next start (``meshstore.forget_waiting``). Its squares come again as they are flown."""
+        root = live_root()
         with self._deleting(region_id):
-            if not osxpregions.present(live_root(), region_id):
-                raise session.RefusedError(f"the region {region_id!r} is not installed")
+            if not osxpregions.present(root, region_id) and not meshstore.waiting(root, region_id):
+                raise session.RefusedError(f"the region {region_id!r} is not on the disk")
             squares = squares_of({region_id}).get(region_id, [])
             try:
                 osxpregions.remove(
-                    live_root(), region_id, [(lat, lon) for lat, lon in squares], log=self.log
+                    root, region_id, [(lat, lon) for lat, lon in squares], log=self.log
                 )
             except osxpregions.InstallError as e:  # held open: nothing deleted
                 raise session.RefusedError(str(e)) from e
+            meshstore.forget_waiting(root, region_id)
             with self._lock:  # its last install's failure goes with it
                 self._failed.pop(region_id, None)
 

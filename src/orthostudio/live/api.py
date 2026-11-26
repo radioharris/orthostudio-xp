@@ -7,8 +7,7 @@ can include as it is the day Live comes into its window (``app.include_router``)
   the page asks every second, which also says it is open; ``POST /api/live/presence`` says only
   that (the welcome page);
 - ``GET  /api/live/log?after=N``: the log's lines after the N-th;
-- ``POST /api/live/start``: start streaming (409 while a stream is on, or while a region is
-  being downloaded or installed);
+- ``POST /api/live/start``: start streaming (409 while a stream is on);
 - ``POST /api/live/stop``: stop it; the pack comes out once X-Plane has quit;
 - ``POST /api/live/leave``: stop waiting for X-Plane: the pack stays installed;
 - ``POST /api/live/quit`` ``{"force": bool}``: the window goes, for the app's update or removal
@@ -21,9 +20,7 @@ can include as it is the day Live comes into its window (``app.include_router``)
   answer; ``POST /api/live/osxp``: OrthoStudio XP's window (its part, in the app's frame);
   ``GET /api/live/osxp-build``: whether OrthoStudio XP builds now; ``POST /api/live/front``: this
   window to the front, or the page opened again in the browser (``orthostudio.live.app_start``);
-- ``GET``/``PUT /api/live/settings``: the settings of ``live.toml`` (:mod:`.settings`); soft
-  banks saved start the download of the installed regions' river masks
-  (:meth:`LiveControl.rivers_chosen`);
+- ``GET``/``PUT /api/live/settings``: the settings of ``live.toml`` (:mod:`.settings`);
 - ``GET /api/live/map/other``: the squares of the folders of other tools' meshes, each in front of
   Live or not, with the folder that gives it, which the map draws; ``POST`` ``{"square":
   "+45+006"}``: the one its click puts in front where it is behind, back where it is in front, as
@@ -36,18 +33,18 @@ can include as it is the day Live comes into its window (``app.include_router``)
   and the squares in front, as saved (:mod:`.settings`, one function each);
 - ``GET``/``PUT /api/live/xplane-folder`` ``{"path"}``: the X-Plane folder named in OrthoStudio
   XP's settings, the same for Build and Live, with the other X-Planes of the computer;
-- ``GET /api/live/regions``: OrthoStudio XP's regions (:meth:`LiveControl.regions`), each with its
-  place in the queue (``queued``) and why its last install failed (``failed``); ``POST
-  /api/live/regions/{id}/install`` ``{"whole": bool, "keep_old": bool, "make_room": bool}``: install
-  or update one, the region of before kept or not, its kept old mesh deleted first for room or not,
-  as asked on an update that replaced the mesh or not (409 where it no longer does so), queued with
-  these answers and started at once or once the install under way ends (refused at its turn, it says
-  why in its ``failed``); ``POST /api/live/regions/cancel``: stop the install under way and empty
-  the queue; ``DELETE /api/live/regions/{id}/queued``: take one out of the queue (nothing done where
-  it is not in it); ``GET /api/live/regions/{id}/room``: the room its update lacks beside it, asked
-  at the click; ``DELETE /api/live/regions/{id}``: delete its installed mesh, its kept old mesh
-  taking its place where it keeps one, else the region; ``DELETE /api/live/regions/{id}/kept``:
-  delete its kept old mesh alone (409 for each where it may not);
+- ``GET /api/live/regions``: the regions of Live's own mesh (:meth:`LiveControl.regions`), each
+  with its squares on the disk, what it downloads, its place in the queue (``queued``) and why its
+  last download failed (``failed``); ``POST /api/live/regions/{id}/install`` ``{"whole": bool,
+  "keep_old": bool}``: « Tout télécharger » or « Mettre à jour » one, the mesh of before kept or
+  not, as asked on an update that replaced squares on the disk or not (409 where it no longer does
+  so), queued with that answer and started at once or once the download under way ends (refused at
+  its turn, it says why in its ``failed``); ``POST /api/live/regions/cancel``: stop the download
+  under way and empty the queue; ``DELETE /api/live/regions/{id}/queued``: take one out of the
+  queue (nothing done where it is not in it); ``DELETE /api/live/regions/{id}``: delete its
+  squares, its kept old mesh taking its place where it keeps one, else the region;
+  ``DELETE /api/live/regions/{id}/kept``: delete its kept old mesh alone (409 for each where it may
+  not);
 - ``GET /api/live/providers``: the imagery sources, as OrthoStudio XP's ``GET /api/providers``;
 - ``POST /api/live/choose-folder`` ``{"prompt", "start"}``: the system's folder dialog, as
   OrthoStudio XP's ``POST /api/choose-folder``; ``POST /api/live/reveal`` ``{"path"}``: the
@@ -137,9 +134,8 @@ class OtherAllBody(OtherFolderBody):
 
 
 class InstallBody(BaseModel):
-    whole: bool  # its update replaced the mesh as the window asked (LiveControl.install_region)
-    keep_old: bool = False  # the region of before kept at the swap (osxpregions.kept_dir)
-    make_room: bool = False  # its kept old mesh deleted first (osxpregions.Installer.make_room)
+    whole: bool  # it replaced squares' mesh as the window asked (LiveControl.install_region)
+    keep_old: bool = False  # the mesh of before kept as the region's old mesh (meshstore.keep_old)
 
 
 def live_router(
@@ -314,9 +310,7 @@ def live_router(
     @router.post("/regions/{region_id}/install", status_code=202)
     def install_region(region_id: str, body: InstallBody) -> dict[str, Any]:
         try:
-            control.install_region(
-                region_id, whole=body.whole, keep_old=body.keep_old, make_room=body.make_room
-            )
+            control.install_region(region_id, whole=body.whole, keep_old=body.keep_old)
         except session.RefusedError as e:
             raise HTTPException(409, str(e)) from e
         return control.regions()
@@ -325,10 +319,6 @@ def live_router(
     def unqueue_region(region_id: str) -> dict[str, Any]:
         control.unqueue_region(region_id)
         return control.regions()
-
-    @router.get("/regions/{region_id}/room")
-    def update_room(region_id: str) -> dict[str, Any]:
-        return {"room": control.update_room(region_id)}
 
     @router.delete("/regions/{region_id}/kept")
     def remove_kept(region_id: str) -> dict[str, Any]:
@@ -559,8 +549,6 @@ def live_router(
                 move_live(session.xplane_dir(None), settings.own_tiles)
             except (session.RefusedError, OSError, OsxpError) as e:
                 control.log(f"Live's line in X-Plane's list stays where it is: {e}")
-        if settings.rivers_fade and not before.rivers_fade:  # soft banks: their river masks
-            control.rivers_chosen()
         return settings.model_dump()
 
     return router

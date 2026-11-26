@@ -172,6 +172,14 @@ def _prune(enav: Path, wanted: dict[Path, Path]) -> tuple[set[Path], int]:
     return kept, gone
 
 
+def gives(square: Square, covered: Collection[Square], drawn: Collection[Square]) -> bool:
+    """Whether Live gives ``square`` its overlay (the module's docstring): not where the pilot's
+    own tile gives the ground, nor where another pack draws its roads and buildings (``drawn``,
+    :func:`other_overlays`). The one rule of a start (:func:`build`) and of a square of Live's own
+    mesh downloaded in flight (``session._overlay_of``, ``names.Names.make``)."""
+    return square not in covered and square not in drawn
+
+
 def build(
     xplane: Path,
     pack_dir: Path,
@@ -192,8 +200,10 @@ def build(
         _prune(enav, {})
         log("roads, forests and buildings: none from Live (switched off in its settings)")
         return 0
-    ground = set(squares_of(pack_dir)) - set(covered)
+    mine = set(squares_of(pack_dir)) - set(covered)
     drawn = other_overlays(xplane)
+    ground = {square for square in mine if gives(square, covered, drawn)}
+    elsewhere = mine - ground  # drawn by another pack
     available: dict[Square, tuple[Path, bool]] = {}  # square: its overlay, whether Live's own
     for folder in overlay_folders(xplane, sources, root, others):
         own = folder.name == OSXP_OVERLAYS
@@ -201,7 +211,7 @@ def build(
             available.setdefault(square, (dsf, own))
     wanted: dict[Path, Path] = {}  # place in the pack: its overlay
     ours = 0
-    for square in sorted(ground - set(drawn)):
+    for square in sorted(ground):
         found = available.get(square)
         if found is not None:
             wanted[overlay_dir / dsf_rel_path(*square)] = found[0]
@@ -211,7 +221,6 @@ def build(
         if dst not in kept:
             _place(src, dst)
     placed = len(wanted)
-    elsewhere = len(ground & set(drawn))
     whose = (
         "X-Plane's"
         if ours == placed
@@ -220,9 +229,9 @@ def build(
         else "AutoOrtho's"
     )
     log(
-        f"roads, forests and buildings: {whose}, on {placed} of Live's {len(ground)} squares"
+        f"roads, forests and buildings: {whose}, on {placed} of Live's {len(mine)} squares"
         + (
-            f", {elsewhere} drawn by {sorted({drawn[s] for s in ground & set(drawn)})[0]}"
+            f", {len(elsewhere)} drawn by {sorted({drawn[s] for s in elsewhere})[0]}"
             if elsewhere
             else ""
         )

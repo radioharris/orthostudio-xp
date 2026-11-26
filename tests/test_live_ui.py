@@ -12,6 +12,7 @@ import threading
 import time
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
@@ -300,7 +301,7 @@ def control_for(stream: FakeStream, **changed: Any) -> LiveControl:
         checks=checks(**changed),
         settings=lambda: LiveSettings(disk_gb=66),
         echo=lambda _: None,
-        catalog=lambda root: {},  # never GitHub from a test
+        lists=lambda root: (None, {}),  # never the host from a test
     )
 
 
@@ -1444,28 +1445,30 @@ def test_threads_are_not_left_behind(home: Path, monkeypatch: pytest.MonkeyPatch
 # --- OrthoStudio XP's regions -------------------------------------------------------------------
 
 
-class FakeInstaller:
-    """An install that downloads until it is stopped."""
+class FakeDownload:
+    """A region's download that runs until it is stopped (``meshstore.Download``'s face)."""
 
     def __init__(
         self,
         root: Path,
-        region,
-        overlays: bool = True,
+        region: str,
+        kinds,
+        *,
+        every: bool,
+        url: str = "",
+        token: str = "",
         log=print,
-        night_only: bool = False,
-        rivers: bool = False,
-        may_swap=None,
-        keep_old: bool = False,
-        make_room: bool = False,
+        may_settle=None,
+        on_square=None,
+        keep=None,
+        client=None,
     ) -> None:
-        self.region = region
-        self.may_swap = may_swap
-        self.keep_old = keep_old
-        self.make_room = make_room
-        self.overlays = overlays
-        self.night_only = night_only
-        self.rivers = rivers
+        self.region_id = region
+        self.kinds = tuple(kinds)
+        self.every = every
+        self.may_settle = may_settle
+        self.on_square = on_square
+        self.keep = keep
         self.stopped = threading.Event()
         self.phase = "downloading"
 
@@ -1478,121 +1481,214 @@ class FakeInstaller:
         self.stopped.set()
 
     def snapshot(self) -> dict:
-        return {"region": self.region.id, "phase": self.phase, "done_bytes": 5, "total_bytes": 10}
+        return {"region": self.region_id, "phase": self.phase, "done_bytes": 5, "total_bytes": 10}
 
 
-def regions_control(xp: Path, **settings: Any) -> LiveControl:
-    from orthostudio.live.osxpregions import OsxpRegion, Zip
+SQ_EUR, SQ_NA = "+45+005", "+40-100"
 
-    catalog = {
-        "eur": OsxpRegion(
-            "eur",
-            "2026-10-18",
-            (Zip("eur/zips/z_osxp_eur_+45+005.zip", 10, "a" * 64, 17),),
-            (Zip("eur/overlay-zips/y_osxp_eur_+45+005.zip", 3, "b" * 64, 3),),
-        ),
-        "na": OsxpRegion(
-            "na", "2026-10-18", (Zip("na/zips/z_osxp_na_+40-100.zip", 20, "c" * 64, 34),)
-        ),
+
+def file_of(path: str, size: int, since: str = "2026-11-18", unpacked: int = 0):
+    from orthostudio.live.meshstore import File
+
+    return File(path, size, "a" * 64, unpacked or size + 7, since)
+
+
+def mesh_world(regions: dict | None = None):
+    """Live's own mesh as the host lists it: Europe, one square (mesh 10 bytes, overlay 3, river
+    masks 4), and North America, one square (mesh 20, river masks 5): (entry, lists)."""
+    from orthostudio import __version__
+    from orthostudio.live.meshstore import Host
+
+    lists = regions or {
+        "eur": {
+            SQ_EUR: {
+                "mesh": file_of("eur/2026-11-18/squares/+45+005.zip", 10),
+                "overlay": file_of("eur/overlay-squares/+45+005.zip", 3, unpacked=3),
+                "rivers": file_of("eur/2026-11-18/squares/rivers/+45+005.zip", 4, unpacked=6),
+            }
+        },
+        "na": {
+            SQ_NA: {
+                "mesh": file_of("na/2026-11-18/squares/+40-100.zip", 20, unpacked=34),
+                "rivers": file_of("na/2026-11-18/squares/rivers/+40-100.zip", 5, unpacked=7),
+            }
+        },
     }
+    host = Host(
+        "2026-11-18", __version__, {r: file_of(f"{r}/2026-11-18/squares.json", 1) for r in lists}
+    )
+    return host, lists
+
+
+def regions_control(xp: Path, download=FakeDownload, **settings: Any) -> LiveControl:
+    host, lists = mesh_world()
     return LiveControl(
         checks=checks(xplane=str(xp)),
         settings=lambda: LiveSettings(**settings),
         echo=lambda _: None,
-        catalog=lambda root: catalog,
-        installer=FakeInstaller,
+        lists=lambda root: (host, lists),
+        download=download,
     )
 
 
-def test_the_regions_the_page_lists(home: Path, tmp_path: Path, monkeypatch) -> None:
+def put_region(region_id: str, square: str, kinds: dict[str, str], name: str | None = None) -> Path:
+    """A region of Live's own mesh on the disk, one square whose files came from the worlds
+    ``kinds`` gives ({"mesh": "2026-11-18"}), its terrain list there; ``name``: another folder
+    (a kept old mesh)."""
     from orthostudio.live import aoregions, osxpregions
     from orthostudio.live.pack import live_root
 
-    # whatever this computer runs
+    folder = osxpregions.regions_dir(live_root()) / (name or f"z_osxp_{region_id}")
+    (folder / "terrain-lists").mkdir(parents=True)
+    (folder / "terrain-lists" / f"{square}.txt").write_text("1_2_BI16.ter\n")
+    marker = {"world": "2026-11-18", "squares": {square: kinds}, "size": 9}
+    (folder / aoregions.MARKER).write_text(json.dumps(marker))
+    return folder
+
+
+def ready(c: LiveControl) -> None:
+    c.regions(fetch=True)
+    wait_for(lambda: c._lists is not None)
+
+
+def listed(c: LiveControl) -> dict:
+    return {r["id"]: r for r in c.regions()["list"]}
+
+
+def test_the_regions_the_page_lists(home: Path, tmp_path: Path, monkeypatch) -> None:
+    """Each region of the host's entry with what it downloads, its squares on the disk, what an
+    update brings; « Tout télécharger » queued, its download refused while it runs, the region
+    deleted with X-Plane closed only."""
+    from orthostudio.live import osxpregions
+    from orthostudio.live.pack import live_root
+
     monkeypatch.setattr(control_module, "xplane_running", lambda: False)
     c = regions_control(tmp_path / "X-Plane 12")
-    # the status never asks the host itself: the regions installed only
-    assert c.status()["regions"]["list"] == []
-    c.regions(fetch=True)
-    wait_for(lambda: len(c.regions()["list"]) == 2)
-    listed = {r["id"]: r for r in c.regions()["list"]}
-    assert listed["eur"] == {
+    assert c.status()["regions"]["list"] == []  # the status never asks the host itself
+    ready(c)
+    assert listed(c)["eur"] == {
         "id": "eur",
         "installed": False,
-        "download": 13,  # its mesh and its overlays
+        "download": 13,  # its mesh and its overlay; its river masks with soft banks only
         "unpacked": 20,
+        "missing": 1,
         "changed": 0,
-        "changed_bytes": 13,
+        "changed_bytes": 0,
+        "whole": False,  # nothing on the disk: nothing of before to keep
         "rivers_bytes": 0,
         "waiting": False,
-        "held": None,
         "queued": None,
         "failed": None,
-        "whole": False,  # not installed: nothing of before to keep
     }
     c.install_region("eur", whole=False)
-    assert c._installer.overlays  # the pilot takes X-Plane's roads: they come with it
+    assert c._installer.every and c._installer.kinds == ("mesh", "overlay")
+    assert c._installer.keep is None  # replacing nothing: not asked
     assert c.regions()["install"]["phase"] == "downloading"
-    with pytest.raises(session.RefusedError):
-        c.remove_region("eur")  # not while it is installed
+    with pytest.raises(session.RefusedError, match="being downloaded"):
+        c.remove_region("eur")
     c.cancel_install()
     wait_for(lambda: c.regions()["install"]["phase"] == "cancelled")
-    # installed, then one of its zips mended in the bucket: the page offers the update
-    mine = osxpregions.mesh_dir(live_root(), "eur")
-    (mine / "terrain").mkdir(parents=True)
-    zips = {"eur/zips/z_osxp_eur_+45+005.zip": "0" * 64}
-    (mine / aoregions.MARKER).write_text(json.dumps({"size": 17, "zips": zips}))
-    listed = {r["id"]: r for r in c.regions()["list"]}
-    assert listed["eur"]["installed"] and listed["eur"]["changed"] == 2  # and its overlays
-    assert [r["id"] for r in c.regions()["ours"]] == ["eur"]
-    stage = osxpregions.stage_dir(live_root(), "eur")  # whole, its swap refused at a start
-    stage.mkdir()
-    (stage / aoregions.MARKER).write_text("{}")
-    (stage / osxpregions.STEP).write_text(json.dumps({"held": "z_osxp_eur held open"}))
-    listed = {r["id"]: r for r in c.regions()["list"]}
-    assert listed["eur"]["waiting"] and listed["eur"]["held"] == "z_osxp_eur held open"
+    # on the disk, its mesh of an older world: the page offers the update, which replaces it
+    mine = put_region("eur", SQ_EUR, {"mesh": "2026-10-01", "overlay": "2026-11-18"})
+    row = listed(c)["eur"]
+    assert row["installed"] and (row["missing"], row["changed"], row["changed_bytes"]) == (0, 1, 10)
+    assert row["whole"] and row["download"] == 10
+    assert c.regions()["ours"] == [
+        {
+            "id": "eur",
+            "squares": 1,
+            "size": 20,  # its mesh and overlay unpacked, as the list says
+            "elsewhere": False,
+            "folder": str(osxpregions.regions_dir(live_root()).resolve()),
+        }
+    ]
+    (osxpregions.regions_dir(live_root()) / ".next" / "eur").mkdir(parents=True)
+    (osxpregions.regions_dir(live_root()) / ".next" / "eur" / f"{SQ_EUR}-mesh.zip").write_bytes(b"")
+    assert listed(c)["eur"]["waiting"]
     monkeypatch.setattr(control_module, "xplane_running", lambda: True)
     with pytest.raises(session.RefusedError, match="X-Plane is running"):
         c.remove_region("eur")  # X-Plane reads its roads: never deleted under it
     assert mine.exists()
     monkeypatch.setattr(control_module, "xplane_running", lambda: False)
     c.remove_region("eur")
-    assert not mine.exists()
+    assert not mine.exists() and not listed(c)["eur"]["waiting"]  # its kept files gone too
     with pytest.raises(session.RefusedError):
-        c.remove_region("eur")  # not installed (any more)
+        c.remove_region("eur")  # not on the disk (any more)
     with pytest.raises(session.RefusedError):
         c.install_region("atlantis", whole=False)
 
 
-def test_no_region_installed_into_a_folder_whose_disk_is_gone(
+def test_a_region_on_the_disk_downloads_what_it_lacks(home: Path, tmp_path: Path) -> None:
+    """A region with squares on the disk, all current: « Tout télécharger » takes every square it
+    lacks; one whose squares the list changed: « Mettre à jour » takes those alone. A Live too old
+    for the host is told so, and downloads nothing."""
+    from orthostudio.live.meshstore import Host
+
+    host, lists = mesh_world()
+    lists["eur"]["+46+005"] = {"mesh": file_of("eur/2026-11-18/squares/+46+005.zip", 8)}
+    c = LiveControl(
+        checks=checks(xplane=str(tmp_path / "X-Plane 12")),
+        settings=lambda: LiveSettings(overlays="off"),
+        echo=lambda _: None,
+        lists=lambda root: (host, lists),
+        download=FakeDownload,
+    )
+    put_region("eur", SQ_EUR, {"mesh": "2026-11-18"})
+    ready(c)
+    row = listed(c)["eur"]
+    assert (row["missing"], row["changed"], row["download"]) == (1, 0, 8)
+    c.install_region("eur", whole=False)
+    assert c._installer.every  # « Tout télécharger »
+    c.cancel_install()
+    wait_for(lambda: not c.installing())
+    lists["eur"][SQ_EUR]["mesh"] = file_of("eur/2026-12-20/squares/+45+005.zip", 11, "2026-12-20")
+    c._rows.clear()
+    assert listed(c)["eur"]["changed"] == 1
+    c.install_region("eur", whole=True, keep_old=True)
+    assert not c._installer.every and c._installer.keep is True  # « Mettre à jour », kept
+    c.cancel_install()
+    wait_for(lambda: not c.installing())
+    old = Host(host.world, "99.0.0", host.lists)
+    c._host = old
+    assert c.regions()["too_old"]
+    with pytest.raises(session.RefusedError, match="no longer reads the server's mesh"):
+        c.install_region("eur", whole=False)
+
+
+def test_a_square_downloaded_reaches_the_stream_that_runs(home: Path, tmp_path: Path) -> None:
+    """A region's download while Live streams: each square in place told to the streamer, which
+    takes it in as one of its own downloads."""
+    c = regions_control(tmp_path / "X-Plane 12")
+    told: list = []
+    c._attach(
+        SimpleNamespace(mesh_arrived=lambda folder, square, came: told.append((square, came)))
+    )
+    c._arrived(Path("/z_osxp_eur"), (45, 5), ["mesh"])
+    assert told == [((45, 5), ["mesh"])]
+    c._attach(None)
+    c._arrived(Path("/z_osxp_eur"), (45, 5), ["mesh"])  # no stream: nothing to tell
+    assert len(told) == 1
+
+
+def test_no_region_downloaded_into_a_folder_whose_disk_is_gone(
     home: Path, tmp_path: Path, monkeypatch
 ) -> None:
-    """Live's folder on a disk unplugged: Install refused in the words of Live's start, nothing
-    made on the computer's own disk."""
+    """Live's folder on a disk unplugged: refused in the words of Live's start, nothing made on the
+    computer's own disk."""
     gone = tmp_path / "unplugged" / "live"
     monkeypatch.setattr(control_module, "live_root", lambda: gone)
     c = regions_control(tmp_path / "X-Plane 12")
-    c.regions(fetch=True)
-    wait_for(lambda: len(c.regions()["list"]) == 2)
+    ready(c)
     with pytest.raises(session.RefusedError, match="is not there: is its disk plugged in"):
         c.install_region("eur", whole=False)
     assert not gone.parent.exists() and c.regions()["install"] is None
 
 
 def kept_world(c: LiveControl) -> tuple[Path, Path]:
-    """Europe installed, its mesh the list's, and its old mesh kept beside it: (region, kept)."""
-    from orthostudio.live import aoregions, osxpregions
-    from orthostudio.live.pack import live_root
-
-    mine = osxpregions.mesh_dir(live_root(), "eur")
-    (mine / "terrain-lists").mkdir(parents=True)
-    zips = {"eur/zips/z_osxp_eur_+45+005.zip": "a" * 64}
-    (mine / aoregions.MARKER).write_text(json.dumps({"size": 17, "zips": zips}))
-    kept = osxpregions.kept_dir(live_root(), "eur")
-    (kept / "terrain-lists").mkdir(parents=True)
-    (kept / aoregions.MARKER).write_text(json.dumps({"size": 9, "zips": {}}))
-    c.regions(fetch=True)
-    wait_for(lambda: len(c.regions()["list"]) == 2)
+    """Europe on the disk, current, and its old mesh kept beside it: (region, kept)."""
+    mine = put_region("eur", SQ_EUR, {"mesh": "2026-11-18", "overlay": "2026-11-18"})
+    kept = put_region("eur", SQ_EUR, {"mesh": "2026-10-01"}, name=".z_osxp_eur.kept")
+    ready(c)
     return mine, kept
 
 
@@ -1600,7 +1696,7 @@ def test_a_kept_old_mesh_is_deleted_by_the_rule_of_every_deletion(
     home: Path, tmp_path: Path, monkeypatch
 ) -> None:
     """The page lists a region's kept old mesh with its size. Its Delete follows the one rule of
-    every deletion: refused while Live streams, while the region is being installed and while
+    every deletion: refused while Live streams, while the region is being downloaded and while
     X-Plane runs; nothing else reads it then. It deletes the kept mesh alone, the overlays
     staying, and the Settings' Mesh goes back to New once no region keeps one."""
     from orthostudio.live import osxpregions
@@ -1615,15 +1711,17 @@ def test_a_kept_old_mesh_is_deleted_by_the_rule_of_every_deletion(
     overlays = osxpregions.overlay_pack(live_root()) / "Earth nav data" / "+40+000"
     overlays.mkdir(parents=True)
     (overlays / "+45+005.dsf").write_bytes(b"roads")
-    listed = {r["id"]: r for r in c.regions()["list"]}
-    assert listed["eur"]["kept"] == {"size": 9}
-    assert "kept" not in listed["na"]
+    assert listed(c)["eur"]["kept"] == {"size": 9}
+    assert "kept" not in listed(c)["na"]
     c._state = STREAMING
     with pytest.raises(session.RefusedError, match="streaming"):
         c.remove_kept("eur")
     c._state = IDLE
-    c.install_region("eur", whole=False)
-    with pytest.raises(session.RefusedError, match="being installed"):
+    lists = c._lists
+    lists["eur"][SQ_EUR]["mesh"] = file_of("eur/2026-12-20/squares/+45+005.zip", 11, "2026-12-20")
+    c._rows.clear()
+    c.install_region("eur", whole=True)
+    with pytest.raises(session.RefusedError, match="being downloaded"):
         c.remove_kept("eur")
     c.cancel_install()
     wait_for(lambda: not c.installing())
@@ -1636,17 +1734,19 @@ def test_a_kept_old_mesh_is_deleted_by_the_rule_of_every_deletion(
     c.remove_kept("eur")  # Mesh says Old: deleted all the same, nothing reads it now
     assert not kept.exists() and mine.exists()
     assert (overlays / "+45+005.dsf").read_bytes() == b"roads"  # shared with the new mesh
-    assert "kept" not in {r["id"]: r for r in c.regions()["list"]}["eur"]
+    assert "kept" not in listed(c)["eur"]
     assert load_settings().mesh == "new"  # no region keeps one: never Old left behind
     with pytest.raises(session.RefusedError, match="keeps no old mesh"):
         c.remove_kept("eur")
 
 
-def test_mesh_stays_old_while_a_region_keeps_one(home: Path, tmp_path: Path, monkeypatch) -> None:
-    """Old stays while another region keeps its old mesh. The region's own Delete deletes its new
-    mesh, its kept one taking its place: listed installed, of its own size, keeping none; Mesh
-    goes back to New once no region keeps one."""
-    from orthostudio.live import aoregions, osxpregions
+def test_the_region_s_delete_puts_its_kept_mesh_back(
+    home: Path, tmp_path: Path, monkeypatch
+) -> None:
+    """The region's own Delete deletes its new mesh, its kept one taking its place: listed on the
+    disk, keeping none; Mesh goes back to New once no region keeps one; deleted again, the region
+    goes."""
+    from orthostudio.live import meshstore, osxpregions
     from orthostudio.live.pack import live_root
 
     monkeypatch.setattr(control_module, "xplane_running", lambda: False)
@@ -1654,77 +1754,347 @@ def test_mesh_stays_old_while_a_region_keeps_one(home: Path, tmp_path: Path, mon
     c = regions_control(tmp_path / "X-Plane 12")
     c._settings = load_settings
     save_settings(LiveSettings(mesh="old"))
-    kept_world(c)
-    na = osxpregions.mesh_dir(live_root(), "na")
-    na.mkdir(parents=True)
-    (na / aoregions.MARKER).write_text(json.dumps({"size": 34, "zips": {}}))
-    na_kept = osxpregions.kept_dir(live_root(), "na")
-    na_kept.mkdir()
-    (na_kept / aoregions.MARKER).write_text(json.dumps({"size": 30, "zips": {}}))
-    c.remove_region("eur")  # its new mesh: the kept one takes its place
+    mine, _ = kept_world(c)
+    c.remove_region("eur")
     assert osxpregions.kept_mesh(live_root(), "eur") is None
-    regions = c.regions()
-    assert {r["id"]: r["size"] for r in regions["ours"]}["eur"] == 9  # the old mesh's
-    listed = {r["id"]: r for r in regions["list"]}
-    assert listed["eur"]["installed"] and "kept" not in listed["eur"] and "kept" in listed["na"]
-    assert load_settings().mesh == "old"  # North America keeps one
-    c.remove_region("na")
-    assert osxpregions.installed(live_root())["na"]["size"] == 30
+    assert meshstore.squares_of(mine)[SQ_EUR] == {"mesh": "2026-10-01"}  # the old one's
+    assert listed(c)["eur"]["installed"] and "kept" not in listed(c)["eur"]
     assert load_settings().mesh == "new"
-    c.remove_region("eur")  # no old mesh kept: the region goes
+    c.remove_region("eur")
     assert not osxpregions.present(live_root(), "eur")
 
 
-def test_an_update_s_answers_reach_its_install(home: Path, tmp_path: Path, monkeypatch) -> None:
-    """Keep or not, and room made first or not, go to the install, which deletes only with Live
-    stopped and X-Plane not running, at the moment it does (osxpregions.Installer._make_room)."""
-    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
-    c = regions_control(tmp_path / "X-Plane 12")
-    mine, _ = kept_world(c)
-    listed = {r["id"]: r for r in c.regions()["list"]}
-    assert listed["eur"]["whole"] is False and c.update_room("eur") is None  # the list's mesh
-    marker = json.loads((mine / ".live-region.json").read_text())
-    marker["zips"] = {"eur/zips/z_osxp_eur_+45+005.zip": "f" * 64}  # made again since
-    (mine / ".live-region.json").write_text(json.dumps(marker))
-    listed = {r["id"]: r for r in c.regions()["list"]}
-    assert listed["eur"]["whole"] is True  # its update replaces the mesh: the window asks
-    assert c.update_room("eur") is None  # room enough here, asked at the click
-    c.install_region("eur", whole=True, keep_old=True)
-    assert c._installer.keep_old and not c._installer.make_room
-    c.cancel_install()
-    wait_for(lambda: not c.installing())
-    c.install_region("eur", whole=True, make_room=True)
-    assert c._installer.make_room is True and not c._installer.keep_old
-    assert c._installer.may_swap()  # what the install asks before it deletes
+@pytest.mark.anyio
+async def test_the_regions_api(home: Path, tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(control_module, "xplane_running", lambda: True)
-    assert not c._installer.may_swap()
+    c = regions_control(tmp_path / "X-Plane 12")
+    async with client_for(create_live_app(c)) as client:
+        await client.get("/api/live/regions")
+        wait_for(lambda: c.regions()["list"])
+        got = (await client.get("/api/live/regions")).json()
+        assert [r["id"] for r in got["list"]] == ["eur", "na"]
+        new = {"whole": False}  # nothing on the disk: no mesh replaced
+        started = await client.post("/api/live/regions/eur/install", json=new)
+        assert started.status_code == 202 and started.json()["install"]["region"] == "eur"
+        queued_na = await client.post("/api/live/regions/na/install", json=new)  # queued
+        assert queued_na.status_code == 202 and queued_na.json()["list"][1]["queued"] == 1
+        assert (await client.delete("/api/live/regions/na/queued")).status_code == 200
+        assert (
+            await client.post("/api/live/regions/atlantis/install", json=new)
+        ).status_code == 409
+        await client.post("/api/live/regions/cancel")
+        wait_for(lambda: c.regions()["install"]["phase"] == "cancelled")
+        assert (await client.delete("/api/live/regions/eur")).status_code == 409  # not there
+        bad = await client.post("/api/live/regions/eur/install", json={"keep_old": "everything"})
+        assert bad.status_code == 422
+        unasked = await client.post("/api/live/regions/eur/install", json={"whole": True})
+        assert unasked.status_code == 409  # it replaces no mesh: not what was asked
+        put_region("eur", SQ_EUR, {"mesh": "2026-11-18"})
+        put_region("eur", SQ_EUR, {"mesh": "2026-10-01"}, name=".z_osxp_eur.kept")
+        refused = await client.delete("/api/live/regions/eur/kept")
+        assert refused.status_code == 409 and "X-Plane is running" in refused.json()["detail"]
+        monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+        done = await client.delete("/api/live/regions/eur/kept")
+        assert done.status_code == 200 and "kept" not in done.json()["list"][0]
+
+
+class GatedDownload(FakeDownload):
+    """A download that ends as its region's gate opens: done, or failed with the error set for its
+    region; each one that ran recorded with the answer it was given."""
+
+    made: ClassVar[list] = []
+    gates: ClassVar[dict[str, threading.Event]] = {}
+    errors: ClassVar[dict[str, str]] = {}
+
+    def run(self) -> None:
+        GatedDownload.made.append((self.region_id, self.keep))
+        gate = GatedDownload.gates.setdefault(self.region_id, threading.Event())
+        while not gate.wait(0.01):
+            if self.stopped.is_set():
+                self.phase = "cancelled"
+                return
+        self.error = GatedDownload.errors.get(self.region_id, "")
+        self.phase = "failed" if self.error else "done"
+
+    def snapshot(self) -> dict:
+        return {**super().snapshot(), "error": getattr(self, "error", "")}
+
+
+def open_gate(region_id: str) -> None:
+    GatedDownload.gates.setdefault(region_id, threading.Event()).set()
+
+
+def queue_control(xp: Path) -> LiveControl:
+    """Europe, North and South America and Africa to download, each ending as its gate opens, the
+    host's entry read."""
+    GatedDownload.made, GatedDownload.gates, GatedDownload.errors = [], {}, {}
+    host, lists = mesh_world(
+        {
+            r: {SQ_EUR: {"mesh": file_of(f"{r}/2026-11-18/squares/+45+005.zip", 10)}}
+            for r in ("eur", "na", "sa", "afr")
+        }
+    )
+    c = LiveControl(
+        checks=checks(xplane=str(xp)),
+        settings=lambda: LiveSettings(),
+        echo=lambda _: None,
+        lists=lambda root: (host, lists),
+        download=GatedDownload,
+    )
+    ready(c)
+    return c
+
+
+def queued(c: LiveControl) -> dict[str, int | None]:
+    return {r["id"]: r["queued"] for r in c.regions()["list"]}
+
+
+def test_a_click_while_a_download_runs_is_queued_with_its_answer(
+    home: Path, tmp_path: Path
+) -> None:
+    """« Tout télécharger » or « Mettre à jour » while another download runs queues the region,
+    with the answer of its click. Each starts as the one before ends, done or failed, in the order
+    clicked; one queued or under way is not queued twice; one that failed says why on its row."""
+    c = queue_control(tmp_path / "X-Plane 12")
+    for region_id in ("sa", "na"):  # on the disk, of an older world: updates replacing the mesh
+        put_region(region_id, SQ_EUR, {"mesh": "2026-10-01"})
+    c.install_region("eur", whole=False)
+    c.install_region("sa", whole=True, keep_old=True)
+    c.install_region("na", whole=True)
+    c.install_region("sa", whole=True)  # queued already: nothing more, its answer kept
+    c.install_region("eur", whole=False)  # under way: nothing more
+    assert queued(c) == {"eur": None, "na": 2, "sa": 1, "afr": None}
+    assert c.installing() and c.regions()["install"]["region"] == "eur"
+    GatedDownload.errors["sa"] = "the disk is full"
+    open_gate("eur")
+    wait_for(lambda: c._installer.region_id == "sa")
+    open_gate("sa")  # it fails: the queue goes on
+    wait_for(lambda: c._installer.region_id == "na")
+    failed = {r["id"]: r["failed"] for r in c.regions()["list"]}
+    assert failed == {"eur": None, "na": None, "sa": "the disk is full", "afr": None}
+    open_gate("na")
+    wait_for(lambda: not c.installing())
+    assert GatedDownload.made == [("eur", None), ("sa", True), ("na", False)]
+    GatedDownload.errors.clear()
+    c.install_region("sa", whole=True)  # clicked again: its failure said no more
+    assert {r["id"]: r["failed"] for r in c.regions()["list"]}["sa"] is None
+    wait_for(lambda: not c.installing())
+
+
+def test_updates_refused_at_their_turn_say_why_and_the_queue_goes_on(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The checks of a click are made again at its turn. North and South America's updates
+    replaced no mesh as they were clicked; a world published while they waited replaces it: both
+    are refused, said on their rows, never run with an answer nobody gave, and Africa downloads all
+    the same. A region's failure goes with the region deleted."""
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    c = queue_control(tmp_path / "X-Plane 12")
+    for region_id in ("eur", "na", "sa", "afr"):
+        if region_id in ("na", "sa"):
+            put_region(region_id, SQ_EUR, {"mesh": "2026-11-18"})
+        c.install_region(region_id, whole=False)
+    for region_id in ("na", "sa"):
+        c._lists[region_id][SQ_EUR]["mesh"] = file_of("x", 10, "2026-12-20")
+    open_gate("eur")
+    wait_for(lambda: c._installer.region_id == "afr")
+    failed = {r["id"]: r["failed"] for r in c.regions()["list"]}
+    assert failed["na"] == failed["sa"] == "this region's update changed"
+    assert [made[0] for made in GatedDownload.made] == ["eur", "afr"]
+    open_gate("afr")
+    wait_for(lambda: not c.installing())
+    c.remove_region("na")
+    assert {r["id"]: r["failed"] for r in c.regions()["list"]}["na"] is None
+
+
+def test_stop_empties_the_queue_and_a_region_comes_out_of_it_alone(
+    home: Path, tmp_path: Path
+) -> None:
+    """The window's Stop stops the download under way and empties the queue. A region's own button
+    takes it alone out of the queue, nothing done for one not in it (its turn may have just come).
+    A region queued is not deleted: its turn would download it again."""
+    c = queue_control(tmp_path / "X-Plane 12")
+    put_region("na", SQ_EUR, {"mesh": "2026-10-01"})
+    c.install_region("eur", whole=False)
+    c.install_region("na", whole=True)
+    c.install_region("sa", whole=False)
+    with pytest.raises(session.RefusedError, match="take it out of the queue first"):
+        c.remove_region("na")
+    c.unqueue_region("na")
+    c.unqueue_region("na")  # not queued any more: nothing done
+    c.unqueue_region("eur")  # under way: its Stop stops it
+    assert queued(c) == {"eur": None, "na": None, "sa": 1, "afr": None}
+    open_gate("eur")
+    wait_for(lambda: c._installer.region_id == "sa")
+    c.install_region("na", whole=True)
+    c.cancel_install()
+    assert queued(c) == {"eur": None, "na": None, "sa": None, "afr": None}
+    wait_for(lambda: not c.installing())
+    assert [made[0] for made in GatedDownload.made] == ["eur", "sa"]
+    assert c.regions()["install"]["phase"] == "cancelled"
+
+
+def test_closing_live_stops_its_downloads_and_waits_for_them(home: Path, tmp_path: Path) -> None:
+    """Live closed, as every end of the process closes it: the download under way stops as the
+    window's Stop stops it and the queue empties, the call answering at once; the process's end
+    waits for the download to be out (``wait_idle``)."""
+    c = queue_control(tmp_path / "X-Plane 12")
+    c.install_region("eur", whole=False)
+    c.install_region("sa", whole=False)
+    c.close()
+    assert queued(c) == {"eur": None, "na": None, "sa": None, "afr": None}
+    assert c.wait_idle(5)
+    assert [made[0] for made in GatedDownload.made] == ["eur"]
+    assert c.regions()["install"]["phase"] == "cancelled"
+
+
+class DeafDownload(GatedDownload):
+    """A download that hears no stop: it ends only as its gate opens."""
+
+    def run(self) -> None:
+        GatedDownload.gates.setdefault(self.region_id, threading.Event()).wait(10)
+        self.phase = "done"
+
+
+def test_the_process_end_waits_for_a_download_a_bounded_time(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A download that does not stop is waited for :data:`INSTALL_STOP_S` at most: the process
+    ends all the same. A holder set under the lock and started just after is waited for, never
+    joined before its start (which raised)."""
+    monkeypatch.setattr(control_module, "INSTALL_STOP_S", 0.3)
+    c = queue_control(tmp_path / "X-Plane 12")
+    c._download_of = DeafDownload
+    c.install_region("eur", whole=False)
+    c.close()
+    began = time.monotonic()
+    assert not c.wait_idle()
+    assert time.monotonic() - began < 2
+    open_gate("eur")
+    wait_for(lambda: not c.installing())
+    later = threading.Thread(target=lambda: None)
+    with c._lock:
+        c._install_thread = later  # its start comes a moment after
+    threading.Timer(0.05, later.start).start()
+    c.wait_idle()  # waited for its start, then for it: no RuntimeError
+
+
+def test_a_stop_as_a_turn_starts_starts_nothing(home: Path, tmp_path: Path) -> None:
+    c = queue_control(tmp_path / "X-Plane 12")
+    c.install_region("eur", whole=False)
+    c.install_region("na", whole=False)
+    making = c._download_of
+
+    def made_as_stop_comes(root, region, kinds, **answers):
+        if region == "na":
+            c.cancel_install()  # Stop clicked while North America's download was being made
+        return making(root, region, kinds, **answers)
+
+    c._download_of = made_as_stop_comes
+    open_gate("eur")
+    wait_for(lambda: not c.installing())
+    assert [made[0] for made in GatedDownload.made] == ["eur"]
+    assert c.regions()["install"]["region"] == "eur"
+
+
+def test_a_click_during_a_deletion_starts_once_it_is_done(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deletion holds the downloads' place: a click meanwhile is queued, and starts as the
+    deletion gives the place back."""
+    from orthostudio.live import osxpregions
+
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    c = queue_control(tmp_path / "X-Plane 12")
+    put_region("na", SQ_EUR, {"mesh": "2026-11-18"})
+    removing = osxpregions.remove
+
+    def remove(*args, **kwargs):
+        c.install_region("eur", whole=False)
+        assert GatedDownload.made == []
+        return removing(*args, **kwargs)
+
+    monkeypatch.setattr(osxpregions, "remove", remove)
+    c.remove_region("na")
+    assert c.installing() and c._installer.region_id == "eur"
     c.cancel_install()
     wait_for(lambda: not c.installing())
 
 
 @pytest.mark.anyio
-async def test_the_kept_mesh_api(home: Path, tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(control_module, "xplane_running", lambda: True)
-    c = regions_control(tmp_path / "X-Plane 12")
-    kept_world(c)
+async def test_update_all_s_clicks_one_refused_the_others_queued(
+    home: Path, tmp_path: Path
+) -> None:
+    """« Update all » sends each region's own click: one asked on an update that no longer is
+    what it was (here: asked as replacing the mesh) is refused at once, the others queued."""
+    c = queue_control(tmp_path / "X-Plane 12")
+    for region_id in ("na", "sa"):
+        put_region(region_id, SQ_EUR, {"mesh": "2026-11-18"})
     async with client_for(create_live_app(c)) as client:
-        refused = await client.delete("/api/live/regions/eur/kept")
-        assert refused.status_code == 409 and "X-Plane is running" in refused.json()["detail"]
-        monkeypatch.setattr(control_module, "xplane_running", lambda: False)
-        done = await client.delete("/api/live/regions/eur/kept")
-        assert done.status_code == 200
-        assert "kept" not in {r["id"]: r for r in done.json()["list"]}["eur"]
-        asked = {"whole": False, "keep_old": True}
-        started = await client.post("/api/live/regions/eur/install", json=asked)
-        assert started.status_code == 202 and c._installer.keep_old
+        await client.post("/api/live/regions/eur/install", json={"whole": False})
+        asked = [("na", True), ("sa", False)]
+        got = [
+            await client.post(
+                f"/api/live/regions/{region_id}/install",
+                json={"whole": whole, "keep_old": whole},
+            )
+            for region_id, whole in asked
+        ]
+        assert [answer.status_code for answer in got] == [409, 202]
+        assert got[0].json()["detail"] == "this region's update changed: click it again"
+        assert queued(c) == {"eur": None, "na": None, "sa": 1, "afr": None}
         await client.post("/api/live/regions/cancel")
         wait_for(lambda: not c.installing())
-        bad = await client.post("/api/live/regions/eur/install", json={"make_room": "everything"})
-        assert bad.status_code == 422
-        unasked = await client.post("/api/live/regions/eur/install", json={"whole": True})
-        assert unasked.status_code == 409  # its update replaces no mesh: not what was asked
-        asked = await client.get("/api/live/regions/eur/room")
-        assert asked.status_code == 200 and asked.json() == {"room": None}
+
+
+def test_a_download_goes_on_while_live_starts_and_flies(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A region's download only adds files, its replacements waiting for a start with X-Plane not
+    running: Start is not held for it, nor the window's checks; it may put them in place itself
+    only with Live stopped and X-Plane not running."""
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    c = regions_control(tmp_path / "X-Plane 12")
+    ready(c)
+    c.install_region("eur", whole=False)
+    assert c.installing() and c.busy()  # the app keeps Live's process for it
+    assert c._installer.may_settle()  # Live stopped, X-Plane not running
+    monkeypatch.setattr(control_module, "xplane_running", lambda: True)
+    assert not c._installer.may_settle()  # X-Plane may be reading what it would replace
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    c._state = STREAMING
+    assert not c._installer.may_settle()
+    c._state = IDLE
+    c.cancel_install()
+    wait_for(lambda: not c.installing())
+
+
+def test_the_regions_sizes_and_updates_follow_the_rivers_setting(home: Path) -> None:
+    """Even: a region's river masks are not counted, and the Settings' question says what soft
+    banks would download for the squares on the disk (rivers_bytes). Soft banks: counted, and a
+    square on the disk without them shows its update, which brings them alone."""
+    chosen: dict = {"overlays": "off"}
+    host, lists = mesh_world()
+    c = LiveControl(
+        checks=checks(),
+        settings=lambda: LiveSettings(**chosen),
+        echo=lambda _: None,
+        lists=lambda root: (host, lists),
+        download=FakeDownload,
+    )
+    put_region("eur", SQ_EUR, {"mesh": "2026-11-18"})
+    ready(c)
+    eur, na = listed(c)["eur"], listed(c)["na"]
+    assert (eur["download"], eur["unpacked"], eur["changed"], eur["rivers_bytes"]) == (0, 17, 0, 4)
+    assert (na["download"], na["unpacked"], na["rivers_bytes"]) == (20, 34, 0)  # not on the disk
+    chosen["rivers_fade"] = True
+    eur, na = listed(c)["eur"], listed(c)["na"]
+    assert (eur["download"], eur["unpacked"], eur["changed"]) == (4, 23, 1)
+    assert eur["changed_bytes"] == eur["rivers_bytes"] == 4 and not eur["whole"]
+    assert (na["download"], na["unpacked"]) == (25, 41)
+    c.install_region("eur", whole=False)
+    assert c._installer.kinds == ("mesh", "rivers") and not c._installer.every
+    c.cancel_install()
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
@@ -1807,8 +2177,8 @@ def test_the_two_long_lists_fold_and_open_by_themselves() -> None:
     """The regions and other meshes fold away under their titles, a summary beside each: the
     regions installed and their updates, an update's colour the accent's; the folders and their
     squares in front of Live. Folded by default; open by themselves while something needs the
-    pilot, said in a word each: no region installed, an update to download or ready, one held
-    back, an install running or stopped, the list not come; a folder not there or with no mesh, a
+    pilot, said in a word each: an update to download or ready, a download running or stopped,
+    the list not come or too new for this Live; a folder not there or with no mesh, a
     pack left aside the pilot may have meant; the badge in the warning's colour for a problem. A
     button refused is none: said under the field, the list open since it holds the buttons. A list
     opened or folded by the pilot stays as left, unless something needs the pilot that did not
@@ -1820,13 +2190,14 @@ def test_the_two_long_lists_fold_and_open_by_themselves() -> None:
         for r in six
     ]
     update = [{**listed[0], "changed": 3, "changed_bytes": 9e8}, *listed[1:]]
-    ready = [{"id": "eur", "installed": True, "waiting": True, "held": "X-Plane was open"}]
+    ready = [{"id": "eur", "installed": True, "waiting": True}]
     regions = [
         {"ours": six, "list": listed, "install": None, "error": None},
         {"ours": six, "list": update, "install": None, "error": None},
         {"ours": six[:1], "list": ready, "install": None, "error": None},
         {"ours": [], "list": [], "install": None, "error": None},
         {"ours": six[:2], "list": [], "install": None, "error": "timed out"},
+        {"ours": [], "list": [], "install": None, "error": None, "too_old": True},
         {"ours": [], "list": [], "install": {"region": "afr", "phase": "downloading"}},
         {
             "ours": [],
@@ -1878,21 +2249,23 @@ def test_the_two_long_lists_fold_and_open_by_themselves() -> None:
         {  # the disk's word, the host's list not come: what needs the pilot not all known
             "badges": [
                 {"text": "1 installed", "kind": None},
-                {"text": "1 update", "kind": "warn"},
+                {"text": "1 update", "kind": "running"},
             ],
-            "needs": ["ready:eur", "held:eur"],
+            "needs": ["ready:eur"],
             "known": False,
         },
-        {"badges": [{"text": "None installed", "kind": None}], "needs": ["none"], "known": False},
+        # none on the disk needs nothing: Live downloads each square as the pilot flies
+        {"badges": [{"text": "None installed", "kind": None}], "needs": [], "known": False},
         {"badges": [{"text": "2 installed", "kind": "warn"}], "needs": ["list"], "known": False},
+        {"badges": [{"text": "None installed", "kind": "warn"}], "needs": ["list"], "known": False},
         {
             "badges": [{"text": "None installed", "kind": None}],
-            "needs": ["none", "install:afr"],
+            "needs": ["install:afr"],
             "known": False,
         },
         {
             "badges": [{"text": "None installed", "kind": "warn"}],
-            "needs": ["none", "failed:afr"],
+            "needs": ["failed:afr"],
             "known": False,
         },
         {
@@ -1924,7 +2297,7 @@ def test_the_two_long_lists_fold_and_open_by_themselves() -> None:
     ]
     fr = said["fr"]
     assert [b["text"] for b in fr["regions"][1]["badges"]] == ["6 installées", "1 mise à jour"]
-    assert [b["text"] for b in fr["regions"][7]["badges"]] == ["6 installées", "2 mises à jour"]
+    assert [b["text"] for b in fr["regions"][8]["badges"]] == ["6 installées", "2 mises à jour"]
     assert fr["regions"][2]["badges"][0]["text"] == "1 installée"
     assert fr["regions"][3]["badges"][0]["text"] == "Aucune installée"
     assert fr["others"][1]["badges"][0]["text"] == "1 dossier · 1 devant"
@@ -1971,392 +2344,6 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     assert ".fold-body.is-folded { display: none; }" in css  # hidden, still searched (shownText)
     # under the floated title whatever follows the folded body, the mesh's choice hidden or not
     assert ".question > .fold-body.is-folded ~ * { clear: both; }" in css
-
-
-def test_the_night_grids_of_a_region_installed_before_them_come_by_themselves(
-    home: Path, tmp_path: Path
-) -> None:
-    """Europe installed with 2.0, before the night grids: reading the list fetches them alone,
-    unseen (no bar, no Update), and the pilot's own install stops that and goes first."""
-    import dataclasses
-
-    from orthostudio.live import aoregions, osxpregions
-    from orthostudio.live.osxpregions import Zip
-    from orthostudio.live.pack import live_root
-
-    c = regions_control(tmp_path / "X-Plane 12")
-    grids = Zip("eur/night-zips/night_eur.zip", 2, "d" * 64, 5)
-    catalog = c._catalog_of(None)
-    catalog["eur"] = dataclasses.replace(catalog["eur"], night=(grids,))
-    mine = osxpregions.mesh_dir(live_root(), "eur")
-    mine.mkdir(parents=True)
-    zips = {"eur/zips/z_osxp_eur_+45+005.zip": "a" * 64}
-    (mine / aoregions.MARKER).write_text(json.dumps({"size": 17, "zips": zips}))
-    c.regions(fetch=True)
-    wait_for(lambda: c._installer is not None)
-    quiet = c._installer
-    assert quiet.night_only and quiet.region.id == "eur" and not quiet.overlays
-    assert not c.installing() and not c.status()["checks"]["installing"]  # Start not held
-    assert c.regions()["install"] is None  # unseen on the page
-    listed = {r["id"]: r for r in c.regions()["list"]}
-    assert listed["eur"]["changed"] == 1  # its overlays only: the grids come by themselves
-    c.install_region("eur", whole=False)  # the pilot's update: it brings the grids too
-    assert quiet.stopped.is_set()
-    assert not c._installer.night_only and c.regions()["install"]["region"] == "eur"
-    c.cancel_install()
-    wait_for(lambda: c.regions()["install"]["phase"] == "cancelled")
-
-
-def test_the_night_grids_never_come_back_into_a_region_being_deleted(
-    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The list read while a region was deleted: its grids' own download wrote half of it back,
-    listed as installed (the review of 2026-11-11). The deletion holds the installs' one place."""
-    import dataclasses
-
-    monkeypatch.setattr(
-        control_module, "xplane_running", lambda: False
-    )  # whatever this computer runs
-
-    from orthostudio.live import aoregions, osxpregions
-    from orthostudio.live.osxpregions import Zip
-    from orthostudio.live.pack import live_root
-
-    c = regions_control(tmp_path / "X-Plane 12")
-    grids = Zip("eur/night-zips/night_eur.zip", 2, "d" * 64, 5)
-    catalog = c._catalog_of(None)
-    catalog["eur"] = dataclasses.replace(catalog["eur"], night=(grids,))
-    mine = osxpregions.mesh_dir(live_root(), "eur")
-    mine.mkdir(parents=True)
-    (mine / aoregions.MARKER).write_text(json.dumps({"size": 17, "zips": {}}))
-    removing = osxpregions.remove
-
-    def remove(*args, **kwargs):
-        c._fetch_night_grids(catalog)  # the list read meanwhile
-        return removing(*args, **kwargs)
-
-    monkeypatch.setattr(osxpregions, "remove", remove)
-    c.remove_region("eur")
-    assert c._night_thread is None and not mine.exists()
-    assert c._install_thread is None  # its place given back
-    c._fetch_night_grids(catalog)  # read again: nothing installed, nothing fetched
-    assert c._night_thread is None
-
-
-def test_without_overlays_a_region_downloads_its_mesh_alone(home: Path, tmp_path: Path) -> None:
-    c = regions_control(tmp_path / "X-Plane 12", overlays="off")
-    c.regions(fetch=True)
-    wait_for(lambda: len(c.regions()["list"]) == 2)
-    assert {r["id"]: r["download"] for r in c.regions()["list"]}["eur"] == 10
-    c.install_region("eur", whole=False)
-    assert not c._installer.overlays
-    c.cancel_install()
-
-
-@pytest.mark.anyio
-async def test_the_regions_api(home: Path, tmp_path: Path) -> None:
-    c = regions_control(tmp_path / "X-Plane 12")
-    async with client_for(create_live_app(c)) as client:
-        await client.get("/api/live/regions")
-        wait_for(lambda: c.regions()["list"])
-        got = (await client.get("/api/live/regions")).json()
-        assert [r["id"] for r in got["list"]] == ["eur", "na"]
-        new = {"whole": False}  # nothing installed: no mesh replaced
-        started = await client.post("/api/live/regions/eur/install", json=new)
-        assert started.status_code == 202 and started.json()["install"]["region"] == "eur"
-        queued = await client.post("/api/live/regions/na/install", json=new)  # queued, not refused
-        assert queued.status_code == 202 and queued.json()["list"][1]["queued"] == 1
-        assert (await client.delete("/api/live/regions/na/queued")).status_code == 200
-        assert (
-            await client.post("/api/live/regions/atlantis/install", json=new)
-        ).status_code == 409
-        await client.post("/api/live/regions/cancel")
-        wait_for(lambda: c.regions()["install"]["phase"] == "cancelled")
-        assert (await client.delete("/api/live/regions/eur")).status_code == 409  # not installed
-
-
-class GatedInstaller(FakeInstaller):
-    """An install that ends as its region's gate opens: done, or failed with the error set for its
-    region; each one that ran recorded with the answers it was given."""
-
-    made: ClassVar[list] = []
-    gates: ClassVar[dict[str, threading.Event]] = {}
-    errors: ClassVar[dict[str, str]] = {}
-    raising: ClassVar[set[str]] = set()  # raised outside its own words (no client, say)
-
-    def run(self) -> None:
-        GatedInstaller.made.append((self.region.id, self.keep_old, self.make_room))
-        if self.region.id in GatedInstaller.raising:
-            raise OSError("no address for the host")
-        gate = GatedInstaller.gates.setdefault(self.region.id, threading.Event())
-        while not gate.wait(0.01):
-            if self.stopped.is_set():
-                self.phase = "cancelled"
-                return
-        self.error = GatedInstaller.errors.get(self.region.id, "")
-        self.phase = "failed" if self.error else "done"
-
-    def snapshot(self) -> dict:
-        return {**super().snapshot(), "error": getattr(self, "error", "")}
-
-
-def open_gate(region_id: str) -> None:
-    GatedInstaller.gates.setdefault(region_id, threading.Event()).set()
-
-
-def reset_gates() -> None:
-    GatedInstaller.made, GatedInstaller.gates, GatedInstaller.errors = [], {}, {}
-    GatedInstaller.raising = set()
-
-
-def queue_control(xp: Path) -> LiveControl:
-    """Europe, North and South America and Africa to install, each install ending as its gate
-    opens, the host's list read."""
-    from orthostudio.live.osxpregions import OsxpRegion, Zip
-
-    reset_gates()
-    catalog = {
-        r: OsxpRegion(r, "2026-11-22", (Zip(f"{r}/zips/z_osxp_{r}_+45+005.zip", 10, h * 64, 17),))
-        for r, h in (("eur", "a"), ("na", "b"), ("sa", "c"), ("afr", "f"))
-    }
-    c = LiveControl(
-        checks=checks(xplane=str(xp)),
-        settings=lambda: LiveSettings(),
-        echo=lambda _: None,
-        catalog=lambda root: catalog,
-        installer=GatedInstaller,
-    )
-    c.regions(fetch=True)
-    wait_for(lambda: c._catalog is not None)
-    return c
-
-
-def queued(c: LiveControl) -> dict[str, int | None]:
-    return {r["id"]: r["queued"] for r in c.regions()["list"]}
-
-
-def test_a_click_while_an_install_runs_is_queued_with_its_answers(
-    home: Path, tmp_path: Path
-) -> None:
-    """Install or Update while another install runs queues the region, with the answers of its
-    click. Each starts as the one before ends, done or failed, in the order clicked; one queued or
-    under way is not queued twice; one that failed says why on its row (its own word, the page's
-    one source)."""
-    c = queue_control(tmp_path / "X-Plane 12")
-    c.install_region("eur", whole=False)
-    c.install_region("sa", whole=False, keep_old=True)
-    c.install_region("na", whole=False, make_room=True)
-    c.install_region(
-        "sa", whole=False, make_room=True
-    )  # queued already: nothing more, its answers kept
-    c.install_region("eur", whole=False)  # under way: nothing more
-    assert queued(c) == {"eur": None, "na": 2, "sa": 1, "afr": None}
-    assert c.installing() and c.regions()["install"]["region"] == "eur"
-    GatedInstaller.errors["sa"] = "no room on the disk"
-    open_gate("eur")
-    wait_for(lambda: c._installer.region.id == "sa")
-    open_gate("sa")  # it fails: the queue goes on
-    wait_for(lambda: c._installer.region.id == "na")
-    failed = {r["id"]: r["failed"] for r in c.regions()["list"]}
-    assert failed == {"eur": None, "na": None, "sa": "no room on the disk", "afr": None}
-    open_gate("na")
-    wait_for(lambda: not c.installing())
-    assert GatedInstaller.made == [("eur", False, False), ("sa", True, False), ("na", False, True)]
-    GatedInstaller.errors.clear()
-    c.install_region("sa", whole=False)  # clicked again: its failure said no more
-    assert {r["id"]: r["failed"] for r in c.regions()["list"]}["sa"] is None
-    wait_for(lambda: not c.installing())
-
-
-def test_updates_refused_at_their_turn_say_why_and_the_queue_goes_on(
-    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The checks of a click are made again at its turn. North and South America's updates
-    replaced no mesh as they were clicked; a release made while they waited replaces it: both are
-    refused, said on their rows, never run with an answer nobody gave, and Africa installs all the
-    same. A region's failure goes with the region deleted."""
-    import dataclasses
-
-    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
-    c = queue_control(tmp_path / "X-Plane 12")
-    for region_id in ("eur", "na", "sa", "afr"):
-        if region_id in ("na", "sa"):
-            put_region(c._catalog[region_id])  # their mesh the list's: updates in place
-        c.install_region(region_id, whole=False)
-    for region_id in ("na", "sa"):
-        remade = dataclasses.replace(c._catalog[region_id].mesh[0], sha256="d" * 64)
-        c._catalog[region_id] = dataclasses.replace(c._catalog[region_id], mesh=(remade,))
-    open_gate("eur")
-    wait_for(lambda: c._installer.region.id == "afr")
-    failed = {r["id"]: r["failed"] for r in c.regions()["list"]}
-    assert failed["na"] == failed["sa"] == "this region's update changed"
-    assert [made[0] for made in GatedInstaller.made] == ["eur", "afr"]
-    open_gate("afr")
-    wait_for(lambda: not c.installing())
-    c.remove_region("na")
-    assert {r["id"]: r["failed"] for r in c.regions()["list"]}["na"] is None
-
-
-def test_stop_empties_the_queue_and_a_region_comes_out_of_it_alone(
-    home: Path, tmp_path: Path
-) -> None:
-    """The window's Stop stops the install under way and empties the queue. A region's own button
-    takes it alone out of the queue, nothing done for one not in it (its turn may have just come).
-    A region queued is not deleted: its turn would install it again."""
-    c = queue_control(tmp_path / "X-Plane 12")
-    put_region(c._catalog["na"])
-    c.install_region("eur", whole=False)
-    c.install_region("na", whole=False)
-    c.install_region("sa", whole=False)
-    with pytest.raises(session.RefusedError, match="take it out of the queue first"):
-        c.remove_region("na")
-    c.unqueue_region("na")
-    c.unqueue_region("na")  # not queued any more: nothing done
-    c.unqueue_region("eur")  # under way: its Stop stops it
-    assert queued(c) == {"eur": None, "na": None, "sa": 1, "afr": None}
-    open_gate("eur")
-    wait_for(lambda: c._installer.region.id == "sa")
-    c.install_region("na", whole=False)
-    c.cancel_install()
-    assert queued(c) == {"eur": None, "na": None, "sa": None, "afr": None}
-    wait_for(lambda: not c.installing())
-    assert [made[0] for made in GatedInstaller.made] == ["eur", "sa"]
-    assert c.regions()["install"]["phase"] == "cancelled"
-
-
-def test_closing_live_stops_its_installs_and_waits_for_them(home: Path, tmp_path: Path) -> None:
-    """Live closed, as every end of the process closes it: the install under way stops as the
-    window's Stop stops it and the queue empties, the call answering at once; the process's end
-    waits for the install to be out (``wait_idle``)."""
-    c = queue_control(tmp_path / "X-Plane 12")
-    c.install_region("eur", whole=False)
-    c.install_region("sa", whole=False)
-    c.close()
-    assert queued(c) == {"eur": None, "na": None, "sa": None, "afr": None}
-    assert c.wait_idle(5)
-    assert [made[0] for made in GatedInstaller.made] == ["eur"]
-    assert c.regions()["install"]["phase"] == "cancelled"
-
-
-class DeafInstaller(GatedInstaller):
-    """An install that hears no stop: it ends only as its gate opens."""
-
-    def run(self) -> None:
-        GatedInstaller.gates.setdefault(self.region.id, threading.Event()).wait(10)
-        self.phase = "done"
-
-
-def test_the_process_end_waits_for_an_install_a_bounded_time(
-    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An install that does not stop is waited for :data:`INSTALL_STOP_S` at most: the process
-    ends all the same. A holder set under the lock and started just after is waited for, never
-    joined before its start (which raised)."""
-    monkeypatch.setattr(control_module, "INSTALL_STOP_S", 0.3)
-    c = queue_control(tmp_path / "X-Plane 12")
-    c._installer_of = DeafInstaller
-    c.install_region("eur", whole=False)
-    c.close()
-    began = time.monotonic()
-    assert not c.wait_idle()
-    assert time.monotonic() - began < 2
-    open_gate("eur")
-    wait_for(lambda: not c.installing())
-    later = threading.Thread(target=lambda: None)
-    with c._lock:
-        c._install_thread = later  # its start comes a moment after
-    threading.Timer(0.05, later.start).start()
-    c.wait_idle()  # waited for its start, then for it: no RuntimeError
-
-
-def night_grids_downloading(tmp_path: Path) -> LiveControl:
-    """Europe installed before its night grids, their quiet download under way."""
-    import dataclasses
-
-    from orthostudio.live.osxpregions import Zip
-
-    c = queue_control(tmp_path / "X-Plane 12")
-    grids = Zip("eur/night-zips/night_eur.zip", 2, "e" * 64, 5)
-    c._catalog["eur"] = dataclasses.replace(c._catalog["eur"], night=(grids,))
-    put_region(c._catalog["eur"])
-    c._fetch_night_grids(c._catalog)
-    wait_for(lambda: c._installer is not None and c._installer.night_only)
-    return c
-
-
-def test_closing_live_stops_the_night_grids_and_starts_none_after(
-    home: Path, tmp_path: Path
-) -> None:
-    """The night grids' own download stops as Live closes, waited for with the installs, and a
-    read of the list ending after Quit starts none."""
-    c = night_grids_downloading(tmp_path)
-    c.close()
-    assert c.wait_idle(5) and c._install_thread is None
-    c._fetch_night_grids(c._catalog)  # the list's read, ending after Quit
-    assert c._install_thread is None
-
-
-def test_a_stop_as_a_turn_starts_starts_nothing(home: Path, tmp_path: Path) -> None:
-    c = queue_control(tmp_path / "X-Plane 12")
-    c.install_region("eur", whole=False)
-    c.install_region("na", whole=False)
-    making = c._installer_of
-
-    def made_as_stop_comes(root, region, **answers):
-        if region.id == "na":
-            c.cancel_install()  # Stop clicked while North America's install was being made
-        return making(root, region, **answers)
-
-    c._installer_of = made_as_stop_comes
-    open_gate("eur")
-    wait_for(lambda: not c.installing())
-    assert [made[0] for made in GatedInstaller.made] == ["eur"]
-    assert c.regions()["install"]["region"] == "eur"
-
-
-def test_a_region_queued_behind_the_night_grids_holds_start(
-    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The night grids' own download not stopped in time (it is waited for 30 s): the region
-    clicked is queued behind it, Start waits and the app keeps Live's process, and the region
-    starts as the download ends."""
-    c = night_grids_downloading(tmp_path)
-    assert not c.installing() and not c.busy()  # alone, it holds nothing
-    monkeypatch.setattr(c, "_stop_night_grids", lambda: None)  # its stop not answered in time
-    c.install_region("na", whole=False)
-    assert c.installing() and c.busy()
-    with pytest.raises(session.RefusedError, match="being downloaded or installed"):
-        c.start()
-    open_gate("eur")
-    # the night grids' progress dropped with their place, unseen, then North America's
-    wait_for(lambda: c._installer is not None and c._installer.region.id == "na")
-    assert not c._installer.night_only
-    c.cancel_install()
-    wait_for(lambda: not c.installing())
-
-
-def test_a_click_during_a_deletion_starts_once_it_is_done(
-    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A deletion holds the installs' place: a click meanwhile is queued, and starts as the
-    deletion gives the place back."""
-    from orthostudio.live import osxpregions
-
-    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
-    c = queue_control(tmp_path / "X-Plane 12")
-    put_region(c._catalog["na"])
-    removing = osxpregions.remove
-
-    def remove(*args, **kwargs):
-        c.install_region("eur", whole=False)
-        assert GatedInstaller.made == []
-        return removing(*args, **kwargs)
-
-    monkeypatch.setattr(osxpregions, "remove", remove)
-    c.remove_region("na")
-    assert c.installing() and c._installer.region.id == "eur"
-    c.cancel_install()
-    wait_for(lambda: not c.installing())
 
 
 def _page(call: str, cases: list) -> list:
@@ -2438,7 +2425,7 @@ def test_a_queued_region_s_row() -> None:
 def test_update_all_takes_the_rows_that_offer_update() -> None:
     """« Update all » takes the regions whose row offers Update, but for one ready for Live's next
     start, in the list's order, and shows for two or more. Each click says the update it was asked
-    on, the one answer kept for those whose update replaces the mesh, no room made first."""
+    on, the one answer kept for those whose update replaces squares' mesh."""
     ours = [{"id": r} for r in ("eur", "na", "sa", "afr", "asi")]
     listed = [
         {"id": "eur", "installed": True, "changed": 2, "changed_bytes": 9e8},
@@ -2462,7 +2449,7 @@ def test_update_all_takes_the_rows_that_offer_update() -> None:
         ["eur", "afr", "asi"],
         ["eur"],
     ]
-    keep = {"whole": True, "keep_old": True, "make_room": False}
+    keep = {"whole": True, "keep_old": True}
     rows = [{"id": "eur", "whole": False}, {"id": "asi", "whole": True}]
     clicks = _page("updateAllClicks", [[rows, True]])
     assert clicks == [
@@ -2471,61 +2458,6 @@ def test_update_all_takes_the_rows_that_offer_update() -> None:
             {"id": "asi", "body": keep},
         ]
     ]
-
-
-@pytest.mark.anyio
-async def test_update_all_s_clicks_one_refused_the_others_queued(
-    home: Path, tmp_path: Path
-) -> None:
-    """« Update all » sends each region's own click: one asked on an update that no longer is
-    what it was (here: asked as replacing the mesh) is refused at once, the others queued."""
-    c = queue_control(tmp_path / "X-Plane 12")
-    for region_id in ("na", "sa"):
-        put_region(c._catalog[region_id])
-    async with client_for(create_live_app(c)) as client:
-        await client.post("/api/live/regions/eur/install", json={"whole": False})
-        asked = [("na", True), ("sa", False)]
-        got = [
-            await client.post(
-                f"/api/live/regions/{region_id}/install",
-                json={"whole": whole, "keep_old": whole, "make_room": False},
-            )
-            for region_id, whole in asked
-        ]
-        assert [answer.status_code for answer in got] == [409, 202]
-        assert got[0].json()["detail"] == "this region's update changed: click it again"
-        assert queued(c) == {"eur": None, "na": None, "sa": 1, "afr": None}
-        await client.post("/api/live/regions/cancel")
-        wait_for(lambda: not c.installing())
-
-
-@pytest.mark.anyio
-async def test_start_waits_for_a_region_being_installed(
-    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """While a region is downloaded or installed, Start is refused by Live's server, its window
-    saying why (``checks.installing``): a start would read a region the install is changing. An
-    update may take its place only with Live stopped and X-Plane not running."""
-    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
-    c = regions_control(tmp_path / "X-Plane 12")
-    c.regions(fetch=True)
-    wait_for(lambda: c._catalog is not None)
-    assert not c.status()["checks"]["installing"]
-    c.install_region("eur", whole=False)
-    assert c.installing() and c.status()["checks"]["installing"]
-    assert c._installer.may_swap()  # Live stopped, X-Plane not running
-    monkeypatch.setattr(control_module, "xplane_running", lambda: True)
-    assert not c._installer.may_swap()  # X-Plane may be reading the region of before
-    with pytest.raises(session.RefusedError, match="being downloaded or installed"):
-        c.start()
-    assert c.state == IDLE
-    async with client_for(create_live_app(c)) as client:
-        refused = await client.post("/api/live/start")
-        assert refused.status_code == 409
-        assert "being downloaded or installed" in refused.json()["detail"]
-    c.cancel_install()
-    wait_for(lambda: not c.installing())
-    assert not c.status()["checks"]["installing"]
 
 
 def test_the_window_puts_back_a_region_a_power_cut_left_aside(
@@ -2544,240 +2476,6 @@ def test_the_window_puts_back_a_region_a_power_cut_left_aside(
     LiveControl(checks=checks(), echo=lines.append).keep_region_lists_aside().join(5)
     assert (osxpregions.mesh_dir(live_root(), "eur") / aoregions.MARKER).exists()
     assert not aside.exists() and any("put back" in line for line in lines)
-
-
-# --- the river masks (2026-11-17) ---------------------------------------------------------------
-
-
-def rivers_catalog() -> dict:
-    """Europe and North America, each with a river zip beside its mesh zip."""
-    from orthostudio.live.osxpregions import OsxpRegion, Zip
-
-    return {
-        "eur": OsxpRegion(
-            "eur",
-            "2026-11-17",
-            (Zip("eur/zips/z_osxp_eur_+45+005.zip", 10, "a" * 64, 17),),
-            (Zip("eur/overlay-zips/y_osxp_eur_+45+005.zip", 3, "b" * 64, 3),),
-            rivers=(Zip("eur/zips/rivers/z_osxp_eur_+45+005.zip", 4, "r" * 64, 6),),
-        ),
-        "na": OsxpRegion(
-            "na",
-            "2026-11-17",
-            (Zip("na/zips/z_osxp_na_+40-100.zip", 20, "c" * 64, 34),),
-            rivers=(Zip("na/zips/rivers/z_osxp_na_+40-100.zip", 5, "s" * 64, 7),),
-        ),
-    }
-
-
-def put_region(region, *, mesh_as_listed: bool = True, rivers: bool = False) -> Path:
-    """A region installed in Live's folder: its marker recording its mesh zips (as listed, or of a
-    bake before), and its river masks with their zips where ``rivers``."""
-    from orthostudio.live import aoregions, osxpregions
-    from orthostudio.live.pack import live_root
-
-    folder = osxpregions.mesh_dir(live_root(), region.id)
-    folder.mkdir(parents=True)
-    zips = {z.path: z.sha256 if mesh_as_listed else "0" * 64 for z in region.mesh}
-    if rivers:
-        (folder / "rivers" / "textures").mkdir(parents=True)
-        zips.update({z.path: z.sha256 for z in region.rivers})
-    (folder / aoregions.MARKER).write_text(json.dumps({"size": 17, "zips": zips}))
-    return folder
-
-
-class DoneInstaller(FakeInstaller):
-    """An install that ends at once, done: the next region's turn."""
-
-    made: ClassVar[list] = []
-
-    def run(self) -> None:
-        DoneInstaller.made.append((self.region.id, self.overlays, self.rivers))
-        self.phase = "done"
-
-
-class WaitingInstaller(FakeInstaller):
-    """As the real Installer ends river masks that may not take their place now (Live streaming,
-    or X-Plane running): whole, waiting for Live's next start."""
-
-    made: ClassVar[list] = []
-
-    def run(self) -> None:
-        WaitingInstaller.made.append(self.region.id)
-        self.phase = "done" if self.may_swap() else "waiting"
-
-
-def rivers_control(chosen: dict, installer=FakeInstaller) -> LiveControl:
-    catalog = rivers_catalog()
-    return LiveControl(
-        checks=checks(),
-        settings=lambda: LiveSettings(**chosen),
-        echo=lambda _: None,
-        catalog=lambda root: catalog,
-        installer=installer,
-    )
-
-
-def test_the_regions_sizes_and_updates_follow_the_rivers_setting(home: Path) -> None:
-    """Even: a region's river masks are not counted, and the Settings' question says what soft
-    banks would download for the regions installed (rivers_bytes). Soft banks: counted, and a
-    region installed without them shows its update. Once installed they count whatever the
-    setting: in its size, and in its update when they change."""
-    import dataclasses
-
-    chosen = {"overlays": "off"}
-    c = rivers_control(chosen)
-    catalog = c._catalog_of(None)
-    put_region(catalog["eur"])
-    c.regions(fetch=True)
-    wait_for(lambda: len(c.regions()["list"]) == 2)
-
-    def listed() -> dict:
-        return {r["id"]: r for r in c.regions()["list"]}
-
-    eur, na = listed()["eur"], listed()["na"]
-    assert (eur["download"], eur["unpacked"], eur["changed"], eur["rivers_bytes"]) == (10, 17, 0, 4)
-    assert (na["download"], na["unpacked"], na["rivers_bytes"]) == (20, 34, 0)  # not installed
-    chosen["rivers_fade"] = True
-    eur, na = listed()["eur"], listed()["na"]
-    assert (eur["download"], eur["unpacked"], eur["changed"]) == (14, 23, 1)
-    assert eur["changed_bytes"] == eur["rivers_bytes"] == 4
-    assert (na["download"], na["unpacked"]) == (25, 41)
-    # installed: even again, they stay part of the region, and nothing more to download
-    from orthostudio.live import osxpregions
-    from orthostudio.live.pack import live_root
-
-    folder = osxpregions.mesh_dir(live_root(), "eur")
-    (folder / "rivers" / "textures").mkdir(parents=True)
-    marker = json.loads((folder / ".live-region.json").read_text())
-    marker["zips"]["eur/zips/rivers/z_osxp_eur_+45+005.zip"] = "r" * 64
-    (folder / ".live-region.json").write_text(json.dumps(marker))
-    chosen["rivers_fade"] = False
-    eur = listed()["eur"]
-    assert (eur["download"], eur["changed"], eur["rivers_bytes"]) == (14, 0, 0)
-    # their zip made again: the update brings it, the setting even
-    river = dataclasses.replace(catalog["eur"].rivers[0], sha256="R" * 64)
-    catalog["eur"] = dataclasses.replace(catalog["eur"], rivers=(river,))
-    eur = listed()["eur"]
-    assert (eur["changed"], eur["changed_bytes"]) == (1, 4)
-    c.install_region("eur", whole=False)
-    assert c._installer.rivers is False  # the setting's, the installer taking them by wanted
-    c.cancel_install()
-
-
-def test_soft_banks_saved_brings_the_river_masks_of_each_region_whose_mesh_is_the_list_s(
-    home: Path,
-) -> None:
-    """Region after region, in the installs' one place, seen on the page, overlays left: the
-    river masks alone where the mesh is the list's; a region whose mesh changed shows its update
-    instead. While Live streams they are downloaded all the same, the installer told it may not
-    put them in place then (they wait whole for Live's next start with X-Plane closed)."""
-    chosen = {"rivers_fade": True}
-    DoneInstaller.made = []
-    c = rivers_control(chosen, DoneInstaller)
-    catalog = c._catalog_of(None)
-    put_region(catalog["eur"])
-    put_region(catalog["na"], mesh_as_listed=False)
-    assert c.rivers_chosen()  # the list read first, then the regions
-    wait_for(lambda: not c._rivers_thread.is_alive())
-    assert DoneInstaller.made == [("eur", False, True)]
-    assert c.regions()["install"]["region"] == "eur"  # its line on the page
-    assert {r["id"]: r["changed"] for r in c.regions()["list"]}["na"] == 2  # mesh and rivers
-    # while Live streams: downloaded, told not to put them in place now
-    DoneInstaller.made = []
-    c._state = STREAMING
-    assert c.rivers_chosen()
-    wait_for(lambda: not c._rivers_thread.is_alive())
-    assert DoneInstaller.made == [("eur", False, True)]
-    assert not c._installer.may_swap()
-    c._state = IDLE
-
-
-def test_soft_banks_saved_in_flight_brings_every_region_s_river_masks(home: Path) -> None:
-    """Live streaming: each region's masks end whole and waiting, which is their round's success:
-    every region gets its masks, not the first one alone."""
-    WaitingInstaller.made = []
-    c = rivers_control({"rivers_fade": True}, WaitingInstaller)
-    catalog = c._catalog_of(None)
-    put_region(catalog["eur"])
-    put_region(catalog["na"])
-    c._state = STREAMING
-    assert c.rivers_chosen()
-    wait_for(lambda: not c._rivers_thread.is_alive())
-    assert WaitingInstaller.made == ["eur", "na"]
-    assert c.regions()["install"]["phase"] == "waiting"
-    c._state = IDLE
-
-
-def test_a_river_masks_download_that_fails_is_said_on_its_region(home: Path) -> None:
-    reset_gates()
-    GatedInstaller.errors["eur"] = "no room on the disk"
-    open_gate("eur")
-    c = rivers_control({"rivers_fade": True}, GatedInstaller)
-    put_region(c._catalog_of(None)["eur"])
-    assert c.rivers_chosen()
-    wait_for(lambda: not c.installing())
-    assert {r["id"]: r["failed"] for r in c.regions()["list"]}["eur"] == "no room on the disk"
-
-
-def test_a_thread_that_cannot_start_gives_the_installs_place_back(
-    home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    started = threading.Thread
-
-    class NoRivers(started):
-        def start(self) -> None:
-            if self.name == "live-rivers":
-                raise RuntimeError("can't start new thread")
-            super().start()
-
-    c = rivers_control({"rivers_fade": True})
-    put_region(c._catalog_of(None)["eur"])
-    monkeypatch.setattr(control_module.threading, "Thread", NoRivers)
-    assert not c.rivers_chosen()
-    assert c._install_thread is None and not c.installing()  # never held by a thread never run
-    assert any("live-rivers not started" in line["text"] for line in c.log_after(0)["lines"])
-
-
-def test_soft_banks_saved_waits_for_the_install_under_way_and_stops_whole(home: Path) -> None:
-    """An install under way keeps the place: the river masks come with Update. Stop ends the
-    whole round, not only the region under way."""
-    c = rivers_control({"rivers_fade": True})
-    catalog = c._catalog_of(None)
-    put_region(catalog["eur"])
-    put_region(catalog["na"])
-    c.regions(fetch=True)
-    wait_for(lambda: c._catalog is not None)
-    c.install_region("eur", whole=False)
-    first = c._installer
-    assert not c.rivers_chosen()
-    c.cancel_install()
-    wait_for(lambda: not c.installing())
-    assert c.rivers_chosen()
-    wait_for(lambda: c._installer is not first)
-    assert c._installer.region.id == "eur" and not c._installer.overlays
-    assert c.busy()  # the app keeps Live's process for it
-    c.install_region("na", whole=False)  # queued behind the river masks
-    with pytest.raises(session.RefusedError):
-        c.remove_region("na")  # its turn may come
-    c.cancel_install()  # the round, and the queue with it
-    wait_for(lambda: not c._rivers_thread.is_alive())
-    assert not c.installing()
-    assert c._installer.region.id == "eur"  # North America's never started
-
-
-@pytest.mark.anyio
-async def test_soft_banks_saved_in_the_settings_starts_the_river_masks(
-    home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    c = rivers_control({})
-    called: list[bool] = []
-    monkeypatch.setattr(c, "rivers_chosen", lambda: called.append(True) or True)
-    async with client_for(create_live_app(c)) as client:
-        for fade, expected in ((True, 1), (True, 1), (False, 1), (True, 2)):
-            got = await client.put("/api/live/settings", json={"rivers_fade": fade})
-            assert got.status_code == 200 and got.json()["rivers_fade"] is fade
-            assert len(called) == expected  # only when soft banks is newly chosen
 
 
 def test_the_overlays_setting(home: Path) -> None:
@@ -2800,7 +2498,7 @@ def test_the_plugin_speaks_the_window_s_language(
         finish=stream.finish,
         checks=checks(),
         echo=lambda _: None,
-        catalog=lambda root: {},
+        lists=lambda root: (None, {}),
     )
     assert c.language == "en"
     assert c.start()

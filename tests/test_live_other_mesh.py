@@ -365,7 +365,7 @@ def test_a_start_says_the_folder(tmp_path: Path, monkeypatch) -> None:
     assert session._other_said(found.folders[1], found) == said_gone
     options = a_start(tmp_path, monkeypatch, gone, folder)
     said: list[str] = []
-    monkeypatch.setattr(session, "_overlays", lambda *args: None)
+    monkeypatch.setattr(session, "_overlays", lambda *args, **kwargs: None)
     prepared = session.prepare(options, log=said.append)
     assert said_gone in said and prepared.sources == [folder / "z_ao_test"]
 
@@ -400,7 +400,7 @@ def test_a_start_keeps_the_roads_it_found(tmp_path: Path, monkeypatch) -> None:
     options = a_start(tmp_path, monkeypatch, folder)
     given: list = []
 
-    def overlays_of(*args) -> None:
+    def overlays_of(*args, **kwargs) -> None:
         given.append(args[-1])
 
     monkeypatch.setattr(session, "_overlays", overlays_of)

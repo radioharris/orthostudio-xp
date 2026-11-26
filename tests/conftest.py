@@ -56,6 +56,16 @@ def _no_xplane_unless_a_test_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_live_host_unless_a_test_gives_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live's host of its regions and mesh (``osxpregions.shipped_host``, from a ``host.json`` a
+    built app carries): none, unless a test gives its own stand-in, so that no test of a
+    checkout holding one ever asks the real host."""
+    from orthostudio.live import osxpregions
+
+    monkeypatch.setattr(osxpregions, "shipped_host", lambda: ("", ""))
+
+
+@pytest.fixture(autouse=True)
 def _live_off_unless_a_test_switches_it_on(monkeypatch: pytest.MonkeyPatch) -> None:
     """OrthoStudio XP Live is on by default
     (``orthostudio.live.ENABLED_BY_DEFAULT``): the suite keeps it off unless a test switches it on

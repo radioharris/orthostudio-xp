@@ -95,12 +95,13 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 
 ## Getting started
 
-1. **Install the mesh of where you fly.** Live lays its photos on a mesh, the ground's shape, in six
-   regions: Europe, North America, South America, Africa, Asia, Australia and the Pacific. Settings,
-   first question, Install (see [The mesh, by region](#the-mesh-by-region)). A region AutoOrtho's
-   installer already put in X-Plane is found and used as it is, and so is a mesh in AutoOrtho's
-   format you keep elsewhere, once its folder is chosen: where Live has no mesh, and on the
-   squares you click on Live's map to put that mesh in front of Live's own.
+1. **Nothing to install for the mesh.** Live lays its photos on a mesh, the ground's shape, and
+   downloads the mesh of each square as X-Plane comes near it, a few megabytes each (see
+   [The mesh, by region](#the-mesh-by-region)). To fly without the internet, download a whole region
+   first: Settings, first question, **Download all**. A region AutoOrtho's installer already put in
+   X-Plane is found and used as it is, and so is a mesh in AutoOrtho's format you keep elsewhere,
+   once its folder is chosen: Live's own mesh comes only where none of them has a square, and on
+   the squares you click on Live's map to put that mesh in front of Live's own.
 2. **Choose the photos and the zoom**, at the top of Live's tab: the photo source (Bing Maps by
    default), the zoom away from airports and the zoom around them (ZL16 and ZL18 by default).
 3. **Optionally, your SimBrief name** (Settings, Flight plan): Live then follows your plan in
@@ -108,8 +109,10 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
    at each flight's start, and while Live's window is open (as it opens, when you come back to it,
    and every two minutes).
 
-The first start after a region is installed or updated prepares it for X-Plane, once: it can take
-a while, and Live's state says so under Starting.
+The first start after a region's squares were updated prepares them for X-Plane, once: it can take
+a while, and Live's state says so under Starting. So does the first start of this version on a
+region an older Live installed whole: it reads it square by square, once, nothing downloaded
+again.
 
 ## A flight, step by step
 
@@ -357,22 +360,16 @@ decal's: the terrain files flown already are made again as X-Plane comes. The fi
 the update makes the water photos of the textures already built round the start, a few seconds
 more, once.
 
-**Soft banks downloads the masks of rivers and lakes.** The regions of the new mesh keep them
-apart, and only Soft banks downloads them: for Europe, about 3.2 GB more (an estimate from the
-bake of 17 November 2026), 228,000 small files. Under « Soft banks », the Settings say how much
-they add to download for your regions. Choose Soft banks and click Save: Live first asks, with the
-size of the masks of your regions already updated (« Download 15.4 GB of river masks? »), and on
-« Download » downloads them region after region, with the bar and the Stop of « The mesh, by region », while Live streams too. They
-take their place as a region's update does: at once with Live stopped and X-Plane closed, used from
-Live's next start; chosen while X-Plane is open, they wait whole ("Update ready") and Live's next
-start with X-Plane closed puts them in place, a start with X-Plane open flying on without them. A
-region whose mesh changed since you installed it shows **Update** instead, which brings it whole,
-its river masks included. A stopped or failed download leaves the
-region as it was, never half of its rivers faded; **Update** goes on from where it stopped. Once
-downloaded, the masks stay part of the region: choosing Even again leaves them on the disk,
-unused, and choosing Soft banks again downloads nothing; a region's update brings their new
-version too, and its size on the disk counts them. A region you install afterwards comes with them
-while Soft banks is chosen.
+**Soft banks downloads the masks of rivers and lakes.** Each square keeps them apart, and only Soft
+banks downloads them: for Europe, about 3.2 GB more (an estimate from the bake of 17 November
+2026). Under « Soft banks », the Settings say how much they add to download for the squares you
+have. Chosen, they come with each square as you fly, and a square's rivers and lakes are laid in
+X-Plane only once its masks are there, never with X-Plane's water first then faded later. For the
+squares already on the disk, the region shows **Update**, which downloads the masks alone; a square
+whose masks did not come in flight shows X-Plane's own scenery there until they do. Soft banks
+chosen while X-Plane is open applies at Live's next start with X-Plane closed. Once downloaded,
+the masks stay: choosing Even again leaves them on the disk, unused, and choosing Soft banks again
+downloads nothing.
 
 ## Imagery sources, your own tiles, roads and forests
 
@@ -444,93 +441,82 @@ six regions: Europe, North America (Greenland and the Canadian Arctic in), South
 Asia, and Australia and the Pacific (Hawaii and Easter Island in). Together they cover all the land
 of the world but Antarctica: 19,295 squares.
 
-The list folds away under its title, which says how many regions are installed and how many
-updates wait (« 6 installed », « 1 update »): it opens by itself when something needs you (no region
-installed, an update to download or ready, an install running or stopped, the list not come), and
-otherwise stays as you left it, until something new needs you, or needs you again; a search in the
-Settings opens it while you type. The panel lists the six, each with
-what it downloads and the room it takes once installed (Europe:
-16.3 GB to download, as much on the disk), and **Install**. Live downloads it from OrthoStudio XP's
-server, a few files at a time, checks each one and unpacks it as soon as it is whole; the bar shows
-the download, and the line under it the gigabytes downloaded and the pace in megabytes a second over
-the last few seconds. **Stop** stops it, and **Install** again goes on where it stopped, a file cut
-off included. A region is used from the next start, never half installed. Its roads, forests and
-buildings come with it, unless "Roads, forests and buildings" says "No", and its masks of rivers and
-lakes once you chose Soft banks (see « The sea, rivers and lakes »). Once installed, a region shows
-its size on the disk and **Delete** (click twice, with Live stopped and X-Plane closed: X-Plane
-reads its roads, forests and buildings). When a region is made again on the server, the panel says
-an update is available and how much it downloads, and offers **Update**: the region comes again
-whole, its masks of rivers and lakes and its night grids with it, beside the one installed, which
-Live keeps using until the new one is complete and takes its place in one go; the one of before is
-then deleted, nothing of it left behind, unless you keep it (below), and the update's roads, forests
-and buildings are put in only then. The disk holds both meanwhile. Stopped, an update goes on where
-it stopped, and the region of before stays as it was; so does a computer stopped or a power cut in
-the middle, put right the next time Live opens or starts. A region changes only with Live stopped
-and X-Plane closed: with X-Plane open, the update, once complete, waits, the panel saying "Update
-ready", and Live puts it in place at its next start with X-Plane closed, before anything else; with
-X-Plane open, that start flies the region of before. When the meshes Live streams onto changed since
-its last start (a region installed, updated or deleted, Mesh switched between New and Old, another
-tool's mesh or an AutoOrtho region changed, a disk holding a mesh not connected), Live does not
-start while X-Plane is open, which may be reading those of before: quit X-Plane, or connect that
-disk, then start. On Windows, a region another program holds open cannot be replaced: the panel says
-so; close it and click **Update** again, which downloads nothing more. While a region is being
-downloaded or installed, Start waits, the window saying why. Updating waits until Live is stopped,
-the panel saying so under the regions, as it says when the disk of Live's folder is not connected. A
-region's night grids made again on the server while its mesh is not come by themselves, a few
-megabytes (Europe 11.6 MB), as the window opens: no Update to click; with a new mesh they come in
-its update. A region may sit on another disk, linked from Live's folder: the panel says where each
-one is. Live reads the regions of the light mesh, made in November 2026, from a list of their own:
-the Lives up to 2.2 keep the world of before, and the two never mix.
+**Square by square, as you fly.** There is nothing to install before a flight. Live downloads the
+mesh of each square when X-Plane is about to need it: the squares X-Plane shows round the aircraft
+and two more all round, nearest first, then those along your SimBrief plan while you follow it.
+Each square is one file of a few megabytes (its roads, forests and buildings another, its masks of
+rivers and lakes a third with Soft banks), checked as it comes. A start waits for the squares
+round it, a minute at most: the plugin's loading window counts them (« Preparing the ground: 3
+squares »). Nothing is downloaded where another ground wins: your own tiles, a region AutoOrtho
+installed, another tool's mesh, a square you put in front of Live, or a square already on the
+disk and current.
 
-**Several regions in a row.** Live installs one region at a time, but you need not wait for one to
-end before clicking the next: **Install** or **Update** while another install runs puts the region
-in a queue, with your answers to its questions. Its row says it waits and its place, with
+**When a square does not come.** The server out of reach, a file cut short or damaged, a full disk
+(Live keeps 2 GB free): the squares already there fly, and a missing one is tried again 10 s
+later, then 20, 40, up to every five minutes. Meanwhile X-Plane shows its own scenery there, and
+Live says why, once, in its window and in a small panel in X-Plane (« Live: the mesh of this
+square could not be downloaded (the server could not be reached): X-Plane shows its own scenery
+here »). Over the open sea, where no region has any mesh, it says nothing.
+
+**A whole region.** To fly without the internet, download a region whole. The list folds away under
+its title, which says how many regions have squares on the disk and how many updates wait
+(« 6 installed », « 1 update »): it opens by itself when something needs you (an update to
+download or ready, a download running or stopped, the list not come), and otherwise stays as you
+left it; a search in the Settings opens it while you type. The panel lists the six, each with what
+it downloads and the room it takes (Europe: 16.3 GB to download, as much on the disk), or, for one
+with squares on the disk, how many and their size (« 212 squares on the disk, 1.9 GB »), and
+**Download all**. Live downloads its squares one after the other, the same way as in flight; the
+bar shows the download, and the line under it the gigabytes downloaded, the pace and the squares
+done. **Stop** stops it, keeping what came, and **Download all** again goes on from there. The
+region flies meanwhile, its squares as they are, the missing ones coming in flight; you may start
+Live and fly while it downloads. Its roads, forests and buildings come with it, unless "Roads,
+forests and buildings" says "No", and its masks of rivers and lakes once you chose Soft banks.
+**Delete** (click twice, with Live stopped and X-Plane closed: X-Plane reads its roads, forests and
+buildings) deletes the region's squares; they come again as you fly.
+
+**Updates.** When squares are made again on the server (a new world), the panel says an update is
+available and how much it downloads, and offers **Update**, which downloads the squares on the disk
+that changed, and only those. A square X-Plane may be reading is never replaced while it runs:
+its new file waits, the panel saying "Update ready", and takes its place at Live's next start with
+X-Plane closed, the same for a square downloaded in flight. When the meshes Live streams onto
+changed since its last start (squares put in place again, a region deleted, Mesh switched between
+New and Old, another tool's mesh or an AutoOrtho region changed, a disk holding a mesh not
+connected), Live does not start while X-Plane is open, which may be reading those of before: quit
+X-Plane, or connect that disk, then start. On Windows, a file another program holds open cannot be
+replaced: that square waits for the next start, nothing else touched. A region may sit on another
+disk, linked from Live's folder: the panel says where each one is. Live reads one list on the
+server for its mesh; the Lives up to 2.5 keep theirs, and the two never mix. A Live too old for the
+server's list says so (« This version of Live no longer reads the server's mesh: update OrthoStudio
+XP to download it ») and downloads no mesh; what is on its disk flies.
+
+**Several regions in a row.** Live downloads one region at a time, but you need not wait for one to
+end before clicking the next: **Download all** or **Update** while another download runs puts the
+region in a queue, with your answer to its question. Its row says it waits and its place, with
 **Cancel** to take it out; each one starts as the one before ends, whether that one ended well or
-not, and Start waits until the queue is done. **Stop** stops the install under way and empties the
-queue (when the queue waits for something other than an install, the first region waiting has the
-**Stop**); quitting the app does the same, and the region goes on from where it stopped the next
-time you click it. When two installed regions or more have an update to download, **Update all** queues
-them all at once and asks only once whether to keep the old meshes (the question sums their
-sizes). It does not ask about room: each install checks it as it starts, and a region short of room
-stops on its own line with the usual message while the others go on; for an update that replaces
-the mesh, its own **Update** then asks the room question. A region that fails, or cannot start at
-its turn (Live's folder unplugged meanwhile, or a newer release that now replaces its mesh), says
-why on its row; click its button again.
+not. **Stop** stops the download under way and empties the queue; quitting the app does the same,
+and the region goes on from where it stopped the next time you click it. When two regions or more
+have an update to download, **Update all** queues them all at once and asks only once whether to
+keep the old meshes (the question sums their sizes). A region that fails, or cannot start at its
+turn (Live's folder unplugged meanwhile, or a newer world that now replaces its squares), says why
+on its row; click its button again.
 
-**Keeping the old mesh.** When an update replaces a region's mesh, Live first asks whether to keep
-the old one: **Keep** leaves it on the disk beside the new one (the question says its size), so that
-you can go back to it; **Don't keep**, the default, deletes it once the new one is in place, as
-before. If you click **Update** again before the update takes its place (X-Plane was open), the last
-answer counts. A region keeps one old mesh: keeping a newer one deletes the one kept until then, and
-the question says so. A kept mesh never changes: it is never updated and never downloaded again, the
-server keeping no old release, and it may lack the masks of rivers and lakes, so that Soft banks
-does not apply on it. Once a region keeps one, the panel shows **Mesh: New / Old** under the list
-of regions, folded or not, for all the regions at once: Old streams each region's kept mesh where it
-has one, and the new mesh elsewhere; with Old, the question of an update says that the mesh you keep
-is the one Live goes on showing.
-Like the other settings it takes effect at Live's next start, and never while X-Plane is open, as
-any change of the mesh (above). Each mesh then has its own **Delete**, which never deletes the
-other, like every deletion only with Live stopped and X-Plane closed; the roads, forests and
-buildings stay, shared by the old and the new mesh. Under its region, the kept mesh shows its size and its
-**Delete**, which warns first that it cannot be downloaded again. The region's own **Delete**
-deletes the new mesh, and the old one takes its place, as the line under the row says once clicked:
-the region then shows the old mesh's size and offers its **Update** again, and an update ready goes
-with the new mesh. A computer stopped or a power cut in the middle leaves the one or the other in
-place, put right the next time Live opens. Once no region keeps an old mesh, Mesh goes back to
-New.
-
-**Not enough room for an update.** The new mesh is installed beside the old one, so the disk holds
-both for a while; what an update stopped earlier left, and which the new one no longer needs, is
-counted as free, being deleted first. When the room is lacking, Live says how much the update needs
-and how much is left, on which disk, and starts nothing. Where the region keeps an old mesh whose
-deletion makes enough room on every disk the update needs, it offers **Delete the kept old one and
-install the new one**: the kept mesh goes, Live asks as usual whether to keep the mesh you are
-replacing (keeping it takes no room), and the update runs, the region in use all along. Live never
-deletes the installed region to make room. Nothing is offered while X-Plane is open (quit it, then
-click **Update** again) or Live streams, nor for a kept mesh the scenery Live gives X-Plane still
-holds: made from it at Live's last start, or kept with Live stopped since that start, its files are
-shared with that scenery until Live's next start, and deleting it would free nothing until then; the
-question says so. Otherwise, free some room on the disk and click **Update** again.
+**Keeping the old mesh.** When an update replaces squares of a region, Live first asks whether to
+keep the old mesh: **Keep** keeps the region as it was on the disk beside the new one (the question
+says its size), set aside just before its first square is replaced, file by file, which takes no
+room; **Don't keep**, the default, keeps nothing. A region keeps one old mesh: keeping a newer one
+deletes the one kept until then, and the question says so. A kept mesh never changes: it is never
+updated and never downloaded again, the server keeping no old release, and it may lack the masks of
+rivers and lakes, so that Soft banks does not apply on it. Once a region keeps one, the panel shows
+**Mesh: New / Old** under the list of regions, folded or not, for all the regions at once: Old
+streams each region's kept mesh where it has one, and the new mesh elsewhere, nothing downloaded
+for that region; with Old, the question of an update says that the mesh you keep is the one Live
+goes on showing. Like the other settings it takes effect at Live's next start, and never while
+X-Plane is open, as any change of the mesh (above). Each mesh then has its own **Delete**, which
+never deletes the other, like every deletion only with Live stopped and X-Plane closed; the roads,
+forests and buildings stay, shared by the old and the new mesh. Under its region, the kept mesh
+shows its size and its **Delete**, which warns first that it cannot be downloaded again. The
+region's own **Delete** deletes the new mesh, and the old one takes its place, as the line under
+the row says once clicked. Once no region keeps an old mesh, Mesh goes back to New.
 
 A region AutoOrtho installed on its own is still recognised, and left as it is; Live no longer
 offers to install AutoOrtho's. In a terminal, `python -m orthostudio.live regions list`,
@@ -599,11 +585,10 @@ so), and so does a square's mesh saved again, its relief fixed once more. A squa
 is simply not taken. A folder left checked in X-Plane's own scenery list above Live stops X-Plane
 there (above).
 
-Where no region installed has a mesh, X-Plane shows its own scenery, without photos: Live says so,
-in its window and in a small panel in X-Plane ("Live: no mesh here: install North America in the
-Live window"), from the map of OrthoStudio XP's regions (`meshmap.json`). Over the
-open sea, where no region has any mesh, it says nothing: that is why the shade of the regions on
-the map leaves out squares of open sea.
+Where no mesh has a square, X-Plane shows its own scenery, without photos. Live's own mesh has
+every square of the map of OrthoStudio XP's regions (`meshmap.json`): over the open sea, where no
+region has any mesh, Live says nothing, and that is why the shade of the regions on the map leaves
+out squares of open sea.
 
 ## What happens while you fly
 
@@ -749,14 +734,14 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
 - Quit X-Plane before Stop: Live unchecks its scenery when it stops, and waits for X-Plane to quit
   first.
 - Quitting the app while Live streams asks first, in the window.
-- If you go back to an older version of the app (2.3 or before) on a Live folder this version has
-  updated, delete your regions in it and install them again with it: otherwise it offers to update
-  every region and would unpack its own world over the new one.
+- If you go back to an older version of the app on a Live folder this version has used, delete
+  your regions in it and install them again with it: it does not read regions square by square.
 
 ## Limits
 
-- Only where a region is installed: the six regions cover all the land of the planet but
-  Antarctica.
+- Only over land, where Live's mesh has squares: the six regions cover all the land of the planet
+  but Antarctica. Each square's mesh needs the internet the first time, unless its region was
+  downloaded whole.
 - Flown with X-Plane 12 on a Mac and on Windows; not yet on Linux.
 - Your own tiles have night lights only when built with *Night textures* ([build.md](build.md)),
   and a region installed without its density grids lights its towns evenly.

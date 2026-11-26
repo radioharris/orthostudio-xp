@@ -329,8 +329,13 @@ class GateTest(unittest.TestCase):
                 addr = got[0][3]
                 gate.note(addr)
                 self.assertEqual(p.recv(100), b"LIVE1 NONE lang=en")
-                notice = {"id": 12, "region": "na", "installed": False}
-                note = "Live : pas de mesh ici, installez Amérique du Nord dans la fenêtre de Live"
+                notice = {"id": 12, "why": "the server could not be reached"}
+                note = streamer_module.plugin_note(notice, "fr")
+                self.assertEqual(
+                    note,
+                    "Live : le mesh de ce carré n'a pas pu être téléchargé (the server could not "
+                    "be reached) : X-Plane affiche sa propre scène ici",
+                )
                 gate.note(addr, note, notice, lang="fr")
                 self.assertEqual(p.recv(200), f"LIVE1 NOTE 12 lang=fr {note}".encode())
         finally:

@@ -198,7 +198,7 @@ function streamersRunning(given) {
  *  start says it; another tool's mesh offered only when none is chosen. */
 function noMesh(key, checks) {
   const other = checks?.other_meshes;
-  if (other?.folders.some((f) => f.unused === "gone") && key === "checks.mesh_missing") return "checks.other_mesh_gone";
+  if (other?.folders.some((f) => f.unused === "gone")) return "checks.other_mesh_gone";
   return other ? key : `${key}_other`;
 }
 
@@ -208,7 +208,6 @@ function blocking(checks) {
   if (!checks.xplane) return t("checks.xplane_missing", { problem: checks.xplane_problem || "" });
   if (checks.folder_problem) return t("checks.folder_problem", { problem: checks.folder_problem });
   if (checks.ortho_streamers?.length) return streamersRunning(checks.ortho_streamers);
-  if (checks.installing) return t("checks.installing");
   if (!checks.mesh_found && !checks.region_ready) return t(noMesh("checks.mesh_missing", checks), { path: checks.mesh });
   if (checks.xplane_running && !checks.installed) return t("checks.xplane_running_late");
   return null;
@@ -351,18 +350,14 @@ export function flightView(status) {
 
 function drawFlight(status) {
   const stream = status.state === "streaming" ? status.stream : null;
-  // where the aircraft (or the start) has no mesh under it: the region to install
+  // where Live's mesh of the square under the aircraft could not come: why, X-Plane showing its
+  // own scenery there (orthostudio/live/streamer.py notice_at)
   const notice = stream?.notice;
   $("flight-notice").hidden = !notice;
-  const said = notice
-    ? t(notice.installed ? "flight.notice_installed" : noMesh("flight.notice", status.checks), { region: t(`region.${notice.region}`) })
-    : "";
-  if (said !== noticeDrawn) { // drawn again only when it changes: its button keeps the click
+  const said = notice ? t("flight.notice", { why: notice.why }) : "";
+  if (said !== noticeDrawn) {
     noticeDrawn = said;
-    const words = document.createElement("span");
-    words.textContent = said;
-    $("flight-notice").replaceChildren(words);
-    if (notice && !notice.installed) $("flight-notice").append(" ", goToRegions());
+    $("flight-notice").textContent = said;
   }
   const view = flightView(status);
   drawPill($("flight-state"), view.state);
@@ -1006,33 +1001,28 @@ const offersUpdate = (r, mine, install) => Boolean(mine) && Boolean(r.changed) &
 
 /**
  * What the regions' title says beside it, folded or open, and what needs the pilot there, a word
- * each, which opens the list by itself (foldOpen): none installed, an update to download or one
- * ready for Live's next start, the last start that could not put it in place, an install running
- * or stopped, a region whose install failed (r.failed), the list of regions not come. Every word
- * known once the host's list came (`known`, foldSection: its regions say what they download), the
- * updates said by it alone. Its badges: how many regions are installed, then how many updates, in
- * the accent's colour, the warning's for one held back; the first in the warning's colour where
- * the list did not come or an install failed. A region read as its row reads it (regionRow).
+ * each, which opens the list by itself (foldOpen): an update to download or one
+ * ready for Live's next start, a download running or stopped, a region whose download failed
+ * (r.failed), the list of regions not come or too new for this Live. Every word known once the
+ * host's list came (`known`, foldSection: its regions say what they download), the updates said by
+ * it alone. Its badges: how many regions are on the disk, then how many updates, in the accent's
+ * colour; the first in the warning's colour where the list did not come or a download failed. A
+ * region read as its row reads it (regionRow).
  * {badges: [{text, kind}], needs, known}
  */
 export function regionsSummary(regions) {
   const mine = new Set((regions?.ours || []).map((r) => r.id));
   const install = regions?.install;
+  // none on the disk needs nothing: Live downloads the mesh of each square as the pilot flies
   const needs = [];
-  if (!mine.size) needs.push("none");
-  if (regions?.error) needs.push("list");
+  if (regions?.error || regions?.too_old) needs.push("list");
   let updates = 0;
-  let held = false;
   for (const r of regions?.list || []) {
     if (!mine.has(r.id)) continue;
     const ready = updateReady(r);
     if (ready || r.changed) {
       updates += 1;
       needs.push(`${ready ? "ready" : "update"}:${r.id}`);
-    }
-    if (ready && r.held) {
-      held = true;
-      needs.push(`held:${r.id}`);
     }
   }
   if (installRunning(install)) needs.push(`install:${install.region}`);
@@ -1042,22 +1032,23 @@ export function regionsSummary(regions) {
   const n = mine.size;
   const installed = n === 0 ? t("regions.badge_none") : n === 1 ? t("regions.badge_one")
     : t("regions.badge_installed", { n: number(n) });
-  const badges = [{ text: installed, kind: regions?.error || failed.length ? "warn" : null }];
+  const badges = [{ text: installed, kind: regions?.error || regions?.too_old || failed.length ? "warn" : null }];
   if (updates) {
     const text = updates === 1 ? t("regions.badge_update") : t("regions.badge_updates", { n: number(updates) });
-    badges.push({ text, kind: held ? "warn" : "running" });
+    badges.push({ text, kind: "running" });
   }
   const known = (regions?.list || []).some((r) => r.download !== undefined);
   return { badges, needs, known };
 }
 
-/** What a region's row shows: its name and size, its state, its buttons, and the line under it
- * (the install's progress, its place in the queue, or an update waiting whole). Plain data: the
- * rows are drawn again only when it changes, so that a button under the pointer is not replaced
- * while it is clicked (the bytes of a download change every second: they go to the line, never to
- * the row's shape). Install and Update stay offered while another install runs: the click queues
- * the region (orthostudio/live/control.py install_region). `anyQueued`: regions wait in the queue,
- * which the running install's Stop empties too. */
+/** What a region's row shows: its name and its squares on the disk, its state, its buttons, and
+ * the line under it (the download's progress, its place in the queue, or an update waiting for
+ * Live's next start). Plain data: the rows are drawn again only when it changes, so that a button
+ * under the pointer is not replaced while it is clicked (the bytes of a download change every
+ * second: they go to the line, never to the row's shape). « Download all » and Update stay offered
+ * while another download runs, and while Live streams (a download only adds files): the click
+ * queues the region (orthostudio/live/control.py install_region). `anyQueued`: regions wait in the
+ * queue, which the running download's Stop empties too. */
 export function regionRow(id, mine, r, install, running, idle, xplane, folder, anyQueued) {
   const busy = Boolean(install) && install.region === id;
   const name = t(`region.${id}`);
@@ -1066,11 +1057,12 @@ export function regionRow(id, mine, r, install, running, idle, xplane, folder, a
   let size = "";
   let state = "";
   if (mine) {
-    size = mine.size ? t("regions.size", { gb: gb(mine.size) }) : "";
+    const sized = { n: number(mine.squares || 0), gb: gb(mine.size || 0) };
+    size = t(mine.squares === 1 ? "regions.on_disk_one" : "regions.on_disk", sized);
     if (!(busy && running)) { // while it runs, its line says it all
       state = ready ? t("regions.ready")
         : r.changed ? t("regions.changed", { gb: gb(r.changed_bytes) })
-        : t("regions.installed");
+        : r.missing ? "" : t("regions.installed");
     }
   } else if (r.download) {
     size = t("regions.sizes", { download: gb(r.download), disk: gb(r.unpacked) });
@@ -1098,27 +1090,27 @@ export function regionRow(id, mine, r, install, running, idle, xplane, folder, a
     buttons.push({ act: "cancel", label: t("regions.cancel"), title: anyQueued ? t("regions.cancel_all") : null });
   } else {
     if (queued === 1 && !running) buttons.push({ act: "cancel", label: t("regions.cancel"), title: t("regions.cancel_queue") });
+    if (offersUpdate(r, mine, install)) buttons.push({ act: "update", label: t("regions.update"), disabled: folder });
+    else if (r.download && !queued && !ready && !(mine && !r.missing)) {
+      buttons.push({ act: "install", label: t("regions.install"), disabled: folder });
+    }
     if (mine) {
-      if (offersUpdate(r, mine, install)) buttons.push({ act: "update", label: t("regions.update"), disabled: !idle || folder });
       buttons.push({ act: armed ? "remove" : "arm", danger: true, disabled: deleteOff, title: deleteWhy,
         label: armed ? t("regions.remove_sure") : t("regions.remove") });
-    } else if (r.download && !queued) {
-      buttons.push({ act: "install", label: t("regions.install"), disabled: folder });
     }
   }
   // the button that goes on after a stop, which its line names
-  const again = t(mine ? "regions.update" : "regions.install");
-  // the line: the install of this region while it runs, its place in the queue with the button
-  // that takes it out, why its install ended short (stopped by its Stop; failed, the region's own
-  // word, r.failed), or its update waiting whole. None once it is done, the row saying
-  // « Installed », nor while it waits: the disk says that
+  const again = t(mine && r.changed ? "regions.update" : "regions.install");
+  // the line: the download of this region while it runs, its place in the queue with the button
+  // that takes it out, why its download ended short (stopped by its Stop; failed, the region's own
+  // word, r.failed), or its update waiting for Live's next start. None once it is done, the row
+  // saying how many squares are on the disk
   const line = busy && running ? { install: true }
     : queued ? { text: queued === 1 ? t("regions.queued_next") : t("regions.queued", { n: number(queued) }),
       button: { act: "unqueue", label: t("regions.unqueue") } }
     : busy && installCancelled(install) ? { text: t("regions.cancelled", { button: again }) }
     : r.failed ? { text: t("regions.failed", { error: r.failed, button: again }), warn: true }
-    : ready ? { text: [t("regions.waiting"), ...(r.held ? [t("regions.held", { why: r.held })] : [])].join(" "),
-      warn: Boolean(r.held) } : null;
+    : ready ? { text: t("regions.waiting") } : null;
   // its kept old mesh, under it: its size and its own Delete, which deletes it alone
   const kept = mine && r.kept ? {
     text: r.kept.size ? t("regions.kept_size", { gb: gb(r.kept.size) }) : t("regions.kept"),
@@ -1140,10 +1132,9 @@ export function updateAllIds(regions) {
 
 /** What « Update all » sends for the regions it asked on ([{id, whole}], updateAll), region by
  * region: each one's ordinary click, as asked on its update (the server refusing it where that
- * changed since), the keep answer for those whose update replaces the mesh, no room made first.
- * [{id, body}] */
+ * changed since), the keep answer for those whose update replaces squares' mesh. [{id, body}] */
 export function updateAllClicks(rows, keepOld) {
-  return rows.map(({ id, whole }) => ({ id, body: { whole, keep_old: keepOld && whole, make_room: false } }));
+  return rows.map(({ id, whole }) => ({ id, body: { whole, keep_old: keepOld && whole } }));
 }
 
 /** A region's question (the region-ask <dialog>, :func:`ask`): its title, its lines and its two
@@ -1162,18 +1153,16 @@ function askRegion({ title, lines, yes = null, no, danger = false }) {
 let askingUpdate = false; // an update's questions being asked (Update, Update all): one at a time
 
 /**
- * Update. Where the update makes the region whole beside it (r.whole), the room it lacks, asked
- * at the click (GET regions/<id>/room, the install's own count: orthostudio/live/osxpregions.py
- * _room_for_update): short, one question says so and nothing starts but what it offers, deleting
- * the region's kept old mesh first, only where that makes every disk enough and X-Plane is closed
- * (it reads the region), never the region itself. Then whether to keep the one of before,
- * « Don't keep » the default: keeping it is a rename, which takes no room.
+ * Update: the squares on the disk whose files changed since. Where it replaces squares' mesh
+ * (r.whole), whether to keep the mesh of before, « Don't keep » the default: kept, the region is
+ * set aside before its first square is replaced (orthostudio/live/meshstore.py keep_old), each
+ * file a clone or a hard link, which takes no room.
  */
-async function updateRegion(id, button) {
+async function updateRegion(id) {
   if (askingUpdate) return;
   askingUpdate = true;
   try {
-    await updateAsked(id, button);
+    await updateAsked(id);
   } finally {
     askingUpdate = false;
   }
@@ -1185,68 +1174,30 @@ function listedRegion(id, regions = last?.regions) {
   return (regions?.list || []).find((x) => x.id === id) || {};
 }
 
-async function updateAsked(id, button) {
+async function updateAsked(id) {
   const regions = last?.regions || {};
   const r = listedRegion(id, regions);
   const mine = (regions.ours || []).find((x) => x.id === id) || {};
-  const of = t(`region_of.${id}`);
-  let makeRoom = false;
   let keepOld = false;
   if (r.whole) {
-    regionsError(null);
-    const label = button?.textContent;
-    // a stale stage is read whole: seconds, maybe more, which the button says; the count is
-    // most often a few milliseconds, and the button's words changed and back flickered
-    const slow = button ? setTimeout(() => {
-      button.disabled = true;
-      button.textContent = t("regions.room_asking");
-    }, 300) : null;
-    let room = null;
-    try {
-      room = (await api(`regions/${id}/room`)).room;
-    } catch (error) {
-      regionsError(error);
-      return;
-    } finally {
-      clearTimeout(slow);
-      if (button) { // the room known: the questions come next, the button as it was
-        button.disabled = false;
-        button.textContent = label;
-      }
-    }
-    if (room) {
-      const xplane = Boolean(last?.checks?.xplane_running);
-      const gbFree = { gb: gb(room.free) };
-      const sizes = { of, need: gb(room.need), folder: last?.checks?.folder || "",
-        free: room.cleared ? t("regions.room_free_cleared", gbFree) : t("regions.room_free", gbFree) };
-      const lines = [room.live ? t("regions.room_text_live", sizes) : t("regions.room_text", sizes)];
-      if (!room.kept && room.shared) lines.push(t("regions.room_shared")); // its Delete frees nothing yet
-      if (!room.kept) lines.push(t("regions.room_none"));
-      else lines.push(t("regions.room_kept"), ...(xplane ? [t("regions.room_xplane")] : []));
-      const offer = room.kept && !xplane;
-      const go = await askRegion({ title: t("regions.room_title"), lines, yes: offer ? t("regions.room_yes") : null,
-        no: offer ? t("regions.ask_cancel") : t("regions.ask_ok"), danger: true });
-      if (go !== "yes") return;
-      makeRoom = true;
-    }
-    const answer = await askKeep([{ id, r, mine }], makeRoom);
+    const answer = await askKeep([{ id, r, mine }]);
     if (!answer) return; // closed: nothing done
     keepOld = answer === "yes";
   }
-  await regionAct(`regions/${id}/install`, "POST", { whole: Boolean(r.whole), keep_old: keepOld, make_room: makeRoom });
+  await regionAct(`regions/${id}/install`, "POST", { whole: Boolean(r.whole), keep_old: keepOld });
 }
 
 /** « Keep the old mesh? », the question of an update that replaces the mesh of one region or more
  * ([{id, r, mine}] whose r.whole), « Don't keep » the default: one region's in its own words, more
  * asked once for all, the size line summing theirs. Its answer: "yes", "no", or none (closed). */
-function askKeep(whole, makeRoom) {
+function askKeep(whole) {
   const one = whole.length === 1;
   const sizes = whole.map((w) => w.mine.size || 0);
   const size = sizes.every(Boolean) ? sizes.reduce((sum, n) => sum + n, 0) : 0;
   const sized = { gb: gb(size) };
   const lines = [size ? (one ? t("regions.keep_text_size", sized) : t("regions.keep_all_text_size", sized))
     : one ? t("regions.keep_text") : t("regions.keep_all_text")];
-  if (!makeRoom && whole.some((w) => w.r.kept)) { // deleted already otherwise
+  if (whole.some((w) => w.r.kept)) {
     lines.push(one ? t("regions.keep_replaces") : t("regions.keep_all_replaces"));
   }
   if (last?.settings?.mesh === "old") { // kept, it is flown
@@ -1258,9 +1209,8 @@ function askKeep(whole, makeRoom) {
 
 /**
  * « Update all »: the regions it takes (updateAllIds) queued in one go, « Keep the old mesh? »
- * asked once for those whose update replaces the mesh (r.whole), with no room asked: each install
- * checks its room as it starts, and one short of it stops on its own line, the others going on
- * (its own Update then asks the room question). Each region's click is the one any Update sends.
+ * asked once for those whose update replaces squares' mesh (r.whole). Each region's click is the
+ * one any Update sends.
  */
 async function updateAll() {
   if (askingUpdate) return;
@@ -1274,7 +1224,7 @@ async function updateAll() {
     const whole = rows.filter((row) => row.whole);
     let keepOld = false;
     if (whole.length) {
-      const answer = await askKeep(whole, false);
+      const answer = await askKeep(whole);
       if (!answer) return; // closed: nothing done
       keepOld = answer === "yes";
     }
@@ -1308,7 +1258,7 @@ function regionAction(id, act) {
   if (act === "cancel") return () => regionAct("regions/cancel");
   if (act === "unqueue") return () => regionAct(`regions/${id}/queued`, "DELETE");
   if (act === "install") return () => regionAct(`regions/${id}/install`, "POST", { whole: Boolean(listedRegion(id).whole) });
-  if (act === "update") return (ev) => updateRegion(id, ev.currentTarget);
+  if (act === "update") return () => updateRegion(id);
   if (act === "remove_kept") return () => removeKept(id);
   if (act === "remove") {
     return () => {
@@ -1344,9 +1294,10 @@ function drawRegions(status) {
   const install = regions.install;
   const running = installRunning(install);
   const idle = status.state === "idle";
-  $("regions-loading").hidden = listed.size > 0 || Boolean(regions.error);
-  $("regions-error").hidden = !regions.error;
-  if (regions.error) $("regions-error").textContent = t("regions.error", { error: regions.error });
+  $("regions-loading").hidden = listed.size > 0 || Boolean(regions.error) || Boolean(regions.too_old);
+  $("regions-error").hidden = !regions.error && !regions.too_old;
+  if (regions.too_old) $("regions-error").textContent = t("regions.too_old");
+  else if (regions.error) $("regions-error").textContent = t("regions.error", { error: regions.error });
   const xplane = Boolean(status.checks?.xplane_running); // deleting waits for it to quit: it reads the region
   const folder = Boolean(status.checks?.folder_problem); // Live's folder unfit: nothing to install into
   const anyQueued = [...listed.values()].some((r) => r.queued);
@@ -1440,16 +1391,11 @@ function drawRegions(status) {
     : ours.size && xplane ? t("regions.wait_xplane") : "";
   if ($("regions-why").textContent !== why) $("regions-why").textContent = why;
   $("regions-why").hidden = !why;
-  if (running && $("region-progress")) { // the install under way's progress, its end said by its row
+  if (running && $("region-progress")) { // the download under way's progress, its end said by its row
     const line = $("region-progress");
-    if (install.phase === "deleting") line.textContent = t("regions.deleting"); // room made first
-    else if (install.phase === "clearing") line.textContent = t("regions.clearing"); // stale stages
-    else {
-      // the pace while files come; none once only unpacking is left
-      const pace = install.mbs >= 0.05 ? install.mbs : 0;
-      line.textContent = t(pace ? "regions.progress_pace" : "regions.progress", { done: gb(install.done_bytes),
-        total: gb(install.total_bytes), mbs: number(pace, 1), unpacked: install.unpacked, zips: install.zips });
-    }
+    const pace = install.mbs >= 0.05 ? install.mbs : 0;
+    line.textContent = t(pace ? "regions.progress_pace" : "regions.progress", { done: gb(install.done_bytes),
+      total: gb(install.total_bytes), mbs: number(pace, 1), unpacked: install.unpacked, zips: install.zips });
     if ($("region-bar")) {
       const share = install.total_bytes ? install.done_bytes / install.total_bytes : 0;
       $("region-bar").style.width = `${Math.round(share * 1000) / 10}%`;

@@ -58,11 +58,12 @@ from . import dds, evict, machine, pools, writes
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
 from .flightplan import MOVING_MS, FlightPlan, last_plan
-from .geo import bearing_deg, haversine_m, parse_texture_name
+from .geo import bearing_deg, dsf_rel_path, haversine_m, parse_texture_name
 from .look import DEFAULT_LOOKS, Look
 from .mapdata import route_points, shown
-from .meshmap import REGION_NAMES, REGION_NAMES_FR, region_of
+from .meshfetch import AHEAD, MeshFetcher
 from .names import (
+    GIVE_UP_S,
     KEEP,
     RING,
     Entry,
@@ -70,6 +71,7 @@ from .names import (
     RegionTextures,
     SquareTextures,
     built_files,
+    distance,
     squares_round,
 )
 from .nightwork import ROADS_KEPT_MB, NightWork
@@ -393,7 +395,7 @@ class Streamer:
         log: Callable[[str], None] = print,
         covered: Collection[tuple[int, int]] = (),
         simbrief_user: str = "",
-        installed_regions: Callable[[], Collection[str]] = frozenset,
+        mesh_fetcher: Callable[..., MeshFetcher] | None = None,
         tint_8192: bool = False,
         looks: dict[str, Look] | None = None,
         season: str = "summer",
@@ -409,7 +411,9 @@ class Streamer:
         builder feeds: ``submit(key, priority)``, ``close()``, and its counters. ``region_lists``:
         where each region's textures are kept from one start to the next (``names.one_region``).
         ``looks``: each season's colours (``orthostudio.live.look``); ``season``: the one the
-        textures are built in, until :meth:`choose_season` changes it."""
+        textures are built in, until :meth:`choose_season` changes it. ``mesh_fetcher``: what makes
+        the downloads of Live's own mesh (``meshfetch.MeshFetcher``), given the streamer's word
+        on a square's ground and its arrivals; None: none downloaded."""
         self.pack_dir = pack_dir
         # the disk's step for the night textures, set at the start (region.compress_nights)
         self.night_block = night_block(pack_dir)
@@ -528,6 +532,7 @@ class Streamer:
             if per_square
             else None
         )
+        self.region = region
         # a start's longest step where a disk is slow: its time, for the log (session.follow)
         self.region_note: str | None = None
         if region is not None:
@@ -553,13 +558,8 @@ class Streamer:
         # mesh's zoom, 8192 px one zoom above
         self.zooms = Zooms(max_zoom, max_zoom_airports)
         self._tops: dict[str, int] = {}  # each texture's file size, once known (top_of)
-        zooms = self.index.zooms
-        self.reads_8192 = {  # the zooms built in 8192 px files
-            z for z in zooms if self.zooms.top(z) == MIN_LEVEL
-        }
-        tops = {self.zooms.top(z) for z in zooms}
-        for top in tops:  # the neutral texture of every size a file may take
-            ensure_neutral(pack_dir, top)
+        for top in {self.zooms.top(z) for z in self.index.zooms}:  # the neutral of every size
+            ensure_neutral(pack_dir, top)  # a file may take (one of a region come later: names)
         # the pilot's last SimBrief plan, the path ahead while the aircraft is on it
         self.simbrief_user = simbrief_user.strip()
         self.flight_plan: FlightPlan | None = None
@@ -572,12 +572,21 @@ class Streamer:
         if isinstance(screen, dict):
             self.set_screen(screen.get("width"), screen.get("fov"), quiet=True)
         # squares whose ground X-Plane takes from the user's own tiles (orthostudio.live.covered):
-        # a texture only there is never read, and never built
-        self.theirs = self._theirs(set(covered))
-        # where no region installed has a mesh: the region to install, for the window and X-Plane
-        self.installed_regions = installed_regions
+        # a texture only there is never read, and never built, nor Live's mesh downloaded there
+        self.covered = set(covered)
+        self.theirs = self._theirs(self.covered)
+        # Live's own mesh downloaded square by square as X-Plane comes (orthostudio.live.meshfetch)
+        self.fetcher = (
+            mesh_fetcher(wants=self.wants_mesh, arrived=self.mesh_arrived)
+            if mesh_fetcher is not None and region is not None
+            else None
+        )
+        # a square's overlay in Live's overlay pack, (its source, its place), as a start's rule
+        # gives it (session._overlay_of); None: none
+        self.overlay_of: Callable[[tuple[int, int]], tuple[Path, Path] | None] = lambda sq: None
+        # where Live's mesh of the square below did not come: why, for the window and X-Plane
         self.notice: dict | None = None
-        self._notice_square: tuple[int, int] | None = None
+        self._said_own_ground: float | None = None  # the start whose own ground was said
         self.lock = threading.Lock()
         self.queue: dict[str, tuple[float, int]] = {}  # name -> (urgency km, level)
         self.in_flight: dict[str, tuple[float, int]] = {}
@@ -614,6 +623,13 @@ class Streamer:
                 # the same for the water: what the pack's record says its terrain files name
                 water=water_record(pack_dir),
                 watered=self._watered,
+                # Live's own mesh in flight: a square's DSF after its files, its overlay with
+                # them, its rivers' terrain files once its river masks are there
+                ground=region.dsf_of if region is not None else (lambda square: None),
+                overlay=lambda square: self.overlay_of(square),
+                rivers_coming=self.fetcher.rivers_coming
+                if self.fetcher is not None
+                else (lambda square: False),
             )
             self.names.yielding = self.yielding
         self.night = night  # the night textures of Live's textures (live.nightwork)
@@ -778,6 +794,14 @@ class Streamer:
     def _want(self, center: tuple[float, float]) -> None:
         points = list(self._points.values())
         self.names.want(squares_round(points, RING), squares_round(points, KEEP), center)
+        if self.fetcher is not None:  # X-Plane's window and two squares round it, then the route
+            near = sorted(squares_round(points, AHEAD), key=lambda sq: distance(sq, center))
+            route = []
+            if self.flight_plan is not None and self.on_route:
+                route = sorted(
+                    squares_round(self.flight_plan.points, 0), key=lambda sq: distance(sq, center)
+                )
+            self.fetcher.want(near + route)
 
     def hold_at(self, lat: float, lon: float) -> None:
         """Where X-Plane says it loads the flight it holds (the plugin's HOLD): its squares made
@@ -795,15 +819,40 @@ class Streamer:
         if self.night is not None:  # its team, if any, ends with its jobs
             self.night.arrived()
 
-    def squares_left(self, *points: tuple[float, float]) -> int:
-        """How many squares of X-Plane's window round the ``points`` have files not made yet: a
-        start's, which the plugin waits for before it lets X-Plane go, and its loading window
-        counts down once every texture is built. None where the pack has every file (a pack of
-        before), nor where making them failed (the log says it; X-Plane is not held for ever)."""
+    def squares_left(
+        self, *points: tuple[float, float], since: float | None = None, now: float | None = None
+    ) -> int:
+        """How many squares of X-Plane's window round the ``points`` a start waits for, which the
+        plugin waits for before it lets X-Plane go, and its loading window counts down once every
+        texture is built: those whose files are not made yet (``Names.waiting``: none where making
+        them failed, the log says it, nor in a pack of before, which has every file), and, read
+        from the pack itself, those whose mesh Live's own has (``MeshFetcher.offers``) and whose
+        DSF is not in the pack yet, for :data:`names.GIVE_UP_S` from the start begun at ``since``
+        (``time.time``) at most: X-Plane then goes on with its own ground there, said once."""
         names = self.names
         if names is None or names.crashed is not None:
             return 0
-        return names.left(squares_round(points, 0))
+        window = squares_round(points, 0)
+        left = names.waiting(window)
+        fetcher = self.fetcher
+        if fetcher is not None:
+            mesh = {
+                sq
+                for sq in window
+                if fetcher.offers(sq) and not os.path.lexists(self.pack_dir / dsf_rel_path(*sq))
+            }
+            late = since is not None and (now or time.time()) - since >= GIVE_UP_S
+            if mesh and late:
+                if self._said_own_ground != since:
+                    self._said_own_ground = since
+                    why = next(filter(None, map(fetcher.why, sorted(mesh))), None)
+                    self.log(
+                        f"  X-Plane goes on with its own ground on {len(mesh)} squares: their mesh "
+                        f"did not come within {GIVE_UP_S:.0f} s" + (f" ({why})" if why else "")
+                    )
+                mesh = set()
+            left |= mesh
+        return len(left)
 
     # --- planning -----------------------------------------------------------------------------
 
@@ -848,7 +897,31 @@ class Streamer:
         """The pilot's own squares changed between two flights (``session.own_ground_watch``)."""
         theirs = self._theirs(set(covered))
         with self.lock:
+            self.covered = set(covered)
             self.theirs = theirs
+
+    # --- Live's own mesh downloaded in flight -----------------------------------------------
+
+    def wants_mesh(self, square: tuple[int, int]) -> bool:
+        """Whether the pack takes ``square``'s ground from Live's own mesh: not where the pilot's
+        own tile gives it, nor where another region or tool's mesh has its DSF, a square put in
+        front of Live included (``RegionTextures.owner``: Live's own regions come after every
+        other); nothing is downloaded where another ground wins (``meshfetch``)."""
+        if square in self.covered or self.region is None or self.fetcher is None:
+            return False
+        i = self.region.owner(square)
+        return i is None or self.region.sources[i] in self.fetcher.regions.values()
+
+    def mesh_arrived(self, folder: Path, square: tuple[int, int], came: list[str]) -> None:
+        """Files of ``square`` of Live's own mesh came into ``folder`` (``meshfetch``): its region's
+        list grown where its mesh came (``SquareTextures.grow``), and the square made again, which
+        adds what the pack lacks, its DSF last (``Names.arrived``)."""
+        if self.fetcher is None or folder not in self.fetcher.regions.values():
+            return  # a region the pack does not stream onto (a kept old mesh in its place)
+        if "mesh" in came and isinstance(self.index.by_tile, SquareTextures):
+            self.index.by_tile.grow(folder, square)
+        if self.names is not None:
+            self.names.arrived(square)
 
     def _theirs(self, covered: set[tuple[int, int]]) -> set[str]:
         """The textures whose every square is in ``covered``: X-Plane draws another pack there. A
@@ -1170,7 +1243,7 @@ class Streamer:
             urgency = d_now - ring
             if name in block and level > max(finest, 0):  # the airport's, all at 4096 px
                 level, urgency = max(finest, 0), min(urgency, 0.0)
-            if level == 0 and zoom in self.reads_8192:
+            if level == 0 and self.zooms.top(zoom) == MIN_LEVEL:  # built in an 8192 px file
                 sharp = self._sharpest(zoom, s, s_now, starting)
                 if sharp is not None:
                     if not self.cruising:  # at cruise height, the copy alone (CRUISE_ON_M)
@@ -1268,26 +1341,21 @@ class Streamer:
         )
 
     def notice_at(self, lat: float | None, lon: float | None) -> dict | None:
-        """Where the pack has no mesh but a region has one: {"id", "region", "installed"}, the
-        region to install (or installed since Live started: used from its next start). None over
-        the pack's mesh, and where no region has any (the open sea). Looked at again when the
-        position enters another square."""
-        if lat is None or lon is None:
-            self.notice, self._notice_square = None, None
-            return None
-        square = (math.floor(lat), math.floor(lon))
-        if square == self._notice_square:
-            return self.notice
-        self._notice_square = square
-        region = None if self.covers(lat, lon) else region_of(lat, lon)
-        if region is None:
+        """Where Live's own mesh of the square below could not come, X-Plane showing its own
+        scenery there: {"id", "why"}, the reason its download failed (``MeshFetcher.why``) or its
+        DSF could not go into the pack (``Names.failing``). None elsewhere, over Live's mesh and
+        over the open sea; a new one as the reason changes."""
+        why = None
+        if lat is not None and lon is not None and self.fetcher is not None:
+            square = (math.floor(lat), math.floor(lon))
+            why = self.fetcher.why(square)
+            failing = self.names.failing.get(square) if self.names is not None else None
+            if why is None and failing is not None and self.fetcher.offers(square):
+                why = failing[3]
+        if why is None:
             self.notice = None
-        elif self.notice is None or self.notice["region"] != region:
-            self.notice = {
-                "id": int(time.time()) % 1_000_000_000,
-                "region": region,
-                "installed": region in set(self.installed_regions()),
-            }
+        elif self.notice is None or self.notice["why"] != why:
+            self.notice = {"id": int(time.time()) % 1_000_000_000, "why": why}
         return self.notice
 
     def stalled_s(self) -> float:
@@ -2145,7 +2213,9 @@ def start_count(streamer: Streamer, arrival: Arrival, now: float, fresh: bool = 
         night = streamer.night.start_night
     done = arrival.progress(left, night_left, night)
     held_at = [arrival.held_at] if arrival.held_at is not None else []
-    squares = streamer.squares_left((arrival.lat, arrival.lon), *held_at)
+    squares = streamer.squares_left(
+        (arrival.lat, arrival.lon), *held_at, since=arrival.since, now=now
+    )
     return arrival.count(left, streamer.urgent_building(), night_left, done, squares, nothing_comes)
 
 
@@ -2161,21 +2231,23 @@ def may_have_read_early(arrival: Arrival, xplane_started: float | None) -> bool:
 
 
 def notice_text(notice: dict) -> str:
-    """The notice as the log says it (the window and the plugin have their own words)."""
-    name = REGION_NAMES.get(notice["region"], notice["region"])
-    if notice.get("installed"):
-        return f"{name} is installed: used from Live's next start"
-    return f"no mesh here: install {name} in the Live window"
+    """The notice as the log says it (the window and the plugin have their own words): one
+    sentence, its reason filled in."""
+    return (
+        f"the mesh of this square could not be downloaded ({notice['why']}): X-Plane shows its own "
+        "scenery here"
+    )
 
 
 def plugin_note(notice: dict, language: str) -> str:
-    """The notice as the plugin shows it in X-Plane, in the Live window's language."""
+    """The notice as the plugin shows it in X-Plane, in the Live window's language; its reason in
+    English, as every error of Live's."""
     if language != "fr":
         return f"Live: {notice_text(notice)}"
-    name = REGION_NAMES_FR.get(notice["region"], notice["region"])
-    if notice.get("installed"):
-        return f"Live : {name} est installée, elle servira au prochain démarrage de Live"
-    return f"Live : pas de mesh ici, installez {name} dans la fenêtre de Live"
+    return (
+        f"Live : le mesh de ce carré n'a pas pu être téléchargé ({notice['why']}) : X-Plane "
+        "affiche sa propre scène ici"
+    )
 
 
 _EXPECTED = {
@@ -2365,16 +2437,18 @@ def run(
         if streamer.covers(lat, lon):
             said = "click_running" if how == "click" and not arrival.loading else how
             log(_EXPECTED[said].format(name))
+        elif streamer.fetcher is not None and streamer.fetcher.offers(
+            (math.floor(lat), math.floor(lon))
+        ):
+            log(f"{name}: Live's mesh there downloaded first, square by square, then built")
         else:
-            notice = streamer.notice_at(lat, lon)
-            what = notice_text(notice) if notice else "no region has a mesh there"
-            log(f"{name}: no mesh there, X-Plane shows its own scenery ({what})")
+            log(f"{name}: no mesh there, X-Plane shows its own scenery (no region has one there)")
 
     from .cameralog import CameraLog
 
     camera = CameraLog(  # how far external views go, and the reach they needed
         streamer.pack_dir / "_live" / "camera.json",
-        first_ring=1 if 16 in streamer.reads_8192 else 0,
+        first_ring=1 if streamer.zooms.top(16) == MIN_LEVEL else 0,
     )
     # Nothing guessed: the start is the one the user chooses in X-Plane (the click, or the plugin
     # as the flight loads), or gives with --from. X-Plane's last start was built at once, and the

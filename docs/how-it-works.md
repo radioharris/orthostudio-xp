@@ -1072,21 +1072,23 @@ Soft, Normal, Strong or No in its Settings (the guide's "Towns at night"). On Wi
 in a folder Windows compresses, where they take more than ten times less space; its photos are
 not compressed, as Windows would then unpack them while X-Plane reads them.
 
-Live lays its photos on its own mesh of the world, which it installs by region from its Settings tab
-(Europe, North America...). When a region is made again, its Update downloads it whole beside the
-one in use, which it replaces in one go once complete, with Live stopped and X-Plane closed: with
-X-Plane open, the update waits ("Update ready") and Live puts it in place at its next start with
-X-Plane closed; so do the masks of rivers and lakes Soft banks downloads. The update can keep the
-region's old mesh beside the new one, to go back to it with « Mesh: Old » in the same tab; each mesh
-then has its own Delete, the region's deleting the new one, the old one taking its place. Where the
-disk lacks room for both, Live offers to delete the kept old mesh first, only when that is enough on
-every disk the update needs. A region clicked while another installs waits in a queue and starts
-as the one before ends (« Update all » queues every update still to download); while a region
-downloads or waits, Start waits. Stop, or quitting the app, stops the install and empties the queue;
-the region goes on from there the next time you click it. Where none is installed, it can use other tools' meshes in
-AutoOrtho's format, from folders listed in the same tab in an order
-(where two have a square, the higher one gives it), and on the squares clicked on its map, put in
-front of Live, that mesh instead of Live's own, with Live's photos. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads
+Live lays its photos on its own mesh of the world, downloaded square by square as X-Plane comes
+near each one, a few megabytes a square: nothing to install before a flight. A start waits for the
+squares round it a minute at most; a square that does not come is tried again, X-Plane showing its
+own scenery there meanwhile, and Live says why. To fly without the internet, its Settings tab
+downloads a region whole (Europe, North America...), the same way, square by square; the region
+flies meanwhile. When squares are made again on the server, a region's Update downloads those it
+has that changed; a square X-Plane may be reading is never replaced while it runs: its new file
+waits ("Update ready") and takes its place at Live's next start with X-Plane closed. The update can
+keep the region's old mesh beside the new one, to go back to it with « Mesh: Old » in the same tab;
+each mesh then has its own Delete, the region's deleting the new one, the old one taking its place.
+A region clicked while another downloads waits in a queue and starts as the one before ends
+(« Update all » queues every update still to download). Stop, or quitting the app, stops the
+download and empties the queue; the region goes on from there the next time you click it. Other
+tools' meshes in AutoOrtho's format come first, and AutoOrtho's regions too: Live's own mesh is
+downloaded only where none of them has a square. They come from folders listed in the same tab in
+an order (where two have a square, the higher one gives it), and on the squares clicked on its map,
+put in front of Live, that mesh instead of Live's own, with Live's photos. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads
 nothing there. A mesh in AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no
 photos there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other
 meshes" instead.
@@ -1098,7 +1100,7 @@ from the data folder:
 ~/.orthostudio/live/
   pack/            the scenery X-Plane reads while Live runs (z_osxp_live in Custom Scenery)
   chunks.sqlite    the imagery downloaded, kept so as not to download it twice
-  regions/         the mesh's regions Live installed, 4 to 42 GB each
+  regions/         Live's own mesh, by region: the squares downloaded, 4 to 42 GB a whole region
   overlays/        the roads, forests and buildings of Live's squares
 ```
 

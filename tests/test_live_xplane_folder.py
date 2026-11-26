@@ -111,7 +111,7 @@ def _control(installed: bool = False) -> tuple[LiveControl, list[Path]]:
         checks=lambda: {**control.gather_checks(), "installed": installed},
         uninstall=lambda xplane, log: out_of.append(xplane),
         echo=lambda _: None,
-        catalog=lambda root: {},
+        lists=lambda root: (None, {}),
     )
     return window, out_of
 

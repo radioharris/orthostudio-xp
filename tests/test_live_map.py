@@ -131,7 +131,7 @@ async def test_the_map_s_api(home: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
     # no X-Plane here: the regions AutoOrtho installed on this machine are not the test's
     control = LiveControl(
-        echo=lambda _: None, catalog=lambda root: {}, checks=lambda: {"xplane": None}
+        echo=lambda _: None, lists=lambda root: (None, {}), checks=lambda: {"xplane": None}
     )
     async with client_for(create_live_app(control, map_fetch=fetch)) as client:
         got = await client.get("/api/live/map/built?west=4.5&south=45.3&east=6.5&north=46.5")
@@ -261,7 +261,7 @@ class FakeStreamer:
 
 def test_the_map_reads_the_running_streamer(home: Path) -> None:
     control = LiveControl(
-        echo=lambda _: None, catalog=lambda root: {}, checks=lambda: {"xplane": None}
+        echo=lambda _: None, lists=lambda root: (None, {}), checks=lambda: {"xplane": None}
     )
     streamer = FakeStreamer()
     control._attach(streamer)  # as session.follow does once the streamer runs

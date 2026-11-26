@@ -292,8 +292,144 @@ def under_x_plane(tmp_path: Path, monkeypatch, pack: Path):
     xp = make_xplane(tmp_path)
     monkeypatch.setattr(winsearch, "keep_out", lambda folder, log=None: None)
     monkeypatch.setattr(osxpregions, "settle", lambda root, log, swap, only=None: None)
-    monkeypatch.setattr(session, "_overlays", lambda *args: None)
+    monkeypatch.setattr(session, "_overlays", lambda *args, **kwargs: None)
     monkeypatch.setattr(session, "is_installed", lambda *a: True)
     folder_link(pack, xp / "Custom Scenery" / LINK_NAME)  # as Live links it there
     monkeypatch.setattr(session, "xplane_running", lambda: True)
     return session.Options(xplane=xp, pack=pack, no_plugin=True)
+
+
+# --- Live's mesh by square: a stand-in for its host, and a world of two squares --------------
+
+MESH_URL = "https://host.test"
+MESH_WORLD = "2026-11-18"
+WEST, EAST = (45, 5), (45, 6)
+LAND_W = "23440_33760_BI16"  # on WEST alone, its rivers faded
+EDGE = "23440_33856_BI16"  # on both, centred in EAST: WEST names its land, EAST its rivers too
+SEA_E = "23440_33872_BI16"  # on EAST alone, with sea (its mask in EAST's mesh file)
+
+
+def zipped(members: dict[str, bytes]) -> bytes:
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as zf:
+        for name, data in members.items():
+            zf.writestr(name, data)
+    return out.getvalue()
+
+
+class MeshHost:
+    """A stand-in for the Worker that serves Live's mesh (no network): files by path, the paths
+    asked, a switch to go down, files to spoil."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+        self.down = False
+        self.asked: list[str] = []
+        self.agents: set[str] = set()
+
+    def client(self):
+        import httpx
+
+        from orthostudio.live import meshstore
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            self.asked.append(request.url.path)
+            self.agents.add(request.headers.get("user-agent", ""))
+            if self.down:
+                raise httpx.ConnectError("down", request=request)
+            data = self.files.get(request.url.path.lstrip("/"))
+            return httpx.Response(404) if data is None else httpx.Response(200, content=data)
+
+        return httpx.Client(
+            transport=httpx.MockTransport(answer), headers={"User-Agent": meshstore.USER_AGENT}
+        )
+
+    def zips(self) -> list[str]:
+        return [p for p in self.asked if p.endswith(".zip")]
+
+    def world(
+        self,
+        squares: dict[str, dict[str, bytes]],
+        world: str = MESH_WORLD,
+        since: dict | None = None,
+        min_live: str | None = None,
+        region: str = "eur",
+    ) -> None:
+        """A world of squares {square: {kind: zip bytes}} in ``region``, live.json naming it."""
+        import hashlib
+        import json
+
+        from orthostudio import __version__
+        from orthostudio.live import meshstore
+
+        def entry(path: str, data: bytes, when: str) -> dict:
+            self.files[path] = data
+            return {
+                "path": path,
+                "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "unpacked": len(data),
+                "since": when,
+            }
+
+        listed = {}
+        for square, kinds in squares.items():
+            listed[square] = {}
+            for kind, data in kinds.items():
+                path = (
+                    f"{region}/overlay-squares/{square}.zip"
+                    if kind == "overlay"
+                    else f"{region}/{world}/squares/"
+                    + ("rivers/" if kind == "rivers" else "")
+                    + f"{square}.zip"
+                )
+                listed[square][kind] = entry(path, data, (since or {}).get((square, kind), world))
+        lst = json.dumps({"format": 3, "region": region, "release": world, "squares": listed})
+        top_entry = entry(f"{region}/{world}/squares.json", lst.encode(), world)
+        del top_entry["since"]
+        top = {
+            "format": 3,
+            "min_live": min_live or __version__,
+            "world": world,
+            "regions": {region: top_entry},
+        }
+        self.files[meshstore.ENTRY] = json.dumps(top).encode()
+
+
+def mesh_files(
+    square: tuple[int, int], dsf: bytes = b"XPLNEDSF", rivers: bool = True, overlay: bool = True
+) -> dict[str, bytes]:
+    """A square's files on the host as ``tools/live/host/squares.py`` packs them: its mesh (DSF,
+    terrain list, sea masks, ``water_transition.png``, night grid), its river masks, its overlay."""
+    from orthostudio.live.geo import dsf_rel_path, tile_name
+    from orthostudio.live.names import mask_name
+
+    name = tile_name(*square)
+    if square == WEST:
+        ters = [f"{LAND_W}.ter", f"{LAND_W}_water_overlay.ter", f"{EDGE}.ter"]
+        river_masks = [mask_name(f"{LAND_W}.dds")]
+        sea_masks: list[str] = []
+    else:
+        ters = [
+            f"{EDGE}.ter",
+            f"{EDGE}_water_overlay.ter",
+            f"{SEA_E}.ter",
+            f"{SEA_E}_sea_overlay.ter",
+        ]
+        river_masks = [mask_name(f"{EDGE}.dds")]
+        sea_masks = [mask_name(f"{SEA_E}.dds")]
+    mesh = {
+        dsf_rel_path(*square): dsf,
+        f"terrain-lists/{name}.txt": ("\n".join(ters) + "\n").encode(),
+        "textures/water_transition.png": b"\x89PNG transition",
+        f"night/{name}.png": b"grid",
+        **{f"textures/{m}": b"sea mask" for m in sea_masks},
+    }
+    out = {"mesh": zipped(mesh)}
+    if rivers:
+        out["rivers"] = zipped({f"rivers/textures/{m}": b"river mask" for m in river_masks})
+    if overlay:
+        out["overlay"] = zipped({dsf_rel_path(*square): b"roads " + name.encode()})
+    return out

@@ -4,9 +4,9 @@
 
 The mesh is AutoOrtho's (``z_ao_eur``: DSFs, ``.ter`` files, water masks), read only: the regions
 AutoOrtho installed, and those Live installed itself the same way
-(:mod:`orthostudio.live.aoregions`), after Live's own; then other tools' from folders chosen in
-the Settings, in their order, but on the squares the pilot put in front of Live
-(:func:`default_meshes`).
+(:mod:`orthostudio.live.aoregions`); then other tools' from folders chosen in the Settings, in
+their order, but on the squares the pilot put in front of Live; then Live's own, downloaded square
+by square in flight where none of those has a square (:func:`default_meshes`).
 The pack, a link in Custom Scenery, is listed in ``scenery_packs.ini`` where the pilot puts it;
 where it is missing, right above the first mesh, below OrthoStudio XP's tiles, which draw over it
 (above them with "Live everywhere"): :func:`place_line`. Its overlays' line goes right above it.
@@ -105,15 +105,20 @@ def osxp_regions(root: Path) -> list[Path]:
 
 
 def osxp_sources(root: Path) -> list[Path]:
-    """Live's own mesh as a start streams onto it: each region installed (:func:`osxp_regions`),
-    or, where the Settings' « Mesh » says old (``LiveSettings.mesh``), its kept old mesh in its
-    place where it has one (``osxpregions.kept_mesh``), the new one elsewhere. The one rule of
-    which of the two a region's squares come from; both are Live's own mesh alike
+    """Live's own mesh as a start streams onto it: each region of the host's entry as last read
+    (``meshstore.kept_host``, unless this Live is older than its format asks), on the disk or not
+    yet, its squares coming in flight (``orthostudio.live.meshfetch``), and each region on the disk
+    (:func:`osxp_regions`); or, where the Settings' « Mesh » says old (``LiveSettings.mesh``), its
+    kept old mesh in its place where it has one (``osxpregions.kept_mesh``), the new one elsewhere.
+    The one rule of which of the two a region's squares come from; both are Live's own mesh alike
     (``names.own_mesh``), each with its own list of textures (``names.region_list_file``)."""
-    from orthostudio.live import osxpregions
+    from orthostudio.live import meshstore, osxpregions
     from orthostudio.live.settings import load_settings
 
-    regions = osxp_regions(root)
+    host = meshstore.kept_host(root)
+    ids = set(host.lists) if host is not None and not host.too_old() else set()
+    ids |= {p.name.removeprefix("z_osxp_") for p in osxp_regions(root)}
+    regions = [meshstore.mesh_dir(root, region) for region in sorted(ids)]
     if load_settings().mesh != "old":
         return regions
     return [osxpregions.kept_mesh(root, p.name.removeprefix("z_osxp_")) or p for p in regions]
@@ -477,9 +482,9 @@ def other_mesh_found(xplane: Path | None, root: Path, *, fresh: bool = False) ->
 
 
 def base_sources(xplane: Path, root: Path) -> list[Path]:
-    """Live's own mesh first (:func:`osxp_sources`), so that a square it has is its
-    (``region.setup_region``: a DSF a region has already stays that region's), then AutoOrtho's
-    own, then those Live installed (in ``root``, Live's folder) that AutoOrtho has not."""
+    """AutoOrtho's own regions, then those Live installed (in ``root``, Live's folder) that
+    AutoOrtho has not: a square one has is its (``region.setup_region``: a DSF a region has
+    already stays that region's)."""
     from orthostudio.live import aoregions
 
     theirs = autoortho_regions(xplane)
@@ -489,7 +494,7 @@ def base_sources(xplane: Path, root: Path) -> list[Path]:
         for region in sorted(aoregions.installed(root))
         if f"z_ao_{region}" not in have
     ]
-    return osxp_sources(root) + theirs + mine
+    return theirs + mine
 
 
 class Meshes(NamedTuple):
@@ -509,14 +514,16 @@ def default_meshes(
     """The meshes Live streams onto: :func:`base_sources`, then those of the folders of other
     tools' meshes chosen in the Settings, in their order (``other``, as found at a start; else as
     last looked at, :func:`other_mesh_found`), whose DSF wins on the squares put in front of Live
-    alone, the first folder's that has it (:func:`_given_by`). The one rule of what a start
-    sets the pack up from, which the window's checks, its map and the command line's setup read
-    too."""
+    alone, the first folder's that has it (:func:`_given_by`), then Live's own mesh
+    (:func:`osxp_sources`) after every other, downloaded only where none of them has a square
+    (``orthostudio.live.meshfetch``). The one rule of what a start sets the pack up from, which
+    the window's checks, its map and the command line's setup read too."""
     from orthostudio.live.pack import live_root
 
     root = live_root() if root is None else root
     other = other_mesh_found(xplane, root) if other is None else other
-    return Meshes(base_sources(xplane, root) + other.meshes, dict(other.front))
+    sources = base_sources(xplane, root) + other.meshes + osxp_sources(root)
+    return Meshes(sources, dict(other.front))
 
 
 def xplane_pref(xplane: Path, key: str) -> str | None:

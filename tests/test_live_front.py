@@ -449,7 +449,9 @@ async def test_remove_puts_the_folder_s_squares_behind_first(tmp_path: Path, mon
         return real(folder)
 
     monkeypatch.setattr(scenery, "read_packs", watched)
-    live = control.LiveControl(checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {})
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
     async with client_for(create_live_app(live)) as client:
 
         async def remove(folder: Path) -> dict:
@@ -536,7 +538,9 @@ async def test_no_disk_is_asked_under_the_settings_lock(tmp_path: Path, monkeypa
     pyrenees.mkdir()
     add_other_mesh(str(alps))
     add_other_mesh(str(pyrenees))  # compared with the Alps on the disk
-    live = control.LiveControl(checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {})
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
     async with client_for(create_live_app(live)) as client:
         got = await client.put("/api/live/settings", json={"folder": str(tmp_path / "Live")})
         assert got.status_code == 200
@@ -569,7 +573,9 @@ def test_a_click_reads_no_folder_again(tmp_path: Path, monkeypatch) -> None:
 
 async def _languages_answered() -> None:
     """English then French sent by the window: each answered, the window in that language."""
-    live = control.LiveControl(checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {})
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
     async with client_for(create_live_app(live)) as client:
         for language in ("en", "fr"):
             got = await client.post("/api/live/language", json={"language": language})
@@ -589,7 +595,9 @@ async def test_the_language_with_live_toml_broken_leaves_it_as_it_is(
     await _languages_answered()
     assert settings_file().read_text() == "[stream\n"
     settings_file().write_text("[stream]\ndisk_gb = 40\n")
-    live = control.LiveControl(checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {})
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
     live.set_language("fr")
     assert load_settings().language == "fr" and load_settings().disk_gb == 40
 
@@ -630,7 +638,9 @@ def test_two_quick_language_switches_end_on_the_last(tmp_path: Path, monkeypatch
         write(data, settings)
 
     monkeypatch.setattr(settings_module, "_write", slow_first)
-    live = control.LiveControl(checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {})
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
     french = threading.Thread(target=live.set_language, args=("fr",))
     french.start()
     assert writing.wait(5)  # French being written
@@ -657,7 +667,7 @@ async def test_a_save_of_the_settings_keeps_the_folders_and_the_squares(
     chosen = [str(empty), str(alps.parent)]
     save_settings(LiveSettings(other_meshes=chosen, other_mesh_front=["+46+002"]))
     control_ = control.LiveControl(
-        checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {}
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
     )
     async with client_for(create_live_app(control_)) as client:
         got = await client.put("/api/live/settings", json={"disk_gb": 60})
@@ -782,7 +792,9 @@ async def test_the_map_s_click_saves_the_square(tmp_path: Path, monkeypatch) -> 
     folder = tmp_path / "Alps"
     mesh(folder / "z_ao_alps", squares=(COURCHEVEL,))
     save_settings(LiveSettings(other_meshes=[str(folder)]))
-    live = control.LiveControl(checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {})
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
     async with client_for(create_live_app(live)) as client:
         got = await client.post("/api/live/map/other", json={"square": "+46+002"})
         assert got.status_code == 200
@@ -803,7 +815,9 @@ async def test_the_buttons_of_each_folder(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
     alps, gone = tmp_path / "Alps", tmp_path / "Gone"
     mesh(alps / "z_ao_alps", squares=(COURCHEVEL,))
-    live = control.LiveControl(checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {})
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
     async with client_for(create_live_app(live)) as client:
 
         async def press(path: str, **body) -> int:
@@ -833,7 +847,9 @@ async def test_all_in_front_and_behind_change_the_squares_the_folder_gives(
     mesh(pyrenees / "z_ao_pyr", squares=(COURCHEVEL, PYRENEES))
     chosen = [str(alps), str(pyrenees)]
     save_settings(LiveSettings(other_meshes=chosen, other_mesh_front=["+46+002"]))
-    live = control.LiveControl(checks=lambda: {"xplane": None}, echo=quiet, catalog=lambda r: {})
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
     async with client_for(create_live_app(live)) as client:
         for front, after in ((True, ["+42+000", "+46+002"]), (False, ["+46+002"])):
             body = {"folder": str(pyrenees), "front": front}
