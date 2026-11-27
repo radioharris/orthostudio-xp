@@ -27,6 +27,14 @@ A source that covers one country is completed by Bing Maps (:func:`.providers.fa
 piece outside its bounds is asked of Bing only, and a piece it has no imagery for is asked of Bing
 next. A source whose server has a ceiling of its own (``server_req_per_s``, a country's service
 that many people share) is never asked more often than that.
+
+Live runs it in a process of its own (:class:`DownloadProcess`): its loop takes Python's lock at
+every piece of an answer, and in Live's process, where other threads run Python (the builder, the
+streamer's loop, the window's requests), it waited for the lock most of the time. With AutoOrtho's
+Alps in front, the loop was 4 to 14 s late, 1,000 pieces awaited at 0 MB/s while the servers
+answered in 0.1 s; a sample of 12 s had it wait for the lock 10.3 s (2026-11-27). A bench of 128
+transfers beside 3 threads running Python: 40 pieces a second instead of 46,455, the loop 2.6 s
+late; letting go of the lock every 0.5 ms instead of 5, still 182 beside 6.
 """
 
 from __future__ import annotations
@@ -34,11 +42,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import itertools
+import math
 import os
 import statistics
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from .cache import IMAGE, NO_IMAGERY, Key
 from .providers import Provider, covers, fallback_for, no_imagery, tile_url
@@ -115,9 +125,9 @@ class Downloader:
         self._asked = -float("inf")
         self._silent_now = False
         self._came_at = self._failed_at = -float("inf")  # a piece downloaded, one failed (failing)
-        # a piece of this priority waits while it says so (Streamer.holds): a held one comes after
-        # every piece let through, the queue being by priority
-        self.hold: Callable[[float], bool] = lambda priority: False
+        # a piece less urgent than this waits (Streamer.hold_above): a held one comes after every
+        # piece let through, the queue being by priority
+        self.hold_above: Callable[[], float] = lambda: math.inf
         self._seq = itertools.count()
         self._took: list[float] = []  # how long each request took since the last measure
         self._late = 0.0  # the loop's most lateness since then (_measure)
@@ -139,13 +149,18 @@ class Downloader:
     def submit(self, key: Key, priority: float) -> None:
         """Ask for a piece; lower ``priority`` first. Asked again more urgent, it takes its new
         place, once."""
-        self._loop.call_soon_threadsafe(self._put, priority, key)
+        self.submit_many([(key, priority)])
 
-    def _put(self, priority: float, key: Key) -> None:
-        if key in self._fetching or self._best.get(key, float("inf")) <= priority:
-            return
-        self._best[key] = priority
-        self._queue.put_nowait((priority, next(self._seq), key))
+    def submit_many(self, asks: Iterable[tuple[Key, float]]) -> None:
+        """Ask for pieces, each as :meth:`submit`, the loop woken once."""
+        self._loop.call_soon_threadsafe(self._put_many, list(asks))
+
+    def _put_many(self, asks: list[tuple[Key, float]]) -> None:
+        for key, priority in asks:
+            if key in self._fetching or self._best.get(key, float("inf")) <= priority:
+                continue
+            self._best[key] = priority
+            self._queue.put_nowait((priority, next(self._seq), key))
 
     def refusing(self) -> list[str]:
         """The sources whose server refuses this computer, by name: REFUSED_IN_A_ROW answers 403
@@ -282,7 +297,7 @@ class Downloader:
             priority, seq, key = await self._queue.get()
             if self._best.get(key) != priority:  # asked again more urgent: that one stands
                 continue
-            if self.hold(priority):  # back in its place: one let through may come meanwhile
+            if priority > self.hold_above():  # back in its place: one let through may come
                 self._queue.put_nowait((priority, seq, key))
                 await asyncio.sleep(0.25)
                 continue
@@ -450,3 +465,184 @@ class Downloader:
         self.failed += 1
         self._failed_at = time.monotonic()
         return FAILED, None
+
+
+# --- in a process of its own ------------------------------------------------------------------
+
+SEND_S = 0.02  # how often each side sends what it has: the asks one way, the pieces the other
+STATE_S = 0.5  # the counters sent this often at least
+# what Live reads of the downloader (Streamer.snapshot, why_nothing_comes), sent with the pieces
+COUNTERS = ("downloaded", "bytes", "failed", "last_error")
+
+
+class DownloadProcess:
+    """A :class:`Downloader` in a process of its own (the fork server's, as the encoders':
+    :func:`.pools.context`), with its face: ``submit``, ``submit_many``, ``hold_above``, its
+    counters, ``refusing``, ``unanswered``, ``failing``, ``close``. The asks go to it, and the
+    threshold of :attr:`hold_above` when it changes, every SEND_S at most; the pieces come back
+    as often, in one message with the log's lines and the counters, and ``on_piece`` is called for
+    each from a thread of this process."""
+
+    def __init__(self, provider, on_piece: Callable[[Key, int, bytes | None], None], **options):
+        from .pools import context
+
+        self.on_piece = on_piece
+        self.log: Callable[[str], None] | None = options.pop("log", None)
+        self.hold_above: Callable[[], float] = lambda: math.inf
+        self.downloaded = self.bytes = self.failed = 0
+        self.last_error = ""
+        self._said: dict[str, Any] = {"refusing": [], "unanswered": None, "failing": False}
+        self._asks: list[tuple[Key, float]] = []
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._gone = False  # the process ended before close: nothing comes any more
+        ctx = context()
+        asks_in, self._asks_out = ctx.Pipe(duplex=False)
+        self._back, back_out = ctx.Pipe(duplex=False)
+        self._process = ctx.Process(
+            target=serve, args=(provider, options, asks_in, back_out), name="live-downloads"
+        )
+        self._process.start()
+        asks_in.close()
+        back_out.close()
+        kind, error = self._back.recv()
+        if kind == "error":
+            self._process.join(timeout=10)
+            raise error
+        self._sender = threading.Thread(target=self._send, name="live-asks", daemon=True)
+        self._receiver = threading.Thread(target=self._receive, name="live-pieces", daemon=True)
+        self._sender.start()
+        self._receiver.start()
+
+    def submit(self, key: Key, priority: float) -> None:
+        with self._lock:
+            self._asks.append((key, priority))
+
+    def submit_many(self, asks: Iterable[tuple[Key, float]]) -> None:
+        with self._lock:
+            self._asks.extend(asks)
+
+    def refusing(self) -> list[str]:
+        return list(self._said["refusing"])
+
+    def unanswered(self) -> str | None:
+        return self._said["unanswered"]
+
+    def failing(self) -> bool:
+        return self._gone or bool(self._said["failing"])
+
+    def _send(self) -> None:
+        held = None
+        while not self._stop.wait(SEND_S):
+            with self._lock:
+                asks, self._asks = self._asks, []
+            try:
+                above = self.hold_above()
+                if above != held:
+                    self._asks_out.send(("hold", above))
+                    held = above
+                if asks:
+                    self._asks_out.send(("asks", asks))
+            except (OSError, ValueError):  # the process ended
+                return
+
+    def _receive(self) -> None:
+        while True:
+            try:
+                pieces, lines, counters = self._back.recv()
+            except (EOFError, OSError):
+                break
+            for name in COUNTERS:
+                setattr(self, name, counters[name])
+            self._said = counters
+            for line in lines:
+                if self.log is not None:
+                    self.log(line)
+            for key, status, body in pieces:
+                with contextlib.suppress(Exception):  # the caller's problem, not the downloader's
+                    self.on_piece(key, status, body)
+        if not self._stop.is_set():
+            self._gone = True
+            if self.log is not None:
+                self.log(
+                    f"  the downloads' process ended (code {self._process.exitcode}): nothing is "
+                    "downloaded any more; stop Live and start it again"
+                )
+
+    def close(self) -> None:
+        self._stop.set()
+        self._sender.join(timeout=2)
+        with contextlib.suppress(OSError, ValueError):
+            self._asks_out.send(("stop", None))
+        self._receiver.join(timeout=15)
+        self._process.join(timeout=5)
+        if self._process.is_alive():
+            self._process.terminate()
+            self._process.join(timeout=5)
+        self._asks_out.close()
+        self._back.close()
+
+
+def serve(provider, options: dict, asks, back) -> None:
+    """The process's side of :class:`DownloadProcess`: a :class:`Downloader` asked what comes on
+    ``asks``, its pieces, the log's lines and its counters sent on ``back`` every SEND_S while
+    there are some, every STATE_S at least; until ``("stop", None)``, or Live's end of the pipe
+    closed (Live gone)."""
+    lock = threading.Lock()
+    pieces: list[tuple[Key, int, bytes | None]] = []
+    lines: list[str] = []
+
+    def on_piece(key: Key, status: int, body: bytes | None) -> None:
+        with lock:
+            pieces.append((key, status, body))
+
+    def log(line: str) -> None:
+        with lock:
+            lines.append(line)
+
+    try:
+        d = Downloader(provider, on_piece, log=log, **options)
+    except BaseException as e:  # Live's side raises it
+        back.send(("error", e))
+        return
+    above = [math.inf]
+    d.hold_above = lambda: above[0]
+    back.send(("ready", None))
+    done = threading.Event()
+
+    def send_back() -> None:
+        sent = 0.0
+        while True:
+            last = done.wait(SEND_S)
+            with lock:
+                got, said = pieces[:], lines[:]
+                pieces.clear()
+                lines.clear()
+            now = time.monotonic()
+            if got or said or last or now - sent >= STATE_S:
+                counters = {name: getattr(d, name) for name in COUNTERS}
+                counters.update(refusing=d.refusing(), unanswered=d.unanswered())
+                counters.update(failing=d.failing())
+                with contextlib.suppress(OSError):
+                    back.send((got, said, counters))
+                sent = now
+            if last:
+                return
+
+    sender = threading.Thread(target=send_back, name="live-pieces", daemon=True)
+    sender.start()
+    try:
+        while True:
+            kind, value = asks.recv()
+            if kind == "asks":
+                d.submit_many(value)
+            elif kind == "hold":
+                above[0] = value
+            else:
+                break
+    except (EOFError, OSError):
+        pass
+    d.close()
+    done.set()
+    sender.join(timeout=5)
+    back.close()

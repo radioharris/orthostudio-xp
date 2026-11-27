@@ -3,7 +3,7 @@
 """Where Live's threads spend their time, for test flights only: ``OSXP_LIVE_PROFILE`` names a
 file, and a thread of its own looks at every thread's Python stack every SAMPLE_S, then writes the
 counts there every WRITE_S and at the end, by thread: the lines each one stood on most, with the
-two calls above them.
+calls above them, down to a request's handler.
 
 macOS's own sampler sees the threads waiting for Python's lock but not the Python lines behind it
 (the builder waited half its time, 2026-11-27): this sees the lines, not the lock. A line a thread
@@ -24,7 +24,7 @@ from pathlib import Path
 ENV = "OSXP_LIVE_PROFILE"
 SAMPLE_S = 0.02
 WRITE_S = 30.0
-DEPTH = 3  # the line itself and the two calls above it
+DEPTH = 10  # the line itself and the nine calls above it: a request thread's down to its handler
 SHOWN = 12  # lines shown a thread
 
 

@@ -569,10 +569,11 @@ class DownloaderTest(unittest.TestCase):
     def test_while_x_plane_is_busy_only_what_it_shows_is_asked_for(self):
         """Live stopped for X-Plane's background workers (Streamer.holds, 2026-10-01): a piece
         ahead waits, put back in its place, and one X-Plane shows passes it, with a single
-        request at once; a piece asked again more urgent passes the held ones, and comes once."""
+        request at once; a piece asked again more urgent passes the held ones, and comes once.
+        The same in the downloader's own process (DownloadProcess), its counters sent back."""
         import queue
 
-        from orthostudio.live.downloader import Downloader
+        from orthostudio.live.downloader import Downloader, DownloadProcess
         from orthostudio.live.providers import Provider
 
         server = _Server(jpeg_body())
@@ -581,26 +582,34 @@ class DownloaderTest(unittest.TestCase):
             url_template=f"http://127.0.0.1:{server.port}/{{zoom}}/{{x}}/{{y}}",
             max_zl=19,
         )
-        got: queue.Queue = queue.Queue()
-        busy = [True]
-        d = Downloader(p, lambda k, st, b: got.put(k), max_in_flight=1, fallback=None)
-        d.hold = lambda priority: busy[0] and priority > 0
         try:
-            d.submit((15, 20, 20), 5.0)  # ahead of the aircraft
-            d.submit((15, 22, 22), 2.0)  # nearer: first of those held
-            time.sleep(0.5)
-            d.submit((15, 21, 21), -1.0)  # X-Plane shows it
-            self.assertEqual(got.get(timeout=10), (15, 21, 21))
-            d.submit((15, 20, 20), -0.5)  # read now: asked again, it passes the held one
-            self.assertEqual(got.get(timeout=10), (15, 20, 20))
-            with self.assertRaises(queue.Empty):
-                got.get(timeout=1.0)
-            busy[0] = False  # X-Plane's workers free again
-            self.assertEqual(got.get(timeout=10), (15, 22, 22))
-            with self.assertRaises(queue.Empty):  # the piece asked twice came once
-                got.get(timeout=1.0)
+            for make in (Downloader, DownloadProcess):
+                with self.subTest(make.__name__):
+                    got: queue.Queue = queue.Queue()
+                    busy = [True]
+                    d = make(
+                        p, lambda k, st, b, got=got: got.put(k), max_in_flight=1, fallback=None
+                    )
+                    d.hold_above = lambda busy=busy: 0.0 if busy[0] else math.inf
+                    try:
+                        d.submit((15, 20, 20), 5.0)  # ahead of the aircraft
+                        d.submit((15, 22, 22), 2.0)  # nearer: first of those held
+                        time.sleep(0.5)
+                        d.submit((15, 21, 21), -1.0)  # X-Plane shows it
+                        self.assertEqual(got.get(timeout=10), (15, 21, 21))
+                        d.submit((15, 20, 20), -0.5)  # read now: asked again, passes the held
+                        self.assertEqual(got.get(timeout=10), (15, 20, 20))
+                        with self.assertRaises(queue.Empty):
+                            got.get(timeout=1.0)
+                        busy[0] = False  # X-Plane's workers free again
+                        self.assertEqual(got.get(timeout=10), (15, 22, 22))
+                        with self.assertRaises(queue.Empty):  # the piece asked twice came once
+                            got.get(timeout=1.0)
+                        self.assertEqual(d.downloaded, 3)
+                        self.assertFalse(d.failing())
+                    finally:
+                        d.close()
         finally:
-            d.close()
             server.close()
 
     def test_an_unexpected_error_fails_its_piece_only(self):

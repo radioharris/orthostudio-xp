@@ -1147,10 +1147,17 @@ class Streamer:
         return self._busy_since is not None
 
     def holds(self, urgency: float) -> bool:
-        """Whether a texture this urgent waits, and its pieces (the downloader's ``hold``): every
-        one in a test flight's freeze; while Live works only on what X-Plane reads
-        (:meth:`only_urgent`), those X-Plane will not read within PAUSE_AHEAD_KM."""
-        return self.frozen() or (urgency > PAUSE_AHEAD_KM and self.only_urgent())
+        """Whether a texture this urgent waits, and its pieces (:meth:`hold_above`)."""
+        return urgency > self.hold_above()
+
+    def hold_above(self) -> float:
+        """The urgency beyond which a texture waits, and its pieces (the downloader's, which runs
+        in a process of its own and takes this number): every one in a test flight's freeze;
+        while Live works only on what X-Plane reads (:meth:`only_urgent`), those X-Plane will not
+        read within PAUSE_AHEAD_KM; else none."""
+        if self.frozen():
+            return -math.inf
+        return PAUSE_AHEAD_KM if self.only_urgent() else math.inf
 
     def only_urgent(self) -> bool:
         """Whether Live works only on what X-Plane reads already: X-Plane loading scenery in flight
@@ -1646,8 +1653,8 @@ class Streamer:
         self.downloader = self.downloader_factory(
             lambda key, status, body: answers.put((key, status, body))
         )
-        if hasattr(self.downloader, "hold"):
-            self.downloader.hold = self.holds
+        if hasattr(self.downloader, "hold_above"):
+            self.downloader.hold_above = self.hold_above
         jobs: dict[str, _Job] = {}
         waiting: dict[Key, set[str]] = defaultdict(set)
         asked_with: dict[Key, float] = {}  # each piece awaited: its most urgent texture's urgency

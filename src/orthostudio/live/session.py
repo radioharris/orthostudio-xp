@@ -736,7 +736,7 @@ def follow(
     before X-Plane loads it (``streamer.run``)."""
     from orthostudio.live import aoregions, machine
     from orthostudio.live.cache import ChunkCache
-    from orthostudio.live.downloader import Downloader
+    from orthostudio.live.downloader import DownloadProcess
     from orthostudio.live.providers import cache_key
     from orthostudio.live.region import night_on
     from orthostudio.live.streamer import DATAREFS, Streamer, run
@@ -779,7 +779,7 @@ def follow(
                 streamer = Streamer(
                     prepared.pack,
                     cache,
-                    lambda on_piece: Downloader(options.provider, on_piece, log=log),
+                    lambda on_piece: DownloadProcess(options.provider, on_piece, log=log),
                     options.max_zoom,
                     options.max_zoom_airports,
                     options.margin,
