@@ -1005,6 +1005,36 @@ class Streamer:
             return 1
         return min(self.workers, self.flight_encodes)
 
+    def choose_encodes(self, ready: list, busy: int, skip: Collection[str] = ()) -> list:
+        """The most urgent of the textures ``ready`` (all their photos in) to encode now, ``busy``
+        being encoded: as many as the encoders may take (:meth:`encode_cap`), and those X-Plane
+        reads now (urgency <= 0) every encoder there is: four at once in flight let 56 of them
+        wait over AutoOrtho's Alps (2026-11-27); one at a time still, the computer short of
+        memory. Never one in ``skip`` (getting its copy up), being set to a new zoom's size or
+        held (:meth:`may_encode`). Sorted once: thousands may wait."""
+        cap = self.encode_cap()  # the memory's state read with it (self.pressure)
+        short = self.flying and self.pressure >= machine.SHORT
+        room = (cap if short else self.workers) - busy
+        if room <= 0 or not ready:
+            return []
+        chosen = []
+        for j in heapq.nsmallest(
+            room,
+            (
+                j
+                for j in ready
+                if j.name not in skip
+                and not self._fitting(j.name)
+                and self.may_encode(j.urgency, j.level)
+            ),
+            key=lambda j: j.urgency,
+        ):
+            if j.urgency > 0 and busy >= cap:
+                break  # sorted: none after it is read now either
+            chosen.append(j)
+            busy += 1
+        return chosen
+
     def memory_state(self, now: float | None = None) -> int:
         """In flight, the system's word on its memory (``machine.memory_pressure``), read at most
         every PRESSURE_EVERY_S, a change logged; NORMAL while X-Plane waits on a start or is away,
@@ -1676,24 +1706,10 @@ class Streamer:
                 ready.append(job)  # encoded from the pass's end (submit_ready)
 
         def submit_ready(pool) -> None:
-            """The most urgent textures ready to encode, as many as the encoders may take
-            (``encode_cap``), chosen once a pass; an 8192 px level in a process of its own
-            (``sharp_pool``, ``sharp_builds`` of them), one getting its copy only once it has it.
-            Urgent as the last plan says (``follow``)."""
-            room = self.encode_cap() - len(encoding)  # the memory's state read with it
-            if room <= 0 or not ready:
-                return
-            chosen = heapq.nsmallest(  # once a pass: thousands may wait (AutoOrtho's Alps)
-                room,
-                (
-                    j
-                    for j in ready
-                    if j.name not in copying
-                    and not self._fitting(j.name)
-                    and self.may_encode(j.urgency, j.level)
-                ),
-                key=lambda j: j.urgency,
-            )
+            """The textures to encode now (:meth:`choose_encodes`), once a pass; an 8192 px level
+            in a process of its own (``sharp_pool``, ``sharp_builds`` of them), one getting its
+            copy only once it has it. Urgent as the last plan says (``follow``)."""
+            chosen = self.choose_encodes(ready, len(encoding), copying)
             if not chosen:
                 return
             taken = {id(j) for j in chosen}

@@ -211,3 +211,36 @@ def test_the_pause_lets_through_what_x_plane_reads_within_a_minute(tmp_path: Pat
         assert taken == [near, soon] and list(s.queue) == [far]
     finally:
         s.cache.close()
+
+
+def test_what_x_plane_reads_now_takes_every_encoder(tmp_path: Path) -> None:
+    """In flight four textures at once (here one), but those X-Plane reads now take every encoder
+    there is: four at once let 56 of them wait over AutoOrtho's Alps (2026-11-27); one at a time,
+    the computer short of memory."""
+    from types import SimpleNamespace as Job
+
+    pack = tmp_path / "pack"
+    set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
+    s = Streamer(
+        pack,
+        ChunkCache(tmp_path / "c.sqlite"),
+        FakeDownloader,
+        workers=3,
+        flight_encodes=1,
+        log=lambda _: None,
+    )
+    s.flying = True
+    s._memory_pressure = lambda: machine.NORMAL
+    ahead = [Job(name=f"a{k}", urgency=40.0 + k, level=LEVEL) for k in range(3)]
+    now = [Job(name=f"n{k}", urgency=-1.0 - k, level=LEVEL) for k in range(4)]
+    try:
+        assert [j.name for j in s.choose_encodes(ahead, 0)] == ["a0"]  # the flight's one
+        assert s.choose_encodes(ahead, 1) == []
+        assert [j.name for j in s.choose_encodes(now + ahead, 0)] == ["n3", "n2", "n1"]  # all
+        assert [j.name for j in s.choose_encodes(now + ahead, 2)] == ["n3"]
+        assert [j.name for j in s.choose_encodes(now, 0, skip={"n3"})] == ["n2", "n1", "n0"]
+        s._memory_pressure = lambda: machine.SHORT
+        s.pressure = machine.SHORT
+        assert len(s.choose_encodes(now, 0)) == 1  # short of memory: one at a time still
+    finally:
+        s.cache.close()
