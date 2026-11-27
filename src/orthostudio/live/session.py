@@ -80,11 +80,13 @@ def redo_refused(unplugged: bool) -> str:
 
 def held_open(error: OSError) -> str:
     """A file of Live's pack the system refuses to move or delete (Windows, while another program
-    holds it open; a disk that refuses writing), in one sentence: nothing of the start's set-up
-    recorded, the next start does it again."""
+    holds it open; elsewhere a file Live may not change), in one sentence, the file named the one
+    in place (a rename's destination): nothing of the start's set-up recorded, the next start does
+    it again."""
+    name = error.filename2 or error.filename or error
     return (
-        f"a file of Live's scenery could not be moved ({error.filename or error}): another program "
-        "may hold it open, or its disk refuses writing. Close it, then start again"
+        f"a file of Live's scenery could not be moved ({name}): another program may hold it "
+        "open, or Live may not change it. Free it, then start again"
     )
 
 
