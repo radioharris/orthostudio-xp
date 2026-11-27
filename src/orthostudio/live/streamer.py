@@ -1351,8 +1351,8 @@ class Streamer:
         squares of its window whose DSF was not in the pack yet (:meth:`_ground_missing`), in the
         log, so that what X-Plane shows there is said: its own ground where it loaded them first,
         until it loads them again. No error in X-Plane: a square's DSF, whatever mesh gives it,
-        comes into the pack with its files and leaves before them (``Names.make``,
-        ``Names.take_away``)."""
+        comes into the pack with its files and leaves first (``Names.make``,
+        ``Names.take_ground``)."""
         window = squares_round([(fix.lat, fix.lon)], 0, lag=0)
         missing = sorted(filter(self._ground_missing, window))
         if missing:

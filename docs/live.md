@@ -461,9 +461,10 @@ downloaded where your own tiles give the ground, on a square you put in front of
 square is already on the disk and current. AutoOrtho's regions and other tools' meshes give the
 squares Live's mesh lacks. Whatever mesh gives a square, its ground goes into Live's scenery only
 with every file it needs, and out first, its roads, forests and buildings with it, its other
-files three minutes later: X-Plane never finds a file missing, even frozen loading a jump. A jump X-Plane does not wait for (its map in flight) can land on squares
-not ready yet: X-Plane shows its own ground there until it loads them again, and Live's log names
-those squares. When Live's mesh starts covering a square another mesh gave (its list read for
+files three minutes later: X-Plane finds no file missing, even while it loads a jump for up to
+three minutes. A jump X-Plane does not wait for (its map in flight) can land on squares not ready
+yet: X-Plane shows its own ground there until it loads them again, and Live's log names those
+squares. When Live's mesh starts covering a square another mesh gave (its list read for
 the first time, a new version of the mesh on the server), the change comes at Live's next start
 with X-Plane closed; a start with X-Plane open keeps the squares as they were.
 

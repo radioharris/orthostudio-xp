@@ -5,7 +5,7 @@
 The pack holds a square's DSF only with every file it names: whatever region gives it (Live's own
 mesh, an AutoOrtho region, a folder put in front of Live), it is put in after them as X-Plane comes
 (``names.Names.make``: a clone or a hard link on the same disk, from another disk a link, a copy on
-Windows) and taken out before them (``names.Names.take_away``); a set-up puts none in. X-Plane looks
+Windows) and taken out first (``names.Names.take_ground``); a set-up puts none in. X-Plane looks
 for a square's DSF when it loads that square, not as it starts: one put in place while it ran was
 loaded, a 10-degree folder made meanwhile too, on a Mac and on Windows (2026-11-25). A set-up that
 put every region's DSFs in at once left them without their files until the square was made: a jump

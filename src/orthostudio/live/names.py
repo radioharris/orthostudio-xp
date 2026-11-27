@@ -1008,7 +1008,8 @@ class Names:
     A square whose files could not all be made is tried
     again later (:data:`FAIL_RETRY_S`), and holds a start no longer than :data:`GIVE_UP_S`. One
     whose files could not all be taken away is ``present``, never ``done``: wanted again, it is
-    made at once, its files gone made again; else its take-away is tried again later.
+    made at once, its files gone made again; else its take-away is tried again later. So is one
+    whose DSF went, its files still there until their time (:attr:`leaving`).
 
     A new zoom sets each texture to its size as its square is made (:meth:`make`): ``building``,
     ``level_of`` and ``refit``, under ``lock`` too, say which the builder has taken (being
@@ -1081,7 +1082,7 @@ class Names:
         self.yielding: Callable[[], bool] = lambda: False  # X-Plane loading scenery: no release
         self.done: set[Square] = set()  # squares made since the streamer started
         self.again: set[Square] = set()  # files came for them while they were being made
-        self.present: set[Square] = self._present()  # made before it
+        self.present: set[Square] = self._present()  # made before it, or leaving
         self.target: set[Square] = set()
         self.keep: set[Square] = set()
         self.center: tuple[float, float] | None = None
@@ -1353,7 +1354,7 @@ class Names:
         DSF goes first (:meth:`take_ground`), and the square keeps its files where that fails. A
         texture on the edge of a square whose DSF is in the pack stays (:meth:`holds`). Its DSF
         left behind its files, a jump in flight back there had X-Plane read it without them
-        (found 2026-11-26). The thread takes the files only :data:`FILES_AFTER_S` after the DSF."""
+        (found 2026-11-26)."""
         dropped = self.take_ground(square)
         from .waterphoto import water_name
 
@@ -1565,8 +1566,7 @@ class Names:
                 self._make_batch(make)
             else:
                 for square in gone:
-                    # its DSF first, its files FILES_AFTER_S later: X-Plane may be reading the DSF
-                    ground = square not in self.leaving
+                    ground = square not in self.leaving  # its DSF first, its files later
                     try:
                         (self.take_ground if ground else self.take_away)(square)
                     except SquareError as e:
@@ -1595,6 +1595,7 @@ class Names:
                 if self._stop or square not in self.target:
                     break  # the target moved on meanwhile: the next pass takes the new one
                 self.again.discard(square)
+                self.leaving.pop(square, None)  # its DSF may come back, even if make fails
             try:
                 files, names = self.make(square)
             except SquareError as e:
@@ -1611,7 +1612,6 @@ class Names:
                 if square not in self.again:  # files came meanwhile: made again at once
                     self.done.add(square)
                 self.present.discard(square)
-                self.leaving.pop(square, None)
                 self.failing.pop(square, None)
                 self.failing_away.pop(square, None)
                 self.made += 1

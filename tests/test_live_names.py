@@ -227,7 +227,7 @@ def test_the_thread_makes_the_window_and_takes_away_behind(
     """Flown away, a square loses its DSF at once and its other files FILES_AFTER_S later: frozen
     in a jump's load, X-Plane read the DSFs of squares Live took away meanwhile, their files gone
     under it (Alps, 2026-11-27)."""
-    monkeypatch.setattr(names_module, "FILES_AFTER_S", 2.0)
+    monkeypatch.setattr(names_module, "FILES_AFTER_S", 1.0)
     pack = region(tmp_path)
     names = live_names(pack)
     names.start()
@@ -280,7 +280,7 @@ def test_nothing_taken_away_while_xplane_loads_scenery(tmp_path: Path) -> None:
         names.want({EAST}, {EAST}, None)
         assert names.wait_ready({EAST}, 10.0)  # made even so: X-Plane will read them
         time.sleep(0.3)
-        assert (pack / "textures" / f"{ROW[0]}.dds").exists()  # taken away later
+        assert (pack / dsf_rel_path(*HERE)).exists()  # taken away later, its DSF first
     finally:
         names.close()
 
@@ -290,7 +290,6 @@ def test_a_file_that_fails_is_tried_again_and_stops_nothing(
 ) -> None:
     """A file that cannot be made (a full disk, a file held open on Windows) no longer stops the
     squares' files for the whole flight: its square is tried again later, the others are made."""
-    from orthostudio.live import names as names_module
 
     pack = region(tmp_path)
     logged: list[str] = []
@@ -323,7 +322,6 @@ def test_a_start_is_not_held_for_ever_by_a_failing_square(
 ) -> None:
     """The squares a start waits for, counted (sq=): a square made, or failing
     past GIVE_UP_S, counts as made, the log saying so once."""
-    from orthostudio.live import names as names_module
 
     pack = region(tmp_path)
     logged: list[str] = []
