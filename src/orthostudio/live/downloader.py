@@ -106,11 +106,14 @@ class Downloader:
         self._asked = -float("inf")
         self._silent_now = False
         self._came_at = self._failed_at = -float("inf")  # a piece downloaded, one failed (failing)
-        # a piece of this priority waits while it says so: every one in a test flight's freeze,
-        # those ahead of what X-Plane shows while it loads scenery or its workers are all busy
-        # (Streamer.holds, which knows the pieces a texture read now waits for)
-        self.hold: Callable[[float, object], bool] = lambda priority, key: False
+        # a piece of this priority waits while it says so (Streamer.holds): a held one comes after
+        # every piece let through, the queue being by priority
+        self.hold: Callable[[float], bool] = lambda priority: False
         self._seq = itertools.count()
+        # each piece's most urgent priority queued, and those being fetched: one request a piece
+        # (submit), the loop's own state
+        self._best: dict[Key, float] = {}
+        self._fetching: set[Key] = set()
         self._loop = asyncio.new_event_loop()
         self._ready = threading.Event()
         self._error: BaseException | None = None
@@ -123,11 +126,19 @@ class Downloader:
     # --- the caller's side --------------------------------------------------------------------
 
     def submit(self, key: Key, priority: float) -> None:
-        """Ask for a piece; lower ``priority`` first."""
-        self._loop.call_soon_threadsafe(self._queue.put_nowait, (priority, next(self._seq), key))
+        """Ask for a piece; lower ``priority`` first. Asked again more urgent, it takes its new
+        place, once: a piece asked when its texture was far, read now, waited behind the pieces
+        held during X-Plane's load (the review of 2026-11-27)."""
+        self._loop.call_soon_threadsafe(self._put, priority, key)
+
+    def _put(self, priority: float, key: Key) -> None:
+        if key in self._fetching or self._best.get(key, float("inf")) <= priority:
+            return
+        self._best[key] = priority
+        self._queue.put_nowait((priority, next(self._seq), key))
 
     def queued(self) -> int:
-        return self._queue.qsize()
+        return len(self._best)
 
     def refusing(self) -> list[str]:
         """The sources whose server refuses this computer, by name: REFUSED_IN_A_ROW answers 403
@@ -237,10 +248,14 @@ class Downloader:
     async def _worker(self) -> None:
         while True:
             priority, seq, key = await self._queue.get()
-            if self.hold(priority, key):  # back in its place: one let through may come meanwhile
+            if self._best.get(key) != priority:  # asked again more urgent: that one stands
+                continue
+            if self.hold(priority):  # back in its place: one let through may come meanwhile
                 self._queue.put_nowait((priority, seq, key))
                 await asyncio.sleep(0.25)
                 continue
+            del self._best[key]
+            self._fetching.add(key)
             try:
                 status, body = await self._fetch(key)
             except asyncio.CancelledError:
@@ -252,6 +267,7 @@ class Downloader:
                 if self.log is not None and said not in self._said:
                     self._said.add(said)
                     self.log(f"  a piece could not be asked for ({said}): it counts as failed")
+            self._fetching.discard(key)
             with contextlib.suppress(Exception):  # the caller's problem, not the downloader's
                 self.on_piece(key, status, body)
 

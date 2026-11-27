@@ -9,13 +9,12 @@ X-Plane reads (the Norway flights of 2026-09-30 for the rest, the Alps of 2026-1
 
 from __future__ import annotations
 
-import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from live_helpers import FakeDownloader, Image, jpeg_body, make_source, set_up
+from live_helpers import FakeDownloader, Image, make_source, set_up
 from orthostudio.live import machine
 from orthostudio.live import streamer as streamer_module
 from orthostudio.live.cache import ChunkCache
@@ -138,63 +137,41 @@ def test_only_what_x_plane_reads_is_built_while_it_loads(tmp_path: Path, monkeyp
         s.cache.close()
 
 
-class HoldingDownloader:
-    """As the real one: a piece waits while ``hold(priority, key)`` says so, the priority it was
-    asked with; nothing answered before ``gate`` is set."""
+class AskedOnly:
+    """Answers nothing: each piece asked, with the urgency it was asked with."""
 
     def __init__(self, on_piece):
-        self.on_piece, self.body = on_piece, jpeg_body()
-        self.hold = lambda priority, key: False
-        self.gate, self.lock = threading.Event(), threading.Lock()
-        self.pending: list = []
-        self.asked: list = []
+        self.on_piece, self.asked = on_piece, []
         self.downloaded = self.bytes = self.failed = 0
-        self.stop = False
-        threading.Thread(target=self._run, daemon=True).start()
 
     def submit(self, key, priority):
-        with self.lock:
-            self.asked.append(key)
-            self.pending.append((priority, key))
-
-    def _run(self):
-        while not self.stop:
-            self.gate.wait()
-            with self.lock:
-                go = [(p, k) for p, k in sorted(self.pending) if not self.hold(p, k)]
-                for item in go:
-                    self.pending.remove(item)
-            for _, key in go:
-                self.downloaded += 1
-                self.on_piece(key, 1, self.body)
-            time.sleep(0.05)
+        self.asked.append((key, priority))
 
     def close(self):
-        self.stop = True
+        pass
 
 
-def test_pieces_asked_far_go_once_x_plane_reads_their_texture_in_a_load(
+def test_pieces_asked_far_are_asked_again_once_x_plane_reads_their_texture(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """A texture taken far, its pieces asked as such, then read by X-Plane during a load: its
-    pieces go, and the window they filled takes the textures X-Plane reads next. Held by the
-    urgency they were asked with, they waited the whole load, the window full (the review of
-    2026-11-27)."""
+    """A texture taken far, its pieces asked as such, then read by X-Plane during a load: they are
+    asked again at its urgency, and alone fill the window then. Held by the urgency they were asked
+    with, they waited behind the pieces held ahead of them through the whole load, and were given
+    up as stuck once it was read (the review of 2026-11-27)."""
     monkeypatch.setattr(streamer_module, "WINDOW_PIECES", 64)  # one texture's pieces fill it
-    monkeypatch.setattr(streamer_module, "STUCK_S", 3600.0)  # never built without its pieces
     pack = tmp_path / "pack"
     set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
     s = Streamer(
         pack,
         ChunkCache(tmp_path / "c.sqlite"),
-        HoldingDownloader,
+        AskedOnly,
         workers=2,
         flight_encodes=1,
         log=lambda _: None,
     )
     s.flying = True
     s._memory_pressure = lambda: machine.NORMAL
-    far, shown = f"{ROW[0]}.dds", f"{ROW[1]}.dds"
+    far = f"{ROW[0]}.dds"
     with s.lock:
         s.queue = {far: (5.0, LEVEL)}  # ahead of the aircraft
     s.start()
@@ -203,11 +180,12 @@ def test_pieces_asked_far_go_once_x_plane_reads_their_texture_in_a_load(
         s.yield_until = time.monotonic() + 3600  # X-Plane's load begins
         with s.lock:
             s.in_flight[far] = (-1.0, LEVEL)  # the aircraft reaches it: X-Plane reads it now
-            s.queue[shown] = (-1.0, LEVEL)  # and the next one
-        s.downloader.gate.set()
-        assert wait_for(lambda: far in s.built and shown in s.built)
-        assert far not in s.patchy
+        assert wait_for(lambda: len(s.downloader.asked) == 128)
+        assert {k for k, u in s.downloader.asked[64:] if u == -1.0} == {
+            k for k, _ in s.downloader.asked[:64]
+        }
+        time.sleep(0.3)
+        assert len(s.downloader.asked) == 128  # asked once more, not again each pass
     finally:
-        s.downloader.close()
         s.close()
         s.cache.close()

@@ -461,9 +461,6 @@ class Streamer:
         # X-Plane flies (not waiting on a start, not away): the encoders leave it its cores
         self.flying = False
         self.yield_until = 0.0  # monotonic: Live holds back until then (x_plane_loads)
-        # the pieces asked for that a texture X-Plane reads now waits for, while Live works only on
-        # those (only_urgent): what the downloader lets through and the window counts then (holds)
-        self.read_now: frozenset = frozenset()
         self._pool: deque[int] = deque(maxlen=POOL_WINDOW)  # X-Plane's workers running, read
         self._busy_since: float | None = None  # monotonic: Live stopped for them then
         self._load_since: float | None = None
@@ -1027,8 +1024,8 @@ class Streamer:
         return self.pressure
 
     def may_encode(self, urgency: float, level: int) -> bool:
-        """Whether a texture ready to encode may start now: not while its pieces would wait
-        (:meth:`holds`); what X-Plane reads already always, the rest not while the computer is
+        """Whether a texture ready to encode may start now: not while it waits (:meth:`holds`);
+        what X-Plane reads already always, the rest not while the computer is
         very short of memory, an 8192 px level ahead of time not while it is short."""
         if self.holds(urgency):
             return False
@@ -1113,15 +1110,12 @@ class Streamer:
         """Whether Live stops for X-Plane's background workers (:meth:`x_plane_pool`)."""
         return self._busy_since is not None
 
-    def holds(self, urgency: float, key: object = None) -> bool:
-        """Whether a piece asked this urgent waits (the downloader's ``hold``), or a texture this
-        urgent: every one in a test flight's freeze; while Live works only on what X-Plane reads
-        (:meth:`only_urgent`), one ahead of it, unless a texture X-Plane reads now waits for that
-        piece (:attr:`read_now`): asked when its texture was far, it was held through a whole
-        load once its texture was read (the review of 2026-11-27)."""
-        if self.frozen():
-            return True
-        return urgency > 0 and self.only_urgent() and key not in self.read_now
+    def holds(self, urgency: float) -> bool:
+        """Whether a texture this urgent waits, and its pieces (the downloader's ``hold``, a piece
+        asked again at its texture's urgency once X-Plane reads it): every one in a test flight's
+        freeze, those ahead of what X-Plane reads while Live works only on that
+        (:meth:`only_urgent`)."""
+        return self.frozen() or (urgency > 0 and self.only_urgent())
 
     def only_urgent(self) -> bool:
         """Whether Live works only on what X-Plane reads already: X-Plane loading scenery in flight
@@ -1619,11 +1613,12 @@ class Streamer:
             lambda key, status, body: answers.put((key, status, body))
         )
         if hasattr(self.downloader, "hold"):
-            self.downloader.hold = self.holds  # only what X-Plane reads while it loads or is busy
+            self.downloader.hold = self.holds
         jobs: dict[str, _Job] = {}
         waiting: dict[Key, set[str]] = defaultdict(set)
         requested: set[Key] = set()
         asked_at: dict[Key, float] = {}  # when each piece awaited was asked for
+        asked_with: dict[Key, float] = {}  # and how urgent: its most urgent texture's urgency then
         encoding: dict[Future, _Job] = {}
         ready: list[_Job] = []  # pieces all in, waiting for an encoder (submit_ready)
         copying: dict[str, Future] = {}  # late 8192 px levels getting their copy (copy_late)
@@ -1637,12 +1632,27 @@ class Streamer:
             return {k: (body if status == IMAGE else None) for k, (status, body) in got.items()}
 
         def ask(job: _Job, keys) -> None:
+            """Each piece asked at its texture's urgency, asked again (its wait counted again)
+            for a texture more urgent: the downloader keeps the most urgent ask (follow)."""
             for k in keys:
                 waiting[k].add(job.name)
-                if k not in requested:
+                if job.urgency < asked_with.get(k, math.inf):
                     requested.add(k)
                     asked_at[k] = time.monotonic()
+                    asked_with[k] = job.urgency
                     self.downloader.submit(k, job.urgency)
+
+        def follow() -> None:
+            """A texture X-Plane reads now whose pieces were asked when it was far: asked again at
+            its urgency. Held during X-Plane's load by the urgency they were asked with, they
+            waited behind the others, given up as stuck once it was read (the review of
+            2026-11-27)."""
+            with self.lock:
+                now = {n: u for n, (u, _) in self.in_flight.items() if u <= 0}
+            for job in list(jobs.values()):
+                if job.urgency > 0 and job.name in now:
+                    job.urgency = now[job.name]
+                    ask(job, job.missing if job.stage == "pieces" else job.parents_missing)
 
         def advance(job: _Job, pool) -> None:
             if job.stage == "pieces" and not job.missing:
@@ -1763,6 +1773,7 @@ class Streamer:
         def answer(key: Key, status: int, body: bytes | None, pool) -> None:
             requested.discard(key)
             asked_at.pop(key, None)
+            asked_with.pop(key, None)
             value = body if status == IMAGE else None
             failed = status not in (IMAGE, NO_IMAGERY)  # every try failed: not "no imagery here"
             names = waiting.pop(key, set())
@@ -1837,15 +1848,15 @@ class Streamer:
             try:
                 while not self.stop.is_set() or encoding:
                     if not self.stop.is_set() and not self.frozen():
+                        follow()
                         urgent_only = self.only_urgent()
-                        if urgent_only:  # the pieces X-Plane's textures wait for go, alone counted
-                            with self.lock:
-                                now = {n for n, (u, _) in self.in_flight.items() if u <= 0}
-                            self.read_now = frozenset(
-                                k for k in requested if not now.isdisjoint(waiting.get(k, ()))
-                            )
+                        # while only what X-Plane reads goes, only its pieces count in the window
                         held = sum(len(j.keys) for j in jobs.values())
-                        room = WINDOW_PIECES - len(self.read_now if urgent_only else requested)
+                        room = WINDOW_PIECES - (
+                            sum(1 for k in requested if asked_with[k] <= 0)
+                            if urgent_only
+                            else len(requested)
+                        )
                         if room > 0:
                             batch = (
                                 self.take_batch(min(room, HELD_PIECES - held))

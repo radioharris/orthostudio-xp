@@ -584,16 +584,21 @@ class DownloaderTest(unittest.TestCase):
         got: queue.Queue = queue.Queue()
         busy = [True]
         d = Downloader(p, lambda k, st, b: got.put(k), max_in_flight=1, fallback=None)
-        d.hold = lambda priority, key: busy[0] and priority > 0
+        d.hold = lambda priority: busy[0] and priority > 0
         try:
             d.submit((15, 20, 20), 5.0)  # ahead of the aircraft
+            d.submit((15, 22, 22), 2.0)  # nearer: first of those held
             time.sleep(0.5)
             d.submit((15, 21, 21), -1.0)  # X-Plane shows it
             self.assertEqual(got.get(timeout=10), (15, 21, 21))
+            d.submit((15, 20, 20), -0.5)  # read now: asked again, it passes the held one
+            self.assertEqual(got.get(timeout=10), (15, 20, 20))
             with self.assertRaises(queue.Empty):
                 got.get(timeout=1.0)
             busy[0] = False  # X-Plane's workers free again
-            self.assertEqual(got.get(timeout=10), (15, 20, 20))
+            self.assertEqual(got.get(timeout=10), (15, 22, 22))
+            with self.assertRaises(queue.Empty):  # the piece asked twice came once
+                got.get(timeout=1.0)
         finally:
             d.close()
             server.close()
