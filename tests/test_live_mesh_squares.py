@@ -961,8 +961,10 @@ def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
     # set up again: refused while X-Plane runs (session.refuse_redo, as a start), and else
     # nothing set aside left behind once the command ends
     monkeypatch.setattr(session, "xplane_running", lambda: True)
+    (pack / ".terrain-old-1").mkdir()  # what a start that stopped set aside
     refused = runner.invoke(cli.app, [*args, "--force"])
     assert refused.exit_code == 1 and "must be set up again" in refused.output
+    assert not (pack / ".terrain-old-1").exists()  # removed all the same
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     (pack / "terrain" / f"{LAND_W}.ter").write_text("made in a flight")
     done = runner.invoke(cli.app, [*args, "--force"])

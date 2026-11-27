@@ -14,7 +14,6 @@ import os
 import shutil
 import subprocess
 import threading
-import time
 import tomllib
 from pathlib import Path
 
@@ -787,10 +786,9 @@ def test_no_start_on_a_new_front_while_x_plane_runs(tmp_path: Path, monkeypatch,
     with pytest.raises(session.RefusedError, match="Live's scenery must be set up again"):
         session.prepare(options, log=quiet)
     assert sorted(p.name for p in pack.rglob("*.dsf")) == before  # nothing written
-    for _ in range(100):  # removed all the same, behind (session.prepare's thread)
-        if not aside.exists():
-            break
-        time.sleep(0.05)
+    for thread in threading.enumerate():  # removed all the same, behind (session.prepare's)
+        if thread.name == "live-terrain-aside":
+            thread.join()
     assert not aside.exists()
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     session.prepare(options, log=quiet)
