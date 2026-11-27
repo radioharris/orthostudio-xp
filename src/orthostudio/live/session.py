@@ -16,7 +16,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import sys
 import threading
 import time
 from collections import Counter
@@ -466,8 +465,8 @@ def prepare(options: Options, log: Log) -> Prepared:
         fix = Fix(lat, lon)
         clock.done("departure")
     zooms = Zooms(options.max_zoom, options.max_zoom_airports)
-    refuse_redo(sources, pack_dir, front, held)
     try:  # the pack laid out for this start
+        refuse_redo(sources, pack_dir, front, held)
         setup_region(
             sources,
             pack_dir,
@@ -501,17 +500,6 @@ def prepare(options: Options, log: Log) -> Prepared:
                 set_zooms(pack_dir, zooms, log)
     except PermissionError as e:  # a file the system refuses to move, in a sentence
         raise RefusedError(held_open(e)) from e
-    except OsxpError as e:
-        if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":
-            raise
-        # its error named Live's pack, not the folders the pilot chose, the likeliest cause:
-        # Windows' junctions reach no network drive
-        used = ", ".join(str(one.folder) for one in other.folders if one.found.meshes)
-        raise RefusedError(
-            f"{e.message} If it is a region of another tool's mesh, in {used}, on a network "
-            "drive: Windows links it only with Developer Mode. Turn it on, or copy the mesh "
-            "onto a disk of this computer"
-        ) from e
     finally:  # what this start, or one that stopped, set aside (region._terrain_out)
         threading.Thread(
             target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True

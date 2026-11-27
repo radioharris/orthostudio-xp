@@ -7,7 +7,6 @@ folder's roads the one overlay pack that goes with its meshes."""
 
 from __future__ import annotations
 
-import re
 import struct
 from pathlib import Path
 
@@ -15,8 +14,7 @@ import pytest
 from tests.test_live_overlays import xplane
 
 from live_helpers import atom, make_source, make_xplane, other_meshes, put, save_settings
-from orthostudio.errors import OsxpError
-from orthostudio.live import control, overlays, region, scenery, session
+from orthostudio.live import control, overlays, scenery, session
 from orthostudio.live.scenery import (
     NO_OTHER_MESH,
     NOTHING_READ,
@@ -371,28 +369,6 @@ def test_a_start_says_the_folder(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(session, "_overlays", lambda *args, **kwargs: None)
     prepared = session.prepare(options, log=said.append)
     assert said_gone in said and prepared.sources == [folder / "z_ao_test"]
-
-
-def test_a_start_names_the_folder_it_could_not_link(tmp_path: Path, monkeypatch) -> None:
-    """Windows links a network folder only with Developer Mode: the start's error named Live's
-    pack, not the folder chosen (the review of 2026-11-14); elsewhere the error is left as it is
-    (the second review)."""
-    folder = tmp_path / "share"
-    make_source(folder, tile=(46, 2))
-    options = a_start(tmp_path, monkeypatch, folder)
-
-    def refused(*args, **kwargs) -> None:
-        raise OsxpError("XP_LINK_FAILED", context={"link": "pack", "reason": "a junction"})
-
-    monkeypatch.setattr(region, "setup_region", refused)
-    monkeypatch.setattr(session.sys, "platform", "win32")
-    # escaped: a Windows path's backslashes
-    said = re.escape(f"another tool's mesh, in {folder}, on a network")
-    with pytest.raises(session.RefusedError, match=said):
-        session.prepare(options, log=lambda _: None)
-    monkeypatch.setattr(session.sys, "platform", "darwin")
-    with pytest.raises(OsxpError):
-        session.prepare(options, log=lambda _: None)
 
 
 def test_a_start_keeps_the_roads_it_found(tmp_path: Path, monkeypatch) -> None:
