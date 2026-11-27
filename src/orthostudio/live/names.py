@@ -63,8 +63,9 @@ MASK_RE = re.compile(r"^(\d+)_(\d+)_ZL(\d{2})\.png$")  # a water mask: a sea ove
 RIVER_MASKS = Path("rivers") / "textures"  # where a region of Live's mesh has its rivers' masks
 RELEASE_BATCH = 4  # squares taken away at once, between the squares X-Plane will need
 # a square's files go this long after its DSF, which X-Plane may have opened a moment before: in a
-# jump's first seconds, before Live sees it silent (Streamer.x_plane_may_load), it read DSFs whose
-# files then went (Alps, 2026-11-27); long beside those seconds and a DSF's read (14 s seen)
+# jump's first seconds, before Live sees it silent (Streamer.x_plane_may_load); long beside those
+# seconds and a DSF's read (14 s seen). Without it and the silence, X-Plane read DSFs whose files
+# went while it loaded a jump (Alps, 2026-11-27)
 FILES_AFTER_S = 180.0
 FAIL_RETRY_S = 10.0  # a square whose files could not all be made is tried again after this...
 FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this

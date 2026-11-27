@@ -147,7 +147,7 @@ PATCH_RETRY_S = 60.0  # a texture built without such pieces is built again after
 PATCH_RETRY_MAX_S = 1800.0  # each time they still do not come, up to this
 LEVELS = range(MIN_LEVEL, LOAD_LEVEL + 1)  # -1 (8192 px) to 4 (256 px)
 BATCH_PIECES = 1024
-WINDOW_PIECES = 1024  # pieces asked for and not answered yet, across textures
+WINDOW_PIECES = 1024  # pieces asked for that may come now (Streamer.holds), across textures
 # pieces the builder holds for textures on their way (their photos in memory): past this it takes
 # only textures X-Plane may be showing already. It counted textures until 2026-09-30: textures that
 # could not be encoded while X-Plane loaded scenery filled it, and urgent ones waited behind them
@@ -1039,8 +1039,8 @@ class Streamer:
         """X-Plane's scenery load flag, in flight: Live works only on what X-Plane reads
         (:meth:`loading`, :meth:`only_urgent`) while it is up and YIELD_AFTER_S after, for at most
         YIELD_MAX_S from the flag going up or X-Plane's window moving (:meth:`follow_window`). The
-        log says how long X-Plane loaded and whether Live paused all of it: the load's length alone
-        read as Live's pause, 597 s where Live had held back 35 (Norway, 2026-09-30)."""
+        log says how long X-Plane loaded and whether Live held back all of it: the load's length
+        alone read as Live's pause, 597 s where Live had held back 35 (Norway, 2026-09-30)."""
         now = time.monotonic() if now is None else now
         if not (loading and self.flying):
             if self._load_since is not None:
@@ -1070,7 +1070,7 @@ class Streamer:
 
     def follow_window(self, fix: Fix, now: float | None = None) -> None:
         """In flight, X-Plane's window followed (orthostudio.live.evict.XPlaneWindow): moved while
-        its load flag is still up, Live pauses again, YIELD_MAX_S from there."""
+        its load flag is still up, Live holds back again, YIELD_MAX_S from there."""
         now = time.monotonic() if now is None else now
         if not self.flying:
             self._window = XPlaneWindow()  # a start: taken again from where X-Plane loads
@@ -1120,8 +1120,8 @@ class Streamer:
     def only_urgent(self) -> bool:
         """Whether Live works only on what X-Plane reads already: X-Plane loading scenery in flight
         (:meth:`loading`), or its background workers all busy (:meth:`x_plane_busy`); the rest
-        waits (YIELD_AFTER_S). A load paused even that until 2026-11-27: with AutoOrtho's mesh the
-        aircraft flew over sharp levels X-Plane read neutral (Alps)."""
+        waits, as YIELD_AFTER_S's comment says. A load paused even that until 2026-11-27: with
+        AutoOrtho's mesh the aircraft flew over sharp levels X-Plane read neutral (Alps)."""
         return self.loading() or self.x_plane_busy()
 
     def loading(self) -> bool:
@@ -1135,8 +1135,9 @@ class Streamer:
 
     def x_plane_may_load(self) -> bool:
         """Whether X-Plane may be loading scenery, so that no square's files go (orthostudio.live.
-        names): a test flight's freeze, its load (:meth:`loading`), or not flying, at a start or
-        silent for FRESH_S. Frozen in a jump's load, 28 to 116 s, X-Plane sends nothing, and Live,
+        names): a test flight's freeze, its load as Live follows it (:meth:`loading`, at most
+        YIELD_MAX_S from each move of its window), or not flying, at a start or silent for
+        FRESH_S. Frozen in a jump's load, 28 to 116 s, X-Plane sends nothing, and Live,
         its aircraft still the old one, took away the squares X-Plane was loading (Alps,
         2026-11-27)."""
         return self.frozen() or self.loading() or not self.flying
@@ -1645,7 +1646,7 @@ class Streamer:
             again once X-Plane reads it, asked ahead as they were."""
             with self.lock:
                 plan = {n: u for n, (u, _) in self.in_flight.items()}
-            for job in list(jobs.values()):
+            for job in jobs.values():
                 urgency = plan.get(job.name, job.urgency)
                 read_now = job.urgency > 0 >= urgency
                 job.urgency = urgency
@@ -1864,7 +1865,7 @@ class Streamer:
                             answer(*answers.get_nowait(), pool)
                     except queue.Empty:
                         pass
-                    follow()  # after the answers: a piece just come is not asked again
+                    follow()  # after the answers: a piece answered in this pass is not asked again
                     give_up_stuck(pool)
                     copies_done()
                     if not self.frozen():  # a copy is of a level X-Plane is about to read

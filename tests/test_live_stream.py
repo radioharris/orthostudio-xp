@@ -569,7 +569,7 @@ class DownloaderTest(unittest.TestCase):
     def test_while_x_plane_is_busy_only_what_it_shows_is_asked_for(self):
         """Live stopped for X-Plane's background workers (Streamer.holds, 2026-10-01): a piece
         ahead waits, put back in its place, and one X-Plane shows passes it, with a single
-        request at once."""
+        request at once; a piece asked again more urgent passes the held ones, and comes once."""
         import queue
 
         from orthostudio.live.downloader import Downloader
