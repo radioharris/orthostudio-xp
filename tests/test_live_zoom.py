@@ -927,9 +927,10 @@ def test_the_photos_of_the_sharp_levels_are_not_kept(
     assert len(held) == (len(keys) if kept else 0)
 
 
-def test_live_pauses_while_x_plane_loads_scenery(tmp_path: Path) -> None:
-    """In flight, X-Plane's scenery load flag up: Live pauses, and YIELD_AFTER_S after; for
-    YIELD_MAX_S of a load at most; never at a start, where X-Plane waits for what Live builds."""
+def test_live_holds_back_while_x_plane_loads_scenery(tmp_path: Path) -> None:
+    """In flight, X-Plane's scenery load flag up: Live works only on what X-Plane reads, and
+    YIELD_AFTER_S after; for YIELD_MAX_S of a load at most; never at a start, where X-Plane waits
+    for what Live builds."""
     from orthostudio.live import streamer as st
 
     s = row_streamer(tmp_path)
@@ -969,7 +970,7 @@ def test_no_square_goes_while_x_plane_says_nothing(tmp_path: Path) -> None:
     s.flying = True  # its position fresh, no start pending
     assert not s.x_plane_may_load()
     s.flying = False  # silent, or a start
-    assert s.x_plane_may_load() and not s.yielding() and s.may_encode(-1.0, 0)
+    assert s.x_plane_may_load() and not s.only_urgent() and s.may_encode(5.0, 0)
     s.cache.close()
 
 
@@ -980,11 +981,11 @@ def test_a_test_flight_freezes_live_once_the_aircraft_flies(tmp_path: Path, monk
 
     monkeypatch.setattr(st, "FROZEN_IN_FLIGHT", True)
     s = row_streamer(tmp_path)
-    assert not s.yielding() and s.may_encode(-1.0, 0)  # a start
+    assert not s.frozen() and s.may_encode(-1.0, 0)  # a start
     s.flying = True
-    assert s.yielding() and not s.may_encode(-1.0, 0)
+    assert s.frozen() and not s.may_encode(-1.0, 0) and s.holds(-1.0)
     s.flying = False  # X-Plane gone, or a new start
-    assert not s.yielding()
+    assert not s.frozen()
     s.cache.close()
 
 
@@ -1071,11 +1072,11 @@ def test_only_what_x_plane_reads_is_encoded_while_it_loads(
     monkeypatch.setattr(st.time, "monotonic", lambda: 1000.0)
     s.x_plane_loads(True, now=1000.0 - st.YIELD_MAX_S / 2)
     s.x_plane_loads(True, now=1000.0)  # past the 30 s Live once held back: still paused
-    assert s.yielding() and s.may_encode(-1.0, 0) and not s.holds(-1.0)
+    assert s.only_urgent() and s.may_encode(-1.0, 0) and not s.holds(-1.0)
     assert not s.may_encode(5.0, 0) and s.holds(5.0)
     s.x_plane_loads(False, now=1000.0)
     monkeypatch.setattr(st.time, "monotonic", lambda: 1000.0 + st.YIELD_AFTER_S + 1)
-    assert not s.yielding() and s.may_encode(5.0, 0)
+    assert not s.only_urgent() and s.may_encode(5.0, 0)
     s.cache.close()
 
 

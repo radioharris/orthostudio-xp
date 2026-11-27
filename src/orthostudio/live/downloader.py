@@ -106,9 +106,10 @@ class Downloader:
         self._asked = -float("inf")
         self._silent_now = False
         self._came_at = self._failed_at = -float("inf")  # a piece downloaded, one failed (failing)
-        # a piece of this priority waits while it says so: those ahead of what X-Plane shows while
-        # it loads scenery or its workers are all busy (Streamer.holds)
-        self.hold: Callable[[float], bool] = lambda priority: False
+        # a piece of this priority waits while it says so: every one in a test flight's freeze,
+        # those ahead of what X-Plane shows while it loads scenery or its workers are all busy
+        # (Streamer.holds, which knows the pieces a texture read now waits for)
+        self.hold: Callable[[float, object], bool] = lambda priority, key: False
         self._seq = itertools.count()
         self._loop = asyncio.new_event_loop()
         self._ready = threading.Event()
@@ -236,7 +237,7 @@ class Downloader:
     async def _worker(self) -> None:
         while True:
             priority, seq, key = await self._queue.get()
-            if self.hold(priority):  # back in its place: a piece let through may come meanwhile
+            if self.hold(priority, key):  # back in its place: one let through may come meanwhile
                 self._queue.put_nowait((priority, seq, key))
                 await asyncio.sleep(0.25)
                 continue

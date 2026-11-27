@@ -584,7 +584,7 @@ class DownloaderTest(unittest.TestCase):
         got: queue.Queue = queue.Queue()
         busy = [True]
         d = Downloader(p, lambda k, st, b: got.put(k), max_in_flight=1, fallback=None)
-        d.hold = lambda priority: busy[0] and priority > 0
+        d.hold = lambda priority, key: busy[0] and priority > 0
         try:
             d.submit((15, 20, 20), 5.0)  # ahead of the aircraft
             time.sleep(0.5)
