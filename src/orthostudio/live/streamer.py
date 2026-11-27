@@ -460,6 +460,7 @@ class Streamer:
         # X-Plane flies (not waiting on a start, not away): the encoders leave it its cores
         self.flying = False
         self.yield_until = 0.0  # monotonic: Live holds back until then (x_plane_loads)
+        self.heard = 0.0  # monotonic: X-Plane's last packet (x_plane_loads)
         self._pool: deque[int] = deque(maxlen=POOL_WINDOW)  # X-Plane's workers running, read
         self._busy_since: float | None = None  # monotonic: Live stopped for them then
         self._load_since: float | None = None
@@ -657,7 +658,7 @@ class Streamer:
                 if self.fetcher is not None
                 else (lambda square: False),
             )
-            self.names.yielding = self.yielding
+            self.names.yielding = self.x_plane_may_load
         self.night = night  # the night textures of Live's textures (live.nightwork)
         if night is not None:
             night.team = self.workers  # the start's team: as many as the encoders, idle by then
@@ -1040,8 +1041,9 @@ class Streamer:
         after, for at most YIELD_MAX_S from the flag going up or X-Plane's window moving
         (:meth:`follow_window`). The log says how long X-Plane loaded and whether Live paused all
         of it: the load's length alone read as Live's pause, 597 s where Live had held back 35
-        (Norway, 2026-09-30)."""
+        (Norway, 2026-09-30). Called with each packet of X-Plane: it is heard (:attr:`heard`)."""
         now = time.monotonic() if now is None else now
+        self.heard = now
         if not (loading and self.flying):
             if self._load_since is not None:
                 took = now - self._load_since
@@ -1115,6 +1117,13 @@ class Streamer:
         while X-Plane loads scenery in flight (:meth:`yielding`), those ahead of what X-Plane shows
         while its background workers are all busy (:meth:`x_plane_busy`)."""
         return self.yielding() or (urgency > 0 and self.x_plane_busy())
+
+    def x_plane_may_load(self) -> bool:
+        """Whether X-Plane may be loading scenery, so that no square's files go (orthostudio.live.
+        names): its load flag up (:meth:`yielding`), or nothing heard from it for FRESH_S. Frozen
+        in a jump's load, X-Plane sends nothing, and Live, its aircraft still the old one, took
+        away the squares X-Plane was loading (Alps, 2026-11-27)."""
+        return self.yielding() or time.monotonic() - self.heard > FRESH_S
 
     def yielding(self) -> bool:
         """Whether Live pauses for X-Plane's scenery load (:meth:`x_plane_loads`), or for the

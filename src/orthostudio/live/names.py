@@ -1079,7 +1079,7 @@ class Names:
         self.refit = refit
         self.fitting: set[str] = set()  # under ``lock``: textures being set to the zoom's size
         self.pool = NeutralPool(pack_dir)  # Live's own process's: the disk budget's neutral names
-        self.yielding: Callable[[], bool] = lambda: False  # X-Plane loading scenery: no release
+        self.yielding: Callable[[], bool] = lambda: False  # X-Plane may load scenery: no release
         self.done: set[Square] = set()  # squares made since the streamer started
         self.again: set[Square] = set()  # files came for them while they were being made
         self.present: set[Square] = self._present()  # made before it, or leaving

@@ -958,6 +958,23 @@ def test_live_pauses_while_x_plane_loads_scenery(tmp_path: Path) -> None:
     s.cache.close()
 
 
+def test_no_square_goes_while_x_plane_says_nothing(tmp_path: Path) -> None:
+    """Frozen in a jump's load X-Plane sends nothing, Live's aircraft still the old one: no
+    square's files go until X-Plane is heard again (Alps, 2026-11-27); building goes on, a start's
+    X-Plane waiting for it as silent."""
+    import time
+
+    from orthostudio.live import streamer as st
+
+    s = row_streamer(tmp_path)
+    assert s.x_plane_may_load()  # never heard
+    s.x_plane_loads(False)  # a packet: heard just now, its load flag down
+    assert not s.x_plane_may_load()
+    s.heard = time.monotonic() - st.FRESH_S - 1  # silent since
+    assert s.x_plane_may_load() and not s.yielding() and s.may_encode(-1.0, 0)
+    s.cache.close()
+
+
 def test_a_test_flight_freezes_live_once_the_aircraft_flies(tmp_path: Path, monkeypatch) -> None:
     """fly.py --freeze-in-flight (2026-10-01): Live builds nothing once the aircraft flies, not
     even what X-Plane shows; a start's textures still built, X-Plane waiting for them."""

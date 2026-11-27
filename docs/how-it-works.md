@@ -1093,7 +1093,8 @@ Live, that mesh instead of Live's own, with Live's photos, Live downloading noth
 gives a square, its ground file goes into Live's pack only with every file it names, as X-Plane
 comes, and leaves first, its overlay with it, its files three minutes later (a jump froze X-Plane
 up to 102 s on a test flight, telling Live nothing, while it read squares Live was taking away):
-X-Plane never reads a ground file whose files are missing. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads nothing there. A mesh in
+X-Plane never reads a ground file whose files are missing. While X-Plane says nothing for two
+seconds, Live takes no square away at all. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads nothing there. A mesh in
 AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no photos
 there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
 instead.
