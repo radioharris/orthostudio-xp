@@ -281,7 +281,6 @@ def setup(
     """Make the pack hold a whole AutoOrtho region, once (stream does it too)."""
     from orthostudio.live.region import Zooms, remove_aside, setup_region
     from orthostudio.live.scenery import start_meshes
-    from orthostudio.live.session import RefusedError, held_open, refuse_redo
     from orthostudio.live.settings import load_settings
 
     saved = load_settings()
@@ -293,10 +292,7 @@ def setup(
             _fail("no AutoOrtho region installed: install one first (Europe: z_ao_eur)")
         )
     try:
-        refuse_redo(sources, target, front, held, force=force)
-    except RefusedError as e:
-        raise typer.Exit(_fail(str(e))) from e
-    try:
+        session.refuse_redo(sources, target, front, held, force=force)
         setup_region(
             sources,
             target,
@@ -306,9 +302,12 @@ def setup(
             front=front,
             held=held,
         )
+    except session.RefusedError as e:
+        raise typer.Exit(_fail(str(e))) from e
     except PermissionError as e:
-        raise typer.Exit(_fail(held_open(e))) from e
-    remove_aside(target)  # the terrain files a set-up set aside: nothing left behind to remove
+        raise typer.Exit(_fail(session.held_open(e))) from e
+    finally:
+        remove_aside(target)  # what a set-up set aside: nothing left behind once it ends
 
 
 @app.command()

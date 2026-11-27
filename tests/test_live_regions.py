@@ -376,8 +376,8 @@ def test_a_file_of_the_pack_held_open_refuses_the_start_in_one_sentence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A file of Live's pack the system refuses to move (Windows, another program holding it
-    open): the start refused in one sentence, never a trace, the next start doing it again (the
-    review of 2026-11-27)."""
+    open): the start refused in one sentence, never a trace, naming the folder that is there, not
+    the place it was being set aside to (the reviews of 2026-11-27)."""
     from orthostudio.live import region, winsearch
 
     monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
@@ -388,12 +388,15 @@ def test_a_file_of_the_pack_held_open_refuses_the_start_in_one_sentence(
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     monkeypatch.setattr(winsearch, "keep_out", lambda folder, log=None: None)
 
-    def held(*args, **kwargs):
-        raise PermissionError(13, "The process cannot access the file", "terrain")
+    pack = tmp_path / "pack"
+
+    def held(*args, **kwargs):  # as os.replace says it: the folder, then where it was going
+        raise PermissionError(13, "Access is denied", str(pack / "terrain"), str(pack / ".x-old"))
 
     monkeypatch.setattr(region, "set_night", held)
-    with pytest.raises(session.RefusedError, match="could not be moved"):
+    with pytest.raises(session.RefusedError, match="could not be moved") as e:
         session.prepare(options, log=quiet)
+    assert str(pack / "terrain") in str(e.value) and ".x-old" not in str(e.value)
 
 
 def test_no_start_while_the_plugin_s_port_is_taken(

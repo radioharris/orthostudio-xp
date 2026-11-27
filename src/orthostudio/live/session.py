@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import sys
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -65,28 +67,16 @@ class RefusedError(Exception):
     """Streaming cannot start; the message says why, and what to do."""
 
 
-def redo_refused(unplugged: bool) -> str:
-    """A start refused while X-Plane runs on a pack to set up again (``region.pack_to_redo``: a
-    region, another tool's mesh, the squares in front of Live, a pack an update lays out anew), in
-    one sentence; the disk to connect said only when a mesh the pack was last set up from is no
-    longer on the disk (``unplugged``), else a disk is not the cause."""
-    disk = ", or connect the disk holding a mesh" if unplugged else ""
-    return (
-        "Live's scenery must be set up again since its last start (a mesh it streams onto "
-        "changed, or Live was updated), and X-Plane may be reading the one of before. Quit "
-        f"X-Plane{disk}, then start again"
-    )
-
-
 def held_open(error: OSError) -> str:
-    """A file of Live's pack the system refuses to move or delete (Windows, while another program
-    holds it open; elsewhere a file Live may not change), in one sentence, the file named the one
-    in place (a rename's destination): nothing of the start's set-up recorded, the next start does
-    it again."""
-    name = error.filename2 or error.filename or error
+    """A file of Live's pack the system refuses to move, change or delete (Windows, while another
+    program holds it open; elsewhere a file Live may not change), in one sentence naming the one
+    there: a file replaced is its destination, a folder set aside its source, whose destination
+    does not exist yet. Nothing of the start's set-up recorded: the next start does it again."""
+    there = error.filename2 if error.filename2 and os.path.lexists(error.filename2) else None
+    name = there or error.filename or error
     return (
-        f"a file of Live's scenery could not be moved ({name}): another program may hold it "
-        "open, or Live may not change it. Free it, then start again"
+        f"a file of Live's scenery could not be moved or changed ({name}): another program may "
+        "hold it open, or Live may not change it. Free it, then try again"
     )
 
 
@@ -94,13 +84,20 @@ def refuse_redo(
     sources: Sequence[Path], pack_dir: Path, front: dict, held: dict, force: bool = False
 ) -> None:
     """A start, or the command line's ``setup``, refused while X-Plane runs on a pack to set up
-    again (``region.pack_to_redo``, or ``force``), which X-Plane may be reading: the one rule of
-    both, said by :func:`redo_refused`. Raises :class:`RefusedError`."""
+    again (``region.pack_to_redo``: a region, another tool's mesh, the squares in front of Live, a
+    pack an update lays out anew; or ``force``), which X-Plane may be reading: the one rule of
+    both, in one sentence, the disk to connect said only when a mesh the pack was last set up from
+    is no longer on the disk, else a disk is not the cause. Raises :class:`RefusedError`."""
     from orthostudio.live.region import pack_to_redo, sources_of_pack
 
     if xplane_running() and (force or pack_to_redo(sources, pack_dir, front, held=held)):
-        # a disk to connect if and only if a mesh of the pack's last set-up is not on the disk
-        raise RefusedError(redo_refused(any(not s.is_dir() for s in sources_of_pack(pack_dir))))
+        unplugged = any(not s.is_dir() for s in sources_of_pack(pack_dir))
+        disk = ", or connect the disk holding a mesh" if unplugged else ""
+        raise RefusedError(
+            "Live's scenery must be set up again since its last start (a mesh it streams onto "
+            "changed, or Live was updated), and X-Plane may be reading the one of before. Quit "
+            f"X-Plane{disk}, then start again"
+        )
 
 
 def default_workers() -> int:
@@ -470,28 +467,16 @@ def prepare(options: Options, log: Log) -> Prepared:
         clock.done("departure")
     zooms = Zooms(options.max_zoom, options.max_zoom_airports)
     refuse_redo(sources, pack_dir, front, held)
-    try:  # the pack laid out for this start: a file the system refuses to move said in a sentence
-        try:
-            setup_region(
-                sources,
-                pack_dir,
-                log=log,
-                zooms=zooms,
-                lists=aoregions.lists_dir(live_root()),
-                front=front,
-                held=held,
-            )
-        except OsxpError as e:
-            if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":
-                raise
-            # its error named Live's pack, not the folders the pilot chose, the likeliest cause:
-            # Windows' junctions reach no network drive
-            used = ", ".join(str(one.folder) for one in other.folders if one.found.meshes)
-            raise RefusedError(
-                f"{e.message} If it is a region of another tool's mesh, in {used}, on a network "
-                "drive: Windows links it only with Developer Mode. Turn it on, or copy the mesh "
-                "onto a disk of this computer"
-            ) from e
+    try:  # the pack laid out for this start
+        setup_region(
+            sources,
+            pack_dir,
+            log=log,
+            zooms=zooms,
+            lists=aoregions.lists_dir(live_root()),
+            front=front,
+            held=held,
+        )
         clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
         set_decal(pack_dir, options.decal, log=log, xplane_running=xplane_running)
         set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
@@ -514,13 +499,23 @@ def prepare(options: Options, log: Log) -> Prepared:
                 relayout(pack_dir, zooms, log, workers=machine.share().encoders)
             else:  # each texture as its square is made (region.set_zooms)
                 set_zooms(pack_dir, zooms, log)
-    except PermissionError as e:
+    except PermissionError as e:  # a file the system refuses to move, in a sentence
         raise RefusedError(held_open(e)) from e
-    import threading
-
-    threading.Thread(  # what this start, or one that stopped, set aside (region._terrain_out)
-        target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True
-    ).start()
+    except OsxpError as e:
+        if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":
+            raise
+        # its error named Live's pack, not the folders the pilot chose, the likeliest cause:
+        # Windows' junctions reach no network drive
+        used = ", ".join(str(one.folder) for one in other.folders if one.found.meshes)
+        raise RefusedError(
+            f"{e.message} If it is a region of another tool's mesh, in {used}, on a network "
+            "drive: Windows links it only with Developer Mode. Turn it on, or copy the mesh "
+            "onto a disk of this computer"
+        ) from e
+    finally:  # what this start, or one that stopped, set aside (region._terrain_out)
+        threading.Thread(
+            target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True
+        ).start()
     if options.fresh:
         reset(pack_dir, log)
     clock.done("region")

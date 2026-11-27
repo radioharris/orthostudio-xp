@@ -109,7 +109,7 @@ class RegionTest(unittest.TestCase):
     def test_a_pack_of_before_is_set_up_again_once_x_plane_is_closed(self):
         """A pack of version 2 (every square's files) or 3 (every region's DSFs from its set-up,
         before their files): set up again as a changed mesh is, a start with X-Plane running
-        refused once (``session.prepare``); X-Plane closed, its DSFs and terrain files out, its
+        refused once (``session.refuse_redo``); X-Plane closed, its DSFs and terrain files out, its
         built textures kept, each DSF put back with its square's files."""
         import shutil
 
