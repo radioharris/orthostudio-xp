@@ -13,6 +13,7 @@ there. The sampler takes the lock itself at each look, about one per cent of it 
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 import threading
@@ -35,12 +36,28 @@ class Profiler:
         self.began = time.monotonic()
         self.stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="live-profiler", daemon=True)
+        # Python's collections of its objects, which stop every thread: how many, the longest
+        self.collections = 0
+        self.collected_s = self.longest_s = 0.0
+        self._collecting = 0.0
 
     def start(self) -> Profiler:
+        gc.callbacks.append(self._gc)
         self._thread.start()
         return self
 
+    def _gc(self, phase: str, info: dict) -> None:
+        if phase == "start":
+            self._collecting = time.perf_counter()
+            return
+        took = time.perf_counter() - self._collecting
+        self.collections += 1
+        self.collected_s += took
+        self.longest_s = max(self.longest_s, took)
+
     def close(self) -> None:
+        if self._gc in gc.callbacks:
+            gc.callbacks.remove(self._gc)
         self.stop.set()
         self._thread.join(timeout=2.0)
         self.write()
@@ -62,7 +79,12 @@ class Profiler:
 
     def write(self) -> None:
         took = time.monotonic() - self.began
-        lines = [f"{self.looks} looks in {took:.0f} s, one every {self.sample_s * 1000:.0f} ms", ""]
+        lines = [
+            f"{self.looks} looks in {took:.0f} s, one every {self.sample_s * 1000:.0f} ms",
+            f"Python's collections: {self.collections}, {self.collected_s:.1f} s in all, the "
+            f"longest {self.longest_s * 1000:.0f} ms (every thread stopped meanwhile)",
+            "",
+        ]
         for name in sorted(self.counts, key=lambda n: -sum(self.counts[n].values())):
             seen = self.counts[name]
             total = sum(seen.values())

@@ -717,6 +717,32 @@ def _live_first(log: Path) -> bool:
         return False
 
 
+_ACTIVITY: list[object] = []  # the token macOS hands back, held while the app runs
+
+
+def _no_app_nap() -> None:
+    """On a Mac, the app tells macOS it does work the user asked for, latency critical: put
+    behind X-Plane, an app is napped, its timers fired late, and Live's downloader stood still up
+    to 4.9 s, 1,000 pieces awaited at 0 MB/s, where Live started from a terminal never did
+    (2026-11-27). The computer may still sleep when idle."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from Foundation import (  # type: ignore[import-not-found]
+            NSActivityLatencyCritical,
+            NSActivityUserInitiatedAllowingIdleSystemSleep,
+            NSProcessInfo,
+        )
+    except ImportError:
+        return
+    _ACTIVITY.append(
+        NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
+            NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical,
+            "OrthoStudio XP streams photos to X-Plane",
+        )
+    )
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -758,6 +784,9 @@ def main(
         args = ["serve", "--no-open", "--quit-when-closed", *_PORT_ARGS]
 
     from orthostudio.cli import app  # after the opening page: the imports are the long part
+
+    if starting:
+        _no_app_nap()
 
     saved = sys.stdout, sys.stderr
     with path.open("a", encoding="utf-8", buffering=1) as out:
