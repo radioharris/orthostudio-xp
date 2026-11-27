@@ -6,7 +6,8 @@ Live's pack keeps the ``.ter`` files, water masks and textures only for the squa
 window round the aircraft (``orthostudio.live.evict``'s ``xplane_tiles``) and a ring round it
 (:data:`RING`): made when the window comes near, for a start before the plugin lets X-Plane go, in
 flight a square of flight ahead; taken away once the window is two squares away (:data:`KEEP`),
-the textures built kept (the disk budget's, ``orthostudio.live.evict``).
+its DSF at once and its other files :data:`FILES_AFTER_S` later, the textures built kept (the
+disk budget's, ``orthostudio.live.evict``).
 
 A square's files come from the regions whose DSFs the pack holds there and next to it
 (:meth:`RegionTextures.owner`): its ``.ter`` files and water masks copied, or made from their
@@ -61,6 +62,10 @@ KINDS = (LAND, WATER, SEA, OTHER)  # each kind a texture's files may come from a
 MASK_RE = re.compile(r"^(\d+)_(\d+)_ZL(\d{2})\.png$")  # a water mask: a sea overlay's border
 RIVER_MASKS = Path("rivers") / "textures"  # where a region of Live's mesh has its rivers' masks
 RELEASE_BATCH = 4  # squares taken away at once, between the squares X-Plane will need
+# a square's files go this long after its DSF: in a jump's load X-Plane is frozen, 28 to 102 s,
+# sending nothing, and read the DSFs of the squares Live, its aircraft still the old one, took away
+# meanwhile, their files gone under it (Alps, 2026-11-27)
+FILES_AFTER_S = 180.0
 FAIL_RETRY_S = 10.0  # a square whose files could not all be made is tried again after this...
 FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this
 WAIT_RETRY_S = 1.0  # a square waiting for a texture being built at its old size: tried again
@@ -1082,6 +1087,7 @@ class Names:
         self.center: tuple[float, float] | None = None
         self.failing: dict[Square, list] = {}  # square: [first failure, next try, tries, error]
         self.failing_away: dict[Square, list] = {}  # the same, of the squares' take-away
+        self.leaving: dict[Square, float] = {}  # DSF gone: its files go then (FILES_AFTER_S)
         self.nights_gone: set[str] = set()  # textures whose day file went (:meth:`day_gone`)
         self._given_up: set[Square] = set()
         self._said: set[str] = set()
@@ -1325,29 +1331,33 @@ class Names:
             region = path.parents[2] if path.parent.parent.name == "rivers" else path.parents[1]
             self._say_once(f"  {path.name} is gone from {region.name}: the region changed")
 
+    def take_ground(self, square: Square) -> int:
+        """``square``'s DSF taken out of the pack, alone (it came in last, :meth:`make`), then its
+        overlay, which came in with it. Returns how many. Raises :class:`SquareError`: its DSF
+        held open (Windows) keeps every file of the square."""
+        dropped = 0
+        overlay = self.overlay(square)
+        for path in [self.pack_dir / dsf_rel_path(*square)] + ([overlay[1]] if overlay else []):
+            if os.path.lexists(path):
+                done = self._run_ops([("drop", str(path))])
+                if done["errors"]:
+                    raise SquareError(done["errors"])
+                dropped += done["dropped"]
+        return dropped
+
     def take_away(self, square: Square) -> int:
         """``square``'s files removed, those of a texture on a square still made kept, and every
         texture the streamer holds. Returns how many. Raises :class:`SquareError`.
 
         A file goes only once no DSF in the pack names it, which X-Plane would read: a square's
-        DSF, whatever mesh gave it, is taken out first, alone (it came in last, ``make``), and the
-        square keeps its files where that fails (Windows refusing a file held open); then its
-        overlay, which came in with it. A texture on the edge of a square whose DSF is in the
-        pack stays (:meth:`holds`). Its DSF left behind its files, a
-        jump in flight back there had X-Plane read it without them (found 2026-11-26)."""
-        placed = self.pack_dir / dsf_rel_path(*square)
-        dropped = 0
-        if os.path.lexists(placed):
-            first = self._run_ops([("drop", str(placed))])
-            if first["errors"]:
-                raise SquareError(first["errors"])
-            dropped = first["dropped"]
+        DSF goes first (:meth:`take_ground`), and the square keeps its files where that fails. A
+        texture on the edge of a square whose DSF is in the pack stays (:meth:`holds`). Its DSF
+        left behind its files, a jump in flight back there had X-Plane read it without them
+        (found 2026-11-26). The thread takes the files only :data:`FILES_AFTER_S` after the DSF."""
+        dropped = self.take_ground(square)
         from .waterphoto import water_name
 
         ops: list[tuple] = []
-        overlay = self.overlay(square)
-        if overlay is not None and os.path.lexists(overlay[1]):
-            ops.append(("drop", str(overlay[1])))
         names = []
         own = self._own()
         textures = self.pack_dir / "textures"
@@ -1498,13 +1508,15 @@ class Names:
 
     def _todo(self) -> tuple[list[Square], list[Square]]:
         """(squares to make, nearest first; squares to take away, farthest first), those failing
-        not before their next try; a take-away failing holds back no making."""
+        not before their next try, those whose DSF went not before their files' time
+        (:attr:`leaving`); a take-away failing holds back no making."""
         now = time.monotonic()
         later = {s for s, f in self.failing.items() if f[1] > now}
         make = sorted(self.target - self.done - later, key=self._distance)
         gone = []
         if self.keep and not self.yielding():
             later |= {s for s, f in self.failing_away.items() if f[1] > now}
+            later |= {s for s, at in self.leaving.items() if at > now}
             gone = sorted(
                 (self.done | self.present) - self.keep - later, key=self._distance, reverse=True
             )
@@ -1553,8 +1565,10 @@ class Names:
                 self._make_batch(make)
             else:
                 for square in gone:
+                    # its DSF first, its files FILES_AFTER_S later: X-Plane may be reading the DSF
+                    ground = square not in self.leaving
                     try:
-                        self.take_away(square)
+                        (self.take_ground if ground else self.take_away)(square)
                     except SquareError as e:
                         with self._cond:  # some of its files gone: made again if wanted again
                             self.done.discard(square)
@@ -1563,10 +1577,15 @@ class Names:
                         continue
                     with self._cond:
                         self.done.discard(square)
-                        self.present.discard(square)
                         self.failing.pop(square, None)
                         self.failing_away.pop(square, None)
-                        self.released += 1
+                        if ground:
+                            self.present.add(square)
+                            self.leaving[square] = time.monotonic() + FILES_AFTER_S
+                        else:
+                            self.present.discard(square)
+                            self.leaving.pop(square, None)
+                            self.released += 1
 
     def _make_batch(self, squares: list[Square]) -> None:
         t0 = time.monotonic()
@@ -1592,6 +1611,7 @@ class Names:
                 if square not in self.again:  # files came meanwhile: made again at once
                     self.done.add(square)
                 self.present.discard(square)
+                self.leaving.pop(square, None)
                 self.failing.pop(square, None)
                 self.failing_away.pop(square, None)
                 self.made += 1

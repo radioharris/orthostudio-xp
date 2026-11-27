@@ -23,7 +23,9 @@ from live_helpers import (
     square_of,
     textures,
 )
+from orthostudio.live import names as names_module
 from orthostudio.live.cache import ChunkCache
+from orthostudio.live.geo import dsf_rel_path
 from orthostudio.live.names import (
     KEEP,
     OTHER,
@@ -212,23 +214,57 @@ def test_a_name_made_neutral_again(tmp_path: Path) -> None:
     assert os.path.samefile(path, pack / neutral_file(0))
 
 
-def test_the_thread_makes_the_window_and_takes_away_behind(tmp_path: Path) -> None:
+def until(test, timeout: float = 10.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while not test() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return test()
+
+
+def test_the_thread_makes_the_window_and_takes_away_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flown away, a square loses its DSF at once and its other files FILES_AFTER_S later: frozen
+    in a jump's load, X-Plane read the DSFs of squares Live took away meanwhile, their files gone
+    under it (Alps, 2026-11-27)."""
+    monkeypatch.setattr(names_module, "FILES_AFTER_S", 2.0)
     pack = region(tmp_path)
     names = live_names(pack)
     names.start()
     try:
         names.want({HERE}, {HERE}, (46.5, 2.5))
         assert names.wait_ready({HERE}, 10.0)
-        assert (pack / "textures" / f"{ROW[0]}.dds").exists()
+        dsf, texture = pack / dsf_rel_path(*HERE), pack / "textures" / f"{ROW[0]}.dds"
+        assert dsf.exists() and texture.exists()
         names.want({EAST}, {EAST}, (46.5, 3.5))  # the aircraft flew east
         assert names.wait_ready({EAST}, 10.0)
-        deadline = time.monotonic() + 10.0
-        # the files go first, the count of squares taken away just after them
-        while names.released < 1 and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert not (pack / "textures" / f"{ROW[0]}.dds").exists()
+        assert until(lambda: not dsf.exists())
+        assert texture.exists() and names.released == 0  # its files a while on
+        assert until(lambda: names.released == 1)
+        assert not texture.exists()
         assert (pack / "textures" / f"{ROW[10]}.dds").exists()  # on EAST too
-        assert names.made == 2 and names.released == 1
+        assert names.made == 2
+    finally:
+        names.close()
+
+
+def test_a_square_wanted_again_before_its_files_go_gets_its_dsf_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Back before its files went, a square gets its DSF again, nothing else to make."""
+    monkeypatch.setattr(names_module, "FILES_AFTER_S", 60.0)
+    pack = region(tmp_path)
+    names = live_names(pack)
+    names.start()
+    try:
+        names.want({HERE}, {HERE}, (46.5, 2.5))
+        assert names.wait_ready({HERE}, 10.0)
+        dsf = pack / dsf_rel_path(*HERE)
+        names.want({EAST}, {EAST}, (46.5, 3.5))
+        assert until(lambda: not dsf.exists())
+        names.want({HERE}, {HERE}, (46.5, 2.5))  # back
+        assert names.wait_ready({HERE}, 10.0) and dsf.exists()
+        assert HERE not in names.leaving and names.released == 0
     finally:
         names.close()
 
@@ -308,6 +344,7 @@ def test_a_square_partly_taken_away_is_made_again_when_wanted(
     """A take-away failing half way (a file another program holds on Windows) left its square
     counted made: the aircraft back, X-Plane found its other files gone. Wanted again, it is made
     at once, never held back by its take-away's next try; out of reach, that take-away comes."""
+    monkeypatch.setattr(names_module, "FILES_AFTER_S", 0.0)  # its files with its DSF
     pack = region(tmp_path)
     names = live_names(pack)
     held, real_unlink, refused = pack / "terrain" / f"{ROW[3]}.ter", os.unlink, {"on": True}
@@ -316,12 +353,6 @@ def test_a_square_partly_taken_away_is_made_again_when_wanted(
         if refused["on"] and Path(path) == held:
             raise PermissionError(errno.EACCES, "held by another program", str(path))
         real_unlink(path, *args, **kwargs)
-
-    def until(test) -> bool:
-        deadline = time.monotonic() + 10.0
-        while not test() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        return test()
 
     monkeypatch.setattr(os, "unlink", unlink)
     names.start(own_process=False)

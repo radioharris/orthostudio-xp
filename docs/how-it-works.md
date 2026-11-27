@@ -1091,8 +1091,9 @@ have a square, the higher one gives it), and on the squares clicked on its map, 
 Live, that mesh instead of Live's own, with Live's photos, Live downloading nothing there
 (AutoOrtho's own folder added, its regions all in front: AutoOrtho's mesh kept). Whatever mesh
 gives a square, its ground file goes into Live's pack only with every file it names, as X-Plane
-comes, and leaves before them, its overlay with it: X-Plane never reads a ground file whose files
-are missing. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads nothing there. A mesh in
+comes, and leaves first, its overlay with it, its files three minutes later (a jump freezes X-Plane
+up to 100 s, telling Live nothing, while it reads squares Live may be taking away): X-Plane never
+reads a ground file whose files are missing. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads nothing there. A mesh in
 AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no photos
 there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
 instead.
