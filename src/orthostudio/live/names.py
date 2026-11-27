@@ -62,9 +62,9 @@ KINDS = (LAND, WATER, SEA, OTHER)  # each kind a texture's files may come from a
 MASK_RE = re.compile(r"^(\d+)_(\d+)_ZL(\d{2})\.png$")  # a water mask: a sea overlay's border
 RIVER_MASKS = Path("rivers") / "textures"  # where a region of Live's mesh has its rivers' masks
 RELEASE_BATCH = 4  # squares taken away at once, between the squares X-Plane will need
-# a square's files go this long after its DSF: in a jump's load X-Plane is frozen, 28 to 102 s,
-# sending nothing, and read the DSFs of the squares Live, its aircraft still the old one, took away
-# meanwhile, their files gone under it (Alps, 2026-11-27)
+# a square's files go this long after its DSF, which X-Plane may have opened a moment before: in a
+# jump's first seconds, before Live sees it silent (Streamer.x_plane_may_load), it read DSFs whose
+# files then went (Alps, 2026-11-27); long beside those seconds and a DSF's read (14 s seen)
 FILES_AFTER_S = 180.0
 FAIL_RETRY_S = 10.0  # a square whose files could not all be made is tried again after this...
 FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this
@@ -1079,7 +1079,7 @@ class Names:
         self.refit = refit
         self.fitting: set[str] = set()  # under ``lock``: textures being set to the zoom's size
         self.pool = NeutralPool(pack_dir)  # Live's own process's: the disk budget's neutral names
-        self.yielding: Callable[[], bool] = lambda: False  # X-Plane may load scenery: no release
+        self.x_plane_may_load: Callable[[], bool] = lambda: False  # then no take-away
         self.done: set[Square] = set()  # squares made since the streamer started
         self.again: set[Square] = set()  # files came for them while they were being made
         self.present: set[Square] = self._present()  # made before it, or leaving
@@ -1515,7 +1515,7 @@ class Names:
         later = {s for s, f in self.failing.items() if f[1] > now}
         make = sorted(self.target - self.done - later, key=self._distance)
         gone = []
-        if self.keep and not self.yielding():
+        if self.keep and not self.x_plane_may_load():
             later |= {s for s, f in self.failing_away.items() if f[1] > now}
             later |= {s for s, at in self.leaving.items() if at > now}
             gone = sorted(

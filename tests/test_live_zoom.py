@@ -960,17 +960,13 @@ def test_live_pauses_while_x_plane_loads_scenery(tmp_path: Path) -> None:
 
 def test_no_square_goes_while_x_plane_says_nothing(tmp_path: Path) -> None:
     """Frozen in a jump's load X-Plane sends nothing, Live's aircraft still the old one: no
-    square's files go until X-Plane is heard again (Alps, 2026-11-27); building goes on, a start's
+    square's files go until X-Plane flies again (Alps, 2026-11-27); building goes on, a start's
     X-Plane waiting for it as silent."""
-    import time
-
-    from orthostudio.live import streamer as st
-
     s = row_streamer(tmp_path)
-    assert s.x_plane_may_load()  # never heard
-    s.x_plane_loads(False)  # a packet: heard just now, its load flag down
+    assert s.names.x_plane_may_load == s.x_plane_may_load  # what the squares' thread asks
+    s.flying = True  # its position fresh, no start pending
     assert not s.x_plane_may_load()
-    s.heard = time.monotonic() - st.FRESH_S - 1  # silent since
+    s.flying = False  # silent, or a start
     assert s.x_plane_may_load() and not s.yielding() and s.may_encode(-1.0, 0)
     s.cache.close()
 

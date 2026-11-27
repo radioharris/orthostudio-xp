@@ -272,7 +272,7 @@ def test_a_square_wanted_again_before_its_files_go_gets_its_dsf_back(
 def test_nothing_taken_away_while_xplane_loads_scenery(tmp_path: Path) -> None:
     pack = region(tmp_path)
     names = live_names(pack)
-    names.yielding = lambda: True
+    names.x_plane_may_load = lambda: True
     names.start()
     try:
         names.want({HERE}, {HERE}, None)
