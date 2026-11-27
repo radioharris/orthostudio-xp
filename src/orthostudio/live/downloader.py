@@ -34,6 +34,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import itertools
+import os
+import statistics
 import threading
 import time
 from collections.abc import Callable
@@ -52,6 +54,13 @@ REFUSED_IN_A_ROW = 32
 DEAD_S = 20.0  # requests on their way and no answer for this long: the connections are dead
 WATCH_S = 2.0  # how often that is looked at
 FAILING_S = 60.0  # a piece failed within this and none came: downloads fail (Downloader.failing)
+# test flights only (OSXP_LIVE_PROFILE, orthostudio.live.profiler): every MEASURE_S the loop's own
+# lateness at a nap of TICK_S, the requests on their way, and how long those answered took, in the
+# log: a stall with answers late is the servers', one with the loop late is Live's (2026-11-27:
+# a request timed out after 11 s with all its bytes in, 1,000 pieces awaited at 0 MB/s)
+MEASURE = bool(os.environ.get("OSXP_LIVE_PROFILE"))
+MEASURE_S = 10.0
+TICK_S = 0.1
 
 
 class Downloader:
@@ -110,6 +119,8 @@ class Downloader:
         # every piece let through, the queue being by priority
         self.hold: Callable[[float], bool] = lambda priority: False
         self._seq = itertools.count()
+        self._took: list[float] = []  # how long each request took since the last measure
+        self._late = 0.0  # the loop's most lateness since then (_measure)
         # each piece's most urgent priority queued, and those being fetched: one request a piece
         # (submit), the loop's own state
         self._best: dict[Key, float] = {}
@@ -175,11 +186,12 @@ class Downloader:
         self._session = self._new_session()
         workers = [asyncio.create_task(self._worker()) for _ in range(self.max_in_flight)]
         watch = asyncio.create_task(self._watch())
+        tasks = [*workers, watch] + ([asyncio.create_task(self._measure())] if MEASURE else [])
         self._ready.set()
         await self._stop.wait()
-        for w in (*workers, watch):
+        for w in tasks:
             w.cancel()
-        await asyncio.gather(*workers, watch, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
         await self._session.close()
 
     def _new_session(self):
@@ -218,6 +230,30 @@ class Downloader:
                 )
             with contextlib.suppress(Exception):
                 await old.close()
+
+    async def _measure(self) -> None:
+        """Test flights' (MEASURE): the loop's lateness, the requests on their way and their
+        times, in the log every MEASURE_S."""
+        said = time.monotonic()
+        while True:
+            before = time.monotonic()
+            await asyncio.sleep(TICK_S)
+            self._late = max(self._late, time.monotonic() - before - TICK_S)
+            if self.log is None or time.monotonic() - said < MEASURE_S:
+                continue
+            said = time.monotonic()
+            took, self._took = self._took, []
+            times = (
+                f"{len(took)} answered, {statistics.median(took) * 1000:.0f} ms median, slowest "
+                f"{max(took) * 1000:.0f} ms"
+                if took
+                else "none answered"
+            )
+            self.log(
+                f"  downloads: loop late up to {self._late * 1000:.0f} ms, {self.in_flight} "
+                f"requests on their way, {self._queue.qsize()} queued; {times}"
+            )
+            self._late = 0.0
 
     def _silent(self, now: float) -> bool:
         """Whether the chosen source answers nothing at all: REFUSED_IN_A_ROW requests in a row
@@ -290,6 +326,7 @@ class Downloader:
             if now - self._asked > DEAD_S and not self._silent_now:
                 self._heard = now
             self._asked = now
+        began = time.monotonic()
         try:
             r = await self._session.get(url, headers=dict(p.headers))
         except asyncio.CancelledError:
@@ -301,6 +338,7 @@ class Downloader:
             return None
         finally:
             self.in_flight -= 1
+            self._took.append(time.monotonic() - began)
         self._last_answer = time.monotonic()
         if chosen and r.status_code != 403:  # a 403 is the refusal's (_answered)
             self._heard, self._unanswered = self._last_answer, 0
