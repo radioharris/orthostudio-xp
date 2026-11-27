@@ -43,7 +43,6 @@ ZL16, never the neutral colour.
 from __future__ import annotations
 
 import contextlib
-import heapq
 import math
 import os
 import queue
@@ -1007,31 +1006,31 @@ class Streamer:
 
     def choose_encodes(self, ready: list, busy: int, skip: Collection[str] = ()) -> list:
         """The most urgent of the textures ``ready`` (all their photos in) to encode now, ``busy``
-        being encoded: as many as the encoders may take (:meth:`encode_cap`), and those X-Plane
-        reads now (urgency <= 0) every encoder there is: four at once in flight let 56 of them
-        wait over AutoOrtho's Alps (2026-11-27); one at a time still, the computer short of
-        memory. Never one in ``skip`` (getting its copy up), being set to a new zoom's size or
-        held (:meth:`may_encode`). Sorted once: thousands may wait."""
+        being encoded, one by one as Live's builder of 2.5 did (its pace over AutoOrtho's Alps
+        left X-Plane 4 to 8 images a second more than a faster one, 2026-11-27): as many as the
+        encoders may take (:meth:`encode_cap`), and those X-Plane reads now (urgency <= 0) every
+        encoder there is (four at once let 56 of them wait there); one at a time still, the
+        computer short of memory. Never one in ``skip`` (getting its copy up), being set to a new
+        zoom's size or held (:meth:`may_encode`)."""
         cap = self.encode_cap()  # the memory's state read with it (self.pressure)
-        short = self.flying and self.pressure >= machine.SHORT
-        room = (cap if short else self.workers) - busy
-        if room <= 0 or not ready:
-            return []
+        most = cap if self.flying and self.pressure >= machine.SHORT else self.workers
+        left = list(ready)
         chosen = []
-        for j in heapq.nsmallest(
-            room,
-            (
+        while busy < most:
+            free = [
                 j
-                for j in ready
+                for j in left
                 if j.name not in skip
                 and not self._fitting(j.name)
                 and self.may_encode(j.urgency, j.level)
-            ),
-            key=lambda j: j.urgency,
-        ):
-            if j.urgency > 0 and busy >= cap:
-                break  # sorted: none after it is read now either
-            chosen.append(j)
+            ]
+            if not free:
+                break
+            job = min(free, key=lambda j: j.urgency)
+            if job.urgency > 0 and busy >= cap:
+                break  # the most urgent left is not read now: none after it either
+            left.remove(job)
+            chosen.append(job)
             busy += 1
         return chosen
 
@@ -1643,7 +1642,7 @@ class Streamer:
         without imagery, then the encoding pool as soon as it has them all."""
         from .texture import build_job, copy_up
 
-        answers: queue.Queue[tuple[Key, int, bytes | None] | None] = queue.Queue()
+        answers: queue.Queue[tuple[Key, int, bytes | None]] = queue.Queue()
         self.downloader = self.downloader_factory(
             lambda key, status, body: answers.put((key, status, body))
         )
@@ -1703,10 +1702,12 @@ class Streamer:
                 ask(job, job.parents_missing)
             if job.stage == "parents" and not job.parents_missing:
                 job.stage = "ready"
-                ready.append(job)  # encoded from the pass's end (submit_ready)
+                ready.append(job)
+                submit_ready(pool)
 
         def submit_ready(pool) -> None:
-            """The textures to encode now (:meth:`choose_encodes`), once a pass; an 8192 px level
+            """The textures to encode now (:meth:`choose_encodes`), as each texture becomes ready
+            and once a pass; an 8192 px level
             in a process of its own (``sharp_pool``, ``sharp_builds`` of them), one getting its
             copy only once it has it. Urgent as the last plan says (``follow``)."""
             chosen = self.choose_encodes(ready, len(encoding), copying)
@@ -1737,7 +1738,6 @@ class Streamer:
                     ),
                 )
                 encoding[fut] = job
-                fut.add_done_callback(lambda _: answers.put(None))  # the loop woken
 
         def copy_late(pool) -> None:
             """The late 8192 px levels the planner found (``to_copy``): the 4096 px level copied
@@ -1891,12 +1891,10 @@ class Streamer:
                                 jobs[name] = job
                                 ask(job, job.missing)
                                 advance(job, pool)
-                    try:  # a piece, or None: an encoding finished (submit_ready)
-                        got = answers.get(timeout=0.05)
+                    try:
+                        answer(*answers.get(timeout=0.05), pool)
                         while True:
-                            if got is not None:
-                                answer(*got, pool)
-                            got = answers.get_nowait()
+                            answer(*answers.get_nowait(), pool)
                     except queue.Empty:
                         pass
                     follow()  # after the answers: a piece answered in this pass is not asked again

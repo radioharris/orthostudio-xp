@@ -19,8 +19,6 @@ from pathlib import Path
 
 IMAGE = 1
 NO_IMAGERY = 2
-KEYS_A_QUERY = 900  # 3 values a key, under SQLite's 32,766 values a statement
-ROWS_A_STATEMENT = 4000  # 7 values a row
 
 Key = tuple[int, int, int]  # zoom, x, y
 
@@ -40,36 +38,25 @@ class ChunkCache:
         self.db.execute("CREATE INDEX IF NOT EXISTS chunks_fetched ON chunks (fetched)")
 
     def get_many(self, provider: str, keys: Iterable[Key]) -> dict[Key, tuple[int, bytes | None]]:
-        """{key: (status, body)} of the keys the cache holds, in one query for up to
-        :data:`KEYS_A_QUERY` of them: each query lets other threads run until it can go on, and a
-        query a piece kept Live's builder waiting more than half its time (AutoOrtho's Alps,
-        2026-11-27); the pieces the cache does not hold, most of them in flight, cost no row."""
-        keys = list(dict.fromkeys(keys))
+        """{key: (status, body)} of the keys the cache holds."""
         out: dict[Key, tuple[int, bytes | None]] = {}
-        for i in range(0, len(keys), KEYS_A_QUERY):
-            part = keys[i : i + KEYS_A_QUERY]
-            values = ",".join("(?, ?, ?)" for _ in part)
-            for z, x, y, status, data in self.db.execute(
-                f"WITH k(z, x, y) AS (VALUES {values}) SELECT c.z, c.x, c.y, c.status, c.data "
-                "FROM k JOIN chunks c ON c.provider = ? AND c.z = k.z AND c.x = k.x AND c.y = k.y",
-                [v for key in part for v in key] + [provider],
-            ):
-                out[(z, x, y)] = (status, data)
+        cur = self.db.cursor()
+        for z, x, y in keys:
+            row = cur.execute(
+                "SELECT status, data FROM chunks WHERE provider=? AND z=? AND x=? AND y=?",
+                (provider, z, x, y),
+            ).fetchone()
+            if row is not None:
+                out[(z, x, y)] = (row[0], row[1])
         return out
 
     def put_many(self, provider: str, rows: Iterable[tuple[Key, int, bytes | None]]) -> None:
-        """The rows written in one statement for up to :data:`ROWS_A_STATEMENT` of them, for the
-        same reason as :meth:`get_many`: a statement a row let other threads in at each."""
         now = int(time.time())
-        flat = [(provider, z, x, y, status, data, now) for (z, x, y), status, data in rows]
         with self.db:
-            for i in range(0, len(flat), ROWS_A_STATEMENT):
-                part = flat[i : i + ROWS_A_STATEMENT]
-                self.db.execute(
-                    "INSERT OR REPLACE INTO chunks VALUES "
-                    + ",".join("(?, ?, ?, ?, ?, ?, ?)" for _ in part),
-                    [v for row in part for v in row],
-                )
+            self.db.executemany(
+                "INSERT OR REPLACE INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(provider, z, x, y, status, data, now) for (z, x, y), status, data in rows],
+            )
 
     def size_bytes(self) -> int:
         """Bytes of the file's pages in use, from its header; the freed ones, which the next
