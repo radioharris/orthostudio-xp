@@ -158,12 +158,6 @@ EVICT_EVERY_S = 10.0
 # textures encoded at once while X-Plane flies, all workers while it waits: by default the share of
 # a computer of 14 cores, each computer's own from its cores (orthostudio.live.machine)
 FLIGHT_ENCODES = 4
-# ... and every worker in flight too, for a while, once this many textures wait for an encoder with
-# all their photos in, until fewer than BURST_UNTIL do: over AutoOrtho's Alps (ZL17, four times
-# Live's textures) four at once let 2,900 wait, all of them kept the queue under 50 (2026-11-27);
-# Live's own mesh never had 200 waiting
-BURST_FROM = 500
-BURST_UNTIL = 100
 # 8192 px textures encoded at once at most, each in a process of its own, which ends with it and
 # gives its memory back: twelve workers kept 14 GB after such textures, and a user's Mac, short of
 # memory, froze X-Plane (2026-09-28). By default a computer of 48 GB's, each one's own from its
@@ -255,6 +249,10 @@ DATAREFS = [
 # heat before a flight foretells X-Plane's overload as well, so the pause's own share is not known
 # yet (2026-10-01).
 YIELD_AFTER_S = 5.0
+# ... and lets through what X-Plane will read within this many km of its distance, about a minute at
+# cruise (490 kt, 15 km a minute): what it read already alone, the others' pieces came too late,
+# and with AutoOrtho's Alps HD in front X-Plane read sharp levels neutral (2026-11-27)
+PAUSE_AHEAD_KM = 15.0
 YIELD_MAX_S = 120.0
 # A test flight's (fly.py --freeze-in-flight, 2026-10-01): Live builds nothing once the aircraft
 # flies, paused from the start's end to the path's, only the squares' files X-Plane needs made; to
@@ -477,7 +475,6 @@ class Streamer:
         self._window = XPlaneWindow()  # where X-Plane's window is (follow_window)
         self.encoding_now = 0  # textures being encoded, for the log of a stutter
         self.ready_now = 0  # textures with all their photos, waiting for an encoder
-        self._burst_since: float | None = None  # every worker encoding in flight since (encode_cap)
         self.profiler: profiler.Profiler | None = None  # where the threads spend their time
         self.photos_in_names: frozenset[str] = frozenset()  # all their photos: waiting or encoded
         # 8192 px levels whose photos are late: the 4096 px level copied up into them meanwhile
@@ -1000,28 +997,13 @@ class Streamer:
 
     def encode_cap(self) -> int:
         """Textures encoded at once: all the workers while X-Plane waits on a start or is away,
-        this computer's share while it flies (``flight_encodes``), its cores left to it, all of
-        them for a while when BURST_FROM textures wait for an encoder (until fewer than
-        BURST_UNTIL do, logged); one while the computer is short of memory
-        (:meth:`memory_state`)."""
+        this computer's share while it flies (``flight_encodes``), its cores left to it; one while
+        the computer is short of memory (:meth:`memory_state`)."""
         if not self.flying:
-            self._burst_since = None
             return self.workers
         if self.memory_state() >= machine.SHORT:
             return 1
-        waiting = self.ready_now
-        if self._burst_since is None and waiting >= BURST_FROM:
-            self._burst_since = time.monotonic()
-            self.log(f"  {waiting} textures wait for an encoder: all {self.workers} encode for now")
-        elif self._burst_since is not None and waiting < BURST_UNTIL:
-            took = time.monotonic() - self._burst_since
-            self._burst_since = None
-            self.log(f"  back to {self.flight_encodes} encodes at once after {took:.0f} s")
-        return (
-            self.workers
-            if self._burst_since is not None
-            else min(self.workers, self.flight_encodes)
-        )
+        return min(self.workers, self.flight_encodes)
 
     def memory_state(self, now: float | None = None) -> int:
         """In flight, the system's word on its memory (``machine.memory_pressure``), read at most
@@ -1137,9 +1119,9 @@ class Streamer:
 
     def holds(self, urgency: float) -> bool:
         """Whether a texture this urgent waits, and its pieces (the downloader's ``hold``): every
-        one in a test flight's freeze, those ahead of what X-Plane reads while Live works only on
-        that (:meth:`only_urgent`)."""
-        return self.frozen() or (urgency > 0 and self.only_urgent())
+        one in a test flight's freeze; while Live works only on what X-Plane reads
+        (:meth:`only_urgent`), those X-Plane will not read within PAUSE_AHEAD_KM."""
+        return self.frozen() or (urgency > PAUSE_AHEAD_KM and self.only_urgent())
 
     def only_urgent(self) -> bool:
         """Whether Live works only on what X-Plane reads already: X-Plane loading scenery in flight
@@ -1458,16 +1440,16 @@ class Streamer:
             return sum(1 for name in urgent if name in self.photos_in_names)
 
     def take_batch(
-        self, max_pieces: int = BATCH_PIECES, urgent_only: bool = False
+        self, max_pieces: int = BATCH_PIECES, upto: float | None = None
     ) -> list[tuple[str, int, float]]:
         """The most urgent queued textures, up to ``max_pieces`` pieces (at least one texture);
-        ``urgent_only``: only those X-Plane may be showing already (urgency <= 0)."""
+        ``upto``: only those at most this urgent (0: those X-Plane may be showing already)."""
         with self.lock:
             batch: list[tuple[str, int, float]] = []
             pieces = 0
             for name, (urgency, level) in sorted(self.queue.items(), key=lambda kv: kv[1][0]):
-                if urgent_only and urgency > 0:
-                    break  # sorted: none after it is urgent either
+                if upto is not None and urgency > upto:
+                    break  # sorted: none after it is urgent enough either
                 if name in self.in_flight:  # one build at a time: its file is the last one's
                     continue
                 tex = parse_texture_name(name)
@@ -1667,14 +1649,15 @@ class Streamer:
 
         def follow() -> None:
             """Each texture's urgency as the last plan says (``in_flight``), its pieces asked
-            again once X-Plane reads it, asked ahead as they were."""
+            again once it comes within PAUSE_AHEAD_KM (a pause lets them through from there) and
+            once X-Plane reads it, asked ahead as they were."""
             with self.lock:
                 plan = {n: u for n, (u, _) in self.in_flight.items()}
             for job in jobs.values():
                 urgency = plan.get(job.name, job.urgency)
-                read_now = job.urgency > 0 >= urgency
+                crossed = any(job.urgency > line >= urgency for line in (PAUSE_AHEAD_KM, 0.0))
                 job.urgency = urgency
-                if read_now:
+                if crossed:
                     ask(job, job.missing | job.parents_missing)
 
         def advance(job: _Job, pool) -> None:
@@ -1876,9 +1859,12 @@ class Streamer:
                         )
                         if room > 0:
                             batch = (
-                                self.take_batch(min(room, HELD_PIECES - held))
-                                if held < HELD_PIECES and not self.only_urgent()
-                                else self.take_batch(room, urgent_only=True)  # what X-Plane shows
+                                self.take_batch(
+                                    min(room, HELD_PIECES - held),
+                                    PAUSE_AHEAD_KM if self.only_urgent() else None,
+                                )
+                                if held < HELD_PIECES
+                                else self.take_batch(room, 0.0)  # what X-Plane shows
                             )
                             for name, level, urgency in batch:
                                 keys = piece_keys(parse_texture_name(name), level)

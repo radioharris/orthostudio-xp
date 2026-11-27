@@ -124,7 +124,7 @@ def test_only_what_x_plane_reads_is_built_while_it_loads(tmp_path: Path, monkeyp
     s.load_until = time.monotonic() + 3600  # X-Plane loads scenery all along
     shown, ahead = f"{ROW[0]}.dds", f"{ROW[1]}.dds"
     with s.lock:
-        s.queue = {shown: (-1.0, LEVEL), ahead: (5.0, LEVEL)}
+        s.queue = {shown: (-1.0, LEVEL), ahead: (50.0, LEVEL)}  # beyond PAUSE_AHEAD_KM
     s.start()
     try:
         assert wait_for(lambda: shown in s.built)
@@ -173,7 +173,7 @@ def test_pieces_asked_far_are_asked_again_once_x_plane_reads_their_texture(
     s._memory_pressure = lambda: machine.NORMAL
     far, farther, shown = (f"{n}.dds" for n in ROW[:3])
     with s.lock:
-        s.queue = {far: (5.0, LEVEL), farther: (6.0, LEVEL)}  # ahead of the aircraft
+        s.queue = {far: (50.0, LEVEL), farther: (60.0, LEVEL)}  # ahead of the aircraft
     s.start()
     try:
         assert wait_for(lambda: len(getattr(s.downloader, "asked", ())) == 128)
@@ -191,24 +191,23 @@ def test_pieces_asked_far_are_asked_again_once_x_plane_reads_their_texture(
         s.cache.close()
 
 
-def test_every_encoder_for_a_while_when_many_wait(tmp_path: Path) -> None:
-    """In flight four encode at once, every worker once BURST_FROM textures wait for an encoder,
-    until fewer than BURST_UNTIL do, each change logged (AutoOrtho's Alps, 2026-11-27)."""
-    said: list[str] = []
+def test_the_pause_lets_through_what_x_plane_reads_within_a_minute(tmp_path: Path) -> None:
+    """While Live works only on what X-Plane reads (its load, its busy workers), a texture X-Plane
+    reads within PAUSE_AHEAD_KM goes on too, its pieces asked; one farther waits (AutoOrtho's
+    Alps, 2026-11-27: the pieces of what X-Plane read already alone came too late)."""
     pack = tmp_path / "pack"
     set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
-    s = Streamer(
-        pack, ChunkCache(tmp_path / "c.sqlite"), FakeDownloader, workers=12, log=said.append
-    )
+    s = Streamer(pack, ChunkCache(tmp_path / "c.sqlite"), FakeDownloader, log=lambda _: None)
     s.flying = True
-    s._memory_pressure = lambda: machine.NORMAL
+    ahead = streamer_module.PAUSE_AHEAD_KM
+    near, soon, far = (f"{n}.dds" for n in ROW[:3])
     try:
-        caps = []
-        for waiting in (0, streamer_module.BURST_FROM, 300, streamer_module.BURST_UNTIL - 1, 300):
-            s.ready_now = waiting
-            caps.append(s.encode_cap())
-        assert caps == [4, 12, 12, 4, 4]
-        assert sum("encode for now" in line for line in said) == 1
-        assert sum("back to 4 encodes at once" in line for line in said) == 1
+        assert not s.holds(ahead + 5)  # no pause: nothing waits
+        s.load_until = time.monotonic() + 3600  # X-Plane loads scenery
+        assert s.holds(ahead + 5) and not s.holds(ahead - 5) and not s.holds(-1.0)
+        with s.lock:
+            s.queue = {near: (-1.0, LEVEL), soon: (ahead - 5, LEVEL), far: (ahead + 5, LEVEL)}
+        taken = [n for n, _, _ in s.take_batch(10_000, ahead)]
+        assert taken == [near, soon] and list(s.queue) == [far]
     finally:
         s.cache.close()

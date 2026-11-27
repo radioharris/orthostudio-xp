@@ -1010,8 +1010,8 @@ def test_live_stops_while_x_plane_s_workers_are_all_busy(tmp_path: Path) -> None
         t += 1
     assert s.x_plane_busy()
     assert lines == ["  X-Plane's background workers all busy: Live stops but what it shows"]
-    assert s.holds(5.0) and not s.holds(-1.0)  # its downloads: only what X-Plane shows
-    assert s.may_encode(-1.0, 0) and not s.may_encode(5.0, 2)
+    assert s.holds(50.0) and not s.holds(-1.0)  # its downloads: what X-Plane reads, or soon
+    assert s.may_encode(-1.0, 0) and not s.may_encode(50.0, 2)
     for _ in range(5):  # room again at once: X-Plane left POOL_HOLD_S at least to catch up
         s.x_plane_pool((3, 7), now=t)
         t += 1
@@ -1025,7 +1025,7 @@ def test_live_stops_while_x_plane_s_workers_are_all_busy(tmp_path: Path) -> None
     for _ in range(st.POOL_WINDOW):
         s.x_plane_pool(None, now=t)  # not readable: never stopped
         t += 1
-    assert not s.x_plane_busy() and not s.holds(5.0)
+    assert not s.x_plane_busy() and not s.holds(50.0)
     s.cache.close()
 
 
@@ -1073,7 +1073,7 @@ def test_only_what_x_plane_reads_is_encoded_while_it_loads(
     s.x_plane_loads(True, now=1000.0 - st.YIELD_MAX_S / 2)
     s.x_plane_loads(True, now=1000.0)  # past the 30 s Live once held back: still paused
     assert s.only_urgent() and s.may_encode(-1.0, 0) and not s.holds(-1.0)
-    assert not s.may_encode(5.0, 0) and s.holds(5.0)
+    assert not s.may_encode(50.0, 0) and s.holds(50.0)  # beyond PAUSE_AHEAD_KM
     s.x_plane_loads(False, now=1000.0)
     monkeypatch.setattr(st.time, "monotonic", lambda: 1000.0 + st.YIELD_AFTER_S + 1)
     assert not s.only_urgent() and s.may_encode(5.0, 0)
