@@ -121,7 +121,7 @@ def test_only_what_x_plane_reads_is_built_while_it_loads(tmp_path: Path, monkeyp
     read neutral (Alps, 2026-11-27)."""
     s = flying_short_of_memory(tmp_path, monkeypatch)
     s._memory_pressure = lambda: machine.NORMAL
-    s.yield_until = time.monotonic() + 3600  # X-Plane loads scenery all along
+    s.load_until = time.monotonic() + 3600  # X-Plane loads scenery all along
     shown, ahead = f"{ROW[0]}.dds", f"{ROW[1]}.dds"
     with s.lock:
         s.queue = {shown: (-1.0, LEVEL), ahead: (5.0, LEVEL)}
@@ -130,7 +130,7 @@ def test_only_what_x_plane_reads_is_built_while_it_loads(tmp_path: Path, monkeyp
         assert wait_for(lambda: shown in s.built)
         time.sleep(0.3)
         assert ahead not in s.built
-        s.yield_until = 0.0  # the load over
+        s.load_until = 0.0  # the load over
         assert wait_for(lambda: ahead in s.built)
     finally:
         s.close()
@@ -154,11 +154,11 @@ class AskedOnly:
 def test_pieces_asked_far_are_asked_again_once_x_plane_reads_their_texture(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """A texture taken far, its pieces asked as such, then read by X-Plane during a load: they are
-    asked again at its urgency, and alone fill the window then. Held by the urgency they were asked
-    with, they waited behind the pieces held ahead of them through the whole load, and were given
-    up as stuck once it was read (the review of 2026-11-27)."""
-    monkeypatch.setattr(streamer_module, "WINDOW_PIECES", 64)  # one texture's pieces fill it
+    """Textures taken far, their pieces asked as such and filling the window, then one read by
+    X-Plane during a load: its pieces are asked again at its urgency, and the window, counting only
+    the pieces that may come, takes the next texture X-Plane reads. Held by the urgency they were
+    asked with, they waited behind the pieces held ahead of them through the whole load."""
+    monkeypatch.setattr(streamer_module, "WINDOW_PIECES", 128)  # two textures' pieces fill it
     pack = tmp_path / "pack"
     set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
     s = Streamer(
@@ -171,21 +171,21 @@ def test_pieces_asked_far_are_asked_again_once_x_plane_reads_their_texture(
     )
     s.flying = True
     s._memory_pressure = lambda: machine.NORMAL
-    far = f"{ROW[0]}.dds"
+    far, farther, shown = (f"{n}.dds" for n in ROW[:3])
     with s.lock:
-        s.queue = {far: (5.0, LEVEL)}  # ahead of the aircraft
+        s.queue = {far: (5.0, LEVEL), farther: (6.0, LEVEL)}  # ahead of the aircraft
     s.start()
     try:
-        assert wait_for(lambda: len(getattr(s.downloader, "asked", ())) == 64)
-        s.yield_until = time.monotonic() + 3600  # X-Plane's load begins
+        assert wait_for(lambda: len(getattr(s.downloader, "asked", ())) == 128)
+        s.load_until = time.monotonic() + 3600  # X-Plane's load begins
         with s.lock:
             s.in_flight[far] = (-1.0, LEVEL)  # the aircraft reaches it: X-Plane reads it now
-        assert wait_for(lambda: len(s.downloader.asked) == 128)
-        assert {k for k, u in s.downloader.asked[64:] if u == -1.0} == {
-            k for k, _ in s.downloader.asked[:64]
-        }
+            s.queue[shown] = (-1.0, LEVEL)  # and the next one
+        assert wait_for(lambda: len(s.downloader.asked) == 256)
+        urgent = {k for k, u in s.downloader.asked[128:] if u == -1.0}
+        assert len(urgent) == 128  # far's pieces again, and shown's
         time.sleep(0.3)
-        assert len(s.downloader.asked) == 128  # asked once more, not again each pass
+        assert len(s.downloader.asked) == 256  # asked once more, not again each pass
     finally:
         s.close()
         s.cache.close()

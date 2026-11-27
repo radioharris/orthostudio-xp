@@ -127,8 +127,7 @@ class Downloader:
 
     def submit(self, key: Key, priority: float) -> None:
         """Ask for a piece; lower ``priority`` first. Asked again more urgent, it takes its new
-        place, once: a piece asked when its texture was far, read now, waited behind the pieces
-        held during X-Plane's load (the review of 2026-11-27)."""
+        place, once."""
         self._loop.call_soon_threadsafe(self._put, priority, key)
 
     def _put(self, priority: float, key: Key) -> None:
@@ -136,9 +135,6 @@ class Downloader:
             return
         self._best[key] = priority
         self._queue.put_nowait((priority, next(self._seq), key))
-
-    def queued(self) -> int:
-        return len(self._best)
 
     def refusing(self) -> list[str]:
         """The sources whose server refuses this computer, by name: REFUSED_IN_A_ROW answers 403

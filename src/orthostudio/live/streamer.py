@@ -460,7 +460,7 @@ class Streamer:
         self.tint_8192 = tint_8192  # the test: the 8192 px levels built pink (texture.tinted)
         # X-Plane flies (not waiting on a start, not away): the encoders leave it its cores
         self.flying = False
-        self.yield_until = 0.0  # monotonic: Live holds back until then (x_plane_loads)
+        self.load_until = 0.0  # monotonic: Live holds back until then (x_plane_loads)
         self._pool: deque[int] = deque(maxlen=POOL_WINDOW)  # X-Plane's workers running, read
         self._busy_since: float | None = None  # monotonic: Live stopped for them then
         self._load_since: float | None = None
@@ -1046,7 +1046,8 @@ class Streamer:
             if self._load_since is not None:
                 took = now - self._load_since
                 self.log(
-                    f"  X-Plane loaded scenery in {took:.0f} s: Live paused all but what it reads "
+                    f"  X-Plane loaded scenery in {took:.0f} s: Live worked only on what X-Plane "
+                    "reads, "
                     + (
                         f"at most {YIELD_MAX_S:.0f} s from each move of its window"
                         if self._load_cut
@@ -1059,7 +1060,7 @@ class Streamer:
         if self._load_since is None:
             self._load_since = self._hold_from = now
         if self._hold_from is not None and now - self._hold_from < YIELD_MAX_S:
-            self.yield_until = now + YIELD_AFTER_S
+            self.load_until = now + YIELD_AFTER_S
         elif not self._load_long:
             self._load_long = self._load_cut = True
             self.log(
@@ -1077,7 +1078,7 @@ class Streamer:
         if self._window.follow(fix.lat, fix.lon) and self._load_since is not None:
             self._hold_from = now
             self._load_long = False
-            self.yield_until = max(self.yield_until, now + YIELD_AFTER_S)
+            self.load_until = max(self.load_until, now + YIELD_AFTER_S)
 
     def x_plane_pool(self, reading: tuple[int, int] | None, now: float | None = None) -> None:
         """X-Plane's background workers in flight (machine.xplane_pool: running, all), every
@@ -1111,25 +1112,22 @@ class Streamer:
         return self._busy_since is not None
 
     def holds(self, urgency: float) -> bool:
-        """Whether a texture this urgent waits, and its pieces (the downloader's ``hold``, a piece
-        asked again at its texture's urgency once X-Plane reads it): every one in a test flight's
-        freeze, those ahead of what X-Plane reads while Live works only on that
-        (:meth:`only_urgent`)."""
+        """Whether a texture this urgent waits, and its pieces (the downloader's ``hold``): every
+        one in a test flight's freeze, those ahead of what X-Plane reads while Live works only on
+        that (:meth:`only_urgent`)."""
         return self.frozen() or (urgency > 0 and self.only_urgent())
 
     def only_urgent(self) -> bool:
         """Whether Live works only on what X-Plane reads already: X-Plane loading scenery in flight
-        (:meth:`loading`), or its background workers all busy (:meth:`x_plane_busy`). Until
-        2026-11-27 a load paused even that, 120 s at a time: with AutoOrtho's mesh, loads of 3 to 4
-        minutes, the aircraft flew 30 km over sharp levels X-Plane read neutral and kept so (Alps).
-        The rest waits, as measured over Norway (2026-09-30): Live's whole work during the loads
-        delayed X-Plane's tiles by minutes."""
+        (:meth:`loading`), or its background workers all busy (:meth:`x_plane_busy`); the rest
+        waits (YIELD_AFTER_S). A load paused even that until 2026-11-27: with AutoOrtho's mesh the
+        aircraft flew over sharp levels X-Plane read neutral (Alps)."""
         return self.loading() or self.x_plane_busy()
 
     def loading(self) -> bool:
         """X-Plane's scenery load in flight, as Live follows it (:meth:`x_plane_loads`): its flag
         up and YIELD_AFTER_S after, at most YIELD_MAX_S from each move of its window."""
-        return time.monotonic() < self.yield_until
+        return time.monotonic() < self.load_until
 
     def frozen(self) -> bool:
         """A test flight's freeze (FROZEN_IN_FLIGHT): nothing built once the aircraft flies."""
@@ -1616,9 +1614,8 @@ class Streamer:
             self.downloader.hold = self.holds
         jobs: dict[str, _Job] = {}
         waiting: dict[Key, set[str]] = defaultdict(set)
-        requested: set[Key] = set()
-        asked_at: dict[Key, float] = {}  # when each piece awaited was asked for
-        asked_with: dict[Key, float] = {}  # and how urgent: its most urgent texture's urgency then
+        asked_with: dict[Key, float] = {}  # each piece awaited: its most urgent texture's urgency
+        asked_at: dict[Key, float] = {}  # and since when it waits (give_up_stuck)
         encoding: dict[Future, _Job] = {}
         ready: list[_Job] = []  # pieces all in, waiting for an encoder (submit_ready)
         copying: dict[str, Future] = {}  # late 8192 px levels getting their copy (copy_late)
@@ -1632,27 +1629,28 @@ class Streamer:
             return {k: (body if status == IMAGE else None) for k, (status, body) in got.items()}
 
         def ask(job: _Job, keys) -> None:
-            """Each piece asked at its texture's urgency, asked again (its wait counted again)
-            for a texture more urgent: the downloader keeps the most urgent ask (follow)."""
+            """Each piece asked at its texture's urgency, again for a texture more urgent (the
+            downloader keeps the most urgent ask); one asked ahead waits from then."""
             for k in keys:
                 waiting[k].add(job.name)
-                if job.urgency < asked_with.get(k, math.inf):
-                    requested.add(k)
-                    asked_at[k] = time.monotonic()
+                before = asked_with.get(k, math.inf)
+                if job.urgency < before:
+                    if before > 0:
+                        asked_at[k] = time.monotonic()
                     asked_with[k] = job.urgency
                     self.downloader.submit(k, job.urgency)
 
         def follow() -> None:
-            """A texture X-Plane reads now whose pieces were asked when it was far: asked again at
-            its urgency. Held during X-Plane's load by the urgency they were asked with, they
-            waited behind the others, given up as stuck once it was read (the review of
-            2026-11-27)."""
+            """Each texture's urgency as the last plan says (``in_flight``), its pieces asked
+            again once X-Plane reads it, asked ahead as they were."""
             with self.lock:
-                now = {n: u for n, (u, _) in self.in_flight.items() if u <= 0}
+                plan = {n: u for n, (u, _) in self.in_flight.items()}
             for job in list(jobs.values()):
-                if job.urgency > 0 and job.name in now:
-                    job.urgency = now[job.name]
-                    ask(job, job.missing if job.stage == "pieces" else job.parents_missing)
+                urgency = plan.get(job.name, job.urgency)
+                read_now = job.urgency > 0 >= urgency
+                job.urgency = urgency
+                if read_now:
+                    ask(job, job.missing | job.parents_missing)
 
         def advance(job: _Job, pool) -> None:
             if job.stage == "pieces" and not job.missing:
@@ -1674,12 +1672,7 @@ class Streamer:
             """The most urgent textures ready to encode, as many as the encoders may take now:
             all while X-Plane waits, this computer's share while it flies (``encode_cap``); an
             8192 px level in a process of its own (``sharp_pool``, ``sharp_builds`` of them), one
-            getting its copy only once it has it. Urgent as the last plan says, not as when it was
-            taken: a texture far then may be read now (the planner updates ``in_flight``)."""
-            with self.lock:
-                now = {n: u for n, (u, _) in self.in_flight.items()}
-            for j in ready:
-                j.urgency = now.get(j.name, j.urgency)
+            getting its copy only once it has it. Urgent as the last plan says (``follow``)."""
             cap = self.encode_cap()  # the memory's state read with it (memory_state)
             while len(encoding) < cap:
                 free = [
@@ -1771,9 +1764,8 @@ class Streamer:
                 )
 
         def answer(key: Key, status: int, body: bytes | None, pool) -> None:
-            requested.discard(key)
-            asked_at.pop(key, None)
             asked_with.pop(key, None)
+            asked_at.pop(key, None)
             value = body if status == IMAGE else None
             failed = status not in (IMAGE, NO_IMAGERY)  # every try failed: not "no imagery here"
             names = waiting.pop(key, set())
@@ -1816,13 +1808,11 @@ class Streamer:
             stuck = [k for k, t in asked_at.items() if now - t > STUCK_S]
             if not stuck:
                 return
-            with self.lock:
-                urgent = {n for n, (u, _) in self.in_flight.items() if u <= 0}
             for key in stuck:
-                for name in [n for n in waiting.get(key, ()) if n in urgent]:
-                    waiting[key].discard(name)
+                for name in list(waiting.get(key, ())):
                     job = jobs.get(name)
-                    if job is not None:
+                    if job is not None and job.urgency <= 0:
+                        waiting[key].discard(name)
                         without(job, key, None, True, pool)
 
         last_flush = last_evict = last_stale = time.monotonic()
@@ -1848,19 +1838,15 @@ class Streamer:
             try:
                 while not self.stop.is_set() or encoding:
                     if not self.stop.is_set() and not self.frozen():
-                        follow()
-                        urgent_only = self.only_urgent()
-                        # while only what X-Plane reads goes, only its pieces count in the window
                         held = sum(len(j.keys) for j in jobs.values())
-                        room = WINDOW_PIECES - (
-                            sum(1 for k in requested if asked_with[k] <= 0)
-                            if urgent_only
-                            else len(requested)
+                        # the window: the pieces asked that may come now
+                        room = WINDOW_PIECES - sum(
+                            1 for u in asked_with.values() if not self.holds(u)
                         )
                         if room > 0:
                             batch = (
                                 self.take_batch(min(room, HELD_PIECES - held))
-                                if held < HELD_PIECES and not urgent_only
+                                if held < HELD_PIECES and not self.only_urgent()
                                 else self.take_batch(room, urgent_only=True)  # what X-Plane shows
                             )
                             for name, level, urgency in batch:
@@ -1878,6 +1864,7 @@ class Streamer:
                             answer(*answers.get_nowait(), pool)
                     except queue.Empty:
                         pass
+                    follow()  # after the answers: a piece just come is not asked again
                     give_up_stuck(pool)
                     copies_done()
                     if not self.frozen():  # a copy is of a level X-Plane is about to read
@@ -1894,8 +1881,8 @@ class Streamer:
                     self.photos_in_names = frozenset(j.name for j in ready) | frozenset(
                         j.name for j in encoding.values()
                     )
-                    self.pieces_pending = len(requested)
-                    if not requested:  # nothing awaited: nothing stalled
+                    self.pieces_pending = len(asked_with)
+                    if not asked_with:  # nothing awaited: nothing stalled
                         self.last_progress = time.monotonic()
                     if to_cache and (len(to_cache) >= 256 or time.monotonic() - last_flush > 1.0):
                         self.cache.put_many(self.provider, to_cache)

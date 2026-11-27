@@ -935,28 +935,28 @@ def test_live_holds_back_while_x_plane_loads_scenery(tmp_path: Path) -> None:
 
     s = row_streamer(tmp_path)
     s.x_plane_loads(True, now=100.0)
-    assert s.yield_until == 0.0  # not flying: a start, X-Plane waits on its loading screen
+    assert s.load_until == 0.0  # not flying: a start, X-Plane waits on its loading screen
     s.flying = True
     s.x_plane_loads(True, now=100.0)
-    assert s.yield_until == 100.0 + st.YIELD_AFTER_S
+    assert s.load_until == 100.0 + st.YIELD_AFTER_S
     lines = []
     s.log = lines.append
     s.x_plane_loads(True, now=100.0 + st.YIELD_MAX_S + 1)  # a load this long: no more paused
     s.x_plane_loads(True, now=100.0 + st.YIELD_MAX_S + 2)
-    assert s.yield_until == 100.0 + st.YIELD_AFTER_S
+    assert s.load_until == 100.0 + st.YIELD_AFTER_S
     s.x_plane_loads(False, now=100.0 + st.YIELD_MAX_S + 10)
     took = st.YIELD_MAX_S + 10
     assert lines == [  # the load's length, and what Live paused of it (Norway, 2026-09-30)
         f"  X-Plane still loads scenery {st.YIELD_MAX_S:.0f} s on: Live works again until its "
         "window moves",
-        f"  X-Plane loaded scenery in {took:.0f} s: Live paused all but what it reads at most "
-        f"{st.YIELD_MAX_S:.0f} s from each move of its window",
+        f"  X-Plane loaded scenery in {took:.0f} s: Live worked only on what X-Plane reads, "
+        f"at most {st.YIELD_MAX_S:.0f} s from each move of its window",
     ]
     s.x_plane_loads(True, now=500.0)  # a new load: paused again
-    assert s.yield_until == 500.0 + st.YIELD_AFTER_S
+    assert s.load_until == 500.0 + st.YIELD_AFTER_S
     s.x_plane_loads(False, now=507.0)
     assert lines[-1] == (
-        "  X-Plane loaded scenery in 7 s: Live paused all but what it reads meanwhile"
+        "  X-Plane loaded scenery in 7 s: Live worked only on what X-Plane reads, meanwhile"
     )
     s.cache.close()
 
@@ -1042,18 +1042,18 @@ def test_a_move_of_x_plane_s_window_pauses_live_again(tmp_path: Path) -> None:
     s.follow_window(Fix(60.415, 12.5, gs_ms=kt480, trk_deg=270.0), now=0.0)  # taken
     s.x_plane_loads(True, now=0.0)
     s.x_plane_loads(True, now=st.YIELD_MAX_S + 1)  # past the pause: Live works again
-    assert s.yield_until == st.YIELD_AFTER_S  # paused from the flag's start only
+    assert s.load_until == st.YIELD_AFTER_S  # paused from the flag's start only
     s.follow_window(Fix(60.415, 12.36, gs_ms=kt480, trk_deg=270.0), now=150.0)  # not yet 12.35
-    assert s.yield_until < 150.0
+    assert s.load_until < 150.0
     s.follow_window(Fix(60.415, 12.34, gs_ms=kt480, trk_deg=270.0), now=160.0)  # moved west
-    assert s.yield_until == 160.0 + st.YIELD_AFTER_S
+    assert s.load_until == 160.0 + st.YIELD_AFTER_S
     s.x_plane_loads(True, now=161.0)  # the flag still up: paused, counted from the move
-    assert s.yield_until == 161.0 + st.YIELD_AFTER_S
+    assert s.load_until == 161.0 + st.YIELD_AFTER_S
     s.x_plane_loads(True, now=160.0 + st.YIELD_MAX_S + 1)
-    assert s.yield_until == 161.0 + st.YIELD_AFTER_S  # its pause over too
+    assert s.load_until == 161.0 + st.YIELD_AFTER_S  # its pause over too
     s.x_plane_loads(False, now=300.0)
     s.follow_window(Fix(60.415, 11.34, gs_ms=kt480, trk_deg=270.0), now=400.0)  # no load up
-    assert s.yield_until == 161.0 + st.YIELD_AFTER_S  # the flag will say when X-Plane loads
+    assert s.load_until == 161.0 + st.YIELD_AFTER_S  # the flag will say when X-Plane loads
     s.cache.close()
 
 
