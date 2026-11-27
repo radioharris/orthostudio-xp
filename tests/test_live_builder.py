@@ -115,19 +115,23 @@ def test_a_texture_become_urgent_is_encoded_as_urgent(tmp_path: Path, monkeypatc
         s.cache.close()
 
 
-def test_nothing_asked_nor_encoded_while_x_plane_loads(tmp_path: Path, monkeypatch) -> None:
+def test_only_what_x_plane_reads_is_built_while_it_loads(tmp_path: Path, monkeypatch) -> None:
+    """X-Plane loading scenery: what it reads already is downloaded and built, the rest waits for
+    the load's end. Paused whole, with AutoOrtho's mesh the aircraft flew over sharp levels X-Plane
+    read neutral (Alps, 2026-11-27)."""
     s = flying_short_of_memory(tmp_path, monkeypatch)
     s._memory_pressure = lambda: machine.NORMAL
     s.yield_until = time.monotonic() + 3600  # X-Plane loads scenery all along
-    name = f"{ROW[0]}.dds"
+    shown, ahead = f"{ROW[0]}.dds", f"{ROW[1]}.dds"
     with s.lock:
-        s.queue = {name: (-1.0, LEVEL)}  # even what X-Plane shows waits
+        s.queue = {shown: (-1.0, LEVEL), ahead: (5.0, LEVEL)}
     s.start()
     try:
-        time.sleep(0.5)
-        assert s.downloader.asked == [] and s.built == {}
+        assert wait_for(lambda: shown in s.built)
+        time.sleep(0.3)
+        assert ahead not in s.built
         s.yield_until = 0.0  # the load over
-        assert wait_for(lambda: name in s.built)
+        assert wait_for(lambda: ahead in s.built)
     finally:
         s.close()
         s.cache.close()

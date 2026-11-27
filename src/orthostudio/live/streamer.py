@@ -1023,30 +1023,30 @@ class Streamer:
         return self.pressure
 
     def may_encode(self, urgency: float, level: int) -> bool:
-        """Whether a texture ready to encode may start now: none while X-Plane loads scenery in
-        flight (:meth:`yielding`); else what X-Plane reads already always, the rest not while
-        X-Plane's background workers are all busy (:meth:`x_plane_busy`) nor while the computer
-        is very short of memory, an 8192 px level ahead of time not while it is short."""
-        if self.yielding():
+        """Whether a texture ready to encode may start now: none in a test flight's freeze; else
+        what X-Plane reads already always, the rest not while it waits (:meth:`only_urgent`) nor
+        while the computer is very short of memory, an 8192 px level ahead of time not while it
+        is short."""
+        if self.frozen():
             return False
         if urgency <= 0:
             return True
-        if self.x_plane_busy() or self.pressure >= machine.VERY_SHORT:
+        if self.only_urgent() or self.pressure >= machine.VERY_SHORT:
             return False
         return not (level < 0 and self.pressure >= machine.SHORT)
 
     def x_plane_loads(self, loading: bool, now: float | None = None) -> None:
-        """X-Plane's scenery load flag, in flight: Live pauses while it is up and YIELD_AFTER_S
-        after, for at most YIELD_MAX_S from the flag going up or X-Plane's window moving
-        (:meth:`follow_window`). The log says how long X-Plane loaded and whether Live paused all
-        of it: the load's length alone read as Live's pause, 597 s where Live had held back 35
-        (Norway, 2026-09-30)."""
+        """X-Plane's scenery load flag, in flight: Live pauses all but what X-Plane reads
+        (:meth:`only_urgent`) while it is up and YIELD_AFTER_S after, for at most YIELD_MAX_S from
+        the flag going up or X-Plane's window moving (:meth:`follow_window`). The log says how
+        long X-Plane loaded and whether Live paused all of it: the load's length alone read as
+        Live's pause, 597 s where Live had held back 35 (Norway, 2026-09-30)."""
         now = time.monotonic() if now is None else now
         if not (loading and self.flying):
             if self._load_since is not None:
                 took = now - self._load_since
                 self.log(
-                    f"  X-Plane loaded scenery in {took:.0f} s: Live paused "
+                    f"  X-Plane loaded scenery in {took:.0f} s: Live paused all but what it reads "
                     + (
                         f"at most {YIELD_MAX_S:.0f} s from each move of its window"
                         if self._load_cut
@@ -1112,9 +1112,22 @@ class Streamer:
 
     def holds(self, urgency: float) -> bool:
         """Whether a piece of a texture this urgent waits (the downloader's ``hold``): every one
-        while X-Plane loads scenery in flight (:meth:`yielding`), those ahead of what X-Plane shows
-        while its background workers are all busy (:meth:`x_plane_busy`)."""
-        return self.yielding() or (urgency > 0 and self.x_plane_busy())
+        in a test flight's freeze, those ahead of what X-Plane shows while Live works only on
+        that (:meth:`only_urgent`)."""
+        return self.frozen() or (urgency > 0 and self.only_urgent())
+
+    def only_urgent(self) -> bool:
+        """Whether Live works only on what X-Plane reads already: X-Plane loading scenery in flight
+        (:meth:`x_plane_loads`), or its background workers all busy (:meth:`x_plane_busy`). Until
+        2026-11-27 a load paused even that, 120 s at a time: with AutoOrtho's mesh, loads of 3 to 4
+        minutes, the aircraft flew 30 km over sharp levels X-Plane read neutral and kept so (Alps).
+        The rest waits, as measured over Norway (2026-09-30): Live's whole work during the loads
+        delayed X-Plane's tiles by minutes."""
+        return time.monotonic() < self.yield_until or self.x_plane_busy()
+
+    def frozen(self) -> bool:
+        """A test flight's freeze (FROZEN_IN_FLIGHT): nothing built once the aircraft flies."""
+        return FROZEN_IN_FLIGHT and self.flying
 
     def x_plane_may_load(self) -> bool:
         """Whether X-Plane may be loading scenery, so that no square's files go (orthostudio.live.
@@ -1124,9 +1137,9 @@ class Streamer:
         return self.yielding() or not self.flying
 
     def yielding(self) -> bool:
-        """Whether Live pauses for X-Plane's scenery load (:meth:`x_plane_loads`), or for the
-        whole flight in a test flight's freeze (FROZEN_IN_FLIGHT)."""
-        return (FROZEN_IN_FLIGHT and self.flying) or time.monotonic() < self.yield_until
+        """Whether Live pauses all but what X-Plane reads for X-Plane's scenery load
+        (:meth:`x_plane_loads`), or everything in a test flight's freeze (:meth:`frozen`)."""
+        return self.frozen() or time.monotonic() < self.yield_until
 
     def top_of(self, name: str) -> int:
         """The sharpest level of a texture's file, its size as the pack lays it out (0: 4096 px,
@@ -1598,7 +1611,7 @@ class Streamer:
             lambda key, status, body: answers.put((key, status, body))
         )
         if hasattr(self.downloader, "hold"):
-            self.downloader.hold = self.holds  # nothing while X-Plane loads, ahead while it is busy
+            self.downloader.hold = self.holds  # only what X-Plane reads while it loads or is busy
         jobs: dict[str, _Job] = {}
         waiting: dict[Key, set[str]] = defaultdict(set)
         requested: set[Key] = set()
@@ -1815,13 +1828,13 @@ class Streamer:
         ):
             try:
                 while not self.stop.is_set() or encoding:
-                    if not self.stop.is_set() and not self.yielding():
+                    if not self.stop.is_set() and not self.frozen():
                         held = sum(len(j.keys) for j in jobs.values())
                         room = WINDOW_PIECES - len(requested)
                         if room > 0:
                             batch = (
                                 self.take_batch(min(room, HELD_PIECES - held))
-                                if held < HELD_PIECES and not self.x_plane_busy()
+                                if held < HELD_PIECES and not self.only_urgent()
                                 else self.take_batch(room, urgent_only=True)  # what X-Plane shows
                             )
                             for name, level, urgency in batch:

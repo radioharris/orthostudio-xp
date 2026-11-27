@@ -106,8 +106,8 @@ class Downloader:
         self._asked = -float("inf")
         self._silent_now = False
         self._came_at = self._failed_at = -float("inf")  # a piece downloaded, one failed (failing)
-        # a piece of this priority waits while it says so: every one while X-Plane loads scenery,
-        # those ahead of what it shows while its workers are all busy (Streamer.holds)
+        # a piece of this priority waits while it says so: those ahead of what X-Plane shows while
+        # it loads scenery or its workers are all busy (Streamer.holds)
         self.hold: Callable[[float], bool] = lambda priority: False
         self._seq = itertools.count()
         self._loop = asyncio.new_event_loop()

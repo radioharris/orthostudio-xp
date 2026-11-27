@@ -948,13 +948,15 @@ def test_live_pauses_while_x_plane_loads_scenery(tmp_path: Path) -> None:
     assert lines == [  # the load's length, and what Live paused of it (Norway, 2026-09-30)
         f"  X-Plane still loads scenery {st.YIELD_MAX_S:.0f} s on: Live works again until its "
         "window moves",
-        f"  X-Plane loaded scenery in {took:.0f} s: Live paused at most "
+        f"  X-Plane loaded scenery in {took:.0f} s: Live paused all but what it reads at most "
         f"{st.YIELD_MAX_S:.0f} s from each move of its window",
     ]
     s.x_plane_loads(True, now=500.0)  # a new load: paused again
     assert s.yield_until == 500.0 + st.YIELD_AFTER_S
     s.x_plane_loads(False, now=507.0)
-    assert lines[-1] == "  X-Plane loaded scenery in 7 s: Live paused meanwhile"
+    assert lines[-1] == (
+        "  X-Plane loaded scenery in 7 s: Live paused all but what it reads meanwhile"
+    )
     s.cache.close()
 
 
@@ -1054,11 +1056,13 @@ def test_a_move_of_x_plane_s_window_pauses_live_again(tmp_path: Path) -> None:
     s.cache.close()
 
 
-def test_nothing_encoded_while_x_plane_loads_not_even_what_it_shows(
+def test_only_what_x_plane_reads_is_encoded_while_it_loads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Live's work during X-Plane's loads delayed the third tile of a column by minutes over
-    Norway; paused for the whole load, none came late (2026-09-30)."""
+    Norway (2026-09-30): the rest waits for the whole load. What X-Plane reads already goes on:
+    paused too, with AutoOrtho's mesh the aircraft flew over sharp levels X-Plane read neutral
+    (Alps, 2026-11-27)."""
     from orthostudio.live import streamer as st
 
     s = row_streamer(tmp_path)
@@ -1067,10 +1071,11 @@ def test_nothing_encoded_while_x_plane_loads_not_even_what_it_shows(
     monkeypatch.setattr(st.time, "monotonic", lambda: 1000.0)
     s.x_plane_loads(True, now=1000.0 - st.YIELD_MAX_S / 2)
     s.x_plane_loads(True, now=1000.0)  # past the 30 s Live once held back: still paused
-    assert s.yielding() and not s.may_encode(-1.0, 0)
+    assert s.yielding() and s.may_encode(-1.0, 0) and not s.holds(-1.0)
+    assert not s.may_encode(5.0, 0) and s.holds(5.0)
     s.x_plane_loads(False, now=1000.0)
     monkeypatch.setattr(st.time, "monotonic", lambda: 1000.0 + st.YIELD_AFTER_S + 1)
-    assert not s.yielding() and s.may_encode(-1.0, 0)
+    assert not s.yielding() and s.may_encode(5.0, 0)
     s.cache.close()
 
 
