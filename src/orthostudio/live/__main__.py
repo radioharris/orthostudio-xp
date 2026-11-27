@@ -279,8 +279,9 @@ def setup(
     force: Annotated[bool, typer.Option(help="set it up again")] = False,
 ) -> None:
     """Make the pack hold a whole AutoOrtho region, once (stream does it too)."""
-    from orthostudio.live.region import Zooms, remove_aside, setup_region
+    from orthostudio.live.region import Zooms, pack_to_redo, remove_aside, setup_region
     from orthostudio.live.scenery import start_meshes
+    from orthostudio.live.session import redo_refused, xplane_running
     from orthostudio.live.settings import load_settings
 
     saved = load_settings()
@@ -291,6 +292,8 @@ def setup(
         raise typer.Exit(
             _fail("no AutoOrtho region installed: install one first (Europe: z_ao_eur)")
         )
+    if xplane_running() and (force or pack_to_redo(sources, target, front, held=held)):
+        raise typer.Exit(_fail(redo_refused(False)))  # X-Plane may be reading what goes
     setup_region(
         sources,
         target,

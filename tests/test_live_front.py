@@ -178,9 +178,9 @@ def test_a_start_refused_says_a_disk_only_for_a_mesh_gone(tmp_path: Path, monkey
         return str(e.value)
 
     said = (
-        "Live's scenery is set up again since its last start (a mesh it streams onto changed, or "
-        "Live was updated), and X-Plane may be reading the one of before. Quit X-Plane, then "
-        "start again"
+        "Live's scenery must be set up again since its last start (a mesh it streams onto "
+        "changed, or Live was updated), and X-Plane may be reading the one of before. Quit "
+        "X-Plane, then start again"
     )
     assert refused(Meshes([live, alps, pyrenees], {COURCHEVEL: alps})) == said
     set_up([live, alps, pyrenees], pack, log=quiet, front={COURCHEVEL: alps})
@@ -780,7 +780,7 @@ def test_no_start_on_a_new_front_while_x_plane_runs(tmp_path: Path, monkeypatch,
     meshes = Meshes([live, alps], {COURCHEVEL: alps})
     monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: meshes)
     before = sorted(p.name for p in pack.rglob("*.dsf"))
-    with pytest.raises(session.RefusedError, match="Live's scenery is set up again"):
+    with pytest.raises(session.RefusedError, match="Live's scenery must be set up again"):
         session.prepare(options, log=quiet)
     assert sorted(p.name for p in pack.rglob("*.dsf")) == before  # nothing written
     monkeypatch.setattr(session, "xplane_running", lambda: False)

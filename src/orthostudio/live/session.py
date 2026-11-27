@@ -72,9 +72,18 @@ def redo_refused(unplugged: bool) -> str:
     longer on the disk (``unplugged``), else a disk is not the cause."""
     disk = ", or connect the disk holding a mesh" if unplugged else ""
     return (
-        "Live's scenery is set up again since its last start (a mesh it streams onto changed, or "
-        "Live was updated), and X-Plane may be reading the one of before. Quit X-Plane"
-        f"{disk}, then start again"
+        "Live's scenery must be set up again since its last start (a mesh it streams onto "
+        "changed, or Live was updated), and X-Plane may be reading the one of before. Quit "
+        f"X-Plane{disk}, then start again"
+    )
+
+
+def held_open(error: OSError) -> str:
+    """A file of Live's pack another program holds open (Windows refusing to move it), in one
+    sentence: nothing of the start's set-up recorded, the next start does it again."""
+    return (
+        f"a file of Live's scenery is held open by another program ({error.filename or error}): "
+        "close it, then start again"
     )
 
 
@@ -462,6 +471,8 @@ def prepare(options: Options, log: Log) -> Prepared:
             front=front,
             held=held,
         )
+    except PermissionError as e:  # Windows: a file of the pack another program holds open
+        raise RefusedError(held_open(e)) from e
     except OsxpError as e:
         if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":
             raise
@@ -474,9 +485,12 @@ def prepare(options: Options, log: Log) -> Prepared:
             "onto a disk of this computer"
         ) from e
     clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
-    set_decal(pack_dir, options.decal, log=log, xplane_running=xplane_running)
-    set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
-    set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
+    try:
+        set_decal(pack_dir, options.decal, log=log, xplane_running=xplane_running)
+        set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
+        set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
+    except PermissionError as e:
+        raise RefusedError(held_open(e)) from e
     clock.done("terrain")
     left = remove_temps(pack_dir)  # before anything writes there
     if left:
@@ -494,7 +508,10 @@ def prepare(options: Options, log: Log) -> Prepared:
 
             relayout(pack_dir, zooms, log, workers=machine.share().encoders)
         else:  # each texture as its square is made (region.set_zooms)
-            set_zooms(pack_dir, zooms, log)
+            try:
+                set_zooms(pack_dir, zooms, log)
+            except PermissionError as e:
+                raise RefusedError(held_open(e)) from e
     if any(pack_dir.glob(f"{ASIDE_PREFIX}*")):  # set aside by this start, or by one that stopped
         import threading
 

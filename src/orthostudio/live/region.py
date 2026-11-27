@@ -528,6 +528,7 @@ def _to_squares(
 
     t0 = time.monotonic()
     log(f"updating the pack in {pack_dir}: its files made per square from now on (once)")
+    _terrain_out(pack_dir, log)  # its DSFs first, before any file they name
     meta = load_built(pack_dir)
     if forget:
         for key in ("textures", "seen", "stale"):
@@ -553,7 +554,6 @@ def _to_squares(
             removed += 1
             if removed % 100_000 == 0:
                 log(f"  {removed} neutral textures and masks removed...")
-    _terrain_out(pack_dir, log)
     _forget_water(pack_dir)  # every water photo went with the neutral textures: made again
     nights = _drop_orphan_nights(pack_dir)
     log(

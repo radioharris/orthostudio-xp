@@ -716,7 +716,7 @@ def test_no_start_on_a_mesh_changed_while_xplane_runs(
     assert not to_redo([new], pack) and not to_redo([new, old], pack)  # added: merged
     assert to_redo([old], pack) and to_redo([old, new], pack)  # another comes first
     switched = dataclasses.replace(under_x_plane(tmp_path, monkeypatch, pack), source=old)
-    with pytest.raises(session.RefusedError, match="Live's scenery is set up again") as e:
+    with pytest.raises(session.RefusedError, match="Live's scenery must be set up again") as e:
         session.prepare(switched, log=quiet)
     said = str(e.value)
     # the folder of before on the disk: no disk to connect (test_live_front, a mesh gone)
