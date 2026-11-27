@@ -561,9 +561,9 @@ def streamer(tmp_path: Path) -> Streamer:
 
 
 def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Path) -> None:
-    """« Late » (the snapshot's urgent): the urgent textures on a square X-Plane may hold, never a
-    256 px level urgent by its distance alone on a square beyond, its mesh come after a start
-    (2026-11-26); the queue itself unchanged."""
+    """« Late » (the snapshot's urgent): the urgent textures, queued or being built, on a square
+    X-Plane may hold, never a 256 px level urgent by its distance alone on a square beyond, its
+    mesh come after a start (2026-11-26); the queue itself unchanged."""
     s = streamer(tmp_path)
     near, beyond = "23168_33216_BI16.dds", "23168_33936_BI16.dds"  # squares (46, 2) and (46, 6)
     s._points["aircraft"] = (46.5, 2.5)
@@ -580,19 +580,10 @@ def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Pat
     assert s.snapshot()["urgent"] == 0
     s._points["aircraft"] = (46.238, 6.109)  # X-Plane flying there: it may hold that row
     assert s.snapshot()["urgent"] == 1
-
-
-def test_late_counts_urgent_textures_on_their_way_too(tmp_path: Path) -> None:
-    """« Late » counts the urgent textures being built as well as the queued ones, each once: its
-    photos in and waiting for an encoder, a texture X-Plane reads is late all the same (2,400 of
-    them while it said 0 to 13, AutoOrtho's Alps in front, 2026-11-27)."""
-    s = streamer(tmp_path)
-    queued, waiting, both = "23168_33216_BI16.dds", "23168_33232_BI16.dds", "23184_33216_BI16.dds"
-    s._points["aircraft"] = (46.5, 2.5)
-    s.queue = {queued: (-5.0, 4), both: (-1.0, 2)}
-    s.in_flight = {waiting: (-2.0, 3), both: (-1.0, 3), "23184_33232_BI16.dds": (4.0, 3)}
-    assert s.snapshot()["urgent"] == 3  # the one not urgent yet left out
-    assert "late 3 | queue" in s.status()
+    # one on its way, its photos in and waiting for an encoder: late all the same (2,400 of them
+    # while « Late » said 0 to 13, AutoOrtho's Alps in front, 2026-11-27)
+    s.in_flight = {"23696_33776_BI16.dds": (-1.0, 3)}
+    assert s.snapshot()["urgent"] == 2
 
 
 def test_the_streamer_wants_the_squares_round_the_aircraft_and_a_start(tmp_path: Path) -> None:

@@ -2127,22 +2127,17 @@ class Streamer:
     def snapshot(self) -> dict:
         """What the streamer is doing, counted by level (0 the sharpest, 4 the 256 px one): the
         status line's figures, and the Live window's. ``urgent``, what its « Late » says: the
-        urgent textures not built yet, queued or on their way (their photos coming, or in and
-        waiting for an encoder), that a DSF X-Plane may hold names (:meth:`shows`), those it may
-        be showing now. Queued alone, it said 0 to 13 while 2,400 textures waited for an encoder
-        and X-Plane showed some neutral (AutoOrtho's Alps in front, 2026-11-27). Urgency alone
-        takes in every 256 px level within LOAD_KM, squares X-Plane holds not yet among them:
-        their mesh coming after a start, the window said « Late » for nothing X-Plane showed
-        (2026-11-26)."""
+        urgent textures not built yet (:meth:`_urgent_locked`, those a start waits for), queued or
+        on their way (photos coming, waiting for an encoder or encoding), that a DSF X-Plane may
+        hold names (:meth:`shows`), those it may be showing now. Queued alone, it said 0 to 13 while
+        2,400 textures waited for an encoder and X-Plane showed some neutral (AutoOrtho's Alps in
+        front, 2026-11-27). Urgency alone takes in every 256 px level within LOAD_KM, squares
+        X-Plane holds not yet among them: their mesh coming after a start, the window said
+        « Late » for nothing X-Plane showed (2026-11-26)."""
         held = self.x_plane_holds()
         with self.lock:  # counted here: the builder changes all of them meanwhile
             queued = Counter(level for _, level in self.queue.values())
-            pressing = {
-                name
-                for jobs in (self.queue, self.in_flight)
-                for name, (u, _) in jobs.items()
-                if u <= 0
-            }
+            pressing = self._urgent_locked()
             flying = len(self.in_flight)
             built = dict(self.built)
             done = dict(self.done)

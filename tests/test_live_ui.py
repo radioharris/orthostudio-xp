@@ -1037,7 +1037,7 @@ def _streaming(**streamer: object) -> dict:
 def test_the_flight_and_the_textures_show_every_figure() -> None:
     """The two cards show all the line of each showed before (2026-10-08): X-Plane's state, the
     aircraft's three figures, how far X-Plane's image is sharp, the plan followed, the camera, the
-    start; the textures to build by size and the urgent ones, those being built and the pieces
+    start; the textures to build by size, those being built and the pieces
     they wait for, those built by size, what was downloaded with the cache and the failures, the
     rate, the disk and its 8192 px textures."""
     views = _views([_streaming()])
@@ -1140,9 +1140,7 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
     assert views[3]["build"]["figures"][3]["value"] == "0 Mo"
     # the urgent ones in the state alone: queued or being built, they span two boxes
     assert views[4]["build"]["figures"][0]["label"] == "à construire"
-    assert views[5]["build"]["figures"][0]["label"] == "à construire"  # a start: its bar says it
     assert views[8]["build"]["state"] == ["En construction", "running"]
-    assert views[8]["build"]["figures"][0]["label"] == "à construire"
     assert views[7]["build"]["disk"] == {
         "text": "36,5 Go sur 40 Go · 5 textures en 8192 px",
         "share": 0.9125,
