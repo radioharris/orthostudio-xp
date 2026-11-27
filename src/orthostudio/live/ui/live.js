@@ -386,14 +386,14 @@ export function buildView(status) {
   const s = stream.streamer;
   const queued = sum(s.queued);
   const built = sum(s.built);
-  // the urgent textures: the departure's while a start is built (the state above says so, with its
-  // bar), those X-Plane may show while it flies, none while it is closed
+  // the urgent textures X-Plane may show while it flies, queued or being built; none while it is
+  // closed, nor while a start is built (the state above says what is left, with its bar)
   const starting = Boolean(stream.start && !stream.start.ready);
-  const urgent = s.urgent && (starting || status.checks?.xplane_running) ? s.urgent : 0;
+  const urgent = !starting && status.checks?.xplane_running ? s.urgent || 0 : 0;
   let state = [t("build.state_nothing"), ""];
   if (s.refused_by?.length) state = [t("build.state_refused"), "fail"]; // said under the source
   else if (s.failing) state = [t("build.state_failed"), "fail"];
-  else if (urgent && !starting) state = [t("build.state_late", { n: number(urgent) }), "warn"];
+  else if (urgent) state = [t("build.state_late", { n: number(urgent) }), "warn"];
   else if (queued || s.building) state = [t("build.state_building"), "running"];
   else if (built) state = [t("build.state_done"), "ok"];
   // Live's one disk space, as set: its textures and its downloaded imagery together
@@ -407,7 +407,7 @@ export function buildView(status) {
     figures: [
       {
         value: number(queued),
-        label: urgent ? t(starting ? "build.queued_start" : "build.queued_urgent", { n: number(urgent) }) : t("build.queued"),
+        label: t("build.queued"),
         more: byLevel(s.queued, s.first_level),
       },
       {

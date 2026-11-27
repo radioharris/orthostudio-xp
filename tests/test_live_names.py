@@ -569,7 +569,7 @@ def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Pat
     s._points["aircraft"] = (46.5, 2.5)
     s.queue = {near: (-5.0, 4), beyond: (-80.0, 4), "23168_33232_BI16.dds": (3.0, 2)}
     assert s.snapshot()["urgent"] == 1  # near alone: (46, 6) is beyond X-Plane's window
-    assert len(s.queue) == 3 and "(urgent 1)" in s.status()
+    assert len(s.queue) == 3 and "late 1 | queue" in s.status()
     s._points["start"] = (46.5, 6.5)  # a start there: its window held too
     assert s.snapshot()["urgent"] == 2
     # a start at Geneva: the 12 squares it waits for, never the row its window may reach in flight
@@ -580,6 +580,19 @@ def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Pat
     assert s.snapshot()["urgent"] == 0
     s._points["aircraft"] = (46.238, 6.109)  # X-Plane flying there: it may hold that row
     assert s.snapshot()["urgent"] == 1
+
+
+def test_late_counts_urgent_textures_on_their_way_too(tmp_path: Path) -> None:
+    """« Late » counts the urgent textures being built as well as the queued ones, each once: its
+    photos in and waiting for an encoder, a texture X-Plane reads is late all the same (2,400 of
+    them while it said 0 to 13, AutoOrtho's Alps in front, 2026-11-27)."""
+    s = streamer(tmp_path)
+    queued, waiting, both = "23168_33216_BI16.dds", "23168_33232_BI16.dds", "23184_33216_BI16.dds"
+    s._points["aircraft"] = (46.5, 2.5)
+    s.queue = {queued: (-5.0, 4), both: (-1.0, 2)}
+    s.in_flight = {waiting: (-2.0, 3), both: (-1.0, 3), "23184_33232_BI16.dds": (4.0, 3)}
+    assert s.snapshot()["urgent"] == 3  # the one not urgent yet left out
+    assert "late 3 | queue" in s.status()
 
 
 def test_the_streamer_wants_the_squares_round_the_aircraft_and_a_start(tmp_path: Path) -> None:

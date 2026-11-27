@@ -543,7 +543,7 @@ def test_the_status_line_and_the_window_read_the_same_figures(tmp_path: Path) ->
         assert snap["first_level"] == -1  # 8192 px, one zoom above the mesh's
         assert snap["built"] == [0, 1, 0, 0, 0, 0]
         assert snap["disk_bytes"] == texture_bytes(0)
-        assert "queue empty (urgent 0)" in s.status()
+        assert "late 0 | queue empty," in s.status()
         assert "built 4096 px: 1 |" in s.status()
         arrival = Arrival(45.5, 6.5, "LFLL runway 17R", "click", time.time() - 12)
         arrival.told_wait = time.time()  # Live told X-Plane to wait, just now
@@ -1138,8 +1138,9 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
     assert views[2]["build"]["sizes"] == []
     assert views[2]["build"]["figures"][1]["more"] is None  # nothing built, nothing awaited
     assert views[3]["build"]["figures"][3]["value"] == "0 Mo"
-    assert views[4]["build"]["figures"][0]["label"] == "à construire, 3 urgentes"
-    assert views[5]["build"]["figures"][0]["label"] == "à construire, dont 1 200 pour le départ"
+    # the urgent ones in the state alone: queued or being built, they span two boxes
+    assert views[4]["build"]["figures"][0]["label"] == "à construire"
+    assert views[5]["build"]["figures"][0]["label"] == "à construire"  # a start: its bar says it
     assert views[8]["build"]["state"] == ["En construction", "running"]
     assert views[8]["build"]["figures"][0]["label"] == "à construire"
     assert views[7]["build"]["disk"] == {

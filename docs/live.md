@@ -169,8 +169,8 @@ and on the right:
   how far X-Plane's image is sharp (from your screen's width and field of view), the SimBrief plan
   while the aircraft follows it, the camera when it is away from the aircraft, and the departure.
 - **Textures**: what they are doing (all built, building, late: some X-Plane may be showing on
-  the squares it holds are not built yet, downloads refused or failing) and the download rate;
-  four boxes: to build (and how many are urgent), being built, built since the start, downloaded;
+  the squares it holds are not built yet, queued or on their way, downloads refused or failing)
+  and the download rate; four boxes: to build, being built, built since the start, downloaded;
   the textures built by size; Live's disk space.
 - Under them, the **checks**: what Live needs (X-Plane, a mesh under where you fly, no other program
   streaming ortho, its plugin), with a button to the regions where a mesh is missing; and the
