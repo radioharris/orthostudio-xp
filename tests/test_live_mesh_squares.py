@@ -958,6 +958,16 @@ def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
     done = runner.invoke(cli.app, args)
     assert done.exit_code == 0, done.output
     assert sources_of_pack(pack) == [ao] and ground_of(pack, WEST) == ao / dsf_rel_path(*WEST)
+    # set up again: refused while X-Plane runs (session.refuse_redo, as a start), and else
+    # nothing set aside left behind once the command ends
+    monkeypatch.setattr(session, "xplane_running", lambda: True)
+    refused = runner.invoke(cli.app, [*args, "--force"])
+    assert refused.exit_code == 1 and "must be set up again" in refused.output
+    monkeypatch.setattr(session, "xplane_running", lambda: False)
+    (pack / "terrain" / f"{LAND_W}.ter").write_text("made in a flight")
+    done = runner.invoke(cli.app, [*args, "--force"])
+    assert done.exit_code == 0, done.output
+    assert not list(pack.glob(".terrain-old-*")) and not any((pack / "terrain").iterdir())
     asked: list[dict] = []
     real = scenery.other_mesh_found
 

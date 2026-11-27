@@ -1164,8 +1164,8 @@ def pack_to_redo(
     going with the squares put in front of Live, Live's own mesh holding a square another region
     gave (``held``, :func:`start_held`, against what the pack recorded, :func:`pack_held`); or
     those squares, or the DSF of one of them, changed (:func:`front_changed`). Never with X-Plane
-    running, which may be reading the DSFs of before (``session.prepare``, which says why: a start
-    with X-Plane open refused once). A pack not set up: no."""
+    running, which may be reading the DSFs of before (``session.refuse_redo``, for a start and the
+    command line's ``setup``, which says why: refused once). A pack not set up: no."""
     had = sources_of(_marker(pack_dir))
     if not had:
         return False
@@ -1202,8 +1202,8 @@ def setup_region(
     textures are laid out for, the first time (:func:`relayout` after). A region changed since
     (:func:`changed_regions`) sets the pack up again, the textures built on its squares that no
     square names any more going too (:func:`_unnamed`, read from the lists kept in ``lists``:
-    ``names.one_region``); a start with X-Plane running on a pack to set up again is refused before
-    (:func:`pack_to_redo`, ``session.prepare``). ``held``: what Live's own regions hold for this
+    ``names.one_region``); with X-Plane running, a pack to set up again is refused before
+    (``session.refuse_redo``). ``held``: what Live's own regions hold for this
     start (:func:`start_held`), recorded with the pack for its flights (:func:`pack_held`)."""
     sources = [source] if isinstance(source, Path) else list(source)
     keys = [str(s) for s in sources]
@@ -1215,7 +1215,7 @@ def setup_region(
     now = _fingerprints(sources)
     held_record = {key: sorted(tile_name(*sq) for sq in sqs) for key, sqs in sorted(held.items())}
     # set up again or merged into by the one rule a start reads too (pack_to_redo): a start with
-    # X-Plane running on a pack to set up again is refused before (session.prepare)
+    # X-Plane running on a pack to set up again is refused before (session.refuse_redo)
     changed = changed_regions(sources, pack_dir)
     if changed:
         log(f"the region {changed[0].name} changed since the pack was set up: set up again")

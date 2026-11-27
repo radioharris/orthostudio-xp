@@ -79,12 +79,26 @@ def redo_refused(unplugged: bool) -> str:
 
 
 def held_open(error: OSError) -> str:
-    """A file of Live's pack another program holds open (Windows refusing to move it), in one
-    sentence: nothing of the start's set-up recorded, the next start does it again."""
+    """A file of Live's pack the system refuses to move or delete (Windows, while another program
+    holds it open; a disk that refuses writing), in one sentence: nothing of the start's set-up
+    recorded, the next start does it again."""
     return (
-        f"a file of Live's scenery is held open by another program ({error.filename or error}): "
-        "close it, then start again"
+        f"a file of Live's scenery could not be moved ({error.filename or error}): another program "
+        "may hold it open, or its disk refuses writing. Close it, then start again"
     )
+
+
+def refuse_redo(
+    sources: Sequence[Path], pack_dir: Path, front: dict, held: dict, force: bool = False
+) -> None:
+    """A start, or the command line's ``setup``, refused while X-Plane runs on a pack to set up
+    again (``region.pack_to_redo``, or ``force``), which X-Plane may be reading: the one rule of
+    both, said by :func:`redo_refused`. Raises :class:`RefusedError`."""
+    from orthostudio.live.region import pack_to_redo, sources_of_pack
+
+    if xplane_running() and (force or pack_to_redo(sources, pack_dir, front, held=held)):
+        # a disk to connect if and only if a mesh of the pack's last set-up is not on the disk
+        raise RefusedError(redo_refused(any(not s.is_dir() for s in sources_of_pack(pack_dir))))
 
 
 def default_workers() -> int:
@@ -344,12 +358,10 @@ def prepare(options: Options, log: Log) -> Prepared:
     from orthostudio.live import plugin
     from orthostudio.live.gate import GATE_PORT, Gate
     from orthostudio.live.region import (
-        ASIDE_PREFIX,
         LAYOUT_FIXED,
         Zooms,
         compress_nights,
         needs_relayout,
-        pack_to_redo,
         region_layout,
         relayout,
         remove_aside,
@@ -359,7 +371,6 @@ def prepare(options: Options, log: Log) -> Prepared:
         set_water,
         set_zooms,
         setup_region,
-        sources_of_pack,
     )
     from orthostudio.live.route import AirportIndex, Route, airport_files, apt_dat
     from orthostudio.live.streamer import Fix
@@ -456,68 +467,58 @@ def prepare(options: Options, log: Log) -> Prepared:
         fix = Fix(lat, lon)
         clock.done("departure")
     zooms = Zooms(options.max_zoom, options.max_zoom_airports)
-    if xplane_running() and pack_to_redo(sources, pack_dir, front, held=held):  # as a new zoom
-        # a disk to connect if and only if a mesh of the pack's last set-up is not on the disk
-        raise RefusedError(
-            redo_refused(any(not source.is_dir() for source in sources_of_pack(pack_dir)))
-        )
-    try:
-        setup_region(
-            sources,
-            pack_dir,
-            log=log,
-            zooms=zooms,
-            lists=aoregions.lists_dir(live_root()),
-            front=front,
-            held=held,
-        )
-    except PermissionError as e:  # Windows: a file of the pack another program holds open
-        raise RefusedError(held_open(e)) from e
-    except OsxpError as e:
-        if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":
-            raise
-        # its error named Live's pack, not the folders the pilot chose, the likeliest cause:
-        # Windows' junctions reach no network drive
-        used = ", ".join(str(one.folder) for one in other.folders if one.found.meshes)
-        raise RefusedError(
-            f"{e.message} If it is a region of another tool's mesh, in {used}, on a network "
-            "drive: Windows links it only with Developer Mode. Turn it on, or copy the mesh "
-            "onto a disk of this computer"
-        ) from e
-    clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
-    try:
+    refuse_redo(sources, pack_dir, front, held)
+    try:  # the pack laid out for this start: a file the system refuses to move said in a sentence
+        try:
+            setup_region(
+                sources,
+                pack_dir,
+                log=log,
+                zooms=zooms,
+                lists=aoregions.lists_dir(live_root()),
+                front=front,
+                held=held,
+            )
+        except OsxpError as e:
+            if e.code != "XP_LINK_FAILED" or not other.meshes or sys.platform != "win32":
+                raise
+            # its error named Live's pack, not the folders the pilot chose, the likeliest cause:
+            # Windows' junctions reach no network drive
+            used = ", ".join(str(one.folder) for one in other.folders if one.found.meshes)
+            raise RefusedError(
+                f"{e.message} If it is a region of another tool's mesh, in {used}, on a network "
+                "drive: Windows links it only with Developer Mode. Turn it on, or copy the mesh "
+                "onto a disk of this computer"
+            ) from e
+        clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
         set_decal(pack_dir, options.decal, log=log, xplane_running=xplane_running)
         set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
         set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
+        clock.done("terrain")
+        left = remove_temps(pack_dir)  # before anything writes there
+        if left:
+            log(f"{left} unfinished files a stopped Live left among the textures removed")
+        compress_nights(pack_dir, log)
+        laid_out, layout = region_layout(pack_dir)
+        if (laid_out, layout) != (zooms, LAYOUT_FIXED):  # each texture at its new size
+            if xplane_running() and needs_relayout(pack_dir, zooms):
+                raise RefusedError(
+                    "the zoom changed and X-Plane is running: it keeps a texture at the size it "
+                    "first read. Quit X-Plane, then start again"
+                )
+            if layout < LAYOUT_FIXED:  # a pack of before: laid out once, every texture
+                from orthostudio.live import machine
+
+                relayout(pack_dir, zooms, log, workers=machine.share().encoders)
+            else:  # each texture as its square is made (region.set_zooms)
+                set_zooms(pack_dir, zooms, log)
     except PermissionError as e:
         raise RefusedError(held_open(e)) from e
-    clock.done("terrain")
-    left = remove_temps(pack_dir)  # before anything writes there
-    if left:
-        log(f"{left} unfinished files a stopped Live left among the textures removed")
-    compress_nights(pack_dir, log)
-    laid_out, layout = region_layout(pack_dir)
-    if (laid_out, layout) != (zooms, LAYOUT_FIXED):  # each texture at its new size
-        if xplane_running() and needs_relayout(pack_dir, zooms):
-            raise RefusedError(
-                "the zoom changed and X-Plane is running: it keeps a texture at the size it "
-                "first read. Quit X-Plane, then start again"
-            )
-        if layout < LAYOUT_FIXED:  # a pack of before: laid out once, every texture
-            from orthostudio.live import machine
+    import threading
 
-            relayout(pack_dir, zooms, log, workers=machine.share().encoders)
-        else:  # each texture as its square is made (region.set_zooms)
-            try:
-                set_zooms(pack_dir, zooms, log)
-            except PermissionError as e:
-                raise RefusedError(held_open(e)) from e
-    if any(pack_dir.glob(f"{ASIDE_PREFIX}*")):  # set aside by this start, or by one that stopped
-        import threading
-
-        threading.Thread(
-            target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True
-        ).start()
+    threading.Thread(  # what this start, or one that stopped, set aside (region._terrain_out)
+        target=remove_aside, args=(pack_dir,), name="live-terrain-aside", daemon=True
+    ).start()
     if options.fresh:
         reset(pack_dir, log)
     clock.done("region")

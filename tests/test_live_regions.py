@@ -372,6 +372,30 @@ def test_no_start_without_the_region_the_pack_is_made_from(
         session.prepare(options, log=quiet)
 
 
+def test_a_file_of_the_pack_held_open_refuses_the_start_in_one_sentence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file of Live's pack the system refuses to move (Windows, another program holding it
+    open): the start refused in one sentence, never a trace, the next start doing it again (the
+    review of 2026-11-27)."""
+    from orthostudio.live import region, winsearch
+
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    xp = make_xplane(tmp_path)
+    src = make_source(tmp_path, tile=(45, 6), textures=NAMES)
+    options = session.Options(xplane=xp, pack=tmp_path / "pack", source=src, no_plugin=True)
+    monkeypatch.setattr(session, "xplane_running", lambda: False)
+    monkeypatch.setattr(winsearch, "keep_out", lambda folder, log=None: None)
+
+    def held(*args, **kwargs):
+        raise PermissionError(13, "The process cannot access the file", "terrain")
+
+    monkeypatch.setattr(region, "set_night", held)
+    with pytest.raises(session.RefusedError, match="could not be moved"):
+        session.prepare(options, log=quiet)
+
+
 def test_no_start_while_the_plugin_s_port_is_taken(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

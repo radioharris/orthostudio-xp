@@ -512,7 +512,8 @@ again, a region deleted, another tool's mesh or an AutoOrtho region changed, a d
 mesh not connected, the first start after an update that lays Live's scenery out anew), Live does
 not start while X-Plane is open, which may be reading those of
 before: quit X-Plane, or connect that disk, then start. On Windows, a file another program holds
-open cannot be replaced: that square waits for the next start, nothing else touched. A region may
+open cannot be replaced: that square waits for the next start, nothing else touched; one Live must
+move as it starts makes it say so in one sentence and not start, until that program lets it go. A region may
 sit on another disk, linked from Live's folder: the panel says where each one is. Live reads one
 list on the server for its mesh; the Lives up to 2.5 keep theirs, and the two never mix. A Live
 too old for the server's list says so (« This version of Live no longer reads the server's mesh:
