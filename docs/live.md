@@ -575,8 +575,7 @@ Live's next start" until then. Each start says in Live's log what each folder's 
 little more: the squares it gives, none included, what it takes there or why it takes nothing, the
 folder not there included, and every pack it leaves aside, by name, whatever the case; when they are
 the only mesh, the window and the start then say so. On Windows, the ground of a square from a
-folder on another disk or a network drive is copied as the square is made (a link with Developer
-Mode on). At night their towns are
+folder on another disk or a network drive is copied as the square is made. At night their towns are
 lit too, along X-Plane's own roads, but without NASA's night map, which comes with Live's regions:
 every street lamp is on, a little dimmer, out in the open country too.
 

@@ -397,6 +397,8 @@ def test_a_file_of_the_pack_held_open_refuses_the_start_in_one_sentence(
     with pytest.raises(session.RefusedError, match="could not be moved") as e:
         session.prepare(options, log=quiet)
     assert str(pack / "terrain") in str(e.value) and str(pack / ".x") not in str(e.value)
+    replaced = OSError(13, "Access is denied", str(pack / "tmp"), None, str(pack / "terrain"))
+    assert str(pack / "terrain") in session.held_open(replaced)  # a file replaced: the one there
 
 
 def test_no_start_while_the_plugin_s_port_is_taken(
