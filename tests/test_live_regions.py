@@ -391,12 +391,12 @@ def test_a_file_of_the_pack_held_open_refuses_the_start_in_one_sentence(
     pack = tmp_path / "pack"
 
     def held(*args, **kwargs):  # as os.replace says it: the folder, then where it was going
-        raise PermissionError(13, "Access is denied", str(pack / "terrain"), str(pack / ".x-old"))
+        raise PermissionError(13, "Access is denied", str(pack / "terrain"), None, str(pack / ".x"))
 
     monkeypatch.setattr(region, "set_night", held)
     with pytest.raises(session.RefusedError, match="could not be moved") as e:
         session.prepare(options, log=quiet)
-    assert str(pack / "terrain") in str(e.value) and ".x-old" not in str(e.value)
+    assert str(pack / "terrain") in str(e.value) and str(pack / ".x") not in str(e.value)
 
 
 def test_no_start_while_the_plugin_s_port_is_taken(
