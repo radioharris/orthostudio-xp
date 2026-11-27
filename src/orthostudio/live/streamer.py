@@ -58,7 +58,7 @@ from typing import NamedTuple
 
 from orthostudio.airports import tiles_within
 
-from . import dds, evict, machine, pools, writes
+from . import dds, evict, machine, pools, profiler, writes
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
 from .flightplan import MOVING_MS, FlightPlan, last_plan
@@ -478,6 +478,7 @@ class Streamer:
         self.encoding_now = 0  # textures being encoded, for the log of a stutter
         self.ready_now = 0  # textures with all their photos, waiting for an encoder
         self._burst_since: float | None = None  # every worker encoding in flight since (encode_cap)
+        self.profiler: profiler.Profiler | None = None  # where the threads spend their time
         self.photos_in_names: frozenset[str] = frozenset()  # all their photos: waiting or encoded
         # 8192 px levels whose photos are late: the 4096 px level copied up into them meanwhile
         # (orthostudio.live.texture.copy_up), so that X-Plane never reads the neutral colour there
@@ -2083,6 +2084,7 @@ class Streamer:
         return len(picks)
 
     def start(self) -> None:
+        self.profiler = profiler.from_env()  # test flights only (OSXP_LIVE_PROFILE)
         self._thread = threading.Thread(target=self.build_loop, name="live-builder", daemon=True)
         self._thread.start()
         if self.names is not None:
@@ -2101,6 +2103,8 @@ class Streamer:
             self.names.close()
         if self.night is not None:
             self.night.close()
+        if self.profiler is not None:
+            self.profiler.close()
         self.save()
 
     def _lit(self) -> dict[str, int]:
