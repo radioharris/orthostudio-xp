@@ -189,3 +189,26 @@ def test_pieces_asked_far_are_asked_again_once_x_plane_reads_their_texture(
     finally:
         s.close()
         s.cache.close()
+
+
+def test_every_encoder_for_a_while_when_many_wait(tmp_path: Path) -> None:
+    """In flight four encode at once, every worker once BURST_FROM textures wait for an encoder,
+    until fewer than BURST_UNTIL do, each change logged (AutoOrtho's Alps, 2026-11-27)."""
+    said: list[str] = []
+    pack = tmp_path / "pack"
+    set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
+    s = Streamer(
+        pack, ChunkCache(tmp_path / "c.sqlite"), FakeDownloader, workers=12, log=said.append
+    )
+    s.flying = True
+    s._memory_pressure = lambda: machine.NORMAL
+    try:
+        caps = []
+        for waiting in (0, streamer_module.BURST_FROM, 300, streamer_module.BURST_UNTIL - 1, 300):
+            s.ready_now = waiting
+            caps.append(s.encode_cap())
+        assert caps == [4, 12, 12, 4, 4]
+        assert sum("encode for now" in line for line in said) == 1
+        assert sum("back to 4 encodes at once" in line for line in said) == 1
+    finally:
+        s.cache.close()

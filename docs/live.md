@@ -659,7 +659,9 @@ there is built, or at once if Live stops. On Windows the plugin asks Windows not
 « Not Responding » meanwhile. In flight it shows
 Live's notices in a small panel (no mesh under the aircraft), and measures X-Plane's frames: Live
 logs a frame of 100 ms or more as a stutter, with what it was doing then. While X-Plane flies, Live
-builds at most four textures at once, at a low priority: X-Plane's threads always go first.
+builds at most four textures at once, at a low priority: X-Plane's threads always go first. When
+hundreds wait at once, as over another tool's heavy mesh, it uses all its encoders for a while,
+and the log says so.
 
 ## Why there are no zoom by flight level, prefetch or waiting settings
 

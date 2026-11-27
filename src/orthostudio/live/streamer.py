@@ -43,6 +43,7 @@ ZL16, never the neutral colour.
 from __future__ import annotations
 
 import contextlib
+import heapq
 import math
 import os
 import queue
@@ -157,6 +158,12 @@ EVICT_EVERY_S = 10.0
 # textures encoded at once while X-Plane flies, all workers while it waits: by default the share of
 # a computer of 14 cores, each computer's own from its cores (orthostudio.live.machine)
 FLIGHT_ENCODES = 4
+# ... and every worker in flight too, for a while, once this many textures wait for an encoder with
+# all their photos in, until fewer than BURST_UNTIL do: over AutoOrtho's Alps (ZL17, four times
+# Live's textures) four at once let 2,900 wait, all of them kept the queue under 50 (2026-11-27);
+# Live's own mesh never had 200 waiting
+BURST_FROM = 500
+BURST_UNTIL = 100
 # 8192 px textures encoded at once at most, each in a process of its own, which ends with it and
 # gives its memory back: twelve workers kept 14 GB after such textures, and a user's Mac, short of
 # memory, froze X-Plane (2026-09-28). By default a computer of 48 GB's, each one's own from its
@@ -470,6 +477,7 @@ class Streamer:
         self._window = XPlaneWindow()  # where X-Plane's window is (follow_window)
         self.encoding_now = 0  # textures being encoded, for the log of a stutter
         self.ready_now = 0  # textures with all their photos, waiting for an encoder
+        self._burst_since: float | None = None  # every worker encoding in flight since (encode_cap)
         self.photos_in_names: frozenset[str] = frozenset()  # all their photos: waiting or encoded
         # 8192 px levels whose photos are late: the 4096 px level copied up into them meanwhile
         # (orthostudio.live.texture.copy_up), so that X-Plane never reads the neutral colour there
@@ -991,13 +999,28 @@ class Streamer:
 
     def encode_cap(self) -> int:
         """Textures encoded at once: all the workers while X-Plane waits on a start or is away,
-        this computer's share while it flies (``flight_encodes``), its cores left to it; one while
-        the computer is short of memory (:meth:`memory_state`)."""
+        this computer's share while it flies (``flight_encodes``), its cores left to it, all of
+        them for a while when BURST_FROM textures wait for an encoder (until fewer than
+        BURST_UNTIL do, logged); one while the computer is short of memory
+        (:meth:`memory_state`)."""
         if not self.flying:
+            self._burst_since = None
             return self.workers
         if self.memory_state() >= machine.SHORT:
             return 1
-        return min(self.workers, self.flight_encodes)
+        waiting = self.ready_now
+        if self._burst_since is None and waiting >= BURST_FROM:
+            self._burst_since = time.monotonic()
+            self.log(f"  {waiting} textures wait for an encoder: all {self.workers} encode for now")
+        elif self._burst_since is not None and waiting < BURST_UNTIL:
+            took = time.monotonic() - self._burst_since
+            self._burst_since = None
+            self.log(f"  back to {self.flight_encodes} encodes at once after {took:.0f} s")
+        return (
+            self.workers
+            if self._burst_since is not None
+            else min(self.workers, self.flight_encodes)
+        )
 
     def memory_state(self, now: float | None = None) -> int:
         """In flight, the system's word on its memory (``machine.memory_pressure``), read at most
@@ -1607,7 +1630,7 @@ class Streamer:
         without imagery, then the encoding pool as soon as it has them all."""
         from .texture import build_job, copy_up
 
-        answers: queue.Queue[tuple[Key, int, bytes | None]] = queue.Queue()
+        answers: queue.Queue[tuple[Key, int, bytes | None] | None] = queue.Queue()
         self.downloader = self.downloader_factory(
             lambda key, status, body: answers.put((key, status, body))
         )
@@ -1666,27 +1689,32 @@ class Streamer:
                 ask(job, job.parents_missing)
             if job.stage == "parents" and not job.parents_missing:
                 job.stage = "ready"
-                ready.append(job)
-                submit_ready(pool)
+                ready.append(job)  # encoded from the pass's end (submit_ready)
 
         def submit_ready(pool) -> None:
-            """The most urgent textures ready to encode, as many as the encoders may take now:
-            all while X-Plane waits, this computer's share while it flies (``encode_cap``); an
-            8192 px level in a process of its own (``sharp_pool``, ``sharp_builds`` of them), one
-            getting its copy only once it has it. Urgent as the last plan says (``follow``)."""
-            cap = self.encode_cap()  # the memory's state read with it (memory_state)
-            while len(encoding) < cap:
-                free = [
+            """The most urgent textures ready to encode, as many as the encoders may take
+            (``encode_cap``), chosen once a pass; an 8192 px level in a process of its own
+            (``sharp_pool``, ``sharp_builds`` of them), one getting its copy only once it has it.
+            Urgent as the last plan says (``follow``)."""
+            room = self.encode_cap() - len(encoding)  # the memory's state read with it
+            if room <= 0 or not ready:
+                return
+            chosen = heapq.nsmallest(  # once a pass: thousands may wait (AutoOrtho's Alps)
+                room,
+                (
                     j
                     for j in ready
                     if j.name not in copying
                     and not self._fitting(j.name)
                     and self.may_encode(j.urgency, j.level)
-                ]
-                if not free:
-                    break
-                job = min(free, key=lambda j: j.urgency)
-                ready.remove(job)
+                ),
+                key=lambda j: j.urgency,
+            )
+            if not chosen:
+                return
+            taken = {id(j) for j in chosen}
+            ready[:] = [j for j in ready if id(j) not in taken]
+            for job in chosen:
                 job.stage = "encoding"
                 top = self.top_of(job.name)
                 with self.lock:
@@ -1709,6 +1737,7 @@ class Streamer:
                     ),
                 )
                 encoding[fut] = job
+                fut.add_done_callback(lambda _: answers.put(None))  # the loop woken
 
         def copy_late(pool) -> None:
             """The late 8192 px levels the planner found (``to_copy``): the 4096 px level copied
@@ -1859,10 +1888,12 @@ class Streamer:
                                 jobs[name] = job
                                 ask(job, job.missing)
                                 advance(job, pool)
-                    try:
-                        answer(*answers.get(timeout=0.05), pool)
+                    try:  # a piece, or None: an encoding finished (submit_ready)
+                        got = answers.get(timeout=0.05)
                         while True:
-                            answer(*answers.get_nowait(), pool)
+                            if got is not None:
+                                answer(*got, pool)
+                            got = answers.get_nowait()
                     except queue.Empty:
                         pass
                     follow()  # after the answers: a piece answered in this pass is not asked again
