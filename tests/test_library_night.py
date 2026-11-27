@@ -26,6 +26,7 @@ from orthostudio.model import TileRef
 from orthostudio.pipeline import night
 from orthostudio.pipeline.pack import (
     PackManifest,
+    night_listed,
     pack_dir_name,
     pack_is_intact,
     read_manifest,
@@ -63,8 +64,7 @@ def _built_pack(root: Path, dsf_dir: Path, **night: Any) -> Path:
     pack = root / pack_dir_name(T)
     listed = {"dsf": T.dsf_relpath.as_posix(), "dsf_size": files.dsf_size, "overlay": ""}
     listed |= {"textures": files.textures, "terrain": files.terrain, "cfg": ""}
-    if files.night:
-        listed |= {"night": files.night, "night_lum": night.get("night_lum", 0)}
+    listed |= night_listed(files.night, night.get("night_lum", 0))
     built = {"version": "2.5.0", "night_textures": True} if files.night else {"version": "2.5.0"}
     write_manifest(pack, T, PackManifest(T.name, "BI", 16, files=listed, built=built))
     return pack
@@ -143,7 +143,7 @@ def test_a_tile_built_with_night_loses_it_and_gets_it_back(tmp_path: Path) -> No
 def test_a_night_texture_held_open_is_counted_and_taken_out_at_the_next_try(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Windows keeps a file X-Plane holds open: Remove takes out what it can, the terrain files
+    """Windows keeps a file X-Plane holds open: Remove stops at it and says it, the terrain files
     name none, and the manifest counts what is left, so the tile stays whole and keeps its night
     flag; the next Remove ends it."""
     dsf_dir = _dsf_dir(tmp_path / "src")
@@ -162,8 +162,9 @@ def test_a_night_texture_held_open_is_counted_and_taken_out_at_the_next_try(
         raise PermissionError("held by X-Plane")
 
     monkeypatch.setattr(night, "sweep_night", held)
-    with pytest.raises(PermissionError):
+    with pytest.raises(OsxpError) as err:
         night.remove_night(pack)
+    assert err.value.code == "XP_PACK_CONFLICT" and "try again" in err.value.remedy
     left = read_manifest(pack)
     assert left.files["night"] == 1 and left.files["night_lum"] == 0
     assert left.built["night_textures"] is True and _lines(pack, TOWN_TEX) == []
@@ -389,4 +390,4 @@ async def test_a_tile_whose_clouds_are_at_work_keeps_them(
         look = (await c.post("/api/library/find-in-workshop")).json()
     assert r.status_code == 409 and r.json()["error"]["code"] == "SYS_BUSY", r.text
     assert "clouds" in r.json()["error"]["message"]
-    assert look.get("skipped") != "night"
+    assert look.get("skipped") != "changing"

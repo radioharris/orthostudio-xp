@@ -1619,7 +1619,7 @@ const STRINGS = {
     "plan.job_running": "A build is already running: see Works.",
     "plan.too_many_tiles": "At most {max} tiles per build, {n} chosen: build in two goes, the second waits in the queue.",
     "plan.queued": "Queued behind {n} other(s): starts as soon as the one before ends.",
-    "plan.busy_deleting": "A tile is being deleted, filed elsewhere or given or rid of its night textures: try again in a moment.",
+    "plan.busy_deleting": "A tile is being deleted, filed elsewhere or changing its night textures: try again in a moment.",
     "plan.tile_in_build": "{tile} is already in a build: choose it once that build is done.",
     "plan.tiles_in_build": "Already in a build, left out: {tiles}.",
     "plan.tiles_capped": "At most {max} tiles per build: {n} not added. Build these first.",

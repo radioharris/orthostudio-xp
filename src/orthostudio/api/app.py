@@ -975,7 +975,7 @@ def create_app(
     # the folders whose night textures change (the Library's Night), by the row's path, each with
     # its tile: two at a time (``TILES_AT_ONCE``), never one folder twice, the cloud mode none of
     # them; nothing else changes a tile or starts a build meanwhile, as while a tile is filed
-    night_now: dict[str, str] = {}
+    night_now: dict[Path, str] = {}
 
     def tiles_changing() -> bool:
         """Whether a tile changes in its folder: filed elsewhere, or its night textures drawn or
@@ -2680,9 +2680,17 @@ def create_app(
         the drawing. Two folders at a time (``night.TILES_AT_ONCE``), never one folder twice,
         between builds and never while a tile is filed elsewhere (``tiles_changing``); not while
         its clouds are searched or applied."""
-        if filing_lock.locked() or len(night_now) >= TILES_AT_ONCE:
+        if filing_lock.locked():
             return busy_changing()
-        key = str(Path(req.path))  # one folder, however its path is spelt
+        if len(night_now) >= TILES_AT_ONCE:
+            return _plain_error(
+                "SYS_BUSY",
+                f"The night textures of {TILES_AT_ONCE} tiles are changing already, as many as "
+                "change at once.",
+                "Wait for one of them to end, then try again.",
+                status=409,
+            )
+        key = Path(req.path)  # its folder, as Path compares them (case aside on Windows)
         if key in night_now:
             return _plain_error(
                 "SYS_BUSY",

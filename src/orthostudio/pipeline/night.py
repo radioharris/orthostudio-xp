@@ -35,7 +35,9 @@ from orthostudio.parentwatch import leave_with_parent
 from orthostudio.pipeline.pack import (
     MANIFEST_NAME,
     PackManifest,
+    night_count,
     night_listed,
+    pack_locked,
     read_manifest,
     sweep_night,
     write_manifest,
@@ -310,6 +312,29 @@ def _sweep_aside(pack_dir: Path) -> None:
         shutil.rmtree(left, ignore_errors=True)
 
 
+def _note_night(count: int, lum: int, chosen: bool) -> Callable[[PackManifest], None]:
+    """What a manifest says of its pack's night (:func:`_noted`): ``count`` night textures named at
+    ``lum`` (``pack.night_listed``), and whether the night is the tile's choice
+    (``built.night_textures``: built again from the Library, it keeps it)."""
+
+    def note(manifest: PackManifest) -> None:
+        manifest.files.pop("night", None)
+        manifest.files.pop("night_lum", None)
+        manifest.files.update(night_listed(count, lum))
+        if chosen:
+            manifest.built["night_textures"] = True
+        else:
+            manifest.built.pop("night_textures", None)
+
+    return note
+
+
+def _held(pack_dir: Path, exc: PermissionError) -> OsxpError:
+    """A file of the tile the OS keeps from being written (Windows: X-Plane holds it), said with
+    what to do, as the pack says it."""
+    return pack_locked(Path(exc.filename) if exc.filename else pack_dir, exc, then="try again")
+
+
 def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> int:
     """Night textures given to a tile already built, in its own folder (the Library's *Night*,
     2026-11-26): drawn as a build draws them (:func:`draw_night`), from the photos its terrain
@@ -317,58 +342,55 @@ def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> i
     again from the Library, it keeps them). Nothing else of the tile changes: no photo, no mesh.
     Refused before anything is written when X-Plane's own scenery of the square is not there: its
     roads are the lights (``DSF_GLOBAL_SCENERY_MISSING``). Drawn aside in the folder first, so a
-    tile stopped meanwhile stays as it was; Live's strength read once they are in place, so a
-    change of it while they were drawn is taken. Returns how many night textures it holds."""
+    tile stopped meanwhile stays as it was. Live's strength, which Live's own process may save at
+    any time, is read once they are in place, and again once named: named again when it changed.
+    Returns how many night textures it holds."""
     pack_dir = Path(pack_dir)
     tile = TileRef.parse(read_manifest(pack_dir).tile)
     roads = global_roads(global_scenery, tile)
     if (tile.lat, tile.lon) not in roads:
         raise OsxpError("DSF_GLOBAL_SCENERY_MISSING", context={"tile": tile.name})
-    _sweep_aside(pack_dir)
     folder = pack_dir / NIGHT_FOLDER
-    with tempfile.TemporaryDirectory(
-        prefix=".night-", dir=pack_dir, ignore_cleanup_errors=True
-    ) as aside:
-        work = Path(aside)
-        made = draw_night(tile, land_textures(pack_dir), roads, work, workers)
-        if made:
-            folder.mkdir(exist_ok=True)
-        for name in made:
-            os.replace(work / NIGHT_FOLDER / name, folder / name)
-        sweep_night(folder, made)  # every one in place: only now what is no longer lit goes
-    lum = luminance()
-
-    def note(manifest: PackManifest) -> None:
-        manifest.files.pop("night", None)
-        manifest.files.pop("night_lum", None)
-        manifest.files.update(night_listed(len(made), lum))
-        manifest.built["night_textures"] = True
-
-    _noted(pack_dir, note)
-    _name_night(pack_dir, lum)
+    try:
+        _sweep_aside(pack_dir)
+        with tempfile.TemporaryDirectory(
+            prefix=".night-", dir=pack_dir, ignore_cleanup_errors=True
+        ) as aside:
+            work = Path(aside)
+            made = draw_night(tile, land_textures(pack_dir), roads, work, workers)
+            if made:
+                folder.mkdir(exist_ok=True)
+            for name in made:
+                os.replace(work / NIGHT_FOLDER / name, folder / name)
+            sweep_night(folder, made)  # every one in place: only now what is no longer lit goes
+        lum, named = luminance(), None
+        while lum != named:
+            _noted(pack_dir, _note_night(len(made), lum, True))
+            _name_night(pack_dir, lum)
+            lum, named = luminance(), lum
+    except PermissionError as exc:
+        raise _held(pack_dir, exc) from exc
     return len(made)
 
 
 def remove_night(pack_dir: Path) -> None:
     """A tile's night textures taken out of its folder: its terrain files name none first, then
     its ``textures_night`` goes, and its manifest says what is left: nothing, its ``files`` and
-    ``built`` as without night (built again from the Library, it has none), or the files a
-    program held open (Windows), counted, named by none, and taken out at the next try. What the
-    build assembled it from stays named (its ``artefacts``, which the Library's row keeps)."""
+    ``built`` as without night (built again from the Library, it has none), or, from the first
+    file a program holds open (Windows), the files left, counted at no strength (named by none),
+    its night still its choice, taken out at the next try. The terrain files are named again by
+    none at the end: Live's strength, saved meanwhile in Live's own process, would name the files
+    left. What the build assembled it from stays named (its ``artefacts``, which the Library's row
+    keeps)."""
     pack_dir = Path(pack_dir)
-    folder = pack_dir / NIGHT_FOLDER
-    _sweep_aside(pack_dir)
-    _name_night(pack_dir, 0)
     try:
-        sweep_night(folder, ())
-    finally:
-        left = sum(1 for _ in folder.glob("*.dds")) if folder.is_dir() else 0
-
-        def note(manifest: PackManifest) -> None:
-            manifest.files.pop("night", None)
-            manifest.files.pop("night_lum", None)
-            manifest.files.update(night_listed(left, 0))  # the terrain files name none of them
-            if not left:
-                manifest.built.pop("night_textures", None)
-
-        _noted(pack_dir, note)
+        _sweep_aside(pack_dir)
+        _name_night(pack_dir, 0)
+        try:
+            sweep_night(pack_dir / NIGHT_FOLDER, ())
+        finally:
+            left = night_count(pack_dir)
+            _noted(pack_dir, _note_night(left, 0, bool(left)))
+            _name_night(pack_dir, 0)
+    except PermissionError as exc:
+        raise _held(pack_dir, exc) from exc
