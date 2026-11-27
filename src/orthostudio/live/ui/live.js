@@ -405,25 +405,26 @@ export function buildView(status) {
     state,
     rate: [t("build.rate"), `${number(stream.mbs, 1)} ${t("unit.mb")}/s`],
     figures: [
+      // a texture's steps (the user, 2026-11-27): not begun, its photos coming, all in and
+      // waiting for an encoder or being encoded, ready; what was downloaded under its photos
       {
         value: number(queued),
         label: t("build.queued"),
         more: byLevel(s.queued, s.first_level),
       },
       {
-        value: number(s.building),
-        label: t("build.building"),
-        more: s.building || s.pieces_awaited ? t("build.pieces_awaited", { n: number(s.pieces_awaited) }) : null,
-      },
-      { value: number(built), label: t("build.built"), more: null },
-      {
-        value: amount(s.downloaded_bytes),
-        label: t("build.downloaded"),
-        beside: true, // "263 MB downloaded", the pieces under them
-        more: t("build.pieces", { n: number(s.downloaded) }), // what came from the cache in its hover
+        value: number(Math.max(0, (s.building || 0) - (s.ready || 0) - (s.encoding || 0))),
+        label: t("build.downloading"),
+        more: t("build.awaited", { n: number(s.pieces_awaited), amount: amount(s.downloaded_bytes) }),
         hover: t("build.downloaded_pieces", { n: number(s.downloaded), cache: number(s.from_cache) }),
         problem: s.failed ? t("build.failed", { n: number(s.failed) }) : null,
       },
+      {
+        value: number(s.ready || 0),
+        label: t("build.to_encode"),
+        more: s.encoding ? t("build.encoding", { n: number(s.encoding) }) : null,
+      },
+      { value: number(built), label: t("build.built"), more: null },
     ],
     sizes: s.built.map((n, i) => (n ? `${side(s.first_level + i)} px · ${number(n)}` : null)).filter(Boolean),
     disk: {

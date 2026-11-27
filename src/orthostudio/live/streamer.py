@@ -2185,6 +2185,7 @@ class Streamer:
             "urgent": urgent,
             "building": flying,
             "ready": self.ready_now,  # of those, their photos in, waiting for an encoder
+            "encoding": self.encoding_now,  # and being encoded
             "pieces_awaited": self.pieces_pending,
             "built": [done.get(lv, 0) for lv in LEVELS],  # since the streamer started
             "downloaded": getattr(dl, "downloaded", 0),

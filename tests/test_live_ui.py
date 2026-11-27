@@ -1016,7 +1016,9 @@ def _streaming(**streamer: object) -> dict:
                 "first_level": -1,  # 8192 px, then 4096 to 256 px
                 "queued": [0, 1, 0, 0, 0, 6],
                 "urgent": 0,
-                "building": 24,
+                "building": 24,  # 12 their photos coming, 8 waiting for an encoder, 4 encoded
+                "ready": 8,
+                "encoding": 4,
                 "pieces_awaited": 12,
                 "built": [2, 260, 291, 524, 1182, 7332],
                 "downloaded": 104530,
@@ -1037,9 +1039,9 @@ def _streaming(**streamer: object) -> dict:
 def test_the_flight_and_the_textures_show_every_figure() -> None:
     """The two cards show all the line of each showed before (2026-10-08): X-Plane's state, the
     aircraft's three figures, how far X-Plane's image is sharp, the plan followed, the camera, the
-    start; the textures to build by size, those being built and the pieces
-    they wait for, those built by size, what was downloaded with the cache and the failures, the
-    rate, the disk and its 8192 px textures."""
+    start; a texture's steps (to download by size, downloading with the pieces awaited and what
+    was received, its hover the cache and the failures, to encode and being encoded, ready), those
+    built by size, the rate, the disk and its 8192 px textures."""
     views = _views([_streaming()])
     assert views["fr"][0] == {
         "flight": {
@@ -1060,21 +1062,20 @@ def test_the_flight_and_the_textures_show_every_figure() -> None:
             "state": ["En construction", "running"],
             "rate": ["Débit", "0,1 Mo/s"],
             "figures": [
-                {
+                {  # a texture's steps (the user, 2026-11-27)
                     "value": "7",
-                    "label": "à construire",
+                    "label": "à télécharger",
                     "more": "1 \u00d7 4096 px · 6 \u00d7 256 px",  # the multiplication sign
                 },
-                {"value": "24", "label": "en construction", "more": "12 morceaux attendus"},
-                {"value": "9 591", "label": "construites depuis le début", "more": None},
                 {
-                    "value": "1,55 Go",
-                    "label": "téléchargés",
-                    "beside": True,  # on the value's line, in italics
-                    "more": "104 530 morceaux",
+                    "value": "12",
+                    "label": "en téléchargement",
+                    "more": "12 morceaux attendus · 1,55 Go reçus",
                     "hover": "104 530 morceaux, 947 du cache",  # too long for the box's line
                     "problem": "3 en échec",
                 },
+                {"value": "8", "label": "à encoder", "more": "4 en cours d'encodage"},
+                {"value": "9 591", "label": "prêtes depuis le début", "more": None},
             ],
             "sizes": [
                 "8192 px · 2",
@@ -1096,8 +1097,8 @@ def test_the_flight_and_the_textures_show_every_figure() -> None:
     assert [f["value"] for f in en["flight"]["figures"]] == ["8,820 ft", "231 kt", "44.218 · 1.705"]
     assert en["flight"]["rows"][0] == ["Sharp up to", "13 km (3,024 px image, 65° field of view)"]
     assert en["build"]["rate"] == ["Rate", "0.1 MB/s"]
-    assert en["build"]["figures"][0]["label"] == "to build"
-    assert en["build"]["figures"][3]["value"] == "1.55 GB"
+    assert en["build"]["figures"][0]["label"] == "to download"
+    assert en["build"]["figures"][1]["more"] == "12 pieces awaited · 1.55 GB received"
     assert en["build"]["disk"]["text"] == "4.6 GB of 40 GB · 5 textures at 8192 px"
 
 
@@ -1108,7 +1109,9 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
     built, all built, nothing to build; the disk's bar warns past 90 %."""
     stopped = {"state": "idle", "checks": {"xplane_running": False}}
     running = {"state": "idle", "checks": {"xplane_running": True}}
-    waiting = _streaming(queued=[0] * 6, building=0, pieces_awaited=0, built=[0] * 6, failed=0)
+    waiting = _streaming(
+        queued=[0] * 6, building=0, ready=0, encoding=0, pieces_awaited=0, built=[0] * 6, failed=0
+    )
     waiting["stream"].update(data="none", aircraft=None, camera_km=None, start=None)
     waiting["stream"]["streamer"].update(flight_plan=None, screen=None, at_8192=0)
     failing = _streaming(downloaded=0, downloaded_bytes=0, from_cache=0, failed=40, failing=True)
@@ -1136,10 +1139,10 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
         ["Tout est construit", "ok"],
     ]
     assert views[2]["build"]["sizes"] == []
-    assert views[2]["build"]["figures"][1]["more"] is None  # nothing built, nothing awaited
-    assert views[3]["build"]["figures"][3]["value"] == "0 Mo"
-    # the urgent ones in the state alone: queued or being built, they span two boxes
-    assert views[4]["build"]["figures"][0]["label"] == "à construire"
+    assert views[2]["build"]["figures"][2]["more"] is None  # nothing being encoded
+    assert views[3]["build"]["figures"][1]["more"] == "12 morceaux attendus · 0 Mo reçus"
+    assert views[3]["build"]["figures"][1]["problem"] == "40 en échec"
+    assert views[4]["build"]["figures"][0]["label"] == "à télécharger"
     assert views[8]["build"]["state"] == ["En construction", "running"]
     assert views[7]["build"]["disk"] == {
         "text": "36,5 Go sur 40 Go · 5 textures en 8192 px",
