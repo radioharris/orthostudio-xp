@@ -93,7 +93,7 @@ def overlay_folders(
             out.append(source.with_name(f"y_ao_{region}"))
     out.append(custom_scenery_dir(xplane) / AUTOORTHO_OVERLAYS)
     out += others  # those of other tools' meshes, last
-    # Live's own first, there or not yet: squares of its mesh bring theirs in flight
+    # Live's own first, there or not yet: a region's download brings its squares' overlays
     return [aoregions.regions_dir(root) / OSXP_OVERLAYS] + [
         f for f in out if (f / "Earth nav data").is_dir()
     ]
@@ -190,8 +190,8 @@ def _prune(enav: Path, wanted: dict[Path, Path]) -> tuple[set[Path], int]:
 def gives(square: Square, covered: Collection[Square], drawn: Collection[Square]) -> bool:
     """Whether Live gives ``square`` its overlay (the module's docstring): not where the pilot's
     own tile gives the ground, nor where another pack draws its roads and buildings (``drawn``,
-    :func:`other_overlays`). The one rule of a start (:func:`build`) and of a square of Live's own
-    mesh downloaded in flight (``session._overlay_of``, ``names.Names.make``)."""
+    :func:`other_overlays`). The one rule of a start (:func:`build`) and of a square made in
+    flight (``session._overlay_of``, ``names.Names.make``)."""
     return square not in covered and square not in drawn
 
 

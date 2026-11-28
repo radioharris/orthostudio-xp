@@ -254,23 +254,20 @@ class GateTest(unittest.TestCase):
                 gate.answer(got[1][3], False, 12, "LFML runway 13L", 0.4567, 23.4, 15.18)
                 self.assertEqual(
                     p.recv(100),
-                    b"LIVE1 WAIT n=12 b=0 p=457 s=23 mbs=15.2 lang=en night=0 sq=0 mesh=0/0 "
+                    b"LIVE1 WAIT n=12 b=0 p=457 s=23 mbs=15.2 lang=en night=0 sq=0 "
                     b"at=LFML runway 13L",
                 )
                 gate.answer(got[1][3], False, 3, "LFPG Aérogare 2 機", lang="fr")
                 self.assertTrue(
-                    p.recv(100).endswith("sq=0 mesh=0/0 at=LFPG Aérogare 2 機".encode())
+                    p.recv(100).endswith("lang=fr night=0 sq=0 at=LFPG Aérogare 2 機".encode())
                 )
                 gate.answer(got[1][3], False, 3, "LFBZ runway 09", lang="fr")
                 self.assertTrue(
-                    p.recv(100).endswith(b"lang=fr night=0 sq=0 mesh=0/0 at=LFBZ piste 09")
+                    p.recv(100).endswith(b"lang=fr night=0 sq=0 at=LFBZ piste 09")
                 )  # in French
                 # every texture built, the files of 36 squares round it still being made
                 gate.answer(got[1][3], False, 0, "LSGG runway 04", squares=36)
-                self.assertTrue(p.recv(100).endswith(b" night=0 sq=36 mesh=0/0 at=LSGG runway 04"))
-                # Live's mesh of 5 squares of the 12 of X-Plane's window still coming
-                gate.answer(got[1][3], False, 40, "LSGG runway 04", squares=5, mesh=(7, 12))
-                self.assertTrue(p.recv(100).endswith(b" sq=5 mesh=7/12 at=LSGG runway 04"))
+                self.assertTrue(p.recv(100).endswith(b" night=0 sq=36 at=LSGG runway 04"))
                 gate.answer(got[1][3], True, 0)
                 self.assertEqual(p.recv(100), b"LIVE1 GO 0")
         finally:
@@ -287,12 +284,11 @@ class GateTest(unittest.TestCase):
                 p.settimeout(1.0)  # the plugin's second
                 p.send(b"LIVE1 HOLD 37.936700 23.944500 flight")
                 self.assertEqual(
-                    p.recv(100),
-                    b"LIVE1 WAIT n=0 b=0 p=0 s=0 mbs=0.0 lang=en night=0 sq=0 mesh=0/0 at=",
+                    p.recv(100), b"LIVE1 WAIT n=0 b=0 p=0 s=0 mbs=0.0 lang=en night=0 sq=0 at="
                 )
                 gate.hold_at("LGAV parking B17", "fr")  # the start the loop plans next
                 p.send(b"LIVE1 HOLD 37.936700 23.944500 flight")
-                self.assertTrue(p.recv(100).endswith(b"sq=0 mesh=0/0 at=LGAV parking B17"))
+                self.assertTrue(p.recv(100).endswith(b"lang=fr night=0 sq=0 at=LGAV parking B17"))
                 got = gate.requests()  # the loop back: both kept for it
                 self.assertEqual([k for k, *_ in got], ["HOLD", "HOLD"])
                 self.assertEqual(len(gate.stood_in()), 2)
@@ -333,12 +329,11 @@ class GateTest(unittest.TestCase):
                 addr = got[0][3]
                 gate.note(addr)
                 self.assertEqual(p.recv(100), b"LIVE1 NONE lang=en")
-                notice = {"id": 12, "why": "the server could not be reached"}
+                notice = {"id": 12, "region": "na", "installed": False}
                 note = streamer_module.plugin_note(notice, "fr")
                 self.assertEqual(
                     note,
-                    "Live : le mesh de ce carré n'a pas pu être téléchargé (the server could not "
-                    "be reached) : X-Plane affiche sa propre scène ici",
+                    "Live : pas de mesh ici, téléchargez Amérique du Nord dans la fenêtre de Live",
                 )
                 gate.note(addr, note, notice, lang="fr")
                 self.assertEqual(p.recv(200), f"LIVE1 NOTE 12 lang=fr {note}".encode())
@@ -1729,9 +1724,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(
             self.streamer.built, {f"{n}.dds": 0 for n in NAMES}
         )  # built before X-Plane goes on
-        self.assertEqual(
-            self.streamer.squares_left((self.lat, self.lon)).left, 0
-        )  # its squares' too
+        self.assertEqual(self.streamer.squares_left((self.lat, self.lon)), 0)  # its squares' too
         self.assertTrue((self.pack / "terrain" / f"{NAMES[0]}_water_overlay.ter").exists())
         waits = [
             dict(kv.split("=", 1) for kv in a.split(" at=")[0].split()[2:]) for a in answers[:-1]

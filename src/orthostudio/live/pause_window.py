@@ -22,7 +22,6 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Sequence
 from pathlib import Path
 
 from orthostudio.fsutil import NO_CONSOLE_WINDOW
@@ -38,7 +37,6 @@ WORDS = {  # live_gate.c's show(), and "preparing the files" before the textures
         "preparing the files",
         "{} night textures to build",
         "Preparing the ground: {} square{}",
-        "Mesh: {come} of {awaited} square{s_awaited}  -  {rate}",
     ),
     "fr": (
         "Chargement de l'ortho autour de {}",
@@ -48,7 +46,6 @@ WORDS = {  # live_gate.c's show(), and "preparing the files" before the textures
         "préparation des fichiers",
         "{} textures de nuit à construire",
         "Préparation du sol : {} carré{}",
-        "Mesh : {come} carré{s_come} sur {awaited}  -  {rate}",
     ),
 }
 
@@ -62,34 +59,21 @@ def lines(
     lang: str,
     night: int = 0,
     squares: int = 0,
-    mesh: Sequence[int] = (0, 0),
 ) -> tuple[str, str]:
-    """The window's headline and detail: ``where`` (the start's name in that language), first
-    Live's ``mesh`` of X-Plane's window [come, awaited] while some is awaited, then the textures
-    ``left`` (``building`` of them with every photo in), the download rate, the seconds since the
-    start was known. No texture left: the ``squares`` round the start whose files are being made,
-    else « preparing the files » (the start not counted yet, or ready this instant)."""
-    around, to_build, rate, photos, preparing, nights, ground, of_mesh = WORDS.get(
-        lang, WORDS["en"]
-    )
+    """The window's headline and detail: ``where`` (the start's name in that language), the
+    textures ``left`` (``building`` of them with every photo in), the download rate, the seconds
+    since the start was known. No texture left: the ``squares`` round the start whose files are
+    being made, else « preparing the files » (the start not counted yet, or ready this instant)."""
+    around, to_build, rate, photos, preparing, nights, ground = WORDS.get(lang, WORDS["en"])
     headline = around.format(where)
-    speed = rate.format(mbs).replace(".", ",") if lang == "fr" else rate.format(mbs)
-    come, awaited = mesh
-    if come < awaited:
-        said = of_mesh.format(
-            come=come,
-            awaited=awaited,
-            s_come="s" if come > 1 else "",
-            s_awaited="s" if awaited > 1 else "",
-            rate=speed,
-        )
-        return headline, f"{said}  -  {seconds:.0f} s"
     if left == 0:
         said = ground.format(squares, "s" if squares > 1 else "") if squares > 0 else preparing
         return headline, f"{said}  -  {seconds:.0f} s"
     if 0 < left <= night:  # the night textures alone left (streamer.Arrival.count)
         return headline, f"{nights.format(left)}  -  {seconds:.0f} s"
-    said = photos if left > 0 and building >= left else speed
+    said = photos if left > 0 and building >= left else rate.format(mbs)
+    if lang == "fr":
+        said = said.replace(".", ",")
     return headline, f"{to_build.format(left)}  -  {said}  -  {seconds:.0f} s"
 
 

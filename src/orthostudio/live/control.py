@@ -560,8 +560,8 @@ class LiveControl:
         """Start streaming, building round ``departure`` straight away where given (an airport's
         ICAO code, as ``--from``); False when a stream is already on its way (or on its way
         out). A region's download goes on meanwhile: it only adds files, its replacements waiting
-        for a start with X-Plane not running (``meshstore``), and the stream takes its squares in
-        as they come (:meth:`_arrived`)."""
+        for a start with X-Plane not running (``meshstore``); the stream takes its squares from its
+        next start, as a start sets the pack up from the regions on the disk."""
         with self._lock:
             if self._state != IDLE:
                 return False
@@ -985,8 +985,8 @@ class LiveControl:
         checks of every download (:meth:`_may_download`), else put in the window's queue and
         started when the downloads' one place is free (:meth:`_start`), at once where it is;
         nothing more for a region queued already or whose download holds the place. What it
-        downloads is worked out at its turn: whatever came in flight before is not downloaded
-        again (``meshstore.todo``)."""
+        downloads is worked out at its turn: what the disk has already is not downloaded again
+        (``meshstore.todo``)."""
         self._may_download(region_id)
         with self._lock:
             if not self._in_queue(region_id):
@@ -1092,19 +1092,11 @@ class LiveControl:
                 token=token,
                 log=self.log,
                 may_settle=self._may_settle,
-                on_square=self._arrived,
             )
         except Exception as e:  # said on its row: a turn's thread has nobody else to tell
             said = str(e) if isinstance(e, session.RefusedError) else f"{type(e).__name__}: {e}"
             self._note_failed(turn.region, said)
             return None
-
-    def _arrived(self, folder: Path, square: tuple[int, int], came: list[str]) -> None:
-        """A square of a region's download in place: a running stream takes it in, as one of its
-        own downloads (``Streamer.mesh_arrived``)."""
-        streamer = self.streamer
-        if streamer is not None:
-            streamer.mesh_arrived(folder, square, came)
 
     def _run_download(self, download: Any) -> None:
         self._run_shown(download)
@@ -1209,9 +1201,8 @@ class LiveControl:
         """The window's « Supprimer » on a region of Live's own mesh, by the rule of a deletion
         (:meth:`_deleting`): its squares deleted with their roads, forests and buildings
         (``osxpregions.remove``), and its files kept for the next start
-        (``meshstore.forget_waiting``), freeing their room. Its squares come again as they are
-        flown, where Live's mesh gives the ground: never where another mesh is put in front of
-        Live (« Autres meshes »)."""
+        (``meshstore.forget_waiting``), freeing their room. X-Plane shows its own ground on its
+        squares until the region is downloaded again, unless another mesh gives it there."""
         root = live_root()
         with self._deleting(region_id):
             if not osxpregions.present(root, region_id) and not meshstore.waiting(root, region_id):

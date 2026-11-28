@@ -198,7 +198,7 @@ function streamersRunning(given) {
  *  start says it; another tool's mesh offered only when none is chosen. */
 function noMesh(key, checks) {
   const other = checks?.other_meshes;
-  if (other?.folders.some((f) => f.unused === "gone")) return "checks.other_mesh_gone";
+  if (other?.folders.some((f) => f.unused === "gone") && key === "checks.mesh_missing") return "checks.other_mesh_gone";
   return other ? key : `${key}_other`;
 }
 
@@ -217,18 +217,6 @@ function blocking(checks) {
  * the same count, streamer.start_count). */
 export function holdText(start, mbs) {
   const seconds = number(start.seconds);
-  // Live's mesh of X-Plane's window first, while some is awaited (mesh=)
-  const [come, awaited] = start.mesh || [0, 0];
-  if (come < awaited) {
-    return t("hold.mesh", {
-      come: number(come),
-      awaited: number(awaited),
-      s_come: come > 1 ? "s" : "",
-      s_awaited: awaited > 1 ? "s" : "",
-      mbs: number(mbs, 1),
-      seconds,
-    });
-  }
   // every texture built, the files of the squares round the start still being made (sq=)
   if (start.left === 0 && (start.squares || 0) > 0) {
     return t(start.squares === 1 ? "hold.ground_one" : "hold.ground", { n: number(start.squares), seconds });
@@ -306,7 +294,7 @@ export function sourceText(status) {
 
 let noticeDrawn = ""; // what the flight's notice says
 
-/** A button to the regions, in the settings: where there is no mesh, the one to install. */
+/** A button to the regions, in the settings: where there is no mesh, the one to download. */
 function goToRegions() {
   const button = document.createElement("button");
   button.type = "button";
@@ -362,14 +350,19 @@ export function flightView(status) {
 
 function drawFlight(status) {
   const stream = status.state === "streaming" ? status.stream : null;
-  // where Live's mesh of the square under the aircraft could not come: why, X-Plane showing its
-  // own scenery there (orthostudio/live/streamer.py notice_at)
+  // where the aircraft (or the start) has no mesh under it: the region to download
+  // (orthostudio/live/streamer.py notice_at)
   const notice = stream?.notice;
   $("flight-notice").hidden = !notice;
-  const said = notice ? t("flight.notice", { why: notice.why }) : "";
-  if (said !== noticeDrawn) {
+  const said = notice
+    ? t(notice.installed ? "flight.notice_installed" : noMesh("flight.notice", status.checks), { region: t(`region.${notice.region}`) })
+    : "";
+  if (said !== noticeDrawn) { // drawn again only when it changes: its button keeps the click
     noticeDrawn = said;
-    $("flight-notice").textContent = said;
+    const words = document.createElement("span");
+    words.textContent = said;
+    $("flight-notice").replaceChildren(words);
+    if (notice && !notice.installed) $("flight-notice").append(" ", goToRegions());
   }
   const view = flightView(status);
   drawPill($("flight-state"), view.state);

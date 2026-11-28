@@ -166,9 +166,8 @@ class NamesTest(unittest.TestCase):
         )
 
     def test_the_window_says_the_squares_once_every_texture_is_built(self):
-        """As the plugin does (live_gate.c's show()): Live's mesh of X-Plane's window first while
-        some is awaited (mesh=); the squares whose files are being made, once no texture is left
-        (sq=)."""
+        """As the plugin does (live_gate.c's show()): the squares whose files are being made, once
+        no texture is left (sq=)."""
         self.assertEqual(
             lines("LSGG piste 04", 0, 0, 0.0, 12.3, "fr", squares=36),
             (
@@ -187,23 +186,6 @@ class NamesTest(unittest.TestCase):
         self.assertEqual(
             lines("LSGG runway 04", 0, 0, 0.0, 16, "en", squares=1)[1],
             "Preparing the ground: 1 square  -  16 s",
-        )
-        # Live's mesh of X-Plane's window coming: said first (mesh=)
-        self.assertEqual(
-            lines("LSGG piste 04", 40, 0, 0.0, 9, "fr", squares=5, mesh=(7, 12))[1],
-            "Mesh : 7 carrés sur 12  -  0,0 Mo/s  -  9 s",
-        )
-        self.assertEqual(
-            lines("LSGG piste 04", 0, 0, 0.0, 9, "fr", squares=11, mesh=(1, 12))[1],
-            "Mesh : 1 carré sur 12  -  0,0 Mo/s  -  9 s",
-        )
-        self.assertEqual(
-            lines("LSGG runway 04", 40, 0, 0.0, 9, "en", squares=5, mesh=(7, 12))[1],
-            "Mesh: 7 of 12 squares  -  0.0 MB/s  -  9 s",
-        )
-        self.assertEqual(  # the mesh all there: the textures
-            lines("LSGG runway 04", 40, 0, 0.0, 9, "en", mesh=(12, 12))[1],
-            "40 textures to build  -  0.0 MB/s  -  9 s",
         )
         # textures left: they first, whatever squares wait
         self.assertEqual(

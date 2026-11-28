@@ -619,7 +619,7 @@ def test_a_start_is_ready_once_its_squares_are_made(tmp_path: Path) -> None:
     s.plan(Fix(46.5, 2.5), x_plane_there=False, starting=True)
     window = squares_round([(46.5, 2.5)], 0, lag=0)
     assert len(window) == 12 < len(squares_round([(46.1, 2.5)], 0))
-    assert s.squares_left((46.5, 2.5)).left == len(window)  # the plugin holds X-Plane meanwhile
+    assert s.squares_left((46.5, 2.5)) == len(window)  # the plugin holds X-Plane meanwhile
     # the start's one count, which the plugin, the pause window and Live's window show: where
     # X-Plane says it loads the flight counted too, each square once
     start = Arrival(46.5, 2.5, "LFLX", "click", 0.0)
@@ -630,7 +630,7 @@ def test_a_start_is_ready_once_its_squares_are_made(tmp_path: Path) -> None:
     s.names.start()
     try:
         assert s.names.wait_ready(window, 10.0)
-        assert s.squares_left((46.5, 2.5)).left == 0
+        assert s.squares_left((46.5, 2.5)) == 0
         assert (s.pack_dir / "terrain" / f"{ROW[0]}.ter").exists()
     finally:
         s.names.close()
