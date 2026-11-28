@@ -612,7 +612,8 @@ Every two seconds Live reads where the aircraft is, where it is heading and how 
 minutes ahead along the track (along your SimBrief route while you follow it), and for every
 texture within 300 km it works out how sharp X-Plane will want it when the aircraft passes
 closest. The camera does not count: X-Plane takes the textures for the aircraft alone. What is missing is downloaded and built, the most urgent
-first. X-Plane picks the new file up by itself the next time it wants that texture sharper.
+first, one size at a time: a size X-Plane reads now comes before the sharper one it will want
+closer. X-Plane picks the new file up by itself the next time it wants that texture sharper.
 
 X-Plane decides how sharp a texture must be from the distance between the aircraft and the
 texture's centre, in rings. For a normal texture (about 7 km across), as measured on a 2,704 px
