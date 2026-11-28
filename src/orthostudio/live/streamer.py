@@ -1010,7 +1010,8 @@ class Streamer:
         being encoded, one by one as Live's builder of 2.5 did (its pace over AutoOrtho's Alps
         left X-Plane 4 to 8 images a second more than a faster one, 2026-11-27): as many as the
         encoders may take (:meth:`encode_cap`), and those X-Plane reads now (urgency <= 0) every
-        encoder there is (four at once let 56 of them wait there); one at a time still, the
+        encoder there is (four at once let 56 of them wait there), in the pool at X-Plane's own
+        priority (``texture.worker_ignores_ctrl_c``); one at a time still, the
         computer short of memory. Never one in ``skip`` (getting its copy up), being set to a new
         zoom's size or held (:meth:`may_encode`)."""
         cap = self.encode_cap()  # the memory's state read with it (self.pressure)
@@ -1765,7 +1766,9 @@ class Streamer:
                     look, job.gen = self.look, self.look_gen
                     built = self.built.get(job.name)  # its levels kept below a sharper build
                 job.top, job.built = top, built
-                fut = (sharp_pool if job.level < 0 else pool).submit(
+                fut = (
+                    sharp_pool if job.level < 0 else urgent_pool if job.urgency <= 0 else pool
+                ).submit(
                     build_job,
                     (
                         job.name,
@@ -1898,6 +1901,15 @@ class Streamer:
                 ),
                 self.log,
             ) as pool,
+            pools.RenewingPool(  # what X-Plane reads now, at X-Plane's own priority
+                lambda: ProcessPoolExecutor(
+                    max_workers=self.workers,
+                    initializer=worker_ignores_ctrl_c,
+                    initargs=(False,),
+                    mp_context=pools.context(),
+                ),
+                self.log,
+            ) as urgent_pool,
             pools.RenewingPool(
                 lambda: ProcessPoolExecutor(
                     max_workers=min(self.sharp_builds, self.workers),
