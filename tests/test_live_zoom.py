@@ -702,6 +702,24 @@ def test_the_8192_px_in_three_dimensions(tmp_path: Path) -> None:
     s.cache.close()
 
 
+def test_a_fast_descent_gets_its_8192_px_photos_from_the_height_it_reaches(
+    tmp_path: Path,
+) -> None:
+    """Descending, the 8192 px levels are measured from the height the aircraft reaches within
+    the path's two minutes, as the distance along the ground is from the path: 7 km from the
+    ground at 3,900 ft a minute, a texture 13.6 km away (15.3 km in three dimensions now, 14.3 at
+    the height reached) gets its photos, its urgency from the height now (17/19, a fast descent
+    over the Alps, 2026-11-28)."""
+    s = row_streamer(tmp_path)
+    for name in ROW:
+        s.built[f"{name}.dds"] = 0
+    north = {"gs_ms": 200.0, "trk_deg": 0.0}
+    plan = s.plan(at(0, agl_m=7_000.0, vs_ms=-20.0, **north), x_plane_there=False)
+    assert sharp(plan) == [0, 1, 2]
+    assert plan[f"{ROW[2]}.dds"][0] > 0  # not read yet: not urgent
+    s.cache.close()
+
+
 def test_no_8192_px_photos_at_cruise_height(tmp_path: Path) -> None:
     """Above 18,500 ft from the ground no 8192 px level gets its photos: the screen cannot show
     them from there (the user's rule of 2026-10-01). Those X-Plane is about to read get the copy of

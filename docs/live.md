@@ -606,7 +606,7 @@ Every two seconds Live reads where the aircraft is, where it is heading and how 
 minutes ahead along the track (along your SimBrief route while you follow it), bending with the
 aircraft's turn while it turns (half a turn at most, then straight on). For every
 texture within 300 km it works out how sharp X-Plane will want it when the aircraft passes
-closest. The camera does not count: X-Plane takes the textures for the aircraft alone. What is missing is downloaded and built, the most urgent
+closest, descending at the height it will have by then. The camera does not count: X-Plane takes the textures for the aircraft alone. What is missing is downloaded and built, the most urgent
 first, one size at a time: a size X-Plane reads now comes before the sharper one it will want
 closer. X-Plane picks the new file up by itself the next time it wants that texture sharper.
 

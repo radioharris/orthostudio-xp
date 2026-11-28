@@ -1391,6 +1391,13 @@ class Streamer:
         # Never from the camera: X-Plane reads nothing again for it, in the drone view or the
         # circle view, 25 km out near the ground
         h = max(0.0, fix.agl_m) / 1000.0
+        # descending, the path ahead lies lower: the 8192 px levels (_sharpest) are measured from
+        # the height the aircraft reaches within the path's minutes, as the distance along the
+        # ground is from the path. At 3,800 ft a minute it is 2.3 km lower in two; measured from
+        # the height now, those levels came due all at once under the aircraft as it got down,
+        # while X-Plane loaded scenery (17/19, a fast descent over the Alps, 2026-11-28: 25 to 30
+        # of them queued, 92 textures late). Their urgency stays from the height now
+        h_path = max(0.0, h + min(0.0, fix.vs_ms) * LOOKAHEAD_MIN * 60.0 / 1000.0)
         self._cruise_height(fix, starting)
         jobs: dict[str, tuple[float, int]] = {}
         late: list[str] = []  # 8192 px levels to copy the 4096 px one into now (copied_up)
@@ -1405,7 +1412,7 @@ class Streamer:
             d = path.distance_km(lat, lon)
             if route is not None:
                 d = min(d, route.distance_km(lat, lon))
-            s, s_now = math.hypot(d, h), math.hypot(d_now, h)  # the same in three dimensions
+            s, s_now = math.hypot(d, h_path), math.hypot(d_now, h)  # the same in three dimensions
             top = self.top_of(name)
             finest = top  # every level the zoom chosen gives, whatever X-Plane's texture quality
             # the aircraft and its path: the camera may be anywhere within the reach of them, near
