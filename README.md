@@ -73,8 +73,8 @@ again unless you deleted them.
 
 At its first start the app asks what you want to do: build your tiles, or fly now with
 OrthoStudio XP Live (from 2.0). Both are in its one window, Build | Live at the top. To
-fly with Live: Start Live and Start X-Plane; the mesh of each square comes as you fly (download a
-whole region of it to fly without the internet). Meshes in AutoOrtho's format you already have
+fly with Live: download the mesh of your regions (Download all), then Start Live and Start
+X-Plane. Meshes in AutoOrtho's format you already have
 fill the squares Live's mesh lacks, one folder or several in the order you choose (on Live's map,
 click their squares to fly them there in front of Live's own, with Live's photos). The steps are in
 [docs/live.md](docs/live.md#a-flight-step-by-step).
@@ -163,10 +163,9 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
 - **Water at once**: the photo fades into the sea from the first second, with no light
   triangles while it loads; rivers and lakes evenly see-through, or with soft banks, whose masks
   only those who choose them download.
-- **Its mesh square by square**: nothing to install before a flight; the mesh of each square is
-  downloaded as X-Plane comes near it, a few megabytes. Download a whole region to fly without the
-  internet. A square that changed in a new world is downloaded while you fly and takes its place
-  at Live's next start with X-Plane closed; « Download all » brings a whole region up to date.
+- **Its mesh by region**: download the regions you fly over before flying (« Download all »);
+  nothing of the mesh is downloaded in flight, and a square no region on your disk has shows
+  X-Plane's own ground. « Download all » also brings a whole region up to date.
   To keep AutoOrtho's mesh, add its folder under « Other meshes », then « All in front ».
 - **Regions in a queue**: click the next region while one downloads: each starts as the one
   before ends.

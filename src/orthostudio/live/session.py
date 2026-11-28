@@ -766,7 +766,6 @@ def follow(
         season, why = options.season, "chosen in Live's settings"
     log(f"season: {season} ({why})")
     clock.done("season")
-    mesh = _mesh_fetcher(prepared, options, log)  # Live's own mesh downloaded in flight
     fetcher = None
     try:
         xp = XPlaneUDP([d for _, d in DATAREFS], port=options.port)
@@ -798,7 +797,6 @@ def follow(
                     decal=options.decal,
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
-                    mesh_fetcher=mesh[0] if mesh is not None else None,
                     overlay_of=_overlay_of(prepared, options),
                     region_lists=aoregions.lists_dir(live_root()),
                     # as the pack's terrain files name them, made only when the settings say so:
@@ -861,40 +859,8 @@ def follow(
     finally:
         if fetcher is not None:
             fetcher.close()
-        if mesh is not None:
-            mesh[1].close()
         if prepared.gate is not None:
             prepared.gate.close()
-
-
-def _mesh_fetcher(prepared: Prepared, options: Options, log: Log):
-    """What makes the downloads of Live's own mesh in flight (``meshfetch.MeshFetcher``) from the
-    host's entry the start read, into the regions of Live's own mesh the pack streams onto, with
-    its HTTP client, which the stream closes: (factory, client); None where none comes. Its river
-    masks as the pack's water says (``region.water_record``: what X-Plane is shown), not the
-    settings; its overlays as the settings say."""
-    if prepared.host is None:
-        return None
-    import functools
-
-    from orthostudio.live import meshstore
-    from orthostudio.live.meshfetch import MeshFetcher
-    from orthostudio.live.osxpregions import shipped_host
-    from orthostudio.live.region import water_record
-
-    url, token = shipped_host()
-    client = meshstore.client(token)
-    water = water_record(prepared.pack)
-    regions = {
-        s.name.removeprefix("z_osxp_"): s for s in prepared.sources if s.name.startswith("z_osxp_")
-    }
-    kinds = meshstore.wanted_kinds(
-        options.overlays != "off", bool(water is not None and water.rivers_fade)
-    )
-    factory = functools.partial(
-        MeshFetcher, live_root(), prepared.host, regions, client, url, kinds, log=log
-    )
-    return factory, client
 
 
 def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, int]], Any]:

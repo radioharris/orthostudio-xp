@@ -95,10 +95,10 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 
 ## Getting started
 
-1. **Nothing to install for the mesh.** Live lays its photos on a mesh, the ground's shape, and
-   downloads the mesh of each square as X-Plane comes near it, a few megabytes each (see
-   [The mesh, by region](#the-mesh-by-region)). To fly without the internet, download a whole region
-   first: Settings, first question, **Download all**. A region AutoOrtho's installer already put in
+1. **Download the mesh of your region first.** Live lays its photos on a mesh, the ground's
+   shape: download the regions you fly over before flying, Settings, first question, **Download
+   all** (see [The mesh, by region](#the-mesh-by-region)). Live flies on the regions on your disk;
+   elsewhere X-Plane shows its own ground. A region AutoOrtho's installer already put in
    X-Plane is found, and so is a mesh in AutoOrtho's format you keep elsewhere, once its folder is
    chosen: Live's own mesh comes first where it has one, and theirs on the squares you put in front
    of Live's own, one by one on Live's map or all at once (**All in front**, under « Other
@@ -131,8 +131,7 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
 3. **Start X-Plane** (the button beside Live's), choose your flight and click Start Flight. X-Plane
    waits on its loading screen until the ground around your departure is built: a few seconds
    where you have flown before, a minute or two the first time in a new area. Live's window and a
-   small panel over X-Plane first say the mesh come of the squares X-Plane loads there (« Mesh: 7
-   of 12 squares ») while some is missing, then count down the textures left, with the download
+   small panel over X-Plane count down the textures left, with the download
    rate, or « every photo in, building » once only the building is left; the bar never goes back.
    After a region update or a change of *Rivers
    and lakes*, both may then say « Preparing the ground: 36 squares » for a few seconds at the
@@ -372,10 +371,10 @@ more, once.
 **Soft banks downloads the masks of rivers and lakes.** Each square keeps them apart, and only Soft
 banks downloads them: for Europe, about 3.2 GB more (an estimate from the bake of 17 November
 2026). Under « Soft banks », the Settings say how much they add to download for the squares you
-have. Chosen, they come with each square as you fly, and a square's rivers and lakes are laid in
+have. Chosen, they come with a region's download, and a square's rivers and lakes are laid in
 X-Plane only once its masks are there, never with X-Plane's water first then faded later. For the
 squares already on the disk, the region's **Download all** downloads the masks alone; a square
-whose masks did not come in flight shows X-Plane's own scenery there until they do. Soft banks
+whose masks did not come yet shows X-Plane's own scenery there until they do. Soft banks
 chosen while X-Plane is open applies at Live's next start with X-Plane closed. Once downloaded,
 the masks stay: choosing Even again leaves them on the disk, unused, and choosing Soft banks again
 downloads nothing.
@@ -450,17 +449,14 @@ six regions: Europe, North America (Greenland and the Canadian Arctic in), South
 Asia, and Australia and the Pacific (Hawaii and Easter Island in). Together they cover all the land
 of the world but Antarctica: 19,295 squares.
 
-**Square by square, as you fly.** There is nothing to install before a flight. Live downloads the
-mesh of each square when X-Plane is about to need it: every square within 300 km of the aircraft,
-as far as Live builds textures, those X-Plane shows first, nearest first, then those along
-your SimBrief plan while you follow it. Each square is one file of a few megabytes (its roads,
-forests and buildings another, its masks of rivers and lakes a third with Soft banks), checked as
-it comes. A start waits for the 12 squares X-Plane loads round it as long as their mesh comes; a minute with
-none of it and X-Plane goes on with its own ground there: the plugin's loading window counts them
-(« Mesh: 7 of 12 squares »). Live's mesh comes first on every square it has, downloaded or still to
-come: until a square has come, X-Plane shows what is under Live's scenery there. Nothing is
-downloaded where your own tiles give the ground, on a square you put in front of Live, or where the
-square is already on the disk and current. AutoOrtho's regions and other tools' meshes give the
+**Region by region, before you fly.** Live flies on the regions you downloaded (**Download all**,
+below); nothing of the mesh is downloaded in flight. Each square of a region is one file of a few
+megabytes (its roads, forests and buildings another, its masks of rivers and lakes a third with
+Soft banks), checked as it comes. Live's mesh comes first on every square your regions have; a
+square none has shows what is under Live's scenery there. A trial version downloaded each square
+as X-Plane came near it: over the Alps those downloads made X-Plane's background workers look busy
+again and again in cruise, and Live kept stopping its work for them, where the same flight on a
+region downloaded before had no such stop (28 November 2026). AutoOrtho's regions and other tools' meshes give the
 squares Live's mesh lacks. Whatever mesh gives a square, its ground goes into Live's scenery only
 with every file it needs, and out first, its roads, forests and buildings with it, its other
 files three minutes later in case X-Plane was reading it: X-Plane finds no file missing. Live takes
@@ -471,7 +467,7 @@ loads them again, and Live's log names those squares. When Live's mesh starts co
 the first time, a new version of the mesh on the server), the change comes at Live's next start
 with X-Plane closed; a start with X-Plane open keeps the squares as they were.
 
-**When a square does not come.** The squares already there fly. When a square's file is missing
+**When a square does not come.** While a region downloads, the squares already there fly. When a square's file is missing
 on the server or arrives damaged, that square waits alone: tried again 10 s later, then 20, 40, up
 to every five minutes, the other squares going on; a region whose list cannot be read waits so
 as one. When the disk is full or refuses the files (Live keeps 2 GB free), every download waits,
@@ -479,12 +475,9 @@ as one. When the disk is full or refuses the files (Live keeps 2 GB free), every
 asks the server for its small list of regions: if it answers, the failure was that square's,
 which waits alone; if not, the server is down and every download waits, 10 s, then 20, 40, up to
 a minute, Live asking the server again after each wait, and once it answers the squares come
-again, the nearest first. Where a square's mesh is missing, X-Plane shows its own scenery, and Live says why, once, in its window
-and in a small panel in X-Plane (« Live: the mesh of this square could not be downloaded (the
-server could not be reached): X-Plane shows its own scenery here »). Over the open sea, where no
-region has any mesh, it says nothing.
+again. Where a square's mesh is missing, X-Plane shows its own scenery.
 
-**A whole region.** To fly without the internet, download a region whole. The list folds away under
+**A whole region.** Download the regions you fly over before flying. The list folds away under
 its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
 itself when something needs you (a download running, stopped or failed, the list not come), and
 otherwise stays as you left it; a search in the Settings opens it while you type. The panel lists
@@ -492,10 +485,11 @@ the six, each with what it downloads (Europe: 16.3 GB), or, for one with squares
 many and their size (« 212 squares on the disk, 1.9 GB ») and how many gigabytes the whole region
 up to date still takes, with **Download all**; once the whole region is there and current, « The
 whole region », and no button. Live downloads its squares one after
-the other, the same way as in flight; the bar shows the download, and the line under it the
+the other, the bar shows the download, and the line under it the
 gigabytes downloaded, the pace and the squares done. **Stop** stops it, keeping what came, and
 **Download all** again goes on from there. The region flies meanwhile, its squares as they are,
-the missing ones coming in flight; you may start Live and fly while it downloads. Its roads,
+X-Plane's own ground on the missing ones until they come; you may start Live and fly while it
+downloads. Its roads,
 forests and buildings come with it, unless "Roads, forests and buildings" says "No", and its
 masks of rivers and lakes once you chose Soft banks.
 
@@ -602,7 +596,7 @@ there (above).
 Where no mesh has a square, X-Plane shows its own scenery, without photos. Live's own mesh has
 every square of the map of OrthoStudio XP's regions (`meshmap.json`): over the open sea, where no
 region has any mesh, Live says nothing. The map shades the squares of Live's mesh on your disk
-(« Live's mesh on the disk »), each as it comes, in flight or by a region's download (every square
+(« Live's mesh on the disk »), each as a region's download brings it (every square
 of a region an older Live installed whole, until Live's next start with X-Plane closed reads it by
 square).
 
