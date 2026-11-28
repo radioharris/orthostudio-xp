@@ -603,8 +603,8 @@ square).
 
 ## What happens while you fly
 
-Every two seconds Live reads where the aircraft is, where it is heading and how fast. It looks two
-minutes ahead along the track (along your SimBrief route while you follow it), bending with the
+Every two seconds Live reads where the aircraft is and, from where it was, where it is heading,
+how fast, and how fast it climbs or descends. It looks two minutes ahead along the track (along your SimBrief route while you follow it), bending with the
 aircraft's turn while it turns (half a turn at most, then straight on). For every
 texture within 300 km it works out how sharp X-Plane will want it when the aircraft passes
 closest, descending at the height it will have by then. The camera does not count: X-Plane takes the textures for the aircraft alone. What is missing is downloaded and built, the most urgent

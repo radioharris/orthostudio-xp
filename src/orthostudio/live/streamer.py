@@ -330,13 +330,14 @@ MAX_MOVING_MS = 1000.0
 
 def motion_from_positions(before: Fix | None, before_at: float, fix: Fix, at: float) -> None:
     """``fix``'s vertical speed from its last two heights, and its ground speed and track from its
-    last two positions when X-Plane says none while the aircraft moves (its position set from
-    outside: a drone, a replay), so that the path ahead is planned still. In the measurement
-    flight X-Plane said 0 kt at 600 kt, and the ZL17 photos came under the aircraft only (the
-    user: "le vert devant l'avion arrive tard", 2026-09-29). X-Plane's own vertical speed
-    (vh_ind) stays where it was when the position is set from outside: -3,826 ft a minute all
-    along a level cruise at 35,000 ft, and the 8192 px photos came back over the Alps from the
-    start (the test pilot, 2026-11-28). Nothing from a jump."""
+    last two positions while it moves between them: X-Plane's own stay where they were when the
+    position is set from outside (a drone, a replay, the test pilot). X-Plane said 0 kt at 600 kt,
+    and the ZL17 photos came under the aircraft only (the user: "le vert devant l'avion arrive
+    tard", 2026-09-29); it said the start's track of 333 degrees and -3,826 ft a minute all along
+    an Alps flight, and the 8192 px photos were planned along a path the aircraft never flew, 20 to
+    40 km beside its own, and back from cruise height at once (2026-11-28). X-Plane's own speed and
+    track stay for an aircraft standing still between the two (parked, paused), and nothing comes
+    from a jump."""
     if before is None or at - before_at < 0.5:
         return
     speed = haversine_m(before.lat, before.lon, fix.lat, fix.lon) / (at - before_at)
@@ -344,7 +345,7 @@ def motion_from_positions(before: Fix | None, before_at: float, fix: Fix, at: fl
     if speed >= MAX_MOVING_MS or abs(climb) >= MAX_MOVING_MS:
         return
     fix.vs_ms = climb
-    if fix.gs_ms <= MOVING_MS < speed:
+    if speed > MOVING_MS:
         fix.gs_ms = speed
         fix.trk_deg = bearing_deg(before.lat, before.lon, fix.lat, fix.lon)
 

@@ -1212,19 +1212,25 @@ def test_the_streamer_builds_to_the_file_size(
     assert path.stat().st_size == dds.file_size(side)
 
 
-def test_speed_and_track_from_positions_when_xplane_says_none() -> None:
-    """A drone's aircraft: X-Plane says 0 kt while it flies at 600 kt. The planner takes its speed
-    and track from its last two positions, so that the path ahead is planned (2026-09-29)."""
+def test_speed_and_track_from_positions_while_the_aircraft_moves() -> None:
+    """X-Plane's speed and track stay where they were when the position is set from outside: 0 kt
+    at 600 kt (a drone, 2026-09-29), the start's track all along a flight (the test pilot,
+    2026-11-28). While the aircraft moves, both come from its last two positions; X-Plane's stay
+    for an aircraft standing still between them, the first position and a jump."""
     from orthostudio.live.streamer import motion_from_positions
 
     before = Fix(43.637, 2.40)
-    fix = Fix(43.637, 2.40 + 0.6172 / 80.47, trk_deg=275.5)  # 617 m east in 2 s
+    fix = Fix(43.637, 2.40 + 0.6172 / 80.47, trk_deg=275.5)  # 617 m east in 2 s, X-Plane says 0 kt
     motion_from_positions(before, 100.0, fix, 102.0)
     assert fix.gs_ms == pytest.approx(308.6, rel=0.01)
     assert fix.trk_deg == pytest.approx(90.0, abs=0.5)
-    flying = Fix(43.637, 2.4077, gs_ms=250.0, trk_deg=88.0)  # X-Plane says it: as it says
-    motion_from_positions(before, 100.0, flying, 102.0)
-    assert (flying.gs_ms, flying.trk_deg) == (250.0, 88.0)
+    stuck = Fix(43.637, 2.40 + 0.6172 / 80.47, gs_ms=250.0, trk_deg=333.0)  # X-Plane's of before
+    motion_from_positions(before, 100.0, stuck, 102.0)
+    assert stuck.gs_ms == pytest.approx(308.6, rel=0.01)
+    assert stuck.trk_deg == pytest.approx(90.0, abs=0.5)
+    paused = Fix(43.637, 2.40, gs_ms=250.0, trk_deg=88.0)  # not moved: X-Plane's stay
+    motion_from_positions(before, 100.0, paused, 102.0)
+    assert (paused.gs_ms, paused.trk_deg) == (250.0, 88.0)
     parked = Fix(43.637, 2.40001)  # a metre: taxiing, or nothing
     motion_from_positions(before, 100.0, parked, 102.0)
     assert parked.gs_ms == 0.0
