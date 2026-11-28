@@ -234,13 +234,18 @@ def test_what_x_plane_reads_now_takes_every_encoder(tmp_path: Path) -> None:
     ahead = [Job(name=f"a{k}", urgency=40.0 + k, level=LEVEL) for k in range(3)]
     now = [Job(name=f"n{k}", urgency=-1.0 - k, level=LEVEL) for k in range(4)]
     try:
-        assert [j.name for j in s.choose_encodes(ahead, 0)] == ["a0"]  # the flight's one
-        assert s.choose_encodes(ahead, 1) == []
-        assert [j.name for j in s.choose_encodes(now + ahead, 0)] == ["n3", "n2", "n1"]  # all
-        assert [j.name for j in s.choose_encodes(now + ahead, 2)] == ["n3"]
-        assert [j.name for j in s.choose_encodes(now, 0, skip={"n3"})] == ["n2", "n1", "n0"]
+        assert [j.name for j in s.choose_encodes(ahead, 0, 0)] == ["a0"]  # the flight's one
+        assert s.choose_encodes(ahead, 0, 1) == []
+        assert [j.name for j in s.choose_encodes(now + ahead, 0, 0)] == ["n3", "n2", "n1"]  # all
+        assert [j.name for j in s.choose_encodes(now + ahead, 2, 0)] == ["n3"]
+        # a farther one being encoded takes no encoder from those read now
+        assert [j.name for j in s.choose_encodes(now + ahead, 0, 1)] == ["n3", "n2", "n1"]
+        # none read now waiting: a farther one beside them
+        assert [j.name for j in s.choose_encodes(now[:1] + ahead, 0, 0)] == ["n0", "a0"]
+        assert [j.name for j in s.choose_encodes(now, 0, 0, skip={"n3"})] == ["n2", "n1", "n0"]
         s._memory_pressure = lambda: machine.SHORT
         s.pressure = machine.SHORT
-        assert len(s.choose_encodes(now, 0)) == 1  # short of memory: one at a time still
+        assert len(s.choose_encodes(now, 0, 0)) == 1  # short of memory: one at a time still
+        assert s.choose_encodes(now, 0, 1) == []  # in all
     finally:
         s.cache.close()

@@ -365,6 +365,7 @@ class _Job:
     gen: int = 0  # the season it was encoded in (Streamer.look_gen)
     top: int = 0  # its file's sharpest level, and the level it held when sent (writes.py)
     built: int | None = None
+    read_now: bool = False  # encoded as one X-Plane reads now (Streamer.choose_encodes)
 
 
 class TextureIndex:
@@ -1006,22 +1007,32 @@ class Streamer:
             return 1
         return min(self.workers, self.flight_encodes)
 
-    def choose_encodes(self, ready: list, busy: int, skip: Collection[str] = ()) -> list:
-        """The most urgent of the textures ``ready`` (all their photos in) to encode now, ``busy``
-        being encoded: as many as the encoders may take (:meth:`encode_cap`), and those X-Plane
-        reads now (urgency <= 0) every encoder there is, in the pool at X-Plane's own priority
-        (``texture.worker_ignores_ctrl_c``): four at once in flight let 56 of them wait over
-        AutoOrtho's Alps (2026-11-27); one at a time still, the computer short of memory. Never
-        one in ``skip`` (getting its copy up), being set to a new zoom's size or held
-        (:meth:`may_encode`). Sorted once: thousands may wait."""
+    def choose_encodes(
+        self, ready: list, busy_now: int, busy_ahead: int, skip: Collection[str] = ()
+    ) -> list:
+        """The most urgent of the textures ``ready`` (all their photos in) to encode now,
+        ``busy_now`` of those X-Plane reads now (urgency <= 0) being encoded and ``busy_ahead`` of
+        the rest. Those read now take every encoder there is, in the pool at X-Plane's own
+        priority (``texture.worker_ignores_ctrl_c``), whatever the rest holds: four at once in
+        flight let 56 of them wait over AutoOrtho's Alps (2026-11-27), and counted with the rest
+        they had eight encoders of twelve while four farther ones, slow at the lower priority
+        with X-Plane busy, kept theirs (17/19 over the Alps, 2026-11-28). The rest, as many as
+        the encoders may take beside them (:meth:`encode_cap`), none while one read now waits for
+        an encoder. One budget for both while X-Plane waits on a start (every encoder) or the
+        computer is short of memory (one at a time). Never one in ``skip`` (getting its copy
+        up), being set to a new zoom's size or held (:meth:`may_encode`). Sorted once: thousands
+        may wait."""
         cap = self.encode_cap()  # the memory's state read with it (self.pressure)
-        short = self.flying and self.pressure >= machine.SHORT
-        room = (cap if short else self.workers) - busy
-        if room <= 0 or not ready:
+        shared = not self.flying or self.pressure >= machine.SHORT
+        if shared:
+            now_room = ahead_room = cap - busy_now - busy_ahead
+        else:
+            now_room, ahead_room = self.workers - busy_now, cap - busy_ahead
+        if max(now_room, ahead_room) <= 0 or not ready:
             return []
         chosen = []
         for j in heapq.nsmallest(
-            room,
+            max(now_room, 0) + max(ahead_room, 0) + 1,
             (
                 j
                 for j in ready
@@ -1031,10 +1042,16 @@ class Streamer:
             ),
             key=lambda j: j.urgency,
         ):
-            if j.urgency > 0 and busy >= cap:
-                break  # sorted: none after it is read now either
+            now = j.urgency <= 0
+            if (now_room if now else ahead_room) <= 0:
+                break  # sorted: one read now waits, or none after it is read now either
             chosen.append(j)
-            busy += 1
+            if shared:
+                now_room, ahead_room = now_room - 1, ahead_room - 1
+            elif now:
+                now_room -= 1
+            else:
+                ahead_room -= 1
         return chosen
 
     def memory_state(self, now: float | None = None) -> int:
@@ -1816,7 +1833,8 @@ class Streamer:
             """The textures to encode now (:meth:`choose_encodes`), once a pass; an 8192 px level
             in a process of its own (``sharp_pool``, ``sharp_builds`` of them), one getting its
             copy only once it has it. Urgent as the last plan says (``follow``)."""
-            chosen = self.choose_encodes(ready, len(encoding), copying)
+            busy_now = sum(j.read_now for j in encoding.values())
+            chosen = self.choose_encodes(ready, busy_now, len(encoding) - busy_now, copying)
             if not chosen:
                 return
             taken = {id(j) for j in chosen}
@@ -1828,8 +1846,9 @@ class Streamer:
                     look, job.gen = self.look, self.look_gen
                     built = self.built.get(job.name)  # its levels kept below a sharper build
                 job.top, job.built = top, built
+                job.read_now = job.urgency <= 0
                 fut = (
-                    sharp_pool if job.level < 0 else urgent_pool if job.urgency <= 0 else pool
+                    sharp_pool if job.level < 0 else urgent_pool if job.read_now else pool
                 ).submit(
                     build_job,
                     (
