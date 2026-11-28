@@ -21,6 +21,8 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from .filesystem import replace
+
 ENV = "OSXP_LIVE_PROFILE"
 SAMPLE_S = 0.02
 WRITE_S = 30.0
@@ -94,7 +96,7 @@ class Profiler:
             lines.append("")
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text("\n".join(lines), encoding="utf-8")
-        os.replace(tmp, self.path)
+        replace(tmp, self.path)
 
     def _run(self) -> None:
         last = time.monotonic()

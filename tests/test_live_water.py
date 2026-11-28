@@ -744,7 +744,7 @@ def test_soft_banks_says_what_it_downloads_for_the_regions_installed() -> None:
     assert strings.count('"rivers.soft_note_download"') == 2
     question = strings[strings.index('"rivers.title"') : strings.index('"rivers.new_mesh"')]
     assert "delet" not in question
-    # no question at Save: the masks come with each square in flight, or with a region's Update
+    # no question at Save: the masks come with a region's download
     assert "riversAccepted" not in js and '"rivers.ask_title"' not in strings
-    assert "come with each square as you fly" in strings
-    assert "viennent avec chaque carré au fil du vol" in strings
+    assert "Soft banks come with a region's download" in strings
+    assert "Les rives adoucies viennent avec le téléchargement d'une région" in strings
