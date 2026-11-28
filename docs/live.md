@@ -221,7 +221,8 @@ shows; the zoom sets the sharpest version there is, the one seen up close.
   airports). It takes more memory: with less than 32 GB, the
   window says X-Plane may stutter and recommends the default. Above about 18,500 ft over the ground,
   Live stops fetching those 8192 px photos, which the screen cannot show from so high, and takes
-  them up again on the way down.
+  them up again on the way down, five minutes before the aircraft is 13,000 ft over the ground,
+  and planned at the height it will have by then.
 - **A new zoom** applies at the next start of Live, X-Plane closed, at once: each texture takes its
   new size only when X-Plane comes near it, round your departure or ahead of the aircraft, keeping
   what it built and downloading nothing. Textures where you never fly again are never touched, and

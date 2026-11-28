@@ -754,10 +754,10 @@ def test_no_8192_px_photos_at_cruise_height(tmp_path: Path) -> None:
 
 
 def test_a_descent_gets_its_8192_px_photos_ahead_of_time(tmp_path: Path) -> None:
-    """Descending, the 8192 px photos come again three minutes before the aircraft is 13,000 ft
+    """Descending, the 8192 px photos come again five minutes before the aircraft is 13,000 ft
     from the ground, where they begin to show, higher the faster it descends (the user's wish,
-    2026-10-01: after a switch at 17,500 ft, 17 were late, the last near 15,000 ft); level or
-    descending slowly, at 17,500 ft as before."""
+    2026-10-01: after a switch at 17,500 ft, 17 were late, the last near 15,000 ft; three minutes
+    until 2026-11-28); level or descending slowly, at 17,500 ft as before."""
     s = row_streamer(tmp_path)
     lines: list[str] = []
     s.log = lines.append
@@ -769,12 +769,12 @@ def test_a_descent_gets_its_8192_px_photos_ahead_of_time(tmp_path: Path) -> None
         return s.cruising
 
     assert high(30_000)
-    assert high(22_000, -2_500)  # 216 s from 13,000 ft
-    assert not high(20_000, -2_500)  # 168 s: the photos again
-    assert lines[-1].startswith("  descending at 2500 ft a minute, 20000 ft from the ground")
+    assert high(26_000, -2_500)  # 312 s from 13,000 ft
+    assert not high(25_000, -2_500)  # 288 s: the photos again
+    assert lines[-1].startswith("  descending at 2500 ft a minute, 25000 ft from the ground")
     assert high(24_000)  # level again above 18,500 ft: no 8192 px photos up there
-    assert high(25_500, -4_000)  # 188 s
-    assert not high(24_500, -4_000)  # 173 s
+    assert high(33_500, -4_000)  # 308 s
+    assert not high(32_500, -4_000)  # 293 s
     assert high(30_000)
     assert high(18_000, -1_000)  # 300 s: a slow descent, the rule as before
     assert not high(17_000, -1_000)

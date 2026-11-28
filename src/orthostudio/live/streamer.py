@@ -195,10 +195,13 @@ CRUISE_OFF_M = 17_500 * 0.3048
 # degrees of view): Live then has the time to catch up. After the switch at 17,500 ft on a descent
 # at 2,500 ft a minute, 17 levels were late, the last near 15,000 ft, none under 10,000 (Oslo,
 # 2026-10-01); at 4,000 ft a minute, 17,500 to 10,000 ft takes under two minutes. The user's
-# wish: higher, to anticipate. At 2,500 ft a minute about 20,500 ft, at 4,000 about 25,000; not
-# again until it is 1.5 times that far ahead, or level.
+# wish: higher, to anticipate. Five minutes since 2026-11-28: with three, a descent at 3,800 ft
+# a minute over the Alps took the photos again 24,200 ft from the ground, in a turn just before
+# X-Plane loaded scenery, and for two minutes X-Plane read the copy under the aircraft while some
+# twenty 8192 px levels, 1,024 pieces each, waited for theirs (17/19). At 2,500 ft a minute about
+# 25,500 ft, at 4,000 about 33,000; not again until it is 1.5 times that far ahead, or level.
 CRUISE_SEEN_M = 13_000 * 0.3048
-CRUISE_AHEAD_S = 180.0
+CRUISE_AHEAD_S = 300.0
 STUTTER_MS = 100  # a frame of X-Plane this long, as its plugin measures it, is logged as a stutter
 BETWEEN_S = 5.0  # how often the stream looks at what may change between two flights (own tiles)
 # textures made coarser per round, a round every EVICT_EVERY_S: small rounds, never while X-Plane
