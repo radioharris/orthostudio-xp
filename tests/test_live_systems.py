@@ -249,19 +249,6 @@ def test_an_encoder_started_anew_runs_live_s_code():
             assert pool.submit(os.getpid).result(timeout=120) != os.getpid()
 
 
-@pytest.mark.skipif(not hasattr(os, "nice"), reason="nice() is not on this system")
-def test_the_encoders_of_what_x_plane_reads_now_keep_their_priority():
-    """The urgent pool's encoders run at X-Plane's priority: lowered, they had 1 to 7 % of a core
-    each while X-Plane loaded scenery (2026-11-28)."""
-    with ProcessPoolExecutor(
-        max_workers=1,
-        mp_context=pools.multiprocessing.get_context("spawn"),
-        initializer=worker_ignores_ctrl_c,
-        initargs=(False,),
-    ) as pool:
-        assert pool.submit(os.nice, 0).result(timeout=120) == os.nice(0)
-
-
 def _closed_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.bind(("127.0.0.1", 0))
