@@ -1235,6 +1235,24 @@ def test_speed_and_track_from_positions_when_xplane_says_none() -> None:
     assert jumped.gs_ms == 0.0
 
 
+def test_the_vertical_speed_comes_from_the_heights() -> None:
+    """X-Plane's vertical speed stays where it was when the position is set from outside: -3,826
+    ft a minute in a level cruise at 35,000 ft (2026-11-28). It is taken from the last two
+    heights, level, descending, and never from a jump."""
+    from orthostudio.live.streamer import motion_from_positions
+
+    before = Fix(44.4, 7.25, alt_m=10_668.0, gs_ms=252.0)
+    level = Fix(44.4045, 7.25, alt_m=10_668.0, gs_ms=252.0, vs_ms=-19.4)
+    motion_from_positions(before, 100.0, level, 102.0)
+    assert level.vs_ms == 0.0
+    descending = Fix(44.4045, 7.25, alt_m=10_668.0 - 40.0, gs_ms=252.0)  # 3,937 ft a minute
+    motion_from_positions(before, 100.0, descending, 102.0)
+    assert descending.vs_ms == pytest.approx(-20.0)
+    dropped = Fix(44.4045, 7.25, alt_m=3_000.0, gs_ms=252.0)  # set lower by hand: a jump
+    motion_from_positions(before, 100.0, dropped, 102.0)
+    assert dropped.vs_ms == 0.0
+
+
 def test_a_start_knows_when_it_sets_the_textures_to_a_new_zoom(tmp_path: Path) -> None:
     """What the window says while Live starts (status relayout): due once the zoom differs from
     the pack's layout, no longer once laid out; never for a pack not set up yet."""

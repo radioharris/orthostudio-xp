@@ -241,7 +241,6 @@ DATAREFS = [
     # the aircraft's true heading, for the window's map: as X-Plane's, where its track leaves it
     # (wind, the ground, a position set from outside that gives it no speed: a user, 2026-09-29)
     ("hdg_deg", "sim/flightmodel/position/psi"),
-    ("vs_ms", "sim/flightmodel/position/vh_ind"),  # climbing or descending, m/s (_cruise_height)
     # X-Plane's day of the year and UTC time: the night textures are made from two hours before
     # sunset to sunrise, by the aircraft's solar time (orthostudio.live.nightwork.night_at)
     ("day", "sim/time/local_date_days"),
@@ -313,7 +312,7 @@ class Fix:
     cam_lon: float | None = None
     agl_m: float = 0.0  # the aircraft's height above the ground
     cam_agl_m: float | None = None  # the camera's
-    vs_ms: float = 0.0  # its vertical speed, negative descending
+    vs_ms: float = 0.0  # its vertical speed, negative descending (motion_from_positions)
 
 
 def camera_position(lat: float, lon: float, plane_xyz, view_xyz) -> tuple[float, float]:
@@ -330,15 +329,22 @@ MAX_MOVING_MS = 1000.0
 
 
 def motion_from_positions(before: Fix | None, before_at: float, fix: Fix, at: float) -> None:
-    """X-Plane saying no speed while the aircraft moves (its position set from outside: a drone,
-    a replay): ``fix``'s ground speed and track taken from its last two positions, so that the path
-    ahead is planned still. In the measurement flight X-Plane said 0 kt at 600 kt, and the ZL17
-    photos came under the aircraft only (the user: "le vert devant l'avion arrive tard",
-    2026-09-29)."""
-    if before is None or fix.gs_ms > MOVING_MS or at - before_at < 0.5:
+    """``fix``'s vertical speed from its last two heights, and its ground speed and track from its
+    last two positions when X-Plane says none while the aircraft moves (its position set from
+    outside: a drone, a replay), so that the path ahead is planned still. In the measurement
+    flight X-Plane said 0 kt at 600 kt, and the ZL17 photos came under the aircraft only (the
+    user: "le vert devant l'avion arrive tard", 2026-09-29). X-Plane's own vertical speed
+    (vh_ind) stays where it was when the position is set from outside: -3,826 ft a minute all
+    along a level cruise at 35,000 ft, and the 8192 px photos came back over the Alps from the
+    start (the test pilot, 2026-11-28). Nothing from a jump."""
+    if before is None or at - before_at < 0.5:
         return
     speed = haversine_m(before.lat, before.lon, fix.lat, fix.lon) / (at - before_at)
-    if MOVING_MS < speed < MAX_MOVING_MS:
+    climb = (fix.alt_m - before.alt_m) / (at - before_at)
+    if speed >= MAX_MOVING_MS or abs(climb) >= MAX_MOVING_MS:
+        return
+    fix.vs_ms = climb
+    if fix.gs_ms <= MOVING_MS < speed:
         fix.gs_ms = speed
         fix.trk_deg = bearing_deg(before.lat, before.lon, fix.lat, fix.lon)
 
@@ -2803,7 +2809,7 @@ def run(
     last_plan = last_status = last_save = last_packet = last_subscribe = last_wait = 0.0
     last_writes = time.monotonic()
     last_pool = last_between = 0.0
-    before: tuple[Fix, float] | None = None  # the last position planned, and when
+    before: tuple[Fix, float] | None = None  # the last position planned, and when X-Plane sent it
     last_report = 0.0
 
     rate = Rate()
@@ -3137,7 +3143,6 @@ def run(
                         values.get("gs_ms", 0.0),
                         values.get("trk_deg", 0.0),
                         agl_m=values.get("agl_m", 0.0),
-                        vs_ms=values.get("vs_ms", 0.0),
                     )
                     if all(k in values for k in ("px", "pz", "vx", "vz")):
                         fix.cam_lat, fix.cam_lon = camera_position(
@@ -3148,8 +3153,10 @@ def run(
                         )
                         # the camera's height: the aircraft's, and how far above it the camera is
                         fix.cam_agl_m = fix.agl_m + values.get("vy", 0.0) - values.get("py", 0.0)
-                    motion_from_positions(*(before or (None, 0.0)), fix, now)
-                    before = (fix, now)
+                    # timed by X-Plane's last packet, which they come from: after a silence the
+                    # height it lost meanwhile, over the time it took
+                    motion_from_positions(*(before or (None, 0.0)), fix, last_packet)
+                    before = (fix, last_packet)
                 running = fix is not None and now - last_packet < FRESH_S
                 if streamer.night is not None and running:  # a start's time is its own
                     when = xplane_time(values) if arrival is None else None
