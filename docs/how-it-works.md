@@ -558,6 +558,13 @@ too. *Not now* hides the line until the next version: at once on the page where 
 on the other page the next time it is opened. The check asks GitHub once a day at most, and Settings
 can turn it off.
 
+**Messages.** On macOS and Windows, the bell in the window's top bar opens the author's messages to OrthoStudio XP's
+users, newest first, each with its date, its title, its text and a link where it has one, opened in
+your browser; a red dot on the bell counts those you have not read, and opening them reads them for
+good. A message may be for some versions only, or until a given day. The app reads them from the
+host of Live's mesh every six hours at most, keeps them for a start without network, and sends
+nothing about you.
+
 The window is drawn by the web view your system already carries, so the page is the same one a
 browser would show. At the right end of the bar at its foot, `− 100 % +` zooms the whole page (Ctrl
 or ⌘ with plus, minus and 0 do the same), and `Aa` beside it makes the text alone larger, at once.
@@ -603,6 +610,7 @@ one when the app starts.
                    and the version *Not now* was said to
   update/          the installer of a new version while *Install and relaunch* installs it, and
                    pending.json, the last install that did not complete and why
+  messages.json    the author's messages as last read, when, and those you have read
   page.json        what the page keeps from one visit to the next: the map's boxes, the
                    Library's order, the flight plan of step 1...
   live-page.json   the same for Live's page

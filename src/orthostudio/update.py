@@ -39,6 +39,7 @@ __all__ = [
     "later",
     "latest_release",
     "release_page",
+    "running_order",
     "say_later",
     "version_tuple",
 ]
@@ -88,6 +89,13 @@ def _running(text: object) -> tuple[tuple[int, ...], bool] | None:
     )
     numbers = version_tuple(match.group(1)) if match else None
     return None if numbers is None else (numbers, True)
+
+
+def running_order(text: object) -> tuple[tuple[int, ...], bool] | None:
+    """The version this build calls itself in the order of versions: its numbers, then False for
+    a pre-release, which comes just before its final (True); None when it does not read."""
+    running = _running(text)
+    return None if running is None else (running[0], not running[1])
 
 
 def is_newer(latest: object, current: object) -> bool:

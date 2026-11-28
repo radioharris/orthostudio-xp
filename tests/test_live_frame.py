@@ -141,7 +141,15 @@ def test_the_frame_s_port_is_beside_its_engine_s() -> None:
 def test_the_frame_s_page_may_ask_this_and_no_more() -> None:
     tools = FrameTools(Frame(Path("serve.log"), first="build"))
     public = {n for n in dir(tools) if not n.startswith("_") and callable(getattr(tools, n))}
-    assert public == {"ensure", "quit_words", "quit_now", "keep", "set_zoom"}
+    assert public == {
+        "ensure",
+        "quit_words",
+        "quit_now",
+        "keep",
+        "set_zoom",
+        "messages",
+        "messages_read",
+    }
 
 
 # -- the parts -------------------------------------------------------------------------------------
@@ -490,7 +498,7 @@ def test_a_page_in_the_frame_leaves_it_its_bars_and_follows_it(tmp_path: Path) -
 
 
 FRAME_SCRIPT = """
-import { PARTS, WORDS, stateWord, zoomKey } from "./frame/frame.js";
+import { PARTS, WORDS, messageDate, stateWord, zoomKey } from "./frame/frame.js";
 import { TEXT_SIZES } from "./static/textsize.js";
 process.stdout.write(JSON.stringify({
   parts: PARTS,
@@ -502,6 +510,7 @@ process.stdout.write(JSON.stringify({
   ],
   zoom: [zoomKey(1), zoomKey(-1), zoomKey(0)],
   sizes: TEXT_SIZES,
+  dates: [messageDate("2026-11-29", "fr"), messageDate("2026-11-29", "en"), messageDate("soon")],
 }));
 """
 
@@ -516,6 +525,7 @@ def test_the_frame_s_own_words_and_steps(tmp_path: Path) -> None:
     assert got["words"] == ["build en cours", "", "en vol", "in flight", "", "", "attend X-Plane"]
     assert got["zoom"] == ["=", "-", "0"]
     assert got["sizes"] == list(frame_module.TEXT_SIZES)  # what the app keeps, as the page offers
+    assert got["dates"] == ["29 novembre 2026", "29 November 2026", "soon"]
 
 
 def test_the_pages_mark_what_they_leave_the_frame() -> None:

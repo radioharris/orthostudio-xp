@@ -24,13 +24,26 @@ export const WORDS = {
     build: "Build", live: "Live", parts: "OrthoStudio XP or OrthoStudio XP Live",
     building: "build under way", starting: "starting", streaming: "in flight", stopping: "stopping",
     leaving: "waiting for X-Plane", deleting: "deleting",
+    messages: "Messages", bell: "Messages from OrthoStudio XP", unread: "{n} new",
+    no_messages: "No message for now.", close: "Close", more: "Read more",
   },
   fr: {
     build: "Construire", live: "Live", parts: "OrthoStudio XP ou OrthoStudio XP Live",
     building: "build en cours", starting: "démarre", streaming: "en vol", stopping: "s'arrête",
     leaving: "attend X-Plane", deleting: "efface",
+    messages: "Messages", bell: "Messages d'OrthoStudio XP", unread: "{n} non lu(s)",
+    no_messages: "Aucun message pour l'instant.", close: "Fermer", more: "En savoir plus",
   },
 };
+
+/** A message's date as its reader's language says one: "29 November 2026", « 29 novembre 2026 ». */
+export function messageDate(day, lang = "en") {
+  const [y, m, d] = String(day).split("-").map(Number);
+  if (!y || !m || !d) return String(day);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-GB", {
+    day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+  });
+}
 
 /** What the frame says beside a part's name: what its page said it is doing (embed.js `busy`), in
  * a word, or "" when nothing worth saying. */
@@ -45,6 +58,7 @@ export function zoomKey(step) {
   return step > 0 ? "=" : step < 0 ? "-" : "0";
 }
 
+const MESSAGES_ASK_MS = 60_000; // how often the bell asks the app for its state
 const $ = (id) => document.getElementById(id);
 const word = (key) => (WORDS[language()] || WORDS.en)[key] || key;
 
@@ -305,6 +319,8 @@ function languageChanged() {
   textSizeRefresh?.();
   drawParts();
   drawStates();
+  drawBell(lastMessages);
+  if ($("messages").open) drawMessages(lastMessages);
 }
 
 /**
@@ -338,6 +354,71 @@ async function askQuit() {
     if (dialog.returnValue === "quit") api.quit_now();
   }, { once: true });
   dialog.showModal();
+}
+
+/** The bell: its red dot with the count of messages not read, none when all are read. */
+function drawBell(state) {
+  const count = $("frame-bell-count");
+  const unread = state?.unread || 0;
+  count.textContent = unread > 9 ? "9+" : String(unread);
+  count.hidden = unread === 0;
+  const bell = $("frame-bell");
+  bell.title = word("bell") + (unread ? ` (${word("unread").replace("{n}", unread)})` : "");
+  bell.setAttribute("aria-label", bell.title);
+}
+
+let lastMessages = null;
+
+/** The bell's state, asked of the app (frame.py FrameTools.messages), which reads the host. */
+async function askMessages() {
+  const api = await tools();
+  if (!api.messages) return;
+  lastMessages = await api.messages();
+  drawBell(lastMessages);
+}
+
+/** The messages page: newest first, plain text, a link opened in the system's browser (a
+ * target="_blank" link, as the update banner's); those shown are read once it opens. */
+function drawMessages(state) {
+  const lang = language();
+  const items = (state?.messages || []).map((m) => {
+    const li = document.createElement("li");
+    li.className = m.read ? "frame-message" : "frame-message frame-message-new";
+    const when = document.createElement("time");
+    when.dateTime = m.date;
+    when.textContent = messageDate(m.date, lang);
+    const title = document.createElement("h3");
+    title.textContent = m.title[lang] || m.title.en;
+    const text = document.createElement("p");
+    text.textContent = m.text[lang] || m.text.en;
+    li.append(when, title, text);
+    if (m.link) {
+      const a = document.createElement("a");
+      a.href = m.link;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = word("more");
+      li.append(a);
+    }
+    return li;
+  });
+  $("messages-title").textContent = word("messages");
+  $("messages-close").textContent = word("close");
+  $("messages-none").textContent = word("no_messages");
+  $("messages-none").hidden = items.length > 0;
+  $("messages-list").replaceChildren(...items);
+}
+
+async function showMessages() {
+  const api = await tools();
+  if (!api.messages) return;
+  const state = await api.messages();
+  drawMessages(state);
+  const dialog = $("messages");
+  if (!dialog.open) dialog.showModal();
+  const ids = (state.messages || []).filter((m) => !m.read).map((m) => m.id);
+  lastMessages = ids.length ? await api.messages_read(ids) : state;
+  drawBell(lastMessages);
 }
 
 function toast(text) {
@@ -411,6 +492,15 @@ function boot() {
   if (level) new MutationObserver(() => keep()).observe(level, { childList: true, characterData: true, subtree: true });
   // the room the foot takes follows its width: the text size, the language, the zoom shown or not
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => PARTS.forEach((p) => post(p, { type: "frame:foot", width: footRoom() }))).observe($("frame-foot"));
+
+  $("frame-bell").addEventListener("click", () => {
+    showMessages().catch(() => {});
+  });
+  $("messages-close").addEventListener("click", () => $("messages").close());
+  drawBell(null);
+  // the app reads the host when due (frame.py read_messages); the page asks the app, a local call
+  askMessages().catch(() => {});
+  setInterval(() => askMessages().catch(() => {}), MESSAGES_ASK_MS);
 
   window.addEventListener("message", heard);
   window.showPart = (part) => show(part); // frame.py show_part

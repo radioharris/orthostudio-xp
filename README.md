@@ -54,7 +54,13 @@ first while a build or Live runs.
 Where the app cannot replace itself (the Windows zip, a folder it cannot write), the line links to
 its release page instead.
 Nothing is downloaded or installed unless you ask, GitHub is asked once a day at most, and Settings
-can turn the line off. Quitting stops the engine, and asks first when a
+can turn the line off.
+
+On macOS and Windows, the bell in the window's top bar holds the author's messages to OrthoStudio
+XP's users, newest first; a red dot counts those you have not read yet. The app only reads them, a
+few times a day, and sends nothing about you.
+
+Quitting stops the engine, and asks first when a
 build is running: what was already built is kept, so building again carries on from there. On
 Linux it opens in your browser instead, as every version has: the web view a window needs there is
 built for your distribution's own Python, and OrthoStudio XP carries its own, so installing it

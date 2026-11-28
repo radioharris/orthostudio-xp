@@ -608,6 +608,30 @@ class Frame:
             control.quit(force=True)
 
 
+def messages_path() -> Path:
+    """Where the author's messages are kept, with those read (orthostudio.messages)."""
+    from orthostudio import messages
+    from orthostudio.home import osxp_home
+
+    return osxp_home() / messages.CACHE_NAME
+
+
+MESSAGES_LOOK_S = 600.0  # how often the reader looks whether the host's file is due again
+
+
+def read_messages(stop: threading.Event) -> None:
+    """While the frame is shown: the author's messages read again from the host when due
+    (``messages.refresh`` decides), the page asking for them on its own."""
+    from orthostudio import messages
+
+    get = messages.host_get()
+    while True:
+        with contextlib.suppress(Exception):
+            messages.refresh(messages_path(), get)
+        if stop.wait(MESSAGES_LOOK_S):
+            return
+
+
 _shown: Frame | None = None
 """The frame this program shows, while it shows one."""
 
@@ -637,6 +661,10 @@ def show_frame(log: Path, *, first: str, welcome: bool = False) -> bool:
             desktop.ENGINE_PORT, frame.front, live=lambda: frame.front("live")
         )
     _shown = frame
+    reading = threading.Event()
+    threading.Thread(
+        target=read_messages, args=(reading,), name="app-messages", daemon=True
+    ).start()
 
     def opens() -> None:
         with contextlib.suppress(Exception):
@@ -659,6 +687,7 @@ def show_frame(log: Path, *, first: str, welcome: bool = False) -> bool:
         return False
     finally:
         _shown = None
+        reading.set()
         if stop_listening is not None:
             stop_listening()
         server.shutdown()
@@ -689,3 +718,15 @@ class FrameTools(window.PageTools):
 
     def keep(self, prefs: Any) -> dict[str, Any]:
         return self._frame.keep(prefs)
+
+    def messages(self) -> dict[str, Any]:
+        """The bell's messages, newest first, and how many are not read (orthostudio.messages)."""
+        from orthostudio import messages
+
+        return messages.page(messages_path())
+
+    def messages_read(self, ids: Any) -> dict[str, Any]:
+        """The messages page opened: those it showed are read for good."""
+        from orthostudio import messages
+
+        return messages.mark_read(messages_path(), ids)

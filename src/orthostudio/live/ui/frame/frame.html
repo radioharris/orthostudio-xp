@@ -35,6 +35,12 @@
     </button>
   </div>
   <nav class="nav" aria-label="Screens" id="nav"></nav>
+  <!-- the author's messages (frame.js drawBell, orthostudio/messages.py): a red dot counts those
+       not read yet -->
+  <button type="button" class="frame-bell" id="frame-bell" aria-haspopup="dialog">
+    <span class="icon icon-bell" aria-hidden="true"></span>
+    <span class="frame-bell-count num" id="frame-bell-count" hidden></span>
+  </button>
   <!-- osxp: .topbar-tools -->
 </header>
 
@@ -50,6 +56,17 @@
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- the author's messages, newest first, each with its date, its title, its text and a link where
+     it has one (frame.js showMessages); opened, they are read -->
+<dialog id="messages" class="frame-messages" aria-labelledby="messages-title">
+  <div class="frame-messages-head">
+    <h2 id="messages-title"></h2>
+    <button type="button" class="btn" id="messages-close"></button>
+  </div>
+  <p class="frame-messages-none" id="messages-none" hidden></p>
+  <ol class="frame-messages-list" id="messages-list"></ol>
+</dialog>
 
 <!-- the question before quitting while a build or Live runs, OrthoStudio XP's own (frame.js
      askQuit), for the frame's Quit and the app's -->

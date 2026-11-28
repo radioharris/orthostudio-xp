@@ -35,3 +35,39 @@ body.frame { display: flex; flex-direction: column; margin: 0; overflow: hidden;
   right: 0; padding: 0 var(--pad); background: var(--bg-2);
   border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-top-left-radius: var(--radius);
 }
+
+/* The author's messages (frame.js drawBell): a bell as the top bar's tools are drawn, a red dot
+   on its corner counting those not read */
+.frame-bell {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: var(--control-h); align-self: center; margin-left: 8px; padding: 0;
+  font: inherit; cursor: pointer; background: transparent; color: var(--fg);
+  border: 1px solid var(--line-2); border-radius: var(--radius);
+}
+.frame-bell .icon { width: 14px; height: 14px; }
+.frame-bell:hover { background: var(--bg-3); }
+.frame-bell-count {
+  position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 8px; background: var(--fail); color: var(--bg-2);
+  font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+}
+
+/* their page, newest first: a sheet over the parts, the dialog of the app's tokens */
+.frame-messages {
+  width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 64px); padding: 16px 18px;
+  background: var(--bg-2); color: var(--fg); border: 1px solid var(--line-2); border-radius: 6px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+}
+.frame-messages::backdrop { background: rgba(0, 0, 0, 0.4); }
+.frame-messages-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.frame-messages-head h2 { margin: 0; font-size: var(--fs-title-2); }
+.frame-messages-none { color: var(--fg-2); margin: 12px 0 0; }
+.frame-messages-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; }
+.frame-message { border-top: 1px solid var(--line); padding-top: 12px; }
+.frame-message time { font-size: var(--fs-2); color: var(--fg-3); }
+.frame-message h3 { margin: 2px 0 4px; font-size: var(--fs-title-2); }
+.frame-message p { margin: 0 0 6px; white-space: pre-line; }
+.frame-message-new h3::after {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px;
+  border-radius: 50%; background: var(--fail); vertical-align: middle;
+}
