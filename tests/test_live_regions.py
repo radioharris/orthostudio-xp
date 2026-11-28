@@ -182,8 +182,8 @@ def test_the_regions_autoortho_installed(tmp_path: Path) -> None:
 
 def test_lives_own_mesh_comes_before_autoortho_s(tmp_path: Path) -> None:
     """``regions/z_osxp_eur`` first: a square both hold is Live's own; one half unpacked (no
-    marker yet) is left out, and a region of the host's entry kept comes in, on the disk or not
-    yet, its squares coming in flight."""
+    marker yet) is left out, and so is a region the host's entry kept offers and the disk lacks,
+    its squares left to AutoOrtho's regions."""
     from orthostudio.live.aoregions import MARKER, regions_dir
 
     xp = tmp_path / "X-Plane 12"
@@ -213,11 +213,7 @@ def test_lives_own_mesh_comes_before_autoortho_s(tmp_path: Path) -> None:
             }
         )
     )
-    assert [p.name for p in default_meshes(xp, live).sources] == [
-        "z_osxp_eur",
-        "z_osxp_na",
-        "z_ao_eur",
-    ]
+    assert [p.name for p in default_meshes(xp, live).sources] == ["z_osxp_eur", "z_ao_eur"]
 
 
 def test_the_page_lists_lives_own_regions_with_their_size(tmp_path: Path) -> None:
@@ -760,15 +756,17 @@ def test_no_start_on_a_mesh_changed_while_xplane_runs(
 
 def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: Path) -> None:
     """« Supprimer » on a region of Live's own mesh: the pack's DSFs that region gave go with it,
-    those its squares brought in flight too, which no fingerprint taken at a start holds; left,
-    the next start counted their mesh as there and was ready at once, every texture « Late »
-    (2026-11-26). A square in front of Live keeps its other mesh's DSF, another region its own."""
+    those of the squares it held as the pack was set up; left, the next start counted their mesh
+    as there and was ready at once, every texture « Late » (2026-11-26). A square in front of Live
+    keeps its other mesh's DSF, and a square the region downloaded since the pack was set up the
+    DSF AutoOrtho's region gave there."""
     from orthostudio.live.region import REGION_MARKER, REGION_VERSION, drop_dsfs_of
 
     pack = tmp_path / "pack"
     eur = tmp_path / "regions" / "z_osxp_eur"  # its folder still there: dropped before deleted
     (eur / "Earth nav data" / "+40+000").mkdir(parents=True)
-    (eur / "Earth nav data" / "+40+000" / "+45+007.dsf").write_bytes(b"came in flight")
+    for name in ("+45+005", "+45+006", "+46+007"):  # +46+007 downloaded since the set-up
+        (eur / "Earth nav data" / "+40+000" / f"{name}.dsf").write_bytes(b"XPLNEDSF")
     ao = tmp_path / "ao" / "z_ao_eur"
     (ao / "Earth nav data" / "+40+000").mkdir(parents=True)
     (ao / "Earth nav data" / "+40+000" / "+46+007.dsf").write_bytes(b"ao")
@@ -782,12 +780,11 @@ def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: P
     (pack / REGION_MARKER).write_text(json.dumps(marker))
     tens = pack / "Earth nav data" / "+40+000"
     tens.mkdir(parents=True)
-    for name in ("+45+005", "+45+006", "+46+007", "+45+007"):
+    for name in ("+45+005", "+45+006", "+46+007"):
         (tens / f"{name}.dsf").write_bytes(b"XPLNEDSF")
     assert drop_dsfs_of(pack, eur) == 0  # its next start takes every DSF out
     (pack / REGION_MARKER).write_text(json.dumps({**marker, "version": REGION_VERSION}))
-    assert drop_dsfs_of(pack, eur) == 2
+    assert drop_dsfs_of(pack, eur) == 1
     assert not (tens / "+45+005.dsf").exists()  # Live's own, its region deleted
-    assert not (tens / "+45+007.dsf").exists()  # came in flight, held by no record
     assert (tens / "+45+006.dsf").exists() and (tens / "+46+007.dsf").exists()
     assert drop_dsfs_of(pack, eur) == 0

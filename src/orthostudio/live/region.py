@@ -681,13 +681,11 @@ Held = Mapping[str, Collection[Square]]
 
 def held_now(sources: Sequence[Path]) -> dict[str, frozenset[Square]]:
     """What each region of Live's own mesh among ``sources`` (``names.own_mesh``) holds now, by
-    region: the squares its list offers, as last read and kept (``meshstore.offered``), and those
-    on its disk; empty for one whose list was never read and that has nothing on the disk yet."""
-    from .meshstore import offered
+    region: the squares on its disk."""
     from .names import own_mesh
     from .overlays import squares_of
 
-    return {str(s): frozenset(squares_of(s)) | offered(s) for s in sources if own_mesh(s)}
+    return {str(s): frozenset(squares_of(s)) for s in sources if own_mesh(s)}
 
 
 def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]]:
@@ -721,9 +719,8 @@ def owners(
     the one rule of a set-up (:func:`_merges`), of the folders' comparison
     (``scenery``) and of a flight (``names.RegionTextures``). The one put in front of Live there
     (``front``); else the first in their order that holds it: a region of Live's own mesh (a key
-    of ``held``, :func:`start_held`) the squares it held as the pack was set up, those its list
-    offered and those on its disk, any other the squares it has a DSF of; else a region of Live's
-    own mesh whose DSF of it came since, on a square none held."""
+    of ``held``, :func:`start_held`) the squares it held as the pack was set up, any other the
+    squares it has a DSF of. A region downloaded since is taken at the next start."""
     from .overlays import squares_of
 
     out: dict[Square, int] = {}
@@ -731,10 +728,6 @@ def owners(
         mine = held.get(str(source))
         for square in squares_of(source) if mine is None else mine:
             out.setdefault(square, i)
-    for i, source in enumerate(sources):
-        if str(source) in held:
-            for square in squares_of(source):
-                out.setdefault(square, i)
     keys = [str(s) for s in sources]
     for square, ahead in (front or {}).items():
         if str(ahead) in keys:
@@ -806,7 +799,7 @@ def _same_bytes(one: Path, other: Path) -> bool:
 def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
     """What changes when a region is installed again or updated. A region of Live's own mesh by
     square: its marker's squares, each file's world (``meshstore``), which only grows as squares
-    come in flight and changes where a square's file is put in place again; never its folders'
+    are downloaded and changes where a square's file is put in place again; never its folders'
     times, which every square downloaded changes; none for one not on the disk yet. Any other: its
     folders' times. The pack takes
     the files its DSFs name from the regions while Live streams (orthostudio.live.names), so DSFs
@@ -821,7 +814,7 @@ def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
     out: dict[str, list[int] | dict] = {}
     for source in sources:
         marker = read_marker(source)
-        if (marker and not unread(marker)) or not os.path.lexists(source):  # none yet: they come
+        if (marker and not unread(marker)) or not os.path.lexists(source):  # by square, or none
             out[str(source)] = marker.get("squares") or {}
             continue
         times = []
@@ -839,7 +832,7 @@ def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
 def _changed(was, now) -> bool:
     """Whether a region changed since its fingerprint ``was`` (:func:`_fingerprints`): a region of
     squares where a square of before has a file of another world now, or none (squares and files
-    added in flight only add); any other where its folders' times differ."""
+    downloaded since only add); any other where its folders' times differ."""
     if isinstance(was, dict) and isinstance(now, dict):
         return any(
             not isinstance(kinds, dict)
@@ -1052,7 +1045,8 @@ def set_water(
 
 def drop_dsfs_of(pack_dir: Path, source: Path) -> int:
     """The pack's DSFs that ``source`` gave deleted: a region of Live's own mesh deleted
-    (« Supprimer »), its squares come again as they are flown. Its DSFs come into the pack square
+    (« Supprimer »), its squares fly on another mesh or X-Plane's own ground until it is
+    downloaded again. Its DSFs come into the pack square
     by square, after the start that took its fingerprint (:func:`_fingerprints`): left there, a
     start counted its squares' mesh as there and was ready at once, its textures all « Late »
     (2026-11-26). A square in front of Live keeps its other mesh's. Returns how many."""

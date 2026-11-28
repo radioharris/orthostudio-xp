@@ -74,8 +74,8 @@ class Stream:
     """A stream over the pack set up from Live's region ``eur`` first, then the regions ``after``
     (``scenery.base_sources``), the squares ``front`` put in front of Live, its squares made by
     the test, one step at a time, no thread. The host's lists read as a start reads them
-    (``session.mesh_host``), unless ``lists`` is False; the pack set up as a start with X-Plane
-    running sets it up where ``xplane_open``."""
+    (``session.mesh_host``); the pack set up as a start with X-Plane running sets it up where
+    ``xplane_open``."""
 
     def __init__(
         self,
@@ -87,15 +87,13 @@ class Stream:
         covered=(),
         overlay_of=None,
         front=None,
-        lists: bool = True,
         xplane_open: bool = False,
         installed_regions=frozenset,
     ):
         self.root, self.host, self.said = root, host, []
         self.client = host.client()
         top = meshstore.read_host(root, self.client, MESH_URL)
-        if lists:
-            meshstore.region_list(root, top, "eur", self.client, MESH_URL)
+        meshstore.region_list(root, top, "eur", self.client, MESH_URL)
         self.folder = meshstore.mesh_dir(root, "eur")
         self.pack = tmp / "pack"
         self.sources = [self.folder, *after]
@@ -166,13 +164,13 @@ def test_the_notice_says_which_region_to_download(
         st.close()
 
 
-def test_lives_mesh_holds_the_squares_its_list_offers_on_the_disk_or_not(
+def test_lives_mesh_holds_the_squares_on_its_disk_before_autoortho_s_and_the_folders(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """Live's mesh first (discussion 33, 2026-11-21): a square its list offers is its, on the disk
-    or not, over AutoOrtho's region and another tool's folder; the pack holds no other mesh's DSF
-    there, X-Plane showing what is under Live's pack until the region is downloaded, the start
-    waiting for none of it. A square its list lacks takes AutoOrtho's, then a folder's."""
+    """Live's mesh first (discussion 33, 2026-11-21) on the squares its region has on the disk,
+    over AutoOrtho's region and another tool's folder. A square its list offers and its disk lacks
+    takes AutoOrtho's DSF, then a folder's, as in 2.5.0, and so does a square its list lacks. A
+    square downloaded is taken at the next start: Live's DSF there, not the folder's."""
     from orthostudio.live.region import held_now, owners
 
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
@@ -180,25 +178,22 @@ def test_lives_mesh_holds_the_squares_its_list_offers_on_the_disk_or_not(
     folder = make_source(tmp_path / "folder", tile=EAST, textures=(SEA_E,))
     put(folder, (50, 8))
     put(folder, (51, 8))
-    st = Stream(home, tmp_path, host, after=[ao, folder])
+    theirs = (folder / dsf_rel_path(*EAST)).read_bytes()
+    st = Stream(home, tmp_path, host, after=[ao, folder])  # nothing downloaded
     try:
         owner = owners(st.sources, held_now(st.sources))
-        assert [owner[sq] for sq in (WEST, EAST, (50, 8), (51, 8))] == [0, 0, 1, 2]
-        assert not st.dsf(WEST).exists() and not st.dsf(EAST).exists()
-        assert st.s.region.dsf_of((50, 8)) == ao / dsf_rel_path(50, 8)
-        assert st.s.region.dsf_of((51, 8)) == folder / dsf_rel_path(51, 8)
+        assert [owner[sq] for sq in (WEST, EAST, (50, 8), (51, 8))] == [1, 2, 1, 2]
+        assert st.s.region.dsf_of(WEST) == ao / dsf_rel_path(*WEST)
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
-        st.names.done.update(st.names.target)
-        assert st.s.squares_left((45.5, 5.5)) == 0  # not downloaded: nothing to wait for
-        st.names.done.clear()
-        st.make(EAST)  # not on the disk: nothing laid, nothing failing
-        assert EAST in st.names.done and EAST not in st.names.failing
-        assert not st.dsf(EAST).exists()
+        st.make(EAST)
+        assert st.dsf(EAST).read_bytes() == theirs  # the folder's
     finally:
         st.close()
     download(home, host, EAST)
     st = Stream(home, tmp_path, host, after=[ao, folder])  # the next start
     try:
+        assert st.s.region.owner(EAST) == 0 and st.s.region.owner(WEST) == 1
+        assert not st.dsf(EAST).exists()  # the pack set up again: the folder's DSF out
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
         st.make(EAST)
         assert st.dsf(EAST).read_bytes() == b"XPLNEDSF"  # Live's, not the folder's
@@ -206,20 +201,20 @@ def test_lives_mesh_holds_the_squares_its_list_offers_on_the_disk_or_not(
         st.close()
 
 
-def test_a_list_read_after_the_pack_was_set_up_moves_a_square_with_x_plane_closed(
+def test_a_region_downloaded_after_the_pack_was_set_up_moves_a_square_with_x_plane_closed(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """A first start whose list could not be read: AutoOrtho's DSF on a square Live's list offers,
-    as the pack was set up. A start reading the list with X-Plane running keeps the pack as it was
-    set up (a flight uses the claims its pack was set up with): AutoOrtho's ground there, nothing
-    of Live's waited for there, the start not refused. The next start with X-Plane closed sets the
-    pack up again: Live's square, once its region is downloaded."""
+    """A first start, nothing of Live's region on the disk: AutoOrtho's DSF on a square Live's list
+    offers. The square downloaded since, a start with X-Plane running keeps the pack as it was set
+    up (a flight uses the claims its pack was set up with): AutoOrtho's ground there, the start not
+    refused. The next start with X-Plane closed sets the pack up again: Live's square."""
     from orthostudio.live.region import start_held
 
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
     theirs = (ao / dsf_rel_path(*WEST)).read_bytes()
-    Stream(home, tmp_path, host, after=[ao], lists=False).close()
-    st = Stream(home, tmp_path, host, after=[ao], xplane_open=True)  # the list read now
+    Stream(home, tmp_path, host, after=[ao]).close()
+    download(home, host, WEST)
+    st = Stream(home, tmp_path, host, after=[ao], xplane_open=True)
     try:
         assert st.s.region.dsf_of(WEST).read_bytes() == theirs  # what the pack takes there
         held = start_held(st.sources, st.pack, xplane_running=True)
@@ -227,18 +222,13 @@ def test_a_list_read_after_the_pack_was_set_up_moves_a_square_with_x_plane_close
         assert to_redo(st.sources, st.pack)  # with X-Plane closed: set up again
         assert st.s.region.owner(WEST) == 1
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
-        st.names.done.update(st.names.target)
-        assert st.s.squares_left((45.5, 5.5)) == 0
+        st.make(WEST)
+        assert st.dsf(WEST).read_bytes() == theirs
     finally:
         st.close()
     st = Stream(home, tmp_path, host, after=[ao])  # X-Plane closed
     try:
         assert not st.dsf(WEST).exists() and st.s.region.owner(WEST) == 0
-    finally:
-        st.close()
-    download(home, host, WEST)
-    st = Stream(home, tmp_path, host, after=[ao])
-    try:
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
         st.make(WEST)
         assert st.dsf(WEST).read_bytes() == b"XPLNEDSF"
@@ -250,27 +240,26 @@ def test_a_list_read_after_the_pack_was_set_up_moves_a_square_with_x_plane_close
 def test_a_pack_set_up_before_its_claims_were_recorded_held_its_disk_s_squares_alone(
     tmp_path: Path, home: Path, host: MeshHost, xplane_open: bool
 ) -> None:
-    """A pack set up by a Live that recorded no claims: its regions of Live's own mesh held the
-    squares on their disks alone, AutoOrtho's DSF on a square Live's list offers. X-Plane open,
-    the flight keeps that pack as it is, AutoOrtho's ground there; closed, the start sets it up
-    again, once, Live's square then."""
-    from orthostudio.live.region import REGION_MARKER
+    """A pack set up by a Live that recorded no claims: its regions of Live's own mesh hold the
+    squares on their disks alone, as today's rule does, AutoOrtho's DSF on a square Live's list
+    offers and its disk lacks, X-Plane open or closed; closed, the start records the claims, the
+    pack not set up again."""
+    from orthostudio.live.region import REGION_MARKER, pack_held
 
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
     theirs = (ao / dsf_rel_path(*WEST)).read_bytes()
-    Stream(home, tmp_path, host, after=[ao], lists=False).close()
+    Stream(home, tmp_path, host, after=[ao]).close()
     marker = tmp_path / "pack" / REGION_MARKER
     meta = json.loads(marker.read_text())
     del meta["held"]
     marker.write_text(json.dumps(meta))
     st = Stream(home, tmp_path, host, after=[ao], xplane_open=xplane_open)
     try:
-        if xplane_open:
-            assert st.s.region.owner(WEST) == 1
-            assert st.s.region.dsf_of(WEST).read_bytes() == theirs
-        else:
-            assert st.s.region.owner(WEST) == 0 and not st.dsf(WEST).exists()
-            assert not to_redo(st.sources, st.pack)  # set up again once: recorded now
+        assert st.s.region.owner(WEST) == 1
+        assert st.s.region.dsf_of(WEST).read_bytes() == theirs
+        if not xplane_open:
+            assert pack_held(st.pack) == {str(st.folder): frozenset()}  # recorded now
+            assert not to_redo(st.sources, st.pack)
     finally:
         st.close()
 
@@ -278,9 +267,9 @@ def test_a_pack_set_up_before_its_claims_were_recorded_held_its_disk_s_squares_a
 def test_the_folders_compared_with_live_s_squares_read_the_pack_s_claims_with_x_plane_open(
     tmp_path: Path, home: Path, host: MeshHost, monkeypatch
 ) -> None:
-    """Another tool's folder whose square Live's list offers since the pack was set up: with
+    """Another tool's folder on a square Live's region downloaded since the pack was set up: with
     X-Plane open, the folders' comparison reads the claims the pack was set up with, the folder's
-    mesh kept as in the pack; with X-Plane closed, Live's list holds that square, the folder left
+    mesh kept as in the pack; with X-Plane closed, Live's region holds that square, the folder left
     aside (« already »)."""
     from tests.test_live_other_mesh import mesh
 
@@ -291,10 +280,9 @@ def test_the_folders_compared_with_live_s_squares_read_the_pack_s_claims_with_x_
     live = meshstore.mesh_dir(home, "eur")
     folder = tmp_path / "Alps"
     alps = mesh(folder / "z_ao_alps", squares=(EAST,))
-    with host.client() as c:
-        top = meshstore.read_host(home, c, MESH_URL)  # no list read yet: Live holds nothing
-        set_up([live], default_pack_dir(), log=quiet)
-        meshstore.region_list(home, top, "eur", c, MESH_URL)  # read since: EAST offered
+    download(home, host, WEST)
+    set_up([live], default_pack_dir(), log=quiet)  # Live's region holding WEST alone
+    download(home, host, EAST)  # since
 
     def found(running: bool):
         monkeypatch.setattr(scenery, "xplane_running", lambda: running)
@@ -305,13 +293,13 @@ def test_the_folders_compared_with_live_s_squares_read_the_pack_s_claims_with_x_
     assert found(False).refused == [("z_ao_alps", "already")]
 
 
-def test_a_start_with_x_plane_open_goes_on_the_pack_s_claims_when_the_lists_move_a_square(
+def test_a_start_with_x_plane_open_goes_on_the_pack_s_claims_when_a_download_moves_a_square(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """Through a whole start (``session.prepare``): the pack set up while Live's list could not be
-    read, AutoOrtho's DSF on a square the list offers once read. With X-Plane open the start is
-    accepted on the claims the pack was set up with, the pack as it was; with X-Plane closed the
-    next start sets it up again, Live's square then."""
+    """Through a whole start (``session.prepare``): the pack set up while Live's region held EAST
+    alone, AutoOrtho's DSF on WEST, then WEST downloaded. With X-Plane open the start is accepted
+    on the claims the pack was set up with, the pack as it was; with X-Plane closed the next start
+    sets it up again, Live's square then."""
     from live_helpers import under_x_plane
     from orthostudio.live import osxpregions, scenery
 
@@ -324,19 +312,19 @@ def test_a_start_with_x_plane_open_goes_on_the_pack_s_claims_when_the_lists_move
     live = meshstore.mesh_dir(root, "eur")
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
     theirs = (ao / dsf_rel_path(*WEST)).read_bytes()
-    with host.client() as c:
-        meshstore.read_host(root, c, MESH_URL)  # its entry, not its list
+    download(root, host, EAST)
     set_up([live, ao], pack, log=quiet)
     assert ground_of(pack, WEST).read_bytes() == theirs
+    download(root, host, WEST)  # since
     monkeypatch.setattr(osxpregions, "shipped_host", lambda: (MESH_URL, "token"))
     monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
     monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: Meshes([live, ao], {}))
-    session.prepare(options, log=quiet)  # the list read now: X-Plane open, accepted
+    session.prepare(options, log=quiet)  # X-Plane open: accepted
     assert ground_of(pack, WEST).read_bytes() == theirs  # as the pack was set up
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     monkeypatch.setattr(scenery, "xplane_running", lambda: False)
     session.prepare(options, log=quiet)
-    assert ground_of(pack, WEST) is None  # Live's, not downloaded: X-Plane's own ground
+    assert ground_of(pack, WEST).read_bytes() == b"XPLNEDSF"  # Live's: set up again
 
 
 def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
@@ -388,26 +376,30 @@ def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
     assert asked[0]["pack"] == other and sources_of_pack(other) == [ao]
 
 
-def test_a_new_world_offering_a_square_another_mesh_gave_sets_the_pack_up_again(
+def test_a_new_world_offering_a_square_another_mesh_gave_moves_it_once_downloaded(
     tmp_path: Path, home: Path
 ) -> None:
-    """A new world on the host offers a square AutoOrtho's region gave the pack: the start with
-    X-Plane closed sets the pack up again, Live's mesh there once its region is downloaded."""
+    """A new world on the host offers a square AutoOrtho's region gave the pack: its list alone
+    moves nothing, AutoOrtho's DSF kept there, the pack not set up again; the square downloaded,
+    the next start with X-Plane closed sets the pack up again, Live's mesh there."""
     host = MeshHost()
     host.world({E: mesh_files(EAST)})
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
-    st = Stream(home, tmp_path, host, after=[ao])
-    assert st.s.region.dsf_of(WEST) == ao / dsf_rel_path(*WEST)
-    st.close()
+    theirs = (ao / dsf_rel_path(*WEST)).read_bytes()
+    Stream(home, tmp_path, host, after=[ao]).close()
     host.world({W: mesh_files(WEST), E: mesh_files(EAST)}, world="2026-12-20")
-    st = Stream(home, tmp_path, host, after=[ao])
+    st = Stream(home, tmp_path, host, after=[ao])  # the new world's list read
     try:
-        assert not st.dsf(WEST).exists() and st.s.region.owner(WEST) == 0
+        assert st.s.region.owner(WEST) == 1 and not to_redo(st.sources, st.pack)
+        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
+        st.make(WEST)
+        assert st.dsf(WEST).read_bytes() == theirs
     finally:
         st.close()
     download(home, host, WEST)
     st = Stream(home, tmp_path, host, after=[ao])
     try:
+        assert not st.dsf(WEST).exists() and st.s.region.owner(WEST) == 0
         st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
         st.make(WEST)
         assert st.dsf(WEST).read_bytes() == b"XPLNEDSF"
@@ -429,11 +421,12 @@ def test_a_square_put_in_front_of_live_takes_the_folder_s_mesh(
         st.close()
 
 
-def test_a_folder_s_square_is_behind_lives_mesh_coming_or_not(
+def test_a_folder_s_square_is_behind_lives_mesh_once_its_region_has_it(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """The folders are compared with Live's squares, those its list offers included: a mesh whose
-    squares Live holds is left aside (« already »), unless one of them is put in front."""
+    """The folders are compared with the squares Live's region has on the disk, never those its
+    list offers alone: a mesh whose squares Live has is left aside (« already »), unless one of
+    them is put in front."""
     from tests.test_live_other_mesh import mesh
 
     from live_helpers import other_meshes
@@ -442,6 +435,8 @@ def test_a_folder_s_square_is_behind_lives_mesh_coming_or_not(
     live = meshstore.mesh_dir(home, "eur")  # none of them on the disk
     folder = tmp_path / "Alps"
     alps = mesh(folder / "z_ao_alps", squares=(EAST,))
+    assert other_meshes([folder], [live]).folders[0].found.meshes == [alps]
+    download(home, host, EAST)
     behind = other_meshes([folder], [live]).folders[0].found
     assert behind.meshes == [] and behind.refused == [("z_ao_alps", "already")]
     ahead = other_meshes([folder], [live], {EAST})
@@ -506,8 +501,9 @@ def test_squares_added_merge_in_and_a_square_replaced_sets_the_pack_up_again(
 def test_a_live_older_than_the_host_asks_downloads_nothing(
     tmp_path: Path, home: Path, monkeypatch
 ) -> None:
-    """``min_live`` above this Live: said plainly, no mesh downloaded, what is on the disk flies;
-    the host's regions not taken as sources."""
+    """``min_live`` above this Live: said plainly, no mesh downloaded, what is on the disk flies.
+    Live's own mesh a start takes is the regions on the disk alone, never the host's regions,
+    whatever the host says."""
     from orthostudio.live import osxpregions
     from orthostudio.live.scenery import osxp_sources
 
@@ -522,10 +518,16 @@ def test_a_live_older_than_the_host_asks_downloads_nothing(
     h.world({W: mesh_files(WEST)})
     top, why = session.mesh_host(said.append)
     assert top is not None and why == ""
-    assert osxp_sources(home) == [meshstore.mesh_dir(home, "eur")]
+    assert osxp_sources(home) == []  # the host's regions: none on the disk
     h.down = True
     top, _ = session.mesh_host(said.append)  # the copy kept stands in
     assert top is not None
+    h.down = False
+    download(home, h, WEST)
+    h.world({W: mesh_files(WEST)}, min_live="99.0.0")
+    top, why = session.mesh_host(said.append)
+    assert top is None and why == meshstore.TOO_OLD
+    assert osxp_sources(home) == [meshstore.mesh_dir(home, "eur")]  # what is on the disk flies
 
 
 def test_the_overlay_of_a_square_in_flight_follows_the_start_s_rule(

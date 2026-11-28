@@ -106,16 +106,14 @@ def osxp_regions(root: Path) -> list[Path]:
 
 
 def osxp_sources(root: Path) -> list[Path]:
-    """Live's own mesh as a start streams onto it: each region of the host's entry as last read
-    (``meshstore.kept_host``, unless this Live is older than its format asks), on the disk or not
-    yet (the squares its list offers are its own all the same, ``region.owners``), and each region
-    on the disk (:func:`osxp_regions`). The one rule of which regions of Live's own mesh a start
-    takes."""
+    """Live's own mesh as a start streams onto it: each region on the disk (:func:`osxp_regions`),
+    downloaded before flying, which holds the squares it has there and no other (``region.owners``):
+    a region the host offers and the disk does not hold leaves its squares to AutoOrtho's regions,
+    to the folders of other meshes, or to X-Plane's own ground, as before 2.6. The one rule of
+    which regions of Live's own mesh a start takes."""
     from orthostudio.live import meshstore
 
-    host = meshstore.kept_host(root)
-    ids = set(host.lists) if host is not None and not host.too_old() else set()
-    ids |= {p.name.removeprefix("z_osxp_") for p in osxp_regions(root)}
+    ids = {p.name.removeprefix("z_osxp_") for p in osxp_regions(root)}
     return [meshstore.mesh_dir(root, region) for region in sorted(ids)]
 
 
@@ -189,7 +187,7 @@ def _regions_squares(
     given: Sequence[Path], read: Sequence[list[FolderPack] | None], held: dict
 ) -> frozenset:
     """The squares the regions ``given`` hold (``region.owners``, Live's own mesh's as the start
-    reads them, ``held``: on the disk or still to come), listed only when one of the folders
+    reads them, ``held``: on the disk as the pack was set up), listed only when one of the folders
     ``read`` has ground Live may take: a region's listing is long."""
     from orthostudio.live.region import owners
 
@@ -497,10 +495,9 @@ def other_mesh_found(
 
 
 def base_sources(xplane: Path, root: Path) -> list[Path]:
-    """Live's own mesh first (:func:`osxp_sources`), so that a square it holds is its, on the disk
-    or still to come (``region.start_held``), then AutoOrtho's own, then those Live installed (in
-    ``root``, Live's folder) that AutoOrtho has not: a square one holds is its
-    (``region.owners``)."""
+    """Live's own mesh first (:func:`osxp_sources`), so that a square it has on the disk is its,
+    then AutoOrtho's own, then those Live installed (in ``root``, Live's folder) that AutoOrtho has
+    not: a square one holds is its (``region.owners``)."""
     from orthostudio.live import aoregions
 
     theirs = autoortho_regions(xplane)

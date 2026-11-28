@@ -1007,9 +1007,15 @@ const downloadRunning = (progress) =>
  * download failed.
  * {badges: [{text, kind}], needs, known}
  */
+/** Whether a region on the disk has every file of its list and some from a world before: its one
+ * download is then an update (control.py _row: `update` all of `download`), else an install. */
+export function regionUpdating(mine, r) {
+  return Boolean(mine) && !r?.unread && r?.download > 0 && r.update === r.download;
+}
+
 export function regionsSummary(regions) {
   const progress = regions?.progress;
-  // nothing to do for the pilot otherwise: Live downloads the mesh of each square as it is flown
+  // what the pilot has to do: a list that did not come, a download, an update of the host's mesh
   const needs = [];
   if (regions?.error || regions?.too_old) needs.push("list");
   if (downloadRunning(progress)) needs.push(`download:${progress.region}`);
@@ -1020,6 +1026,13 @@ export function regionsSummary(regions) {
   const text = n === 0 ? t("regions.badge_none") : n === 1 ? t("regions.badge_one")
     : t("regions.badge_disk", { n: number(n) });
   const badges = [{ text, kind: regions?.error || regions?.too_old || failed.length ? "warn" : null }];
+  const mine = new Set((regions?.ours || []).map((r) => r.id));
+  const updates = (regions?.list || []).filter((r) => regionUpdating(mine.has(r.id), r));
+  needs.push(...updates.map((r) => `update:${r.id}`));
+  if (updates.length) {
+    badges.push({ text: updates.length === 1 ? t("regions.badge_update")
+      : t("regions.badge_updates", { n: number(updates.length) }), kind: "warn" });
+  }
   const known = (regions?.list || []).some((r) => r.download !== undefined);
   return { badges, needs, known };
 }
@@ -1028,7 +1041,7 @@ export function regionsSummary(regions) {
  * the line under it (the download's progress, its place in the queue, or newer files waiting for
  * Live's next start, r.waiting). Plain data: the rows are drawn again only when it changes, so
  * that a button under the pointer is not replaced while it is clicked (the bytes of a download
- * change every second: they go to the line, never to the row's shape). « Download all » stays
+ * change every second: they go to the line, never to the row's shape). Install or Update stays
  * offered while another download runs, and while Live streams (a download only adds files): the
  * click queues the region (orthostudio/live/control.py download_region). `anyQueued`: regions wait
  * in the queue, which the running download's Stop empties too. */
@@ -1045,11 +1058,16 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
     const sized = { n: number(mine.squares || 0), gb: gb(mine.size || 0) };
     size = t(mine.squares === 1 ? "regions.on_disk_one" : "regions.on_disk", sized);
     if (r.download !== undefined && !(busy && running)) { // its line says it all then
-      state = r.download ? t("regions.to_download", { gb: gb(r.download) }) : t("regions.installed");
+      state = !r.download ? t("regions.installed")
+        : regionUpdating(mine, r) ? t("regions.update_size", { gb: gb(r.update) })
+          : t("regions.to_download", { gb: gb(r.download) });
     }
   } else if (r.download) {
     size = t("regions.sizes", { download: gb(r.download) });
   }
+  // one download, named as the pilot sees it: Update a region whose disk has every file, some from
+  // a world before; Install one not there or short of files (never downloaded whole, stopped)
+  const verb = t(regionUpdating(mine, r) ? "regions.update" : "regions.install");
   const buttons = [];
   // its Delete armed: a short « Sure? » on the button, what it deletes on a line under the row (the
   // whole sentence on the button widened the buttons' column and moved every row, 2026-11-19)
@@ -1065,7 +1083,7 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
     buttons.push({ act: "cancel", label: t("regions.cancel"), title: anyQueued ? t("regions.cancel_all") : null });
   } else {
     if (queued === 1 && !running) buttons.push({ act: "cancel", label: t("regions.cancel"), title: t("regions.cancel_queue") });
-    if (r.download && !queued && !r.unread) buttons.push({ act: "download", label: t("regions.download"), disabled: folder });
+    if (r.download && !queued && !r.unread) buttons.push({ act: "download", label: verb, disabled: folder });
     if (mine) {
       buttons.push({ act: armed ? "remove" : "arm", danger: true, disabled: deleteOff, title: deleteWhy,
         label: armed ? t("regions.remove_sure") : t("regions.remove") });
@@ -1074,7 +1092,7 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
   // the line: the download of this region while it runs, its place in the queue with the button
   // that takes it out, why its download ended short (stopped by its Stop; failed, the region's own
   // word, r.failed), or newer files waiting for Live's next start. None once it is done
-  const again = t("regions.download");
+  const again = verb;
   const line = busy && running ? { progress: true }
     : queued ? { text: queued === 1 ? t("regions.queued_next") : t("regions.queued", { n: number(queued) }),
       button: { act: "unqueue", label: t("regions.unqueue") } }
@@ -1082,6 +1100,13 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
     : r.failed ? { text: t("regions.failed", { error: r.failed, button: again }), warn: true }
     : r.waiting ? { text: t("regions.waiting") } : null;
   return { id, size, state, buttons, line, bar: busy && running, sure };
+}
+
+let regionsToUpdate = [];
+
+/** « Update all »: every region with an update queued, one after the other, as its Update does. */
+async function updateAll() {
+  for (const id of regionsToUpdate) await regionAct(`regions/${id}/download`);
 }
 
 function regionAction(id, act) {
@@ -1131,6 +1156,12 @@ function drawRegions(status) {
   const anyQueued = [...listed.values()].some((r) => r.queued);
   const rows = ids.map((id) => regionRow(id, ours.get(id), listed.get(id) || { id, installed: ours.has(id) },
     progress, running, idle, xplane, folder, anyQueued));
+  // « Update all » where two regions or more have an update and none of them waits already: each
+  // queued as its own Update would queue it (control.py download_region)
+  const updating = ids.filter((id) => regionUpdating(ours.get(id), listed.get(id) || {})
+    && !listed.get(id)?.queued && !(running && progress?.region === id));
+  $("regions-update-all").hidden = updating.length < 2 || folder;
+  regionsToUpdate = updating;
   // where they are, folder by folder: one may sit on another disk, linked from Live's folder
   const byFolder = new Map();
   for (const r of ours.values()) {
@@ -2402,6 +2433,7 @@ function boot() {
   $("delete-dialog").addEventListener("close", deleteClosed);
   $("settings-form").addEventListener("submit", saveSettings);
   bindSeason();
+  $("regions-update-all").addEventListener("click", () => { updateAll(); });
   $("settings-undo").addEventListener("click", () => {
     if (saved) fillSettings(saved);
     $("set-xplane").value = namedXplane;

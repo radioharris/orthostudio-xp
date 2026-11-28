@@ -18,7 +18,7 @@ whole beside the region, in ``.z_osxp_<id>.new`` (its stage), and put it in plac
 its river masks the same way, in ``.rivers.new``; and kept the mesh of before where the pilot said
 so, in ``.z_osxp_<id>.kept``. What a stop or a power cut left of that is made right, and a stage
 left waiting and a kept old mesh are deleted, freeing their room (Live's mesh is always the host's
-latest now, its squares coming as they are flown), at Live's start with X-Plane not running
+latest now, a region updated square by square), at Live's start with X-Plane not running
 (:func:`settle`), before :func:`meshstore.settle` reads each region by square.
 """
 

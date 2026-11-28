@@ -1396,13 +1396,16 @@ class Streamer:
         mesh by its list (``names.named_by``, kept until that list changes), never every texture
         on it, one on its edge being named by the square beside it alone, which came after the
         start and put 2 to 4 of them in « Late » a second (LFPG, 2026-11-26); a square of another
-        region every texture on it, its region's files not saying which DSF names which."""
+        region every texture on it, its region's files not saying which DSF names which; none on a
+        square no mesh gives, where X-Plane shows its own ground."""
         texture = parse_texture_name(name)
         if texture is None or self.region is None:
             return False
         for square in tiles_of(texture) & set(held):
             i = self.region.owner(square)
-            if i is None or not own_mesh(self.region.sources[i]):
+            if i is None:
+                continue  # no mesh gives it: X-Plane shows its own ground there
+            if not own_mesh(self.region.sources[i]):
                 return True
             source = self.region.sources[i]
             try:

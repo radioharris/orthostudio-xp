@@ -15,7 +15,7 @@ On the disk a region is ``regions/z_osxp_<id>``, laid out as before, its terrain
 (``terrain-lists/<square>.txt``), and its marker (:data:`MARKER`) records the world each square's
 files came from: ``{"world": ..., "squares": {"+48+003": {"mesh": "2026-11-18", ...}}}``. A file
 on the disk is current when the list's ``since`` is not later than that world (:func:`due`): one
-comparison for « Tout télécharger ».
+comparison for a region's Install and Update.
 
 Files are added any time and replaced only with X-Plane not running (:func:`fetch`,
 :func:`settle`): a square not on the disk has its files unpacked at once, never over a file there
@@ -298,45 +298,21 @@ def region_list(root: Path, host: Host, region: str, c, url: str) -> dict[str, d
 
 def kept_list(root: Path, host: Host, region: str) -> dict[str, dict[str, File]] | None:
     """A region's list as the host's entry names it, from the copy kept, never asking the host:
-    None where none is kept (:func:`_read_kept`)."""
-    read = _read_kept(_kept_list_file(root, host, region))
-    return None if read is None else read[0]
-
-
-def offered(folder: Path) -> frozenset[tuple[int, int]]:
-    """The squares a region of Live's own mesh (``regions/z_osxp_<id>``) gives the pack, on the
-    disk or still to come: those its list offers, as last read and kept (:func:`kept_list`); none
-    where no list was ever read, for a Live too old for the host, and for any other folder
-    (AutoOrtho's, another tool's). Live's mesh owns them (``region.owners``)."""
-    if not folder.name.startswith("z_osxp_"):
-        return frozenset()
-    root, region = folder.parent.parent, folder.name.removeprefix("z_osxp_")
-    host = kept_host(root)
-    if host is None or region not in host.lists:
-        return frozenset()
-    read = _read_kept(_kept_list_file(root, host, region))
-    return frozenset() if read is None else read[1]
-
-
-def _read_kept(path: Path) -> tuple[dict[str, dict[str, File]], frozenset] | None:
-    """A kept list and the squares whose mesh it offers, read once a file (:data:`_READ`): the
-    start, the fetcher, the window and the owner of each square read the same lists."""
+    None where none is kept. Read once a file (:data:`_READ`): the start, the window and a
+    region's download read the same lists."""
+    path = _kept_list_file(root, host, region)
     try:
         st = os.stat(path)
         stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
         read = _READ.get(str(path))
         if read is None or read[0] != stamp:
-            listed = _squares(path.read_bytes())
-            squares = frozenset(
-                (int(sq[:3]), int(sq[3:])) for sq, f in listed.items() if "mesh" in f
-            )
-            read = _READ[str(path)] = (stamp, listed, squares)
-        return read[1], read[2]
+            read = _READ[str(path)] = (stamp, _squares(path.read_bytes()))
+        return read[1]
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-_READ: dict[str, tuple] = {}  # each kept list read: its stamp, its squares' files, its squares
+_READ: dict[str, tuple] = {}  # each kept list read: its stamp, its squares' files
 
 
 def _kept_list_file(root: Path, host: Host, region: str) -> Path:
@@ -526,7 +502,7 @@ def forget_waiting(root: Path, region: str) -> None:
 def todo(
     marker: Mapping, listed: Mapping[str, Mapping[str, File]], kinds: Iterable[str]
 ) -> dict[str, list[str]]:
-    """The squares of a region « Tout télécharger » downloads and the kinds of each (:func:`due`):
+    """The squares a region's Install or Update downloads and the kinds of each (:func:`due`):
     those its list has that the disk lacks or has from a world before."""
     out = {}
     for square, files in listed.items():
@@ -556,7 +532,7 @@ class Progress:
 
 
 class Download:
-    """« Tout télécharger »: a region's squares the disk lacks or has from a world before
+    """A region's Install or Update: its squares the disk lacks or has from a world before
     (:func:`todo`) downloaded, one after the other, by the one way a square's files come
     (:func:`fetch`). :meth:`run` blocks; :meth:`cancel` stops it after the square under way, a
     later one going on from there; :meth:`snapshot` its progress (:class:`Progress`). Its squares

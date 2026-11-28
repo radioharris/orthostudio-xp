@@ -1554,8 +1554,8 @@ def listed(c: LiveControl) -> dict:
 
 
 def test_the_regions_the_page_lists(home: Path, tmp_path: Path, monkeypatch) -> None:
-    """Each region of the host's entry with what « Tout télécharger » downloads and its squares on
-    the disk; « Tout télécharger » queued, the region not deleted while it runs."""
+    """Each region of the host's entry with what its Install or Update downloads and its squares on
+    the disk; the download queued, the region not deleted while it runs."""
     from orthostudio.live import osxpregions
     from orthostudio.live.pack import live_root
 
@@ -1567,6 +1567,7 @@ def test_the_regions_the_page_lists(home: Path, tmp_path: Path, monkeypatch) -> 
         "id": "eur",
         "installed": False,
         "download": 13,  # its mesh and its overlay; its river masks with soft banks only
+        "update": 0,  # nothing of it on the disk: an install
         "rivers_bytes": 0,
         "unread": False,
         "waiting": False,
@@ -1979,6 +1980,34 @@ def test_the_regions_sizes_follow_the_rivers_setting(home: Path) -> None:
     c.cancel_download()
 
 
+def test_a_region_whole_with_squares_made_again_is_an_update(home: Path) -> None:
+    """A region on the disk whose files are all there, some from a world before the host's: its
+    download is an update (``update`` all of ``download``); short of a file too, only part of it,
+    and the window says Install."""
+    host, lists = mesh_world()
+    c = LiveControl(
+        checks=checks(),
+        settings=lambda: LiveSettings(overlays="off"),
+        echo=lambda _: None,
+        lists=lambda root: (host, lists),
+        download=FakeDownload,
+    )
+    put_region("eur", SQ_EUR, {"mesh": "2026-11-01"})  # the world of before
+    ready(c)
+    eur = listed(c)["eur"]
+    assert (eur["download"], eur["update"]) == (10, 10)
+    c2 = LiveControl(
+        checks=checks(),
+        settings=lambda: LiveSettings(),  # its overlay wanted too, not on the disk
+        echo=lambda _: None,
+        lists=lambda root: (host, lists),
+        download=FakeDownload,
+    )
+    ready(c2)
+    eur = listed(c2)["eur"]
+    assert (eur["download"], eur["update"]) == (13, 10)
+
+
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> None:
     """A region's Delete, clicked once, says X-Plane shows its own scenery there until the region
@@ -2039,6 +2068,10 @@ def _folds(regions: list, others: list, kept: list, seen: list | None = None) ->
     return json.loads(out.stdout)
 
 
+def fr_updates(said: dict) -> str:
+    return said["fr"]["regions"][-1]["badges"][1]["text"]
+
+
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_two_long_lists_fold_and_open_by_themselves() -> None:
     """The regions and other meshes fold away under their titles, a summary beside each: how
@@ -2069,6 +2102,16 @@ def test_the_two_long_lists_fold_and_open_by_themselves() -> None:
         # its bar no longer running, as its row reads it (downloadRunning): nothing to say
         {"ours": six, "list": listed, "progress": {"region": "afr", "phase": "waiting"}},
         {"ours": six, "list": listed, "progress": {"region": "afr", "phase": "cancelled"}},
+        # two regions whole with squares made again on the server: an update each, said and opened
+        {
+            "ours": six[:2],
+            "list": [
+                {"id": "eur", "installed": True, "download": 5e8, "update": 5e8},
+                {"id": "na", "installed": True, "download": 3e8, "update": 3e8},
+            ],
+            "progress": None,
+            "error": None,
+        },
     ]
     there = {"unused": None, "refused": [], "front": []}
     alps = {**there, "folder": "/Alps", "front": ["+45+006"]}
@@ -2110,7 +2153,16 @@ def test_the_two_long_lists_fold_and_open_by_themselves() -> None:
         {"badges": none_warn, "needs": ["failed:afr"], "known": False},
         {"badges": six_on, "needs": [], "known": True},
         {"badges": six_on, "needs": ["cancelled:afr"], "known": True},
+        {
+            "badges": [
+                {"text": "2 on the disk", "kind": None},
+                {"text": "2 updates", "kind": "warn"},
+            ],
+            "needs": ["update:eur", "update:na"],
+            "known": True,
+        },
     ]
+    assert fr_updates(said) == "2 mises à jour"
     assert en["others"] == [  # every word known at each status: `known` left to its default
         {"badges": [], "needs": []},
         {"badges": [{"text": "1 folder · 1 in front", "kind": None}], "needs": []},
@@ -2165,7 +2217,7 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     assert "regions.ours_source" in between
     assert between.count("<div") == between.count("</div>"), "the regions' body closed before"
     assert others < html.index('id="others-head"')
-    assert 'name="mesh"' not in html and "regions-update-all" not in html
+    assert 'name="mesh"' not in html  # no old and new mesh to choose between
     title = '<span data-i18n="regions.title">The mesh, by region</span>'
     assert title in html  # applyStatic writes the title's words alone, not over its chevron
     css = (UI_DIR / "live.css").read_text(encoding="utf-8")
@@ -2192,10 +2244,11 @@ def _page(call: str, cases: list) -> list:
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_a_region_s_row() -> None:
-    """A region's row: « Download all » while it lacks something or has it older, its state saying
+    """A region's row: Install while it lacks something, Update while it has every file and some
+    from a world before (``update`` all of ``download``), its state saying
     how much for the whole region up to date; none once the whole region is there and current.
-    Queued: no Download all, its Delete greyed with why, its place and its Cancel on its line,
-    before any failure. Download all stays offered while another download runs, Delete greyed
+    Queued: no Install nor Update, its Delete greyed with why, its place and its Cancel on its line,
+    before any failure. Install or Update stays offered while another download runs, Delete greyed
     then; the running one's Stop says it empties the queue, and where no download shows one, the
     first queued row has it. A failure is the region's own word, never the download's."""
     eur = {"region": "eur", "phase": "downloading"}
@@ -2218,6 +2271,8 @@ def test_a_region_s_row() -> None:
         args("na", mine, {**na, "download": 0}, None, False),
         args("na", mine, na, None, False),
         args("afr", None, {"id": "afr", "download": 1e9}, None, False),
+        args("na", mine, {**na, "update": 1e9}, None, False),  # whole, some squares made again
+        args("na", mine, {**na, "update": 4e8}, None, False),  # short of squares too: Install
     ]
     rows = [
         {
@@ -2225,6 +2280,7 @@ def test_a_region_s_row() -> None:
             "greyed": [bool(b.get("disabled")) for b in row["buttons"]],
             "why": [bool(b.get("title")) for b in row["buttons"]],
             "state": row["state"],
+            "labels": [b["label"] for b in row["buttons"]],
             "line": row["line"]
             and {
                 "progress": bool(row["line"].get("progress")),
@@ -2240,6 +2296,7 @@ def test_a_region_s_row() -> None:
         "greyed": [True],
         "why": [True],
         "state": rows[0]["state"],
+        "labels": ["Delete"],
         "line": queued_line,
     }
     assert rows[1]["acts"] == [] and rows[1]["line"] == queued_line and rows[1]["state"] == ""
@@ -2250,10 +2307,13 @@ def test_a_region_s_row() -> None:
     assert rows[4]["line"] is None  # a failed download says nothing by itself
     assert rows[5]["acts"] == ["cancel", "arm"] and rows[5]["why"] == [True, True]
     assert rows[6]["acts"] == ["arm"] and rows[6]["greyed"] == [False]
-    assert rows[6]["state"] == "The whole region"
-    assert rows[7]["acts"] == ["download", "arm"]
+    assert rows[6]["state"] == "Up to date"
+    assert rows[7]["acts"] == ["download", "arm"] and rows[7]["labels"][0] == "Install"
     assert rows[7]["state"] == "1.0 GB left for the whole region"
     assert rows[8]["acts"] == ["download"] and rows[8]["state"] == ""
+    assert rows[8]["labels"] == ["Install"]  # a region not on the disk
+    assert rows[9]["labels"][0] == "Update" and rows[9]["state"] == "Update: 1.0 GB"
+    assert rows[10]["labels"][0] == "Install"  # squares lacking: the same download, Install
 
 
 def test_the_window_puts_back_a_region_a_power_cut_left_aside(

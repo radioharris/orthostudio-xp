@@ -279,9 +279,8 @@ def mesh_host(log: Log):
     host does not answer (``meshstore.read_host``), and why none: this build carries no address
     for it, none was ever read, or this Live is older than its format asks
     (``meshstore.TOO_OLD``, said): it downloads no mesh then, and what is on its disk flies. Each
-    region's list read too where not kept yet: the squares Live's own mesh holds, on the disk or
-    still to come, which the pack is set up with (``region.start_held``); a region whose list does
-    not come holds its squares on the disk alone, until a start reads it."""
+    region's list read too where not kept yet: what the window's Install and Update download. Live's
+    own mesh holds the squares on its disk alone (``region.start_held``)."""
     from orthostudio.live import meshstore
     from orthostudio.live.osxpregions import shipped_host
 

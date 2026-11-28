@@ -565,6 +565,9 @@ def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Pat
     X-Plane may hold, never a 256 px level urgent by its distance alone on a square beyond, its
     mesh come after a start (2026-11-26); the queue itself unchanged."""
     s = streamer(tmp_path)
+    # a mesh on every square, as over a region: the test's one source gives (46, 2) alone, and a
+    # square no mesh gives shows X-Plane's own ground (Streamer.shows)
+    s.region.owner = lambda square: 0
     near, beyond = "23168_33216_BI16.dds", "23168_33936_BI16.dds"  # squares (46, 2) and (46, 6)
     s._points["aircraft"] = (46.5, 2.5)
     s.queue = {near: (-5.0, 4), beyond: (-80.0, 4), "23168_33232_BI16.dds": (3.0, 2)}
