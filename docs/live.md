@@ -603,7 +603,8 @@ square).
 ## What happens while you fly
 
 Every two seconds Live reads where the aircraft is, where it is heading and how fast. It looks two
-minutes ahead along the track (along your SimBrief route while you follow it), and for every
+minutes ahead along the track (along your SimBrief route while you follow it), bending with the
+aircraft's turn while it turns (half a turn at most, then straight on). For every
 texture within 300 km it works out how sharp X-Plane will want it when the aircraft passes
 closest. The camera does not count: X-Plane takes the textures for the aircraft alone. What is missing is downloaded and built, the most urgent
 first, one size at a time: a size X-Plane reads now comes before the sharper one it will want
@@ -674,7 +675,7 @@ set it. Live has no wait to manage, and X-Plane itself says how sharp it wants e
 | Minimum zoom | Not needed: the far view is the 256 px level X-Plane reads when it loads an area. |
 | Maximum zoom, zoom near airports | One list on Live's tab beside the photo source: 15/17, 16/18, 16/19 or 17/19. Below 15 is not offered, nor 18 away from airports (16,384 px textures). |
 | Zoom by flight level | Not needed: X-Plane already reads less sharp when the ground is farther away, and Live follows it. Only the 8192 px photos stop above about 18,500 ft over the ground. |
-| Prefetch radius, look-ahead, interval | Built in and measured: 300 km around, two minutes ahead along the track (along a SimBrief route while you fly it), the rings with an 11 % margin, at a start, in flight and standing alike, and nothing for external views (X-Plane takes the textures for the aircraft alone). |
+| Prefetch radius, look-ahead, interval | Built in and measured: 300 km around, two minutes ahead along the track (along a SimBrief route while you fly it), bent with a turn, the rings with an 11 % margin, at a start, in flight and standing alike, and nothing for external views (X-Plane takes the textures for the aircraft alone). |
 | Maximum wait, time budget, fallbacks | Not needed: X-Plane waits only while a flight loads, until everything it reads there is built. In flight it never waits. |
 | Cache sizes, workers, pipelines | Internal. |
 

@@ -1299,3 +1299,32 @@ def test_a_zoom_no_texture_changes_size_for_takes_nothing_away(tmp_path: Path) -
     assert sorted(p.name for p in (pack / "terrain").iterdir()) == terrain
     assert sorted(p.name for p in pack.glob("Earth nav data/*/*.dsf")) == dsfs
     assert (pack / dsf_rel_path(46, 2)).exists()
+
+
+def test_the_path_ahead_bends_with_the_turn() -> None:
+    """Turning, the path ahead bends at the aircraft's turn, half a turn at most, then goes
+    straight on; flying straight or nearly, two points (17/19 over the Alps, 2026-11-28)."""
+    from orthostudio.live.route import Route
+    from orthostudio.live.streamer import path_ahead
+
+    north = Fix(45.0, 7.0, gs_ms=200.0, trk_deg=0.0)
+    assert len(path_ahead(north, 2.0, 0.1)) == 2  # slower than TURN_MIN_DEG_S
+    bent = path_ahead(north, 2.0, 3.0)  # 3 degrees a second to the right: a half turn in 60 s
+    lat, lon = bent[-1]
+    assert lat < 45.0  # then a minute south: 12 km
+    assert 7.09 < lon < 7.11  # 7.6 km east: the turn's width
+    assert abs(Route(["p"] * len(bent), bent).length_km() - 24.0) < 0.5  # two minutes flown
+
+
+def test_the_turn_is_read_from_the_track() -> None:
+    """The turn from the tracks of two plans, across north too; none standing, nor over a long
+    silence."""
+    from types import SimpleNamespace
+
+    me = SimpleNamespace(_last_track=None)
+    assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=200.0, trk_deg=350.0), 100.0) == 0.0
+    assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=200.0, trk_deg=10.0), 102.0) == 10.0
+    assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=200.0, trk_deg=20.0), 120.0) == 0.0
+    assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=0.0, trk_deg=60.0), 122.0) == 0.0
+    # a start's plan, standing, then the flight's: no turn from the one to the other
+    assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=200.0, trk_deg=333.0), 124.0) == 0.0

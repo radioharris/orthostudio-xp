@@ -126,6 +126,13 @@ LOAD_KM = (
 # Five minutes made a turn sweep 38 km of path all around the aircraft: 233 textures at 8192 px
 # where X-Plane read 133, and the encoding cost frames (the mountain test pair of 2026-09-28).
 LOOKAHEAD_MIN = 2.0
+# The path ahead bends with the aircraft's turn (path_ahead): straight on, a turn swept the
+# textures of a path never flown and left those of the one flown for later. Followed this far at
+# most, then straight on: the turn's end is not known ahead, and each plan, two seconds on, takes
+# the turn again as it is then. Slower than TURN_MIN_DEG_S, straight on.
+TURN_MAX_DEG = 180.0
+TURN_MIN_DEG_S = 0.3
+PATH_STEP_S = 10.0  # a point of the path ahead this often where it bends
 PLAN_ASK_EVERY_S = 60.0  # SimBrief is asked for the pilot's last plan at most this often
 JUMP_KM = 20.0  # a position this far from the last one is a new start: a teleport, a new flight
 PLAN_EVERY_S = 2.0
@@ -342,6 +349,27 @@ def ahead(fix: Fix, minutes: float) -> tuple[float, float]:
     return lat, lon
 
 
+def path_ahead(fix: Fix, minutes: float, turn_deg_s: float = 0.0) -> list[tuple[float, float]]:
+    """The points the aircraft passes in ``minutes`` at its ground speed, from where it is: on
+    its track, bending at ``turn_deg_s`` (its turn now, positive to the right) up to TURN_MAX_DEG
+    of turn and straight on after, a point every PATH_STEP_S; straight on where it turns slower
+    than TURN_MIN_DEG_S."""
+    if abs(turn_deg_s) < TURN_MIN_DEG_S:
+        return [(fix.lat, fix.lon), ahead(fix, minutes)]
+    points = [(fix.lat, fix.lon)]
+    lat, lon, trk, turned, left = fix.lat, fix.lon, fix.trk_deg, 0.0, minutes * 60.0
+    while left > 0 and abs(turned) < TURN_MAX_DEG:
+        dt = min(PATH_STEP_S, left)
+        turn = max(-TURN_MAX_DEG - turned, min(TURN_MAX_DEG - turned, turn_deg_s * dt))
+        here = Fix(lat, lon, gs_ms=fix.gs_ms, trk_deg=trk + turn / 2)  # the step's mean track
+        lat, lon = ahead(here, dt / 60.0)
+        trk, turned, left = trk + turn, turned + turn, left - dt
+        points.append((lat, lon))
+    if left > 0:
+        points.append(ahead(Fix(lat, lon, gs_ms=fix.gs_ms, trk_deg=trk), left / 60.0))
+    return points
+
+
 def cached(rows) -> int:
     """The photos' bytes in rows put in the imagery cache."""
     return sum(len(body) for _, _, body in rows if body)
@@ -475,6 +503,7 @@ class Streamer:
         self._load_cut = False  # the load going on outlasted a pause: said at its end
         self._hold_from: float | None = None  # the pause's start: the flag up, or the window moved
         self._window = XPlaneWindow()  # where X-Plane's window is (follow_window)
+        self._last_track: tuple[float, float] | None = None  # (time, track) of the last plan
         self.encoding_now = 0  # textures being encoded, for the log of a stutter
         self.ready_now = 0  # textures with all their photos, waiting for an encoder
         self.profiler: profiler.Profiler | None = None  # where the threads spend their time
@@ -1308,6 +1337,19 @@ class Streamer:
                 f"again, {CRUISE_AHEAD_S / 60:.0f} min before 13,000 ft"
             )
 
+    def turn_rate(self, fix: Fix, now: float) -> float:
+        """The aircraft's turn in degrees a second, positive to the right, from its track at this
+        plan and the last one moving (``now``: time.monotonic); none standing, nor over more than
+        10 s. A plan standing (a start's, with no speed) forgets the track: a start's track of 0
+        then a flight's of 333 is no turn."""
+        last, self._last_track = self._last_track, (now, fix.trk_deg)
+        if fix.gs_ms <= MOVING_MS:
+            self._last_track = None
+            return 0.0
+        if last is None or not 0.5 <= now - last[0] <= 10.0:
+            return 0.0
+        return ((fix.trk_deg - last[1] + 180.0) % 360.0 - 180.0) / (now - last[0])
+
     def plan(
         self, fix: Fix, x_plane_there: bool = True, starting: bool = False
     ) -> dict[str, tuple[float, int]]:
@@ -1325,7 +1367,8 @@ class Streamer:
             self.last_fix is None
             or haversine_m(fix.lat, fix.lon, self.last_fix.lat, self.last_fix.lon) > JUMP_KM * 1000
         )
-        path = Route(["now", "ahead"], [(fix.lat, fix.lon), ahead(fix, LOOKAHEAD_MIN)])
+        points = path_ahead(fix, LOOKAHEAD_MIN, self.turn_rate(fix, time.monotonic()))
+        path = Route(["now"] + ["ahead"] * (len(points) - 1), points)
         route = None  # the flight plan ahead, when the aircraft follows it, beside the track
         plan = self.flight_plan
         if plan is not None and not starting:
