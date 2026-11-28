@@ -54,9 +54,6 @@ from collections.abc import Callable, Collection, Iterable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
-
-from orthostudio.airports import tiles_within
 
 from . import dds, evict, machine, pools, profiler, writes
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
@@ -66,7 +63,7 @@ from .geo import bearing_deg, dsf_rel_path, haversine_m, parse_texture_name, til
 from .ground import Ground
 from .look import DEFAULT_LOOKS, Look
 from .mapdata import route_points, shown
-from .meshfetch import MeshFetcher
+from .meshmap import REGION_NAMES, REGION_NAMES_FR, region_of
 from .names import (
     KEEP,
     RING,
@@ -75,7 +72,6 @@ from .names import (
     RegionTextures,
     SquareTextures,
     built_files,
-    distance,
     named_by,
     own_mesh,
     square_list,
@@ -279,19 +275,6 @@ POOL_HOLD_S = 10.0
 PRESSURE_EVERY_S = 1.0
 
 
-class StartSquares(NamedTuple):
-    """The squares of X-Plane's window round a start (:meth:`Streamer.squares_left`): ``left``,
-    those X-Plane waits for, their files not made yet or Live's mesh not in the pack; ``mesh``,
-    those whose Live mesh it waits for, ``mesh_in`` of them in the pack."""
-
-    left: int = 0
-    mesh_in: int = 0
-    mesh: int = 0
-
-
-NO_SQUARES = StartSquares()  # a start waiting for no square
-
-
 @dataclass
 class Fix:
     lat: float
@@ -449,8 +432,8 @@ class Streamer:
         log: Callable[[str], None] = print,
         covered: Collection[tuple[int, int]] = (),
         simbrief_user: str = "",
-        mesh_fetcher: Callable[..., MeshFetcher] | None = None,
         overlay_of: Callable[[tuple[int, int]], tuple[Path, Path] | None] | None = None,
+        installed_regions: Callable[[], Collection[str]] = frozenset,
         tint_8192: bool = False,
         looks: dict[str, Look] | None = None,
         season: str = "summer",
@@ -466,11 +449,10 @@ class Streamer:
         builder feeds: ``submit(key, priority)``, ``close()``, and its counters. ``region_lists``:
         where each region's textures are kept from one start to the next (``names.one_region``).
         ``looks``: each season's colours (``orthostudio.live.look``); ``season``: the one the
-        textures are built in, until :meth:`choose_season` changes it. ``mesh_fetcher``: what makes
-        the downloads of Live's own mesh (``meshfetch.MeshFetcher``), given the streamer's word
-        on a square's ground and its arrivals; None: none downloaded. ``overlay_of``: where a
-        square of it has its overlay put, (its source, its place), by a start's rule
-        (``session._overlay_of``); None: none."""
+        textures are built in, until :meth:`choose_season` changes it. ``overlay_of``: where a
+        square of Live's own mesh has its overlay put, (its source, its place), by a start's rule
+        (``session._overlay_of``); None: none. ``installed_regions``: the regions of Live's own
+        mesh on the disk, for the notice where none is under the aircraft (:meth:`notice_at`)."""
         self.pack_dir = pack_dir
         # the disk's step for the night textures, set at the start (region.compress_nights)
         self.night_block = night_block(pack_dir)
@@ -636,23 +618,15 @@ class Streamer:
         if isinstance(screen, dict):
             self.set_screen(screen.get("width"), screen.get("fov"), quiet=True)
         # squares whose ground X-Plane takes from the user's own tiles (orthostudio.live.covered):
-        # a texture only there is never read, and never built, nor Live's mesh downloaded there
+        # a texture only there is never read, and never built
         self.covered = set(covered)
         self.theirs = self._theirs(self.covered)
-        # Live's own mesh downloaded square by square as X-Plane comes (orthostudio.live.meshfetch)
-        self.fetcher = (
-            mesh_fetcher(wants=self.wants_mesh, arrived=self.mesh_arrived, held=region.held)
-            if mesh_fetcher is not None and region is not None
-            else None
-        )
-        # where Live's mesh of the square below did not come: why, for the window and X-Plane
+        # where no region of Live's mesh on the disk has the square below: the region to download,
+        # for the window and X-Plane (notice_at)
+        self.installed_regions = installed_regions
         self.notice: dict | None = None
-        self._said_own_ground: float | None = None  # the start whose own ground was said
+        self._notice_square: tuple[int, int] | None = None
         self.lock = threading.Lock()
-        # squares whose textures came into the index (mesh_arrived), and of them those the last
-        # plan saw: a start counts its textures from a plan that has them all (plan_behind)
-        self.grown = 0
-        self.planned_grown = 0
         self._named: dict[tuple[int, int], tuple[int, frozenset[str]]] = {}  # shows, by square
         self.queue: dict[str, tuple[float, int]] = {}  # name -> (urgency km, level)
         self.in_flight: dict[str, tuple[float, int]] = {}
@@ -689,13 +663,9 @@ class Streamer:
                 # the same for the water: what the pack's record says its terrain files name
                 water=water_record(pack_dir),
                 watered=self._watered,
-                # Live's own mesh in flight: a square's DSF after its files, its overlay with
-                # them, its rivers' terrain files once its river masks are there
+                # a square's DSF after its files, its overlay with them, whatever mesh gives it
                 ground=region.dsf_of if region is not None else (lambda square: None),
                 overlay=overlay_of or (lambda square: None),
-                rivers_coming=self.fetcher.rivers_coming
-                if self.fetcher is not None
-                else (lambda square: False),
             )
             self.names.x_plane_may_load = self.x_plane_may_load
         self.night = night  # the night textures of Live's textures (live.nightwork)
@@ -860,24 +830,6 @@ class Streamer:
     def _want(self, center: tuple[float, float]) -> None:
         points = list(self._points.values())
         self.names.want(squares_round(points, RING), squares_round(points, KEEP), center)
-        if self.fetcher is not None:
-            # the squares within PLACEHOLDER_KM, those whose textures the planner builds: those
-            # X-Plane may hold first (x_plane_holds, as Late counts), nearest first (nearest first
-            # alone, squares out of the window came before 2 of it, which missed the start's
-            # minute, Geneva, 2026-11-26), then the route. Two rings round the window took 72
-            # squares at LFPG where 50 lie within the textures' reach, and left some of it out at
-            # 60 N (2026-11-26)
-            window = self.x_plane_holds()
-            near = sorted(
-                window | {(t.lat, t.lon) for p in points for t in tiles_within(*p, PLACEHOLDER_KM)},
-                key=lambda sq: (sq not in window, distance(sq, center)),
-            )
-            route = []
-            if self.flight_plan is not None and self.on_route:
-                route = sorted(
-                    squares_round(self.flight_plan.points, 0), key=lambda sq: distance(sq, center)
-                )
-            self.fetcher.want(near + route)
 
     def hold_at(self, lat: float, lon: float) -> None:
         """Where X-Plane says it loads the flight it holds (the plugin's HOLD): its squares made
@@ -895,46 +847,16 @@ class Streamer:
         if self.night is not None:  # its team, if any, ends with its jobs
             self.night.arrived()
 
-    def squares_left(
-        self, *points: tuple[float, float], since: float | None = None, now: float | None = None
-    ) -> StartSquares:
-        """The squares of X-Plane's window round the ``points`` a start waits for, which the
-        plugin waits for before it lets X-Plane go: the window X-Plane takes at a start, from the
-        aircraft's position (``lag`` 0: 12 squares). Those whose files are not made yet
-        (``Names.waiting``: none where making them failed, the log says it, nor in a pack of
-        before, which has every file), and, read from the pack itself, those whose mesh Live's own
-        has (``MeshFetcher.offers``) and whose DSF is not in the pack yet, while it comes, as the
-        photos are waited for: none of it for :data:`STALL_S` since the start begun at ``since``
-        (``time.time``) or its last bytes (``MeshFetcher.came_at``), X-Plane goes on with its own
-        ground there for that start, said once. A fixed minute let X-Plane go with its own ground
-        on half the squares on a line of 1 MB/s, 150 MB of mesh still coming (2026-11-26). Its
-        loading window says the mesh come while some is awaited, then the textures, then the
-        squares whose files are being made."""
+    def squares_left(self, *points: tuple[float, float]) -> int:
+        """How many squares of X-Plane's window round the ``points`` a start waits for have files
+        not made yet, which the plugin waits for before it lets X-Plane go: the window X-Plane
+        takes at a start, from the aircraft's position (``lag`` 0: 12 squares). None where making
+        them failed (``Names.waiting``: the log says it), nor in a pack of before, which has every
+        file. Its loading window counts them down once every texture is built."""
         names = self.names
         if names is None or names.crashed is not None:
-            return NO_SQUARES
-        window = squares_round(points, 0, lag=0)
-        left = names.waiting(window)
-        fetcher = self.fetcher
-        offered: set[tuple[int, int]] = set()
-        missing: set[tuple[int, int]] = set()
-        if fetcher is not None:
-            offered = {sq for sq in window if fetcher.offers(sq)}
-            missing = set(filter(self._ground_missing, offered))
-            given_up = since is not None and self._said_own_ground == since
-            if missing and not given_up and since is not None:
-                last = max([since, *map(fetcher.came_at, offered)])
-                if (now or time.time()) - last >= STALL_S:
-                    self._said_own_ground, given_up = since, True
-                    why = next(filter(None, map(fetcher.why, sorted(missing))), None)
-                    self.log(
-                        f"  X-Plane goes on with its own ground on {len(missing)} squares: none "
-                        f"of their mesh came for {STALL_S:.0f} s" + (f" ({why})" if why else "")
-                    )
-            if given_up:
-                offered, missing = set(), set()
-            left |= missing
-        return StartSquares(len(left), len(offered) - len(missing), len(offered))
+            return 0
+        return len(names.waiting(squares_round(points, 0, lag=0)))
 
     # --- planning -----------------------------------------------------------------------------
 
@@ -981,32 +903,6 @@ class Streamer:
         with self.lock:
             self.covered = set(covered)
             self.theirs = theirs
-
-    # --- Live's own mesh downloaded in flight -----------------------------------------------
-
-    def wants_mesh(self, square: tuple[int, int]) -> bool:
-        """Whether the pack takes ``square``'s ground from Live's own mesh: not where the pilot's
-        own tile gives it, nor where the pack was set up with another region or tool's mesh, a
-        square put in front of Live included (``RegionTextures.owner``: Live's own regions first,
-        on the squares they held as the pack was set up); nothing is downloaded where another
-        ground wins (``meshfetch``)."""
-        if square in self.covered or self.region is None or self.fetcher is None:
-            return False
-        i = self.region.owner(square)
-        return i is None or self.region.sources[i] in self.fetcher.regions.values()
-
-    def mesh_arrived(self, folder: Path, square: tuple[int, int], came: list[str]) -> None:
-        """Files of ``square`` of Live's own mesh came into ``folder`` (``meshfetch``): its region's
-        list grown where its mesh came (``SquareTextures.grow``), and the square made again, which
-        adds what the pack lacks, its DSF last (``Names.arrived``)."""
-        if self.fetcher is None or folder not in self.fetcher.regions.values():
-            return  # a region the start did not take: listed since
-        if "mesh" in came and isinstance(self.index.by_tile, SquareTextures):
-            self.index.by_tile.grow(folder, square)
-            with self.lock:
-                self.grown += 1
-        if self.names is not None:
-            self.names.arrived(square)
 
     def _theirs(self, covered: set[tuple[int, int]]) -> set[str]:
         """The textures whose every square is in ``covered``: X-Plane draws another pack there. A
@@ -1359,7 +1255,6 @@ class Streamer:
         start X-Plane has read nothing of yet: it waits for every 8192 px level around
         (:meth:`_sharpest`).
         """
-        grown = self.grown  # what this plan sees of the index (plan_behind)
         came_from = self.last_fix
         jumped = x_plane_there and (
             self.last_fix is None
@@ -1467,20 +1362,16 @@ class Streamer:
                 self.read_early = True
                 self.refresh_flight_plan()  # X-Plane flying somewhere new: its plan may be new
             self.last_fix = fix
-            self.planned_grown = grown
         if jumped and came_from is not None:
             self._say_ground_at_jump(fix)
         self._want_squares(fix, starting)
         return jobs
 
     def _ground_missing(self, square: tuple[int, int]) -> bool:
-        """Whether the pack lacks the DSF a mesh gives ``square``: Live's own, offered, still to
-        come or its files not made yet (``MeshFetcher.offers``), another region's, its files not
-        made yet (``RegionTextures.dsf_of``). X-Plane loading it now shows its own ground there."""
+        """Whether the pack lacks the DSF a region on the disk gives ``square``, its files not made
+        yet (``RegionTextures.dsf_of``). X-Plane loading it now shows its own ground there."""
         if os.path.lexists(self.pack_dir / dsf_rel_path(*square)):
             return False
-        if self.fetcher is not None and self.fetcher.offers(square):
-            return True
         return self.region is not None and self.region.dsf_of(square) is not None
 
     def _say_ground_at_jump(self, fix: Fix) -> None:
@@ -1534,13 +1425,6 @@ class Streamer:
         points = dict(self._points)
         aircraft = [points.pop("aircraft")] if "aircraft" in points else []
         return squares_round(aircraft, 0) | squares_round(points.values(), 0, lag=0)
-
-    def plan_behind(self) -> bool:
-        """Whether a square's textures came into the index since the last plan: a start's count
-        from that plan lacks them. X-Plane went on at LFPG the second the last square of its
-        window came, its 322 textures built after (2026-11-26)."""
-        with self.lock:
-            return self.planned_grown != self.grown
 
     def urgent_building(self) -> int:
         """Of the textures X-Plane may already be showing, those with all their photos, being
@@ -1684,22 +1568,27 @@ class Streamer:
         )
 
     def notice_at(self, lat: float | None, lon: float | None) -> dict | None:
-        """Where Live's own mesh of the square below could not come, its DSF missing from the pack
-        and X-Plane showing its own scenery there: {"id", "why"}, the reason its download failed
-        (``MeshFetcher.why``) or its files could not be made (``Names.why``). None elsewhere: over
-        Live's mesh (its overlay missing, say), over the open sea; a new one as the reason
-        changes."""
-        why = None
-        if lat is not None and lon is not None and self.fetcher is not None:
-            square = (math.floor(lat), math.floor(lon))
-            if not os.path.lexists(self.pack_dir / dsf_rel_path(*square)):
-                why = self.fetcher.why(square)
-                if why is None and self.names is not None and self.fetcher.offers(square):
-                    why = self.names.why(square)
-        if why is None:
+        """Where the pack has no mesh but a region of Live's own has one: {"id", "region",
+        "installed"}, the region to download, or downloaded since Live started (used from its next
+        start: a start sets the pack up from the regions on the disk). None over the pack's mesh,
+        and where no region has any (the open sea). Looked at again when the position enters
+        another square."""
+        if lat is None or lon is None:
+            self.notice, self._notice_square = None, None
+            return None
+        square = (math.floor(lat), math.floor(lon))
+        if square == self._notice_square:
+            return self.notice
+        self._notice_square = square
+        region = None if self.covers(lat, lon) else region_of(lat, lon)
+        if region is None:
             self.notice = None
-        elif self.notice is None or self.notice["why"] != why:
-            self.notice = {"id": int(time.time()) % 1_000_000_000, "why": why}
+        elif self.notice is None or self.notice["region"] != region:
+            self.notice = {
+                "id": int(time.time()) % 1_000_000_000,
+                "region": region,
+                "installed": region in set(self.installed_regions()),
+            }
         return self.notice
 
     def stalled_s(self) -> float:
@@ -2484,16 +2373,12 @@ class Arrival:
     left_from: tuple[float, float] | None = None
     left_at: float = 0.0
 
-    def progress(
-        self, left: int, night_left: int, night: bool, squares: StartSquares = NO_SQUARES
-    ) -> float:
+    def progress(self, left: int, night_left: int, night: bool, squares: int = 0) -> float:
         """The bar: the share done of the count the start shows, its textures and, while it waits
-        for them, its night ones, each part's whole the most seen while it is wanted; while Live's
-        mesh of some ``squares`` is awaited, no farther than the share of them come. It never goes
-        back: work added holds it until the share done passes it. Each square of mesh come brings
-        its textures, and the bar went back at each (67, 51, 87, 28 %, Geneva, 2026-11-26). The
-        night found at the HOLD is a new whole: the bar starts again from it, never full or held
-        while every night texture is to make. With
+        for them, its night ones, each part's whole the most seen while it is wanted, never full
+        while ``squares`` round it have files not made yet. It never goes back: work added holds it
+        until the share done passes it. The night found at the HOLD is a new whole: the bar starts
+        again from it, never full or held while every night texture is to make. With
         the photos 40 % of it by their image pieces and the night textures the rest once the
         photos were built, it stood at 38 % while the count fell from 3,560 to 24, then went to
         100 % at once (Toulouse, the campaign of 2026-11-11); with the night of a start found to be
@@ -2506,9 +2391,7 @@ class Arrival:
         self.most_night = max(self.most_night, night_left) if night else 0
         whole = self.most + self.most_night
         done = 1.0 - (left + night_left) / whole if whole else 1.0
-        if squares.mesh:
-            done = min(done, squares.mesh_in / squares.mesh)
-        if left + night_left or squares.left:
+        if left + night_left or squares:
             done = min(done, 0.99)
         self.bar = max(self.bar, done)
         return self.bar
@@ -2519,25 +2402,23 @@ class Arrival:
         building: int,
         night_left: int,
         done: float,
-        squares: StartSquares = NO_SQUARES,
+        squares: int = 0,
         nothing_comes: bool = False,
     ) -> dict:
         """What a start waits for: its textures and its night ones, those all of whose photos are
-        in, its progress, the squares round it whose files are not made yet or whose Live mesh is
-        awaited, and that mesh as [come, awaited]; ready when no texture and no square is left. No
-        piece for STALL_S (``nothing_comes``, :func:`start_count`): the night textures counted
-        alone, NIGHT_WAIT_S at most, then ``stalled``. The plugin, the pause window and Live's
-        window say what is left from ``mesh``, ``left``, ``building`` and ``night``, each by its
-        own rule."""
+        in, its progress, the squares round it whose files are not made yet; ready when no texture
+        and no square is left. No piece for STALL_S (``nothing_comes``, :func:`start_count`): the
+        night textures counted alone, NIGHT_WAIT_S at most, then ``stalled``. The plugin, the
+        pause window and Live's window say what is left from ``left``, ``building``, ``night`` and
+        ``squares``, each by its own rule."""
         nights_only = nothing_comes and night_left > 0
         self.shown = {
             "left": night_left if nights_only else left + night_left,
             "building": night_left if nights_only else building + night_left,
             "night": night_left,
             "progress": done,
-            "squares": squares.left,
-            "mesh": [squares.mesh_in, squares.mesh],
-            "ready": left + night_left == 0 and squares.left == 0,
+            "squares": squares,
+            "ready": left + night_left == 0 and squares == 0,
             "stalled": nothing_comes and not night_left,
         }
         return self.shown
@@ -2597,8 +2478,7 @@ def start_count(streamer: Streamer, arrival: Arrival, now: float, fresh: bool = 
     at most :data:`COUNT_EVERY_S` before, X-Plane held or not; the start is ready when no texture
     and no square is left. No piece for STALL_S: NIGHT_WAIT_S at most, then stalled
     (:meth:`Arrival.count`). The start is planned again at once (:meth:`Streamer.plan`) before it
-    is counted where what it waits for changed since the last plan: the night beginning here (the
-    time the plugin read), or a square's textures come (:meth:`Streamer.plan_behind`)."""
+    is counted where the night begins here (the time the plugin read)."""
     if not fresh and arrival.shown is not None and now - arrival.counted < COUNT_EVERY_S:
         return arrival.shown
     arrival.counted = now
@@ -2607,7 +2487,7 @@ def start_count(streamer: Streamer, arrival: Arrival, now: float, fresh: bool = 
         was = streamer.night.night
         streamer.night.tick((arrival.lat, arrival.lon), arrival.held_time, streamer.built_copy)
         began = streamer.night.night and not was
-    if began or streamer.plan_behind():
+    if began:
         streamer.plan(Fix(arrival.lat, arrival.lon), x_plane_there=False, starting=True)
     left = streamer.urgent_left()
     nothing_comes = left > 0 and streamer.stalled_s() > STALL_S
@@ -2616,9 +2496,7 @@ def start_count(streamer: Streamer, arrival: Arrival, now: float, fresh: bool = 
         night_left = streamer.night.start_left(0 if nothing_comes else left)
         night = streamer.night.start_night
     held_at = [arrival.held_at] if arrival.held_at is not None else []
-    squares = streamer.squares_left(
-        (arrival.lat, arrival.lon), *held_at, since=arrival.since, now=now
-    )
+    squares = streamer.squares_left((arrival.lat, arrival.lon), *held_at)
     done = arrival.progress(left, night_left, night, squares)
     return arrival.count(left, streamer.urgent_building(), night_left, done, squares, nothing_comes)
 
@@ -2635,23 +2513,21 @@ def may_have_read_early(arrival: Arrival, xplane_started: float | None) -> bool:
 
 
 def notice_text(notice: dict) -> str:
-    """The notice as the log says it (the window and the plugin have their own words): one
-    sentence, its reason filled in."""
-    return (
-        f"the mesh of this square could not be downloaded ({notice['why']}): X-Plane shows its own "
-        "scenery here"
-    )
+    """The notice as the log says it (the window and the plugin have their own words)."""
+    name = REGION_NAMES.get(notice["region"], notice["region"])
+    if notice.get("installed"):
+        return f"{name} is downloaded: used from Live's next start"
+    return f"no mesh here: download {name} in the Live window"
 
 
 def plugin_note(notice: dict, language: str) -> str:
-    """The notice as the plugin shows it in X-Plane, in the Live window's language; its reason in
-    English, as every error of Live's."""
+    """The notice as the plugin shows it in X-Plane, in the Live window's language."""
     if language != "fr":
         return f"Live: {notice_text(notice)}"
-    return (
-        f"Live : le mesh de ce carré n'a pas pu être téléchargé ({notice['why']}) : X-Plane "
-        "affiche sa propre scène ici"
-    )
+    name = REGION_NAMES_FR.get(notice["region"], notice["region"])
+    if notice.get("installed"):
+        return f"Live : {name} est téléchargée, elle servira au prochain démarrage de Live"
+    return f"Live : pas de mesh ici, téléchargez {name} dans la fenêtre de Live"
 
 
 _EXPECTED = {
@@ -2841,12 +2717,10 @@ def run(
         if streamer.covers(lat, lon):
             said = "click_running" if how == "click" and not arrival.loading else how
             log(_EXPECTED[said].format(name))
-        elif streamer.fetcher is not None and streamer.fetcher.offers(
-            (math.floor(lat), math.floor(lon))
-        ):
-            log(f"{name}: Live's mesh there downloaded first, square by square, then built")
         else:
-            log(f"{name}: no mesh there, X-Plane shows its own scenery (no region has one there)")
+            notice = streamer.notice_at(lat, lon)
+            what = notice_text(notice) if notice else "no region has a mesh there"
+            log(f"{name}: no mesh there, X-Plane shows its own scenery ({what})")
 
     from .cameralog import CameraLog
 
@@ -2871,9 +2745,7 @@ def run(
             if now - last_between >= BETWEEN_S:
                 last_between = now
                 between()
-            # everything Live downloads: the photos and its mesh
-            mesh = streamer.fetcher.bytes if streamer.fetcher is not None else 0
-            mbs = rate.mbs(now, getattr(streamer.downloader, "bytes", 0) + mesh)
+            mbs = rate.mbs(now, getattr(streamer.downloader, "bytes", 0))
             if streamer.night is not None:  # its night textures, X-Plane running or not yet
                 streamer.night.pump()
             # X-Plane flying, no start pending: the encoders leave it its cores (submit_ready)
@@ -2972,7 +2844,6 @@ def run(
                             building=shown["building"],
                             night=shown["night"],
                             squares=squares,
-                            mesh=shown["mesh"],
                         )
                         if go:
                             if stalled and not arrival.stalled:
@@ -2990,14 +2861,7 @@ def run(
                                 )
                         elif now - last_wait >= 5:
                             last_wait = now
-                            mesh_in, mesh = shown["mesh"]
-                            if mesh_in < mesh:
-                                log(
-                                    f"  X-Plane waits on its loading screen: Live's mesh of "
-                                    f"{mesh_in} of {mesh} squares around {arrival.name} come, "
-                                    f"{left} textures to build ({done:.0%}, {took:.0f} s)"
-                                )
-                            elif left:
+                            if left:
                                 log(
                                     f"  X-Plane waits on its loading screen: {left} textures to "
                                     f"build around {arrival.name}, {left - building} of them "
@@ -3043,7 +2907,6 @@ def run(
                             lang,
                             shown["night"],
                             squares,
-                            shown["mesh"],
                         ),
                         shown["progress"],
                     )

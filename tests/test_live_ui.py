@@ -12,7 +12,6 @@ import threading
 import time
 import tomllib
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
@@ -955,17 +954,14 @@ def _views(statuses: list[dict]) -> dict:
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_start_s_line_says_the_squares_once_every_texture_is_built() -> None:
     """The line under the start's bar says what the plugin's loading window says (live_gate.c's
-    show()), from the same count: Live's mesh of X-Plane's window first while some is awaited
-    (mesh=), the squares whose files are being made once no texture is left (sq=)."""
+    show()), from the same count: the squares whose files are being made once no texture is left
+    (sq=)."""
     starts = [
         {"left": 0, "squares": 36, "seconds": 12},
         {"left": 0, "squares": 1, "seconds": 14},
         {"left": 3, "building": 0, "squares": 36, "seconds": 2},  # textures left: they first
         {"left": 7, "building": 7, "night": 7, "squares": 0, "seconds": 17},
         {"left": 0, "seconds": 3},  # a count of before: no squares
-        {"left": 40, "squares": 5, "mesh": [7, 12], "seconds": 9},  # the mesh first
-        {"left": 0, "squares": 11, "mesh": [1, 12], "seconds": 4},
-        {"left": 40, "building": 0, "mesh": [12, 12], "seconds": 20},  # all there: textures
     ]
     script = (
         f"import {{ holdText }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
@@ -988,15 +984,11 @@ def test_the_start_s_line_says_the_squares_once_every_texture_is_built() -> None
         "3 textures à construire · 5,2 Mo/s · 2 s",
         "7 textures de nuit à construire · 17 s",
         "0 textures à construire · 5,2 Mo/s · 3 s",
-        "Mesh : 7 carrés sur 12 · 5,2 Mo/s · 9 s",
-        "Mesh : 1 carré sur 12 · 5,2 Mo/s · 4 s",
-        "40 textures à construire · 5,2 Mo/s · 20 s",
     ]
     assert said["en"][:2] == [
         "Preparing the ground: 36 squares · 12 s",
         "Preparing the ground: 1 square · 14 s",
     ]
-    assert said["en"][5] == "Mesh: 7 of 12 squares · 5.2 MB/s · 9 s"
 
 
 def _streaming(**streamer: object) -> dict:
@@ -1471,13 +1463,11 @@ class FakeDownload:
         token: str = "",
         log=print,
         may_settle=None,
-        on_square=None,
         client=None,
     ) -> None:
         self.region_id = region
         self.kinds = tuple(kinds)
         self.may_settle = may_settle
-        self.on_square = on_square
         self.stopped = threading.Event()
         self.phase = "downloading"
 
@@ -1640,21 +1630,6 @@ def test_a_region_on_the_disk_downloads_what_it_lacks(home: Path, tmp_path: Path
     assert c.regions()["too_old"]
     with pytest.raises(session.RefusedError, match="no longer reads the server's mesh"):
         c.download_region("eur")
-
-
-def test_a_square_downloaded_reaches_the_stream_that_runs(home: Path, tmp_path: Path) -> None:
-    """A region's download while Live streams: each square in place told to the streamer, which
-    takes it in as one of its own downloads."""
-    c = regions_control(tmp_path / "X-Plane 12")
-    told: list = []
-    c._attach(
-        SimpleNamespace(mesh_arrived=lambda folder, square, came: told.append((square, came)))
-    )
-    c._arrived(Path("/z_osxp_eur"), (45, 5), ["mesh"])
-    assert told == [((45, 5), ["mesh"])]
-    c._attach(None)
-    c._arrived(Path("/z_osxp_eur"), (45, 5), ["mesh"])  # no stream: nothing to tell
-    assert len(told) == 1
 
 
 def test_no_region_downloaded_into_a_folder_whose_disk_is_gone(
@@ -2006,9 +1981,9 @@ def test_the_regions_sizes_follow_the_rivers_setting(home: Path) -> None:
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> None:
-    """A region's Delete, clicked once, says its squares come back as they are flown; « Other
-    meshes » says how to keep AutoOrtho's mesh where Live has its own: its folder added, all in
-    front."""
+    """A region's Delete, clicked once, says X-Plane shows its own scenery there until the region
+    is downloaded again; « Other meshes » says how to keep AutoOrtho's mesh where Live has its own:
+    its folder added, all in front."""
     keys = ["regions.confirm_remove", "other_mesh.help", "other_mesh.all_front"]
     script = (
         "globalThis.document = { documentElement: {} };"
@@ -2028,10 +2003,12 @@ def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> Non
     said = json.loads(out.stdout)
     en, fr = said["en"], said["fr"]
     assert en["regions.confirm_remove"] == (
-        "Click Sure? to delete Europe: its squares come back as you fly."
+        "Click Sure? to delete Europe: X-Plane shows its own scenery there until you download it "
+        "again."
     )
     assert fr["regions.confirm_remove"] == (
-        "Cliquez sur Sûr ? pour supprimer Europe : ses carrés reviendront en vol."
+        "Cliquez sur Sûr ? pour supprimer Europe : X-Plane y affichera sa propre scène jusqu'à ce "
+        "que vous la téléchargiez à nouveau."
     )
     for words in (en, fr):  # the folder to add and the button, in the page's own words
         assert "Custom Scenery/z_autoortho/scenery" in words["other_mesh.help"]

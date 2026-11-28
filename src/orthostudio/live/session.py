@@ -47,6 +47,7 @@ from orthostudio.live.scenery import (
     list_live,
     live_held,
     ortho_streamers,
+    osxp_regions,
     osxp_sources,
     other_mesh_said,
     quality_said,
@@ -178,9 +179,6 @@ class Prepared:
     # the overlay packs of another tool's mesh, as the start found them with its mesh
     other_overlays: list = field(default_factory=list)
     clock: StartClock = field(default_factory=StartClock)  # the start's steps, timed
-    # the host's entry of Live's own mesh as the start read it (orthostudio.live.meshstore): its
-    # squares downloaded in flight from it; None where none comes (mesh_host)
-    host: Any = None
 
 
 def xplane_dir(explicit: Path | None) -> Path:
@@ -302,7 +300,7 @@ def mesh_host(log: Log):
                 except Exception as e:  # its squares on the disk alone hold, said
                     log(f"the list of Live's region {region} could not be read: {meshstore.why(e)}")
     except meshstore.HostError as e:
-        log(f"the list of Live's mesh could not be read ({e}): none of it downloaded in flight")
+        log(f"the list of Live's mesh could not be read ({e}): Live flies the regions on its disk")
         return None, str(e)
     return host, ""
 
@@ -415,9 +413,9 @@ def prepare(options: Options, log: Log) -> Prepared:
             meshstore.settle(live_root(), log)
     except OSError as e:  # the regions as they are: the checks below say what is missing
         log(f"Live's regions could not be checked: {e}")
-    # the host's entry of Live's own mesh, its regions' squares downloaded in flight from it; none
-    # for a test flight's own region (--source), which downloads nothing
-    host, unread = mesh_host(log) if options.source is None else (None, "a region of its own")
+    # the host's entry of Live's own mesh and its regions' lists, read again; none for a test
+    # flight's own region (--source)
+    _, unread = mesh_host(log) if options.source is None else (None, "a region of its own")
     # what Live's own regions hold, the other tools' meshes as they are now (their meshes and
     # their roads go together) and the meshes in their order, once for the start: its flight reads
     # what the pack was set up with (scenery.start_meshes, region.start_held)
@@ -440,7 +438,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
     # the files the DSFs name come from the regions while Live streams, round the aircraft
     # (orthostudio.live.names): a region taken away leaves nothing to make them from, where the
-    # pack once held every one of them (2026-09-30); Live's own come square by square
+    # pack once held every one of them (2026-09-30)
     own = set() if options.source else set(osxp_sources(live_root()))
     gone = [str(s) for s in sources if s not in own and not terrain_folder(s).is_dir()]
     if gone:
@@ -559,7 +557,7 @@ def prepare(options: Options, log: Log) -> Prepared:
             f"sharp up to {options.camera_reach_km:.0f} km farther for external views"
         )
         return Prepared(
-            xp_dir, pack_dir, gate, fix, covered, list(sources), list(other.overlays), clock, host
+            xp_dir, pack_dir, gate, fix, covered, list(sources), list(other.overlays), clock
         )
     except BaseException:
         # a start that ends here unchecks the line it checked, as a stop does: left checked, it
@@ -605,8 +603,7 @@ def own_ground(
 ) -> dict[tuple[int, int], str]:
     """Live's line in X-Plane's list of sceneries (:func:`orthostudio.live.scenery.list_live`:
     checked where it is listed, never moved), and the squares whose ground X-Plane takes from the
-    packs listed above it then (``{(lat, lon): pack}``), wherever they lie: Live's own mesh may
-    come anywhere in flight, and never comes there (``Streamer.wants_mesh``). At a start, and again
+    packs listed above it then (``{(lat, lon): pack}``), wherever they lie. At a start, and again
     between two flights when that list changed (:func:`follow`). A mesh of them without its photos
     is said apart: X-Plane stops on it (``covered.without_photos``)."""
     from orthostudio.live.covered import covered_squares, without_photos
@@ -766,7 +763,6 @@ def follow(
         season, why = options.season, "chosen in Live's settings"
     log(f"season: {season} ({why})")
     clock.done("season")
-    fetcher = None
     try:
         xp = XPlaneUDP([d for _, d in DATAREFS], port=options.port)
         try:
@@ -798,6 +794,9 @@ def follow(
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
                     overlay_of=_overlay_of(prepared, options),
+                    installed_regions=lambda: {
+                        p.name.removeprefix("z_osxp_") for p in osxp_regions(live_root())
+                    },
                     region_lists=aoregions.lists_dir(live_root()),
                     # as the pack's terrain files name them, made only when the settings say so:
                     # turned off while X-Plane ran, those made before were neither counted nor
@@ -807,9 +806,6 @@ def follow(
                     else None,
                 )
                 clock.done("textures")
-                fetcher = streamer.fetcher
-                if fetcher is not None:
-                    fetcher.start()
                 if streamer.region_note:
                     log(streamer.region_note)
                 log(
@@ -857,8 +853,6 @@ def follow(
         finally:
             xp.close()
     finally:
-        if fetcher is not None:
-            fetcher.close()
         if prepared.gate is not None:
             prepared.gate.close()
 
@@ -866,8 +860,8 @@ def follow(
 def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, int]], Any]:
     """Where a square made in flight has its overlay put, with its ground (its source, its place
     in Live's overlay pack), by the rules of a start (``overlays.gives``,
-    ``overlays.overlay_source``: Live's overlay store first, where squares of Live's own mesh
-    bring theirs in flight, then AutoOrtho's and the other meshes'): None with them switched off,
+    ``overlays.overlay_source``: Live's overlay store first, where Live's own regions keep their
+    squares' overlays, then AutoOrtho's and the other meshes'): None with them switched off,
     where the pilot's own tile gives the ground or another pack draws its roads (read once), or
     where none has one."""
     from orthostudio.live import overlays

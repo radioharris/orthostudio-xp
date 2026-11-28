@@ -1076,30 +1076,28 @@ Soft, Normal, Strong or No in its Settings (the guide's "Towns at night"). On Wi
 in a folder Windows compresses, where they take more than ten times less space; its photos are
 not compressed, as Windows would then unpack them while X-Plane reads them.
 
-Live lays its photos on its own mesh of the world, downloaded square by square as X-Plane comes near
-each one, a few megabytes a square: nothing to install before a flight. The first start from a place
-waits for the 12 squares X-Plane loads round it, downloaded first, as long as their mesh comes; after that they
-are on the disk. A square that
-does not come is tried again, X-Plane showing its own scenery there meanwhile, and Live says why. To
-fly without the internet, its Settings tab downloads a region whole (Europe, North America...), the
-same way, square by square; the region flies meanwhile. Live always takes the server's latest mesh:
-when squares are made again there, a square flown over comes in its new version, and a region's
-**Download all** brings the whole region up to date; a square X-Plane may be reading is never
+Live lays its photos on its own mesh of the world, by region (Europe, North America...), downloaded
+before flying from its Settings tab (**Download all**), square by square, a few megabytes a square.
+Live flies on the regions on the disk; where none has a square, X-Plane shows its own scenery
+there, and Live says which region to download. A region downloaded while Live runs comes into
+Live's scenery at its next start. Live always takes the server's latest mesh: when squares are made
+again there, a region's **Download all** brings the whole region up to date; a square X-Plane may
+be reading is never
 replaced while it runs: its new file waits ("New squares ready") and takes its place at Live's next start
 with X-Plane closed. A region clicked while another downloads waits in a queue and starts as the one
 before ends. Stop, or quitting the app, stops the download and empties the queue; the region goes on
-from there the next time you click it. Live's own mesh comes first, on every square it has,
-downloaded or still to come; AutoOrtho's regions, then other tools' meshes in AutoOrtho's format,
+from there the next time you click it. Live's own mesh comes first, on every square its regions
+have; AutoOrtho's regions, then other tools' meshes in AutoOrtho's format,
 give the squares it lacks. Those come from folders listed in the same tab in an order (where two
 have a square, the higher one gives it), and on the squares clicked on its map, put in front of
-Live, that mesh instead of Live's own, with Live's photos, Live downloading nothing there
-(AutoOrtho's own folder added, its regions all in front: AutoOrtho's mesh kept). Whatever mesh
+Live, that mesh instead of Live's own, with Live's photos (AutoOrtho's own folder added, its
+regions all in front: AutoOrtho's mesh kept). Whatever mesh
 gives a square, its ground file goes into Live's pack only with every file it names, as X-Plane
 comes, and leaves first, its overlay with it, its files three minutes later in case X-Plane opened
 it a moment before: X-Plane never reads a ground file whose files are missing. Live takes squares
 away only while X-Plane flies and says where it is: frozen in a jump's load (up to two minutes on a
 test flight) X-Plane says nothing, and Live, the aircraft still where it last saw it, had taken away
-the squares X-Plane was loading. Your own tiles come first: where you built one, X-Plane shows it, and Live downloads nothing there. A mesh in
+the squares X-Plane was loading. Your own tiles come first: where you built one, X-Plane shows it, and Live builds nothing there. A mesh in
 AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no photos
 there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
 instead.

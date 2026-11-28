@@ -692,7 +692,7 @@ def held_now(sources: Sequence[Path]) -> dict[str, frozenset[Square]]:
 
 def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]]:
     """What Live's own regions held as the pack was set up (:func:`setup_region` records it):
-    what a flight on it reads (``names.RegionTextures``, ``meshfetch``). None recorded (a pack set
+    what a flight on it reads (``names.RegionTextures``). None recorded (a pack set
     up before it was, or none set up): nothing held beyond the squares on their disks, the rule of
     the Lives before, so that a start with X-Plane closed sets such a pack up again where Live's
     lists move a square (:func:`_merges`)."""

@@ -15,7 +15,7 @@ On the disk a region is ``regions/z_osxp_<id>``, laid out as before, its terrain
 (``terrain-lists/<square>.txt``), and its marker (:data:`MARKER`) records the world each square's
 files came from: ``{"world": ..., "squares": {"+48+003": {"mesh": "2026-11-18", ...}}}``. A file
 on the disk is current when the list's ``since`` is not later than that world (:func:`due`): one
-comparison for a flight and « Tout télécharger ».
+comparison for « Tout télécharger ».
 
 Files are added any time and replaced only with X-Plane not running (:func:`fetch`,
 :func:`settle`): a square not on the disk has its files unpacked at once, never over a file there
@@ -88,13 +88,12 @@ class DamagedError(HostError):
 
 class DiskFullError(HostError):
     """The disk keeping less than :data:`SPARE_BYTES` free after a square's files
-    (:func:`failure`: every download's, no question to the host)."""
+    (:func:`failure`)."""
 
 
 class ListError(HostError):
     """A region's list that does not read: missing on the host, damaged, or not a list: its own
-    fault, as a square's file's (:func:`failure`), its whole region waiting as one
-    (``meshfetch.MeshFetcher``)."""
+    fault, as a square's file's (:func:`failure`)."""
 
 
 TOO_OLD = (
@@ -168,8 +167,8 @@ FILE, HOST, DISK, STOP = "file", "host", "disk", "stop"
 
 
 def failure(e: BaseException) -> str:
-    """The one classification of a failed file of the host, which the flight's downloads
-    (``meshfetch``) and a region's (:class:`Download`) both read. :data:`FILE`, that file's own:
+    """The one classification of a failed file of the host, which a region's download reads
+    (:class:`Download`). :data:`FILE`, that file's own:
     missing on the host (404, or another answer of the 400s but those below), come whole but not
     as listed (:class:`DamagedError`, a zip that does not read), or a region's list that does not
     read (:class:`ListError`). :data:`HOST`, the host failing a moment for every file: no
@@ -192,31 +191,11 @@ def failure(e: BaseException) -> str:
     return STOP
 
 
-def answers(c, url: str) -> bool:
-    """Whether the host answers: its entry (:data:`ENTRY`), its smallest file, read whole with
-    Live's client and key. What tells a file's failure from the host's (``meshfetch``)."""
-    try:
-        _get(c, f"{url}/{ENTRY}")
-    except Exception:
-        return False
-    return True
-
-
-def _get(
-    c, url: str, expected: File | None = None, on_bytes: Callable[[int], None] | None = None
-) -> bytes:
-    """A file of the host, whole: its size and SHA-256 checked when the list gives them;
-    ``on_bytes`` told how many each time some of it comes (a start waits while its squares' mesh
-    comes, the download rate counts them,
-    ``Streamer.squares_left``)."""
-    chunks = []
+def _get(c, url: str, expected: File | None = None) -> bytes:
+    """A file of the host, whole: its size and SHA-256 checked when the list gives them."""
     with c.stream("GET", url) as r:
         r.raise_for_status()
-        for chunk in r.iter_bytes():
-            chunks.append(chunk)
-            if on_bytes is not None:
-                on_bytes(len(chunk))
-    data = b"".join(chunks)
+        data = b"".join(r.iter_bytes())
     if expected is not None and (
         len(data) != expected.size or hashlib.sha256(data).hexdigest() != expected.sha256
     ):
@@ -497,14 +476,13 @@ def fetch(
     kinds: Iterable[str],
     c,
     url: str,
-    on_bytes: Callable[[int], None] | None = None,
 ) -> Came:
-    """A square's due files downloaded (:func:`due`), each whole and checked, ``on_bytes`` told as
-    their bytes come (:func:`_get`). A file the square has
-    not yet is unpacked at once into its region (the overlay into Live's overlay store), adding
-    only; a file it has from a world before is kept in :data:`NEXT` for the next start with X-Plane
-    not running (:func:`settle`), the marker's ``waiting`` saying its world. The region's marker is
-    written before the first file of a new region, and records each file once it is in place."""
+    """A square's due files downloaded (:func:`due`), each whole and checked (:func:`_get`). A
+    file the square has not yet is unpacked at once into its region (the overlay into Live's
+    overlay store), adding only; a file it has from a world before is kept in :data:`NEXT` for the
+    next start with X-Plane not running (:func:`settle`), the marker's ``waiting`` saying its
+    world. The region's marker is written before the first file of a new region, and records each
+    file once it is in place."""
     folder = mesh_dir(root, region)
     came = Came([], [])
     with _lock(folder):
@@ -519,7 +497,7 @@ def fetch(
         for kind in due(known(marker, square), listed, kinds):
             f = listed[kind]
             _room(folder, f.unpacked)
-            data = _get(c, f"{url}/{f.path}", f, on_bytes)
+            data = _get(c, f"{url}/{f.path}", f)
             if kind in on_disk:
                 _write_whole(next_file(root, region, square, kind), data)
                 marker.setdefault("waiting", {}).setdefault(square, {})[kind] = f.since
@@ -581,8 +559,8 @@ class Download:
     """« Tout télécharger »: a region's squares the disk lacks or has from a world before
     (:func:`todo`) downloaded, one after the other, by the one way a square's files come
     (:func:`fetch`). :meth:`run` blocks; :meth:`cancel` stops it after the square under way, a
-    later one going on from there; :meth:`snapshot` its progress (:class:`Progress`). Each square
-    told to ``on_square`` once its files are in place (a running stream takes them in). New files
+    later one going on from there; :meth:`snapshot` its progress (:class:`Progress`). Its squares
+    are used from Live's next start, which sets the pack up from the regions on the disk. New files
     of a square on the disk wait for the next start with X-Plane not running, or are put in place
     at the end where ``may_settle`` says Live is stopped and X-Plane not running; the phase is then
     ``done``, else ``waiting``."""
@@ -597,12 +575,11 @@ class Download:
         token: str = "",
         log: Log = print,
         may_settle: Callable[[], bool] = lambda: False,
-        on_square: Callable[[Path, tuple[int, int], list[str]], None] = lambda f, s, k: None,
         client=None,
     ):
         self.root, self.region_id, self.kinds = root, region, tuple(kinds)
         self.url, self.token, self.log = url, token, log
-        self.may_settle, self.on_square = may_settle, on_square
+        self.may_settle = may_settle
         self.client = client
         self.stop = threading.Event()
         self.lock = threading.Lock()
@@ -642,14 +619,12 @@ class Download:
                 if self.stop.is_set():
                     raise HostError("stopped")
                 args = (self.root, host, self.region_id, square, listed[square], kinds, c, self.url)
-                came = self._tried(functools.partial(fetch, *args))
+                self._tried(functools.partial(fetch, *args))
                 with self.lock:
                     self.progress.done_bytes += sum(listed[square][k].size for k in kinds)
                     self.progress.squares_done += 1
                     elapsed = time.monotonic() - t0
                     self.progress.mbs = self.progress.done_bytes / 1e6 / elapsed if elapsed else 0.0
-                if came.placed:
-                    self.on_square(folder, (int(square[:3]), int(square[3:])), came.placed)
             if waiting(self.root, self.region_id) and self.may_settle():
                 settle(self.root, self.log)
             left = waiting(self.root, self.region_id)

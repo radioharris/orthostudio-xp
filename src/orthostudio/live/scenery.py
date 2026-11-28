@@ -2,7 +2,7 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """X-Plane's side for OrthoStudio XP Live: the mesh it streams onto, and its pack in Custom Scenery.
 
-The mesh is Live's own first, downloaded square by square as X-Plane comes; then AutoOrtho's
+The mesh is Live's own first, its regions downloaded before flying; then AutoOrtho's
 (``z_ao_eur``: DSFs, ``.ter`` files, water masks), read only: the regions AutoOrtho installed, and
 those Live installed itself the same way (:mod:`orthostudio.live.aoregions`); then other tools'
 from folders chosen in the Settings, in their order, on the squares the others lack, and on those
@@ -108,8 +108,9 @@ def osxp_regions(root: Path) -> list[Path]:
 def osxp_sources(root: Path) -> list[Path]:
     """Live's own mesh as a start streams onto it: each region of the host's entry as last read
     (``meshstore.kept_host``, unless this Live is older than its format asks), on the disk or not
-    yet, its squares coming in flight (``orthostudio.live.meshfetch``), and each region on the disk
-    (:func:`osxp_regions`). The one rule of which regions of Live's own mesh a start takes."""
+    yet (the squares its list offers are its own all the same, ``region.owners``), and each region
+    on the disk (:func:`osxp_regions`). The one rule of which regions of Live's own mesh a start
+    takes."""
     from orthostudio.live import meshstore
 
     host = meshstore.kept_host(root)

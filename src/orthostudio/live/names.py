@@ -352,16 +352,14 @@ class RegionTextures:
         self.listed: list[Path] = []
         self.keep_error: str | None = None
         # what Live's own regions held as the pack was set up (region.pack_held): each square's
-        # owner once (region.owners), the run's whole, a square of Live's coming in flight on one
-        # none held taken in as it comes (grow)
+        # owner once (region.owners), the run's whole
         self.held = held
         self._owners = owners(self.sources, self.held, front)
-        # held while a square's textures are worked out and kept, and while a region grows
-        # (SquareTextures): never a square's kept from before a growth it missed
+        # held while a square's textures are worked out and kept (SquareTextures)
         self.lock = threading.Lock()
         for source in self.sources:
             one = one_region(source, lists)
-            if one.listed and one.squares:  # not one with nothing yet (Live's own, in flight)
+            if one.listed and one.squares:  # not one with nothing yet (Live's own, not downloaded)
                 self.listed.append(source)
             self.keep_error = self.keep_error or one.keep_error
             self._squares.append(one.squares)
@@ -387,42 +385,16 @@ class RegionTextures:
 
     def owner(self, square: Square) -> int | None:
         """The region whose DSF the pack holds for ``square`` (``region.owners``, as the pack was
-        set up); None where none has one, no DSF of the pack naming a texture there, until a
-        square of Live's own mesh comes there in flight (:meth:`grow`)."""
+        set up); None where none has one, no DSF of the pack naming a texture there."""
         return self._owners.get(square)
 
     def dsf_of(self, square: Square) -> Path | None:
         """The DSF the pack takes for ``square`` (:meth:`owner`), None where its owner has none
-        yet (a square of Live's own mesh still to come) or none holds it: what a square puts into
-        the pack after its files (``Names.make``)."""
+        (a square of Live's own mesh not downloaded) or none holds it: what a square puts into the
+        pack after its files (``Names.make``)."""
         i = self.owner(square)
         dsf = None if i is None else self.sources[i] / dsf_rel_path(*square)
         return dsf if dsf is not None and dsf.is_file() else None
-
-    def grow(self, source: Path, square: Square) -> set[Square]:
-        """``square`` of Live's own mesh come into ``source`` in flight (``meshstore.fetch``): the
-        names of its terrain list added to that region's (added only: a list grows, nothing taken
-        away), under :attr:`lock`. Returns the squares whose textures may have changed, the
-        square's and those round it: a texture on its edge has its centre next to it."""
-        try:
-            names = square_list(source, square).read_text(encoding="ascii")
-        except OSError:
-            names = ""
-        kinds, others = _kinds_of(names.split())
-        i = self.sources.index(source)
-        self._owners.setdefault(square, i)  # its owner where none held it (region.owners)
-        squares = self._squares[i]
-        for name, kind in kinds.items():
-            tex = parse_texture_name(name)
-            lat, lon = tex.center
-            key = f"{math.floor(lat)},{math.floor(lon)}"
-            had = squares.get(key, {})  # a new dict, never one being read changed
-            squares[key] = {**had, name: had.get(name, 0) | kind}
-            self.zooms.add(tex.zoom)
-        for name, files in others.items():
-            self.others[i][name] = sorted({*self.others[i].get(name, ()), *files})
-        lat, lon = square
-        return {(lat + dl, wrap(lon + dn)) for dl in (-1, 0, 1) for dn in (-1, 0, 1)}
 
     def entries_of(self, square: Square) -> list[Entry]:
         """The textures whose centre is in ``square``, where that centre is worked out now, with
@@ -480,14 +452,6 @@ class SquareTextures:
                 if made is None:
                     made = self._made[square] = self._region.entries_of(square)
         return made or default
-
-    def grow(self, source: Path, square: Square) -> None:
-        """A square of Live's own mesh come into ``source`` in flight: its region's list grown
-        (:meth:`RegionTextures.grow`), the textures of the squares round it worked out again when
-        next asked for, under the lock that keeps them: none kept from before."""
-        with self._region.lock:
-            for one in self._region.grow(source, square):
-                self._made.pop(one, None)
 
 
 class NeutralPool:
@@ -1055,14 +1019,12 @@ class Names:
         watered: Callable[[str, int], None] = lambda name, level: None,
         ground: Callable[[Square], Path | None] = lambda square: None,
         overlay: Callable[[Square], tuple[Path, Path] | None] = lambda square: None,
-        rivers_coming: Callable[[Square], bool] = lambda square: False,
     ):
         self.pack_dir = pack_dir
         # a square's DSF (RegionTextures.dsf_of), its overlay (src, destination), whatever mesh
-        # gives it, and whether its river masks are still to come (orthostudio.live.meshfetch)
+        # gives it
         self.ground = ground
         self.overlay = overlay
-        self.rivers_coming = rivers_coming
         self.water = water  # region.WaterRecord, or None: the water terrain files name the masks
         self.watered = watered
         self.decal = decal  # the land's decal of its .ter files (:func:`with_decal`); None: theirs
@@ -1082,7 +1044,6 @@ class Names:
         self.pool = NeutralPool(pack_dir)  # Live's own process's: the disk budget's neutral names
         self.x_plane_may_load: Callable[[], bool] = lambda: False  # then no take-away
         self.done: set[Square] = set()  # squares made since the streamer started
-        self.again: set[Square] = set()  # files came for them while they were being made
         self.present: set[Square] = self._present()  # made before it, or leaving
         self.target: set[Square] = set()
         self.keep: set[Square] = set()
@@ -1278,15 +1239,10 @@ class Names:
             from .region import NIGHT_FOLDER
 
             (self.pack_dir / NIGHT_FOLDER).mkdir(exist_ok=True)
-        # soft banks: its rivers' terrain files, which name their masks, and its DSF, which names
-        # them, only once its river masks are on the disk (made then: nothing is made again)
-        rivers_coming = self.water is not None and self.rivers_coming(square)
         shared: set[int] = set()  # the regions of Live's own mesh whose terrain files it makes
         for entry in entries:
             land = entry.name[: -len(".dds")] + ".ter"
             for i, folder, file in self._files(entry, own):
-                if rivers_coming and own[i] and file.endswith("_water_overlay.ter"):
-                    continue
                 src = str(self.sources[i] / folder / file)
                 dst = str(self.pack_dir / folder / file)
                 lit = night_name(entry.name) if file == land else None
@@ -1309,7 +1265,7 @@ class Names:
                 )
             )
         dsf = self.ground(square)
-        if dsf is not None and not rivers_coming:  # last: the sign every file it names is there
+        if dsf is not None:  # last: the sign every file it names is there
             ops.append(("place", str(dsf), str(self.pack_dir / dsf_rel_path(*square))))
             overlay = self.overlay(square)
             if overlay is not None:  # its roads, forests and buildings, with its ground alone
@@ -1394,24 +1350,6 @@ class Names:
         if result["errors"]:
             raise SquareError(result["errors"])
         return dropped + result["dropped"]
-
-    def why(self, square: Square) -> str | None:
-        """Why ``square``'s files could not be made, for the notice; None where they were, or
-        while they wait for a texture being built."""
-        with self._cond:
-            failing = self.failing.get(square)
-        return None if failing is None or failing[3] == BEING_BUILT else failing[3]
-
-    def arrived(self, square: Square) -> None:
-        """Files of ``square`` came (orthostudio.live.meshfetch: its mesh, its river masks, its
-        overlay, a download that succeeded after a start gave up on it): it is among those to make
-        again, which only adds what the pack lacks, its DSF last (:meth:`make`); one being made as
-        they came is made once more (:attr:`again`)."""
-        with self._cond:
-            self.done.discard(square)
-            self.again.add(square)
-            self.failing.pop(square, None)
-            self._cond.notify_all()
 
     def day_gone(self, name: str) -> None:
         """``name``'s day file gone, its night made black (orthostudio.live.nightwork): its name
@@ -1595,7 +1533,6 @@ class Names:
             with self._cond:
                 if self._stop or square not in self.target:
                     break  # the target moved on meanwhile: the next pass takes the new one
-                self.again.discard(square)
                 self.leaving.pop(square, None)  # its DSF may come back, even if make fails
             try:
                 files, names = self.make(square)
@@ -1610,8 +1547,7 @@ class Names:
                 continue
             placed, named, count = placed + files, named + names, count + 1
             with self._cond:
-                if square not in self.again:  # files came meanwhile: made again at once
-                    self.done.add(square)
+                self.done.add(square)
                 self.present.discard(square)
                 self.failing.pop(square, None)
                 self.failing_away.pop(square, None)

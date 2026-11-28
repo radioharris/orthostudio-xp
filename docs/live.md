@@ -115,8 +115,8 @@ a while, and Live's state says so under Starting. So does the first start of thi
 region an older Live installed whole: it reads it square by square, once, with X-Plane closed (a
 start with X-Plane open is refused that once), nothing downloaded again; until then its row says
 so, with no download. An update an older Live had downloaded but not put in place yet, and an old mesh it kept,
-are deleted then, freeing their room: Live always flies the server's latest mesh, the flights and
-**Download all** bringing the squares that changed.
+are deleted then, freeing their room: Live always flies the server's latest mesh, **Download
+all** bringing the squares that changed.
 
 ## A flight, step by step
 
@@ -472,15 +472,12 @@ loads them again, and Live's log names those squares. When Live's mesh starts co
 the first time, a new version of the mesh on the server), the change comes at Live's next start
 with X-Plane closed; a start with X-Plane open keeps the squares as they were.
 
-**When a square does not come.** While a region downloads, the squares already there fly. When a square's file is missing
-on the server or arrives damaged, that square waits alone: tried again 10 s later, then 20, 40, up
-to every five minutes, the other squares going on; a region whose list cannot be read waits so
-as one. When the disk is full or refuses the files (Live keeps 2 GB free), every download waits,
-10 s, then 20, 40, up to a minute, and tries again after each wait. For any other failure Live
-asks the server for its small list of regions: if it answers, the failure was that square's,
-which waits alone; if not, the server is down and every download waits, 10 s, then 20, 40, up to
-a minute, Live asking the server again after each wait, and once it answers the squares come
-again. Where a square's mesh is missing, X-Plane shows its own scenery.
+**When a square does not come.** When the server fails a moment for every file (no
+connection, a time out, a transfer cut, a busy server), the region's download tries again 10 s
+later, then 20, 40 and 80 s. A file missing on the server or arrived damaged, a disk full or
+refusing the files (Live keeps 2 GB free), or Live's key refused stops the download at once, its
+row saying why: **Download all** again goes on from there, nothing downloaded twice. Where a
+square's mesh is missing, X-Plane shows its own scenery.
 
 **A whole region.** Download the regions you fly over before flying. The list folds away under
 its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
@@ -492,25 +489,24 @@ up to date still takes, with **Download all**; once the whole region is there an
 whole region », and no button. Live downloads its squares one after
 the other, the bar shows the download, and the line under it the
 gigabytes downloaded, the pace and the squares done. **Stop** stops it, keeping what came, and
-**Download all** again goes on from there. The region flies meanwhile, its squares as they are,
-X-Plane's own ground on the missing ones until they come; you may start Live and fly while it
-downloads. Its roads,
+**Download all** again goes on from there. You may start Live and fly while it downloads: the
+squares already on the disk fly, and those it brings meanwhile come into Live's scenery at its next
+start. Its roads,
 forests and buildings come with it, unless "Roads, forests and buildings" says "No", and its
 masks of rivers and lakes once you chose Soft banks.
 
 **Delete** (click twice, with Live stopped and X-Plane closed: X-Plane reads its roads, forests and
 buildings) deletes the region's squares and their roads, forests and buildings, freeing their room;
-they come again as you fly, where Live's mesh gives the ground. To keep AutoOrtho's mesh, or another
-tool's, where Live has its own, add its folder under « Other meshes » (for AutoOrtho, `Custom
-Scenery/z_autoortho/scenery` in X-Plane's folder), then **All in front** (below): Live downloads
-nothing on the squares put in front.
+X-Plane shows its own ground on them until you download the region again. To keep AutoOrtho's mesh,
+or another tool's, where Live has its own, add its folder under « Other meshes » (for AutoOrtho,
+`Custom Scenery/z_autoortho/scenery` in X-Plane's folder), then **All in front** (below): Live's
+mesh leaves the squares put in front to it.
 
 **Updates.** When squares are made again on the server (a new world), Live always takes the
-server's latest: a square you fly over comes in its new version, and **Download all** brings the
-whole region up to date, the region's line saying how much that downloads. A square X-Plane may be
-reading is never replaced while it runs: its new file waits, the panel saying "New squares ready", and
-takes its place at Live's next start with X-Plane closed, the same for a square downloaded in
-flight. When the meshes Live streams onto changed since its last start (squares put in place
+server's latest: **Download all** brings the whole region up to date, the region's line saying
+how much that downloads. A square X-Plane may be reading is never replaced while it runs: its new
+file waits, the panel saying "New squares ready", and takes its place at Live's next start with
+X-Plane closed. When the meshes Live streams onto changed since its last start (squares put in place
 again, a region deleted, another tool's mesh or an AutoOrtho region changed, a disk holding a
 mesh not connected, the first start after an update that lays Live's scenery out anew), Live does
 not start while X-Plane is open, which may be reading those of
@@ -598,9 +594,11 @@ so), and so does a square's mesh saved again, its relief fixed once more. A squa
 is simply not taken. A folder left checked in X-Plane's own scenery list above Live stops X-Plane
 there (above).
 
-Where no mesh has a square, X-Plane shows its own scenery, without photos. Live's own mesh has
-every square of the map of OrthoStudio XP's regions (`meshmap.json`): over the open sea, where no
-region has any mesh, Live says nothing. The map shades the squares of Live's mesh on your disk
+Where no mesh has a square, X-Plane shows its own scenery, without photos: where a region of Live's
+mesh has it, Live says so, in its window and in a small panel in X-Plane ("Live: no mesh here:
+download North America in the Live window"; a region downloaded since Live started is used from
+its next start), from the map of OrthoStudio XP's regions (`meshmap.json`). Over the open sea,
+where no region has any mesh, Live says nothing. The map shades the squares of Live's mesh on your disk
 (« Live's mesh on the disk »), each as a region's download brings it (every square
 of a region an older Live installed whole, until Live's next start with X-Plane closed reads it by
 square).

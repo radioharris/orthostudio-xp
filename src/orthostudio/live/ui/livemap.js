@@ -530,8 +530,8 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
         readOwn();
         readOther();
       }
-      // the squares of Live's mesh on the disk, drawn again as they come, in flight or by a
-      // region's download, or go (a region deleted): the status says how many each region holds
+      // the squares of Live's mesh on the disk, drawn again as a region's download brings them,
+      // or as they go (a region deleted): the status says how many each region holds
       const regionsNow = (status.regions?.ours || []).map((r) => `${r.id}:${r.squares}`).join(",");
       if (regionsNow !== regionsKey) {
         regionsKey = regionsNow;

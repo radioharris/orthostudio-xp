@@ -1,10 +1,9 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """OrthoStudio XP's own regions on the disk: what Lives up to 2.5 left there, and a region's
-deletion. Live's own mesh comes square by square now
-(:mod:`orthostudio.live.meshstore`, :mod:`orthostudio.live.meshfetch`); the formats released Lives
-read stay untouched on the host (``manifest.json`` for 2.0 to 2.3, ``manifest-2.json`` for 2.4 and
-2.5, zips of 28 squares).
+deletion. Live's own mesh is laid out by square now, a region downloaded whole before flying
+(:mod:`orthostudio.live.meshstore`); the formats released Lives read stay untouched on the host
+(``manifest.json`` for 2.0 to 2.3, ``manifest-2.json`` for 2.4 and 2.5, zips of 28 squares).
 
 The address of Live's host and its token are written into ``host.json`` beside this module when
 the app is built, never committed (as the OSM library's, ``orthostudio.sources.library``):
