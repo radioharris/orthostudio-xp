@@ -147,6 +147,7 @@ PATCH_RETRY_S = 60.0  # a texture built without such pieces is built again after
 PATCH_RETRY_MAX_S = 1800.0  # each time they still do not come, up to this
 LEVELS = range(MIN_LEVEL, LOAD_LEVEL + 1)  # -1 (8192 px) to 4 (256 px)
 BATCH_PIECES = 1024
+WHERE_S = 10.0  # test flights: where the late textures wait, in the log this often (_where_late)
 WINDOW_PIECES = 1024  # pieces asked for that may come now (Streamer.holds), across textures
 # pieces the builder holds for textures on their way (their photos in memory): past this it takes
 # only textures X-Plane may be showing already. It counted textures until 2026-09-30: textures that
@@ -1511,6 +1512,41 @@ class Streamer:
         with self.lock:
             return self._urgent_locked()
 
+    def _where_late(self, jobs: dict, copying: Collection[str]) -> str:
+        """Test flights' (the profiler on): where the textures X-Plane may show already wait, for
+        the log every WHERE_S. Over AutoOrtho's Alps 300 of them stayed 3 minutes with the
+        encoders idle and nothing to download, which a bench of the same pause did not repeat
+        (2026-11-28)."""
+        with self.lock:
+            late = self._urgent_locked()
+            queued = {n for n, (u, _) in self.queue.items() if u <= 0}
+            behind = {n for n in queued if n in self.in_flight}
+        where: Counter[str] = Counter()
+        for name in late:
+            job = jobs.get(name)
+            if name in behind:
+                where["queued behind a coarser build of theirs"] += 1
+            elif name in queued:
+                where["queued, not taken"] += 1
+            elif job is None:
+                where["taken, not in the builder"] += 1
+            elif job.stage in ("pieces", "parents"):
+                where[f"waiting for their {job.stage}"] += 1
+            elif job.stage == "encoding":
+                where["encoding"] += 1
+            elif name in copying:
+                where["ready, getting their copy"] += 1
+            elif self._fitting(name):
+                where["ready, being set to a zoom's size"] += 1
+            elif job.urgency > 0:
+                where["ready, not urgent for the builder (the plan's urgency at most 0)"] += 1
+            elif not self.may_encode(job.urgency, job.level):
+                where["ready, refused by may_encode"] += 1
+            else:
+                where["ready, free to go"] += 1
+        said = ", ".join(f"{n} {why}" for why, n in where.most_common()) or "none"
+        return f"  late {len(late)}: {said}; encoders {self.encoding_now} busy"
+
     def urgent_left(self) -> int:
         """Textures X-Plane may already be showing (urgency <= 0), queued or being built."""
         return len(self._urgent())
@@ -1852,7 +1888,7 @@ class Streamer:
                         waiting[key].discard(name)
                         without(job, key, None, True, pool)
 
-        last_flush = last_evict = last_stale = time.monotonic()
+        last_flush = last_evict = last_stale = last_where = time.monotonic()
         with (
             pools.RenewingPool(
                 lambda: ProcessPoolExecutor(
@@ -1924,6 +1960,9 @@ class Streamer:
                     self.pieces_pending = len(asked_with)
                     if not asked_with:  # nothing awaited: nothing stalled
                         self.last_progress = time.monotonic()
+                    if self.profiler is not None and time.monotonic() - last_where > WHERE_S:
+                        self.log(self._where_late(jobs, copying))
+                        last_where = time.monotonic()
                     if to_cache and (len(to_cache) >= 256 or time.monotonic() - last_flush > 1.0):
                         self.cache.put_many(self.provider, to_cache)
                         writes.add(
