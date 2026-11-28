@@ -48,7 +48,7 @@ from orthostudio.dem.sources import (
     default_elevation_dir,
     hem_latlon,
 )
-from orthostudio.dem.xplane import XP12_INPUTS, XP12_SOURCE
+from orthostudio.dem.xplane import XP12_INPUTS, XP12_SOURCE, xp12_squares
 from orthostudio.dsf import DsfParams, Xp12Rasters, airport_covers, build_dsf
 from orthostudio.dsf.xp12 import global_scenery_dsf, rasters_from_dsf, read_global_scenery_dsf
 from orthostudio.dsf.zones import lowest_zl
@@ -1743,7 +1743,7 @@ def photos_workers(env: BuildEnv) -> int:
     if env.workers <= 0:
         return env.workers  # encoded in the images' own process
     return pool_workers(
-        env,
+        env.memory_share,
         env.workers,
         share=PHOTOS_BUDGET_SHARE,
         base_mb=PHOTOS_BASE_MB,
@@ -1841,15 +1841,23 @@ def _masks_run(env: BuildEnv, params: OsxpMasksParams) -> Callable[[NodeContext]
     return run
 
 
-def night_workers(env: BuildEnv) -> int:
-    """Processes the night textures of a tile are drawn by (:func:`pool_workers`)."""
+def night_workers(workers: int, memory_share: float) -> int:
+    """Processes the night textures of a tile are drawn by (:func:`pool_workers`), of a build's
+    ``workers`` and ``memory_share`` (``BuildEnv``) or the Library's."""
     return pool_workers(
-        env,
-        min(night_rules.MAX_WORKERS, env.workers),
+        memory_share,
+        min(night_rules.MAX_WORKERS, workers),
         share=night_rules.BUDGET_SHARE,
         base_mb=night_rules.BASE_MB,
         worker_mb=night_rules.WORKER_MB,
     )
+
+
+def library_night_workers(build_memory: str) -> int:
+    """Processes the Library's night of a tile is drawn by: a build's (:func:`night_workers`), of
+    the computer's processors and Settings' memory for building (``expert.build_memory``), as a
+    build without ``--workers`` takes them."""
+    return night_workers(cpu_workers(), MEMORY_SHARES[build_memory])
 
 
 def _night_run(env: BuildEnv, workers: int) -> Callable[[NodeContext], Any]:
@@ -2114,7 +2122,7 @@ def masks_workers(env: BuildEnv, params: OsxpMasksParams) -> int:
     if explicit is not None:
         return explicit
     return pool_workers(
-        env,
+        env.memory_share,
         min(MASKS_MAX_WORKERS, env.workers),
         share=MASKS_BUDGET_SHARE,
         base_mb=MASKS_BASE_MB,
@@ -2264,10 +2272,8 @@ def xp12_block(
 ) -> dict[str, ArtifactRef | None]:
     """X-Plane's Global Scenery DSF of the tile and of each square round it (``XP12_INPUTS``):
     None past a pole, or where X-Plane has none."""
-    return {
-        name: global_source(tile.neighbour(dlat, dlon)) if -90 <= tile.lat + dlat < 90 else None
-        for name, (dlat, dlon) in XP12_INPUTS.items()
-    }
+    squares = xp12_squares(tile)
+    return {name: global_source(squares[name]) if name in squares else None for name in XP12_INPUTS}
 
 
 LAID_IN = "2"
@@ -2795,7 +2801,7 @@ def declare(
         )
         night: Node | None = None
         if cfg.get("night_textures"):
-            workers = night_workers(env)
+            workers = night_workers(env.workers, env.memory_share)
             night = reg.node(
                 f"{name}/{spec.level}/night",
                 night_rules.TILE_NIGHT,
@@ -3026,13 +3032,16 @@ def ram_budget_mb(share: float = MEMORY_SHARES["medium"]) -> int | None:
     return None if mem is None else int(mem * share)
 
 
-def pool_workers(env: BuildEnv, most: int, *, share: int, base_mb: int, worker_mb: int) -> int:
+def pool_workers(
+    memory_share: float, most: int, *, share: int, base_mb: int, worker_mb: int
+) -> int:
     """The processes a step's pool starts: ``most`` at the most, as many as ``1 / share`` of the
-    RAM budget holds beside the step's own ``base_mb``, at ``worker_mb`` each, one at least;
+    RAM budget (``memory_share`` of the memory) holds beside the step's own ``base_mb``, at
+    ``worker_mb`` each, one at least;
     ``most`` when the system does not say how much memory it has. One rule for the images'
     encoders (:func:`photos_workers`), the masks' workers (:func:`masks_workers`) and the night's
     (:func:`night_workers`)."""
-    budget = ram_budget_mb(env.memory_share)
+    budget = ram_budget_mb(memory_share)
     if budget is None:
         return max(1, most)
     return max(1, min(most, (budget // share - base_mb) // worker_mb))

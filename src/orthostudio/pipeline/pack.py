@@ -90,13 +90,17 @@ __all__ = [
     "library_pack",
     "library_packs",
     "links_to",
+    "night_count",
+    "night_listed",
     "overlay_link",
     "overlay_states",
     "pack_dir_name",
     "pack_env",
     "pack_is_intact",
+    "pack_locked",
     "pack_to_delete",
     "read_manifest",
+    "sweep_night",
     "take_back_overlay",
     "uninstall_receipt",
     "write_manifest",
@@ -477,7 +481,7 @@ def write_pack(
         try:
             changed += _place(src, textures_dest / src.name, link=link)
         except PermissionError as exc:
-            raise _pack_locked(textures_dest / src.name, exc) from exc
+            raise pack_locked(textures_dest / src.name, exc) from exc
         except FileNotFoundError as exc:  # gone since it was listed: the pack stops as it is
             raise OsxpError("TEX_MISSING", context={"tile": tile.name, "count": 1}) from exc
 
@@ -489,7 +493,7 @@ def write_pack(
         try:
             changed += _place(src, night_dest / src.name, link=link)
         except PermissionError as exc:
-            raise _pack_locked(night_dest / src.name, exc) from exc
+            raise pack_locked(night_dest / src.name, exc) from exc
 
     terrain_dest = pack_dir / "terrain"
     terrain_dest.mkdir(parents=True, exist_ok=True)
@@ -515,7 +519,7 @@ def write_pack(
     try:
         changed += _place(dsf_src, dsf_dest, link=link, backup=True)
     except PermissionError as exc:
-        raise _pack_locked(dsf_dest, exc) from exc
+        raise pack_locked(dsf_dest, exc) from exc
     except FileNotFoundError as exc:
         raise OsxpError(
             "MESH_INPUT_MISSING",
@@ -533,13 +537,7 @@ def write_pack(
             stale.unlink()
             removed += 1
     removed += _sweep_bak(textures_dest)
-    if night_dest.is_dir():
-        for stale in night_dest.iterdir():
-            if stale.name not in lit:
-                stale.unlink()
-                removed += 1
-        if not lit:
-            night_dest.rmdir()
+    removed += sweep_night(night_dest, lit)
 
     cfg_dest: Path | None = None
     if tile_cfg:
@@ -588,18 +586,45 @@ def write_pack(
     )
 
 
-def _pack_locked(path: Path, exc: OSError) -> OsxpError:
-    """A file of an installed pack that the OS refuses to replace (Windows: X-Plane holds it)."""
+def sweep_night(night_dest: Path, lit: Collection[str]) -> int:
+    """The files of ``night_dest`` (a pack's ``textures_night``) not among ``lit`` taken away, and
+    the folder with them when none is lit; how many went. A pack's (:func:`write_pack`) and the
+    Library's night (``night.add_night``, ``night.remove_night``)."""
+    removed = 0
+    if night_dest.is_dir():
+        for stale in night_dest.iterdir():
+            if stale.name not in lit:
+                stale.unlink()
+                removed += 1
+        if not lit:
+            night_dest.rmdir()
+    return removed
+
+
+def night_listed(count: int, lum: int) -> dict[str, int]:
+    """What a manifest's ``files`` say of a pack's night textures: how many, and how bright its
+    terrain files name them; nothing without any."""
+    return {"night": count, "night_lum": lum} if count else {}
+
+
+def pack_locked(path: Path, exc: OSError, then: str = "run osxp build again") -> OsxpError:
+    """A file of an installed pack that the OS refuses to replace (Windows: X-Plane holds it);
+    ``then``, what to do once it is let go: the build again, or the Library's night."""
     return OsxpError(
         "XP_PACK_CONFLICT",
         context={"tile": path.name, "pack": str(path), "reason": f"{type(exc).__name__}: {exc}"},
         message=f"{path} is in use and cannot be replaced ({exc}).",
-        remedy="Quit X-Plane (or the tool holding the file), then run osxp build again.",
+        remedy=f"Quit X-Plane (or the tool holding the file), then {then}.",
     )
 
 
 def _count(directory: Path, pattern: str) -> int:
     return sum(1 for _ in directory.glob(pattern)) if directory.is_dir() else 0
+
+
+def night_count(pack_dir: Path) -> int:
+    """The night textures a pack holds, as its manifest's ``files.night`` counts them."""
+    return _count(Path(pack_dir) / NIGHT_FOLDER, "*.dds")
 
 
 def pack_is_intact(pack_dir: Path, manifest: PackManifest, *, with_overlay: bool = True) -> bool:
@@ -622,7 +647,7 @@ def pack_is_intact(pack_dir: Path, manifest: PackManifest, *, with_overlay: bool
     n_ter = _count(pack_dir / "terrain", "*.ter")
     if n_dds != int(files.get("textures", 0)) or n_ter != int(files.get("terrain", 0)):
         return False
-    if _count(pack_dir / NIGHT_FOLDER, "*.dds") != int(files.get("night", 0)):
+    if night_count(pack_dir) != int(files.get("night", 0)):
         return False
     overlay = files.get("overlay")
     if (
@@ -824,8 +849,7 @@ def assemble_pack(
             # which decal the terrain files name: without it, two packs apart by their decal
             # alone had the same manifest, and ``pack_is_intact`` could not tell them apart
             **({"decal": decal, "decal_on_sea": decal_on_sea} if decal else {}),
-            # how many night textures, and how bright the terrain files name them
-            **({"night": files.night, "night_lum": night_lum} if files.night else {}),
+            **night_listed(files.night, night_lum),
         },
     )
     write_manifest(files.pack_dir, tile, manifest)

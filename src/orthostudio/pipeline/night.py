@@ -13,9 +13,11 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import shutil
 import sqlite3
+import tempfile
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from contextvars import ContextVar
 from multiprocessing import get_context
@@ -23,14 +25,23 @@ from pathlib import Path
 from typing import Any
 
 from orthostudio.dem.rule import xp12_dsfs_of
-from orthostudio.dem.xplane import XP12_INPUTS
+from orthostudio.dem.xplane import XP12_INPUTS, xp12_squares
 from orthostudio.errors import OsxpError
 from orthostudio.fsutil import atomic_write_bytes
 from orthostudio.graph import Rule, RuleParams, RunContext, rule
 from orthostudio.home import data_root
 from orthostudio.model import TileRef
 from orthostudio.parentwatch import leave_with_parent
-from orthostudio.pipeline.pack import MANIFEST_NAME, read_manifest, write_manifest
+from orthostudio.pipeline.pack import (
+    MANIFEST_NAME,
+    PackManifest,
+    night_count,
+    night_listed,
+    pack_locked,
+    read_manifest,
+    sweep_night,
+    write_manifest,
+)
 from orthostudio.textures.ter import (
     NIGHT_FOLDER,
     TerKind,
@@ -48,6 +59,11 @@ WORKER_MB = 300
 """A drawing process: a 1024 px texture's float copies; the roads are read apart."""
 BUDGET_SHARE = 2
 """The night of a tile takes at most half of the RAM budget, as the masks do."""
+TILES_AT_ONCE = 2
+"""Tiles whose night the Library draws at once, each with its processes: four tiles of 306 to 108
+night textures took 20.8 s and 21.7 s one after the other, 14.6 s and 15.0 s two at a time, 13.5 s
+four at a time (M4 Pro, 14 cores, at rest, 2026-11-26). Two takes nearly all of it with half the
+processes; their two halves of the RAM budget fill it."""
 
 _WORKERS: ContextVar[int] = ContextVar("night_workers", default=1)
 _FETCHING = threading.Lock()
@@ -134,24 +150,28 @@ def _draw(job: tuple[str, str, list[str], str | None]) -> tuple[str, bool]:
     return name, make_night(Path(pack), name, 0, dsfs, grid, 1.0, apart=True)
 
 
-def _tile_night(ctx: RunContext) -> None:
-    """``textures_night/<texture>_LIT.dds`` of each texture of the land with a light."""
+def draw_night(
+    tile: TileRef,
+    textures: Iterable[str],
+    roads: Mapping[tuple[int, int], Path],
+    work: Path,
+    workers: int,
+) -> list[str]:
+    """The night texture of each of ``textures`` (photos of the land) holding a light, drawn in
+    ``work``'s ``textures_night``, from X-Plane's roads of the squares it covers (``roads``, by
+    square) and the square's grid; returns their names. The one drawing of a build's night and of
+    the Library's (:func:`add_night`)."""
     from orthostudio.live.evict import tiles_of
     from orthostudio.live.geo import parse_texture_name
 
-    params = ctx.params
-    assert isinstance(params, NightParams)
-    tile = TileRef.parse(params.tile)
-    roads = xp12_dsfs_of(ctx, tile)
     grid = grid_of(tile)
-    work = ctx.scratch / "night"
     jobs = []
-    for name in land_textures(ctx.input_path("dsf")):
+    for name in textures:
         tex = parse_texture_name(name)
         if tex is not None:
             dsfs = [str(roads[sq]) for sq in sorted(tiles_of(tex)) if sq in roads]
             jobs.append((str(work), name, dsfs, str(grid) if grid else None))
-    workers = min(_WORKERS.get(), max(1, len(jobs)))
+    workers = min(max(1, workers), max(1, len(jobs)))
     if workers == 1:
         results = [_draw(job) for job in jobs]
     else:
@@ -160,11 +180,21 @@ def _tile_night(ctx: RunContext) -> None:
             workers, mp_context=context, initializer=leave_with_parent
         ) as pool:
             results = list(pool.map(_draw, jobs, chunksize=4))
+    return [night_name(name) for name, lit in results if lit]
+
+
+def _tile_night(ctx: RunContext) -> None:
+    """``textures_night/<texture>_LIT.dds`` of each texture of the land with a light."""
+    params = ctx.params
+    assert isinstance(params, NightParams)
+    tile = TileRef.parse(params.tile)
+    work = ctx.scratch / "night"
+    textures = land_textures(ctx.input_path("dsf"))
+    made = draw_night(tile, textures, xp12_dsfs_of(ctx, tile), work, _WORKERS.get())
     folder = ctx.out / NIGHT_FOLDER
     folder.mkdir()
-    for name, lit in results:
-        if lit:
-            os.replace(work / NIGHT_FOLDER / night_name(name), folder / night_name(name))
+    for name in made:
+        os.replace(work / NIGHT_FOLDER / name, folder / name)
 
 
 TILE_NIGHT: Rule = rule(
@@ -190,11 +220,10 @@ def luminance(settings: Any = None) -> int:
     return LUMINANCE[settings.night_light] if settings.night else 0
 
 
-def _night_lines(pack_dir: Path, lum: int) -> bool:
-    """The land terrain files of ``pack_dir`` naming their night texture at ``lum``, and its
-    manifest saying so (its date kept: the Library's « built on »); True when one changed."""
-    folder = Path(pack_dir) / NIGHT_FOLDER
-    lit = {p.name for p in folder.glob("*_LIT.dds")}
+def _name_night(pack_dir: Path, lum: int) -> bool:
+    """The land terrain files of ``pack_dir`` naming the night textures it holds at ``lum``, none
+    at 0 (:func:`with_night_of`); True when one changed."""
+    lit = {p.name for p in (Path(pack_dir) / NIGHT_FOLDER).glob("*_LIT.dds")}
     changed = False
     for ter in sorted((Path(pack_dir) / "terrain").glob("*.ter")):
         text = ter.read_bytes().decode("ascii")
@@ -202,13 +231,33 @@ def _night_lines(pack_dir: Path, lum: int) -> bool:
         if new != text:
             atomic_write_bytes(ter, new.encode("ascii"))
             changed = True
-    with contextlib.suppress(OSError, ValueError, KeyError):
-        manifest = read_manifest(pack_dir)
-        if manifest.files.get("night") and manifest.files.get("night_lum") != lum:
-            when = (Path(pack_dir) / MANIFEST_NAME).stat()
+    return changed
+
+
+def _noted(pack_dir: Path, change: Callable[[PackManifest], None]) -> None:
+    """``change`` made to the manifest of ``pack_dir``, written when it changed something, its date
+    kept: the Library's « built on », which neither the strength nor the night moves."""
+    path = Path(pack_dir) / MANIFEST_NAME
+    manifest = read_manifest(pack_dir)
+    before = manifest.to_toml()
+    change(manifest)
+    if manifest.to_toml() != before:
+        when = path.stat()
+        write_manifest(pack_dir, TileRef.parse(manifest.tile), manifest)
+        os.utime(path, ns=(when.st_atime_ns, when.st_mtime_ns))
+
+
+def _night_lines(pack_dir: Path, lum: int) -> bool:
+    """The land terrain files of ``pack_dir`` naming their night texture at ``lum``, and its
+    manifest saying so; True when one changed."""
+
+    def strength(manifest: PackManifest) -> None:
+        if manifest.files.get("night"):
             manifest.files["night_lum"] = lum
-            write_manifest(pack_dir, TileRef.parse(manifest.tile), manifest)
-            os.utime(Path(pack_dir) / MANIFEST_NAME, ns=(when.st_atime_ns, when.st_mtime_ns))
+
+    changed = _name_night(pack_dir, lum)
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        _noted(pack_dir, strength)
     return changed
 
 
@@ -237,3 +286,111 @@ def library_strength(lum: int) -> int:
         log.warning("the Library could not be read: %s", exc)
         return 0
     return set_strength(dirs, lum)
+
+
+# -- the Library's night -------------------------------------------------------------------------
+
+
+def global_roads(global_scenery: Path | None, tile: TileRef) -> dict[tuple[int, int], Path]:
+    """X-Plane's Global Scenery DSF of each square of the tile's block that X-Plane has, by square,
+    read in X-Plane's folder: a build's night inputs (``xp12_squares``)."""
+    from orthostudio.dsf.xp12 import global_scenery_dsf
+
+    out: dict[tuple[int, int], Path] = {}
+    if global_scenery is None:
+        return out
+    for square in xp12_squares(tile).values():
+        path = global_scenery_dsf(global_scenery, square)
+        if path.is_file():
+            out[(square.lat, square.lon)] = path
+    return out
+
+
+def _sweep_aside(pack_dir: Path) -> None:
+    """The drawings aside a run cut short (Quit) left in the tile's folder taken away."""
+    for left in pack_dir.glob(".night-*"):
+        shutil.rmtree(left, ignore_errors=True)
+
+
+def _note_night(count: int, lum: int, chosen: bool) -> Callable[[PackManifest], None]:
+    """What a manifest says of its pack's night (:func:`_noted`): ``count`` night textures named at
+    ``lum`` (``pack.night_listed``), and whether the night is the tile's choice
+    (``built.night_textures``: built again from the Library, it keeps it)."""
+
+    def note(manifest: PackManifest) -> None:
+        manifest.files.pop("night", None)
+        manifest.files.pop("night_lum", None)
+        manifest.files.update(night_listed(count, lum))
+        if chosen:
+            manifest.built["night_textures"] = True
+        else:
+            manifest.built.pop("night_textures", None)
+
+    return note
+
+
+def _held(pack_dir: Path, exc: PermissionError) -> OsxpError:
+    """A file of the tile the OS keeps from being written (Windows: X-Plane holds it), said with
+    what to do, as the pack says it."""
+    return pack_locked(Path(exc.filename) if exc.filename else pack_dir, exc, then="try again")
+
+
+def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> int:
+    """Night textures given to a tile already built, in its own folder (the Library's *Night*,
+    2026-11-26): drawn as a build draws them (:func:`draw_night`), from the photos its terrain
+    files name, named at Live's strength, its manifest saying so (``built.night_textures``: built
+    again from the Library, it keeps them). Nothing else of the tile changes: no photo, no mesh.
+    Refused before anything is written when X-Plane's own scenery of the square is not there: its
+    roads are the lights (``DSF_GLOBAL_SCENERY_MISSING``). Drawn aside in the folder first, so a
+    tile stopped meanwhile stays as it was. Live's strength, which Live's own process may save at
+    any time, is read once they are in place, and again once named: named again when it changed.
+    Returns how many night textures it holds."""
+    pack_dir = Path(pack_dir)
+    tile = TileRef.parse(read_manifest(pack_dir).tile)
+    roads = global_roads(global_scenery, tile)
+    if (tile.lat, tile.lon) not in roads:
+        raise OsxpError("DSF_GLOBAL_SCENERY_MISSING", context={"tile": tile.name})
+    folder = pack_dir / NIGHT_FOLDER
+    try:
+        _sweep_aside(pack_dir)
+        with tempfile.TemporaryDirectory(
+            prefix=".night-", dir=pack_dir, ignore_cleanup_errors=True
+        ) as aside:
+            work = Path(aside)
+            made = draw_night(tile, land_textures(pack_dir), roads, work, workers)
+            if made:
+                folder.mkdir(exist_ok=True)
+            for name in made:
+                os.replace(work / NIGHT_FOLDER / name, folder / name)
+            sweep_night(folder, made)  # every one in place: only now what is no longer lit goes
+        lum, named = luminance(), None
+        while lum != named:
+            _noted(pack_dir, _note_night(len(made), lum, True))
+            _name_night(pack_dir, lum)
+            lum, named = luminance(), lum
+    except PermissionError as exc:
+        raise _held(pack_dir, exc) from exc
+    return len(made)
+
+
+def remove_night(pack_dir: Path) -> None:
+    """A tile's night textures taken out of its folder: its terrain files name none first, then
+    its ``textures_night`` goes, and its manifest says what is left: nothing, its ``files`` and
+    ``built`` as without night (built again from the Library, it has none), or, from the first
+    file a program holds open (Windows), the files left, counted at no strength (named by none),
+    its night still its choice, taken out at the next try. The terrain files are named again by
+    none at the end: Live's strength, saved meanwhile in Live's own process, would name the files
+    left. What the build assembled it from stays named (its ``artefacts``, which the Library's row
+    keeps)."""
+    pack_dir = Path(pack_dir)
+    try:
+        _sweep_aside(pack_dir)
+        _name_night(pack_dir, 0)
+        try:
+            sweep_night(pack_dir / NIGHT_FOLDER, ())
+        finally:
+            left = night_count(pack_dir)
+            _noted(pack_dir, _note_night(left, 0, bool(left)))
+            _name_night(pack_dir, 0)
+    except PermissionError as exc:
+        raise _held(pack_dir, exc) from exc

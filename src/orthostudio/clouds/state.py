@@ -105,6 +105,7 @@ TILE_STATES: Mapping[str, TileState] = {
     "queued": TileState(frozenset(), True),
     "filing": TileState(frozenset(), True),
     "deleting": TileState(frozenset(), True),
+    "night": TileState(frozenset(), True),
     "not_built": TileState(frozenset(), False),
     "not_whole": TileState(frozenset(), False),
     "no_photo": TileState(frozenset(), False),
@@ -113,8 +114,10 @@ TILE_STATES: Mapping[str, TileState] = {
 }
 """Every state of a tile, the first that holds in this order (:func:`tile_state`): the data
 folder's disk away; the tile's disk away; something else holding its folder, the cloud mode none
-of it: being built, waiting in the queue, being filed, being deleted (no task of it starts,
-``tasks.Tasks.start``, and what holds it waits for those under way to end); not built (no folder
+of it: being built, waiting in the queue, being filed, being deleted, its night textures changing
+by the Library's Night (no task of it starts, ``tasks.Tasks.start``; a build, a filing and a
+deletion wait for those under way to end, ``Tasks.end``, and the night refuses a tile whose clouds
+are at work); not built (no folder
 of ours); not whole (a build cut short, files taken from it); no photo (no texture: the sea
 alone, opening its mode was an internal error, a review, 2026-11-07); the tool that finds the
 clouds not on this computer yet, which draws the tile too: all is allowed as ready, but the tile
@@ -133,7 +136,7 @@ def tile_state(
 ) -> tuple[str, TileClouds | None]:
     """The tile's state (:data:`TILE_STATES`) and, ready or without the tool, what its folder
     shows; ``taken``: the state something else holds its folder in (``in_build``, ``queued``,
-    ``filing``, ``deleting``), else ``None``; ``read``: what its folder shows
+    ``filing``, ``deleting``, ``night``), else ``None``; ``read``: what its folder shows
     (``tile.read_tile``), read only when the states before do not hold; ``tool``: whether the
     tool that finds the clouds and draws the tile is on this computer (``opencv_ready``)."""
     if data_away:
