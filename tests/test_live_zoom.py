@@ -680,9 +680,10 @@ def test_in_flight_all_around_and_ahead(tmp_path: Path) -> None:
 
 
 def test_the_8192_px_in_three_dimensions(tmp_path: Path) -> None:
-    """X-Plane measures from the aircraft in three dimensions: up to 13,000 ft from the ground the
-    height adds little to a texture's 13.6 km, higher no 8192 px level gets its photos
-    (test_no_8192_px_photos_above_13000_ft); a camera down low changes nothing."""
+    """X-Plane measures from the aircraft in three dimensions: up to 4.0 km from the ground (the
+    screen, shown_8192_m) the height adds little to a texture's 13.6 km, higher no 8192 px level
+    gets its photos (test_no_8192_px_photos_where_the_screen_cannot_show_them); a camera down low
+    changes nothing."""
     s = row_streamer(tmp_path)
     for name in ROW:  # their 4096 px built: the 8192 px is the next step
         s.built[f"{name}.dds"] = 0
@@ -700,8 +701,9 @@ def test_the_8192_px_in_three_dimensions(tmp_path: Path) -> None:
 
 
 def test_a_fast_descent_gets_its_8192_px_photos_where_it_will_be_low(tmp_path: Path) -> None:
-    """Descending, a texture gets its 8192 px photos where the aircraft will be under 13,000 ft
-    from the ground as it passes it, by its vertical speed over the time it takes to get there;
+    """Descending, a texture gets its 8192 px photos where the aircraft will be near enough its
+    ground for the screen to show them as it passes it (4.0 km here), by its vertical speed over
+    the time it takes to get there;
     the ground it flies over still higher keeps the copy (a fast descent over the Alps queued
     some 800 textures at once with a switch for all, 2026-11-28). Their urgency is from now."""
     s = row_streamer(tmp_path)
@@ -717,9 +719,9 @@ def test_a_fast_descent_gets_its_8192_px_photos_where_it_will_be_low(tmp_path: P
     s.cache.close()
 
 
-def test_no_8192_px_photos_above_13000_ft(tmp_path: Path) -> None:
-    """Where the aircraft passes above 13,000 ft from the ground no 8192 px level gets its photos:
-    the screen cannot show them from there (the user's rule of 2026-10-01). Those X-Plane is about
+def test_no_8192_px_photos_where_the_screen_cannot_show_them(tmp_path: Path) -> None:
+    """Where the aircraft passes higher from the ground than the screen shows an 8192 px level
+    from (4.0 km here) it gets no photos (the user's rule of 2026-10-01). Those X-Plane is about
     to read get the copy of their 4096 px level, never the neutral colour; at a start, where
     X-Plane gives no height, their photos; not for a camera down low, X-Plane taking the levels
     for the aircraft."""
@@ -738,6 +740,33 @@ def test_no_8192_px_photos_above_13000_ft(tmp_path: Path) -> None:
     assert sharp(s.plan(low_camera, x_plane_there=False)) == []  # the aircraft's height counts
     start = s.plan(at(0, agl_m=9_144.0), x_plane_there=False, starting=True)
     assert sharp(start) == [0, 1]  # a start: within 15.1 km in three dimensions
+    s.cache.close()
+
+
+def test_the_screen_shows_the_8192_px_level_this_near() -> None:
+    """The 8192 px level shows until a pixel of the screen covers two of its pixels: 4.0 km from
+    the eye for ZL17 photos in the Alps on the image of the pink test (gone there by 3.2 km),
+    a quarter as far for ZL19 ones, nearer northwards, farther on a sharper image."""
+    from orthostudio.live.rings import shown_8192_m
+
+    alps = shown_8192_m(16, 45.3, 1.0)
+    assert alps == pytest.approx(4_003, abs=5)  # 13,100 ft
+    assert shown_8192_m(18, 45.3, 1.0) == pytest.approx(alps / 4)  # round airports: 3,300 ft
+    assert shown_8192_m(16, 60.0, 1.0) == pytest.approx(2_846, abs=5)  # Norway: 9,300 ft
+    assert shown_8192_m(16, 0.0, 1.0) == pytest.approx(5_692, abs=5)  # the equator: 18,700 ft
+    assert shown_8192_m(16, 45.3, 3840 / 2704) == pytest.approx(5_685, abs=5)  # a 4K image
+
+
+def test_a_narrower_view_gets_the_8192_px_photos_higher(tmp_path: Path) -> None:
+    """Zoomed in, the screen shows the 8192 px level from farther: 16,400 ft from the ground gets
+    no photos at 65 degrees, all of them in reach at 33.5."""
+    s = row_streamer(tmp_path)
+    for name in ROW:
+        s.built[f"{name}.dds"] = 0
+    high = at(0, agl_m=5_000.0, gs_ms=150.0, trk_deg=270.0)
+    assert sharp(s.plan(high, x_plane_there=False)) == []
+    s.set_screen(2704, 33.5)  # 8.5 km from the eye, the rings 2.1 times wider
+    assert sharp(s.plan(high, x_plane_there=False)) == [0, 1, 2, 3, 4]
     s.cache.close()
 
 

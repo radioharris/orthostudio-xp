@@ -44,6 +44,7 @@ DEFAULT_MARGIN = 1.11
 REFERENCE_WIDTH_PX = 2704  # X-Plane's image when the rings were measured
 REFERENCE_FOV_DEG = 65.0
 MAX_SCALE = 4.0  # a field of view under about 17° (binoculars): its far rings are left to chance
+EQUATOR_M = 40_075_016.686  # the width of the photos' tiles at zoom 0, 256 px, at the equator
 
 
 def ring_km(level: int, zoom: int) -> float:
@@ -62,6 +63,20 @@ def screen_scale(width_px: float | None, fov_deg: float | None) -> float:
         return 1.0
     ratio = math.tan(math.radians(REFERENCE_FOV_DEG / 2)) / math.tan(math.radians(fov_deg / 2))
     return min(MAX_SCALE, max(1.0, width_px / REFERENCE_WIDTH_PX * ratio))
+
+
+def shown_8192_m(zoom: int, lat: float, scale: float) -> float:
+    """How far from the eye the screen can still show the 8192 px level of a texture of ``zoom``
+    at ``lat``, its photos one zoom above: until a pixel of the screen covers two of its pixels,
+    where the graphics card shows the 4096 px level alone, as mipmaps go. On the rings' image, and
+    ``scale`` times farther on X-Plane's (:func:`screen_scale`, never nearer). The pink test
+    (2026-11-28: the 8192 px level tinted, looked at straight down over the Po plain on the rings'
+    image, ZL17 photos of 0.84 m) found it whole up to 2.0 km from the eye, where a pixel of the
+    screen covers one of its pixels, half shown at 2.6 km and gone at 3.2 km, short of the 4.0 km
+    this gives there."""
+    photo_m = EQUATOR_M * math.cos(math.radians(lat)) / (256 * 2 ** (zoom + 1))
+    pixel_rad = math.radians(REFERENCE_FOV_DEG) / REFERENCE_WIDTH_PX
+    return 2.0 * photo_m / pixel_rad * scale
 
 
 def top_level_for(

@@ -220,8 +220,11 @@ shows; the zoom sets the sharpest version there is, the one seen up close.
   15 km of the aircraft and of its path at ZL17 (about 4 km at ZL19 around
   airports). It takes more memory: with less than 32 GB, the
   window says X-Plane may stutter and recommends the default. Live fetches those 8192 px photos
-  only where the aircraft will be under 13,000 ft over the ground as it passes: higher, the screen
-  cannot show them. It reckons that height from the aircraft's altitude and how fast it climbs or
+  only where the aircraft will pass near enough the ground for the screen to show them: about
+  13,000 ft over the ground for ZL17 photos in the Alps, a quarter of that for ZL19 ones round
+  airports, lower northwards, higher towards the equator, on a wider image or with a narrower
+  field of view. Higher, the screen shows the 4096 px photos alone, as a test with the 8192 px
+  tinted measured. It reckons that height from the aircraft's altitude and how fast it climbs or
   descends, over the highest ground round each place, from the relief its mesh carries. Elsewhere
   X-Plane reads the 4096 px photos there.
 - **A new zoom** applies at the next start of Live, X-Plane closed, at once: each texture takes its
@@ -676,7 +679,7 @@ set it. Live has no wait to manage, and X-Plane itself says how sharp it wants e
 |---|---|
 | Minimum zoom | Not needed: the far view is the 256 px level X-Plane reads when it loads an area. |
 | Maximum zoom, zoom near airports | One list on Live's tab beside the photo source: 15/17, 16/18, 16/19 or 17/19. Below 15 is not offered, nor 18 away from airports (16,384 px textures). |
-| Zoom by flight level | Not needed: X-Plane already reads less sharp when the ground is farther away, and Live follows it. Only the 8192 px photos stop where the aircraft passes above 13,000 ft over the ground. |
+| Zoom by flight level | Not needed: X-Plane already reads less sharp when the ground is farther away, and Live follows it. Only the 8192 px photos stop where the aircraft passes too high for the screen to show them (about 13,000 ft over the ground for ZL17 photos in the Alps). |
 | Prefetch radius, look-ahead, interval | Built in and measured: 300 km around, two minutes ahead along the track (along a SimBrief route while you fly it), bent with a turn, the rings with an 11 % margin, at a start, in flight and standing alike, and nothing for external views (X-Plane takes the textures for the aircraft alone). |
 | Maximum wait, time budget, fallbacks | Not needed: X-Plane waits only while a flight loads, until everything it reads there is built. In flight it never waits. |
 | Cache sizes, workers, pipelines | Internal. |

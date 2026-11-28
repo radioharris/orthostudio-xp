@@ -102,6 +102,7 @@ from .rings import (
     MIN_LEVEL,
     ring_km,
     screen_scale,
+    shown_8192_m,
     top_level_for,
 )
 from .route import KM_PER_DEG, Route
@@ -180,18 +181,18 @@ COPY_UP_AT = 1.1  # an 8192 px level not built yet this near where X-Plane reads
 # At a start, the airport's block is followed this far from the start at most: airports near each
 # other make one block of ZL18 textures (London's), which would grow on and on
 BLOCK_KM = 10.0
-# An 8192 px level gets its photos only where the aircraft will be under SEEN_M from the ground
-# when it passes it closest (height_passing): the copy of its 4096 px level otherwise, never the
-# neutral colour, as X-Plane may read it. Higher, the screen cannot show that level: from 18,000 ft
-# a pixel of a 4K screen covers 1.2 to 2 m of the ground right below (45 to 65 degrees of view),
-# ZL17 0.84 m in France, ZL16 1.7; it begins to show at 13,000 ft on the most demanding screen
-# reckoned (4K, 45 degrees). At FL300 those levels were about half of what Live downloaded and
-# encoded in flight, and with them X-Plane's background workers were all busy 61 % of a flight on
-# a hot Mac (the user's rule, 2026-10-01). Until 2026-11-28 a switch for every texture, at 18,500
-# ft (17,500 going down, from five minutes before 13,000 ft descending): a fast descent over the
-# Alps queued some 800 textures at once, photos of ground it flew over still 20,000 ft up (the
-# user: "On devrait ignorer les textures jusqu'à 13000", ground as a minimum safe altitude)
-SEEN_M = 13_000 * 0.3048
+# An 8192 px level gets its photos only where the aircraft will pass nearer its ground than the
+# screen can show that level from (rings.shown_8192_m: 4.0 km, 13,100 ft, for ZL17 photos in the
+# Alps on a 2704 px image at 65 degrees, 1.0 km for the ZL19 ones round airports), over the
+# highest ground round where it passes closest (height_passing): the copy of its 4096 px level
+# otherwise, never the neutral colour, as X-Plane may read it. At FL300 those levels were about
+# half of what Live downloaded and encoded in flight, and with them X-Plane's background workers
+# were all busy 61 % of a flight on a hot Mac (the user's rule, 2026-10-01). Until 2026-11-28 a
+# switch for every texture, at 18,500 ft (17,500 going down, from five minutes before 13,000 ft
+# descending): a fast descent over the Alps queued some 800 textures at once, photos of ground it
+# flew over still 20,000 ft up (the user: "On devrait ignorer les textures jusqu'à 13000", ground
+# as a minimum safe altitude). Then 13,000 ft for every texture and screen, the same day, until
+# the pink test measured where the screen shows that level.
 STUTTER_MS = 100  # a frame of X-Plane this long, as its plugin measures it, is logged as a stutter
 BETWEEN_S = 5.0  # how often the stream looks at what may change between two flights (own tiles)
 # textures made coarser per round, a round every EVICT_EVERY_S: small rounds, never while X-Plane
@@ -1417,7 +1418,8 @@ class Streamer:
                 s, s_now = math.hypot(d, above / 1000.0), math.hypot(d_now, h)
                 sharp = self._sharpest(zoom, s, s_now, starting)
                 if sharp is not None:
-                    if starting or above < SEEN_M:  # higher, the copy alone (SEEN_M)
+                    # higher, the copy alone: the screen cannot show that level from there
+                    if starting or above < shown_8192_m(zoom, lat, self.scale):
                         level, urgency = MIN_LEVEL, sharp
                     if (  # photos late or not wanted, X-Plane about to read that level: the copy
                         not starting
