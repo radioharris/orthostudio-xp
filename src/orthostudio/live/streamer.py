@@ -1009,9 +1009,10 @@ class Streamer:
     def choose_encodes(self, ready: list, busy: int, skip: Collection[str] = ()) -> list:
         """The most urgent of the textures ``ready`` (all their photos in) to encode now, ``busy``
         being encoded: as many as the encoders may take (:meth:`encode_cap`), and those X-Plane
-        reads now (urgency <= 0) every encoder there is: four at once in flight let 56 of them
-        wait over AutoOrtho's Alps (2026-11-27); one at a time still, the computer short of
-        memory. Never one in ``skip`` (getting its copy up), being set to a new zoom's size or held
+        reads now (urgency <= 0) every encoder there is, in the pool at X-Plane's own priority
+        (``texture.worker_ignores_ctrl_c``): four at once in flight let 56 of them wait over
+        AutoOrtho's Alps (2026-11-27); one at a time still, the computer short of memory. Never
+        one in ``skip`` (getting its copy up), being set to a new zoom's size or held
         (:meth:`may_encode`). Sorted once: thousands may wait."""
         cap = self.encode_cap()  # the memory's state read with it (self.pressure)
         short = self.flying and self.pressure >= machine.SHORT
@@ -1827,7 +1828,9 @@ class Streamer:
                     look, job.gen = self.look, self.look_gen
                     built = self.built.get(job.name)  # its levels kept below a sharper build
                 job.top, job.built = top, built
-                fut = (sharp_pool if job.level < 0 else pool).submit(
+                fut = (
+                    sharp_pool if job.level < 0 else urgent_pool if job.urgency <= 0 else pool
+                ).submit(
                     build_job,
                     (
                         job.name,
@@ -1961,6 +1964,15 @@ class Streamer:
                 ),
                 self.log,
             ) as pool,
+            pools.RenewingPool(  # what X-Plane reads now, at X-Plane's own priority
+                lambda: ProcessPoolExecutor(
+                    max_workers=self.workers,
+                    initializer=worker_ignores_ctrl_c,
+                    initargs=(False,),
+                    mp_context=pools.context(),
+                ),
+                self.log,
+            ) as urgent_pool,
             pools.RenewingPool(
                 lambda: ProcessPoolExecutor(
                     max_workers=min(self.sharp_builds, self.workers),
