@@ -240,7 +240,7 @@ def test_an_encoder_started_anew_runs_live_s_code():
     below X-Plane's threads."""
     with ProcessPoolExecutor(
         max_workers=1,
-        mp_context=pools.multiprocessing.get_context("spawn"),
+        mp_context=pools.context(spawn=True),
         initializer=worker_ignores_ctrl_c,
     ) as pool:
         if hasattr(os, "nice"):
@@ -255,7 +255,7 @@ def test_the_encoders_of_what_x_plane_reads_now_keep_their_priority():
     each while X-Plane loaded scenery (2026-11-28)."""
     with ProcessPoolExecutor(
         max_workers=1,
-        mp_context=pools.multiprocessing.get_context("spawn"),
+        mp_context=pools.context(spawn=True),
         initializer=worker_ignores_ctrl_c,
         initargs=(False,),
     ) as pool:

@@ -15,31 +15,65 @@ a system short of memory, starts again (:class:`RenewingPool`): the textures it 
 and are queued again, and Live goes on. Nor does Live's process fork commands while it streams: the
 system's list of processes says whether X-Plane runs, and posix_spawn, which does not fork,
 launches it on a Mac (orthostudio.live.scenery).
+
+Every process started from here leaves as soon as the one that started it is gone, as the engine's
+workers do (orthostudio.parentwatch): an encoder waiting for its next texture holds both ends of
+its pool's queue, so Live killed or crashed tells it nothing, and each process the fork server
+forked holds the pipe the fork server waits on for its own end. Live's app killed at the end of
+test flights left 10 fork servers behind, with 202 idle encoders (2026-11-28).
 """
 
 from __future__ import annotations
 
 import contextlib
-import multiprocessing
 import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import forkserver
-from multiprocessing.context import BaseContext
+from multiprocessing.context import BaseContext, SpawnContext, SpawnProcess
 from typing import Any
+
+from orthostudio.parentwatch import leave_with_parent
 
 RENEW_WINDOW_S = 60.0
 MAX_RENEWALS = 5  # pools lost within RENEW_WINDOW_S beyond which something else is wrong
 
 
-def context() -> BaseContext:
+class _LeavesWithParent:
+    """A process of Live's, which ends as soon as the one that started it is gone."""
+
+    def run(self) -> None:
+        leave_with_parent()
+        super().run()  # type: ignore[misc]
+
+
+class _SpawnProcess(_LeavesWithParent, SpawnProcess):
+    pass
+
+
+class _SpawnContext(SpawnContext):
+    Process = _SpawnProcess
+
+
+if sys.platform != "win32":
+    from multiprocessing.context import ForkServerContext, ForkServerProcess
+
+    class _ForkServerProcess(_LeavesWithParent, ForkServerProcess):
+        pass
+
+    class _ForkServerContext(ForkServerContext):
+        Process = _ForkServerProcess
+
+
+def context(spawn: bool = False) -> BaseContext:
     """The fork server's, with nothing loaded in it: each process it forks imports what it runs.
-    On Windows, which has no fork, a new Python for each process, which does the same."""
-    if sys.platform == "win32":
-        return multiprocessing.get_context("spawn")
-    ctx = multiprocessing.get_context("forkserver")
+    On Windows, which has no fork, or with ``spawn``, a new Python for each process, which does the
+    same. Each of its processes leaves when the one that started it is gone."""
+    if spawn or sys.platform == "win32":
+        return _SpawnContext()
+    ctx = _ForkServerContext()
     ctx.set_forkserver_preload([])
     return ctx
 

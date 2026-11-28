@@ -742,6 +742,9 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
   X-Plane first: Live then unchecks its scenery in the X-Plane you leave.
 - If Live stops, X-Plane goes on flying over what is on the disk. If the streamer stops on an
   error, the window says so with the error, and the plugin lets X-Plane go on.
+- If the app crashes or is ended by force (Activity Monitor, Task Manager), the processes that
+  build Live's textures and download its photos end with it a moment later, rather than staying
+  in memory until the computer restarts.
 - If a texture comes late, X-Plane shows it a little blurry and sharpens it at its next ring.
 - If the computer stopped while Live was saving the list of the textures it built (a power cut,
   a crash), Live starts with no list: `LogLive.txt` says so, and the textures around the aircraft

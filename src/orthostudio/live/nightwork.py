@@ -300,13 +300,12 @@ def _read_apart(path: Path):
     """The roads of a DSF read in a Python of its own, which ends with it: a DSF read in the night's
     process left it 70 to 120 MB more each square for good (Python's memory left in pieces by
     150,000 roads' objects), its roads being 4 to 11 MB (2026-11-10). A second more a square."""
-    import multiprocessing
-
+    from . import pools
     from .texture import worker_ignores_ctrl_c
 
     with ProcessPoolExecutor(
         1,
-        mp_context=multiprocessing.get_context("spawn"),
+        mp_context=pools.context(spawn=True),
         max_tasks_per_child=1,
         initializer=worker_ignores_ctrl_c,  # a Ctrl-C is Live's to take, not a trace of its own
     ) as pool:
