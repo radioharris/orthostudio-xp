@@ -1527,7 +1527,7 @@ class Streamer:
             queue, in_flight = dict(self.queue), dict(self.in_flight)
             built = dict(self.built)
         why: Counter[str] = Counter()
-        examples: list[str] = []
+        examples: list[tuple[float, str]] = []
         due = 0
         for name, lat, lon, zoom, *_ in self.index.around(fix.lat, fix.lon, PLACEHOLDER_KM):
             if name in self.theirs:
@@ -1537,6 +1537,8 @@ class Streamer:
                 continue
             top = self.top_of(name)
             needed = top_level_for(d / self.scale, zoom, max(top, 0), 1.0)
+            if needed == LOAD_LEVEL and d > LOAD_KM:
+                continue  # read at the DSF's load, as the planner counts it
             have = built.get(name, NEUTRAL_LEVEL)
             if have <= needed:
                 continue
@@ -1551,14 +1553,17 @@ class Streamer:
             else:
                 reason = "planned not urgent"
             why[reason] += 1
-            if len(examples) < 4:
-                examples.append(
+            examples.append(
+                (
+                    d,
                     f"{name} z{zoom} {d:.1f} km needs {dds.size_of(needed)} px has "
-                    f"{'none' if have >= NEUTRAL_LEVEL else dds.size_of(have)} plan {planned}"
+                    f"{'none' if have >= NEUTRAL_LEVEL else dds.size_of(have)} plan {planned}",
                 )
+            )
         said = ", ".join(f"{n} {w}" for w, n in why.most_common()) or "all counted"
+        near = sorted(examples)[:4]  # the nearest: those X-Plane shows largest
         return f"  audit: {due} read sharper than built; not counted late: {said}" + (
-            f" ({'; '.join(examples)})" if examples else ""
+            f" ({'; '.join(text for _, text in near)})" if near else ""
         )
 
     def _where_late(self, jobs: dict, copying: Collection[str]) -> str:
