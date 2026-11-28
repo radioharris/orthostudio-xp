@@ -241,23 +241,38 @@ class Route:
         )
 
     def distance_km(self, lat: float, lon: float) -> float:
-        """Distance from a point to the route: to the nearest point of its legs.
+        """Distance from a point to the nearest point of the route's legs (:meth:`nearest`)."""
+        return self.nearest(lat, lon)[0]
+
+    def nearest(self, lat: float, lon: float) -> tuple[float, float, float, float]:
+        """The route's nearest point to (lat, lon): its distance, how far along the route it lies
+        (km from the first point) and where it is.
 
         Each leg is flattened around the point (an equirectangular view): close to the route, where
         the distance matters, the error is well under the rings' margin.
         """
         k = math.cos(math.radians(lat))
-        best = math.inf
         pts = [
             ((plon - lon) * k * KM_PER_DEG, (plat - lat) * KM_PER_DEG) for plat, plon in self.points
         ]
         if len(pts) == 1:
-            return math.hypot(*pts[0])
+            return math.hypot(*pts[0]), 0.0, *self.points[0]
+        best = (math.inf, 0.0, 0.0, 0.0)
+        along = 0.0
         for (ax, ay), (bx, by) in itertools.pairwise(pts):
             dx, dy = bx - ax, by - ay
             seg2 = dx * dx + dy * dy
             t = 0.0 if seg2 == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / seg2))
-            best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+            x, y = ax + t * dx, ay + t * dy
+            d = math.hypot(x, y)
+            if d < best[0]:
+                best = (
+                    d,
+                    along + t * math.sqrt(seg2),
+                    lat + y / KM_PER_DEG,
+                    lon + x / (k * KM_PER_DEG),
+                )
+            along += math.sqrt(seg2)
         return best
 
     def tiles_within(self, km: float) -> list[tuple[int, int]]:

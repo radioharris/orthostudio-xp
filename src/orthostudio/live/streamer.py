@@ -63,6 +63,7 @@ from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
 from .flightplan import MOVING_MS, FlightPlan, last_plan
 from .geo import bearing_deg, dsf_rel_path, haversine_m, parse_texture_name, tile_name
+from .ground import Ground
 from .look import DEFAULT_LOOKS, Look
 from .mapdata import route_points, shown
 from .meshfetch import MeshFetcher
@@ -179,29 +180,18 @@ COPY_UP_AT = 1.1  # an 8192 px level not built yet this near where X-Plane reads
 # At a start, the airport's block is followed this far from the start at most: airports near each
 # other make one block of ZL18 textures (London's), which would grow on and on
 BLOCK_KM = 10.0
-# Above CRUISE_ON_M from the ground (the aircraft's height, or a camera's lower down), no 8192 px
-# level gets its photos (ZL17, ZL19 near airports), only the copy of its 4096 px one, as X-Plane is
-# about to read it; again below CRUISE_OFF_M. The screen cannot show that level from there: from
-# 18,000 ft a pixel of a 4K screen covers 1.2 to 2 m of the ground right below (45 to 65 degrees
-# of view), ZL17 0.84 m in France, ZL16 1.7; the graphics card samples the smaller levels. At
-# FL300 those levels were about half of what Live downloaded and encoded in flight, and with them
-# X-Plane's background workers were all busy 61 % of a flight on a hot Mac (the user's rule,
-# 2026-10-01). The copy, not the neutral colour: a 4K screen at 45 degrees still blends a little
-# of that level in just above 18,000 ft.
-CRUISE_ON_M = 18_500 * 0.3048
-CRUISE_OFF_M = 17_500 * 0.3048
-# Descending, the photos come again CRUISE_AHEAD_S before the aircraft is CRUISE_SEEN_M from the
-# ground, where an 8192 px level begins to show on the most demanding screen reckoned (4K, 45
-# degrees of view): Live then has the time to catch up. After the switch at 17,500 ft on a descent
-# at 2,500 ft a minute, 17 levels were late, the last near 15,000 ft, none under 10,000 (Oslo,
-# 2026-10-01); at 4,000 ft a minute, 17,500 to 10,000 ft takes under two minutes. The user's
-# wish: higher, to anticipate. Five minutes since 2026-11-28: with three, a descent at 3,800 ft
-# a minute over the Alps took the photos again 24,200 ft from the ground, in a turn just before
-# X-Plane loaded scenery, and for two minutes X-Plane read the copy under the aircraft while some
-# twenty 8192 px levels, 1,024 pieces each, waited for theirs (17/19). At 2,500 ft a minute about
-# 25,500 ft, at 4,000 about 33,000; not again until it is 1.5 times that far ahead, or level.
-CRUISE_SEEN_M = 13_000 * 0.3048
-CRUISE_AHEAD_S = 300.0
+# An 8192 px level gets its photos only where the aircraft will be under SEEN_M from the ground
+# when it passes it closest (height_passing): the copy of its 4096 px level otherwise, never the
+# neutral colour, as X-Plane may read it. Higher, the screen cannot show that level: from 18,000 ft
+# a pixel of a 4K screen covers 1.2 to 2 m of the ground right below (45 to 65 degrees of view),
+# ZL17 0.84 m in France, ZL16 1.7; it begins to show at 13,000 ft on the most demanding screen
+# reckoned (4K, 45 degrees). At FL300 those levels were about half of what Live downloaded and
+# encoded in flight, and with them X-Plane's background workers were all busy 61 % of a flight on
+# a hot Mac (the user's rule, 2026-10-01). Until 2026-11-28 a switch for every texture, at 18,500
+# ft (17,500 going down, from five minutes before 13,000 ft descending): a fast descent over the
+# Alps queued some 800 textures at once, photos of ground it flew over still 20,000 ft up (the
+# user: "On devrait ignorer les textures jusqu'à 13000", ground as a minimum safe altitude)
+SEEN_M = 13_000 * 0.3048
 STUTTER_MS = 100  # a frame of X-Plane this long, as its plugin measures it, is logged as a stutter
 BETWEEN_S = 5.0  # how often the stream looks at what may change between two flights (own tiles)
 # textures made coarser per round, a round every EVICT_EVERY_S: small rounds, never while X-Plane
@@ -521,7 +511,6 @@ class Streamer:
         # 8192 px levels whose photos are late: the 4096 px level copied up into them meanwhile
         # (orthostudio.live.texture.copy_up), so that X-Plane never reads the neutral colour there
         self.to_copy: set[str] = set()
-        self.cruising = False  # high enough that no 8192 px level gets its photos (_cruise_height)
         lost: list[str] = []  # why the record did not read, when it did not
         self.meta = load_built(pack_dir, damaged=lost.append)
         self.built: dict[str, int] = dict(self.meta.get("textures", {}))
@@ -605,6 +594,8 @@ class Streamer:
             else None
         )
         self.region = region
+        # the ground's highest point near the path, for the 8192 px photos (height_passing)
+        self.ground = Ground(self._dsf_for)
         # a start's longest step where a disk is slow: its time, for the log (session.follow)
         self.region_note: str | None = None
         if region is not None:
@@ -1319,33 +1310,29 @@ class Streamer:
                         todo.append(key)
         return {near[key] for key in block}
 
-    def _cruise_height(self, fix: Fix, starting: bool) -> None:
-        """Whether the eye is so high above the ground that the screen cannot show an 8192 px level
-        (:attr:`cruising`, CRUISE_ON_M): the aircraft's height, X-Plane taking the levels for the
-        aircraft, never for a camera lower down; until it is
-        below CRUISE_OFF_M, or descending CRUISE_AHEAD_S from CRUISE_SEEN_M. Never at a start:
-        X-Plane gives no height while it loads one."""
-        eye = fix.agl_m
-        # seconds before the eye is where those levels begin to show, at the rate it descends
-        ahead = (eye - CRUISE_SEEN_M) / -fix.vs_ms if fix.vs_ms < -1.0 else math.inf
-        if starting:
-            self.cruising = False
-        elif not self.cruising and eye > CRUISE_ON_M and ahead > 1.5 * CRUISE_AHEAD_S:
-            self.cruising = True
-            self.log(
-                "  above 18,500 ft from the ground: the 8192 px levels (ZL17, ZL19 near airports) "
-                "get the copy of the 4096 px one, not their photos: the screen cannot show them"
-            )
-        elif self.cruising and eye < CRUISE_OFF_M:
-            self.cruising = False
-            self.log("  below 17,500 ft from the ground: the 8192 px levels get their photos again")
-        elif self.cruising and ahead < CRUISE_AHEAD_S:
-            self.cruising = False
-            self.log(
-                f"  descending at {-fix.vs_ms / 0.3048 * 60:.0f} ft a minute, "
-                f"{eye / 0.3048:.0f} ft from the ground: the 8192 px levels get their photos "
-                f"again, {CRUISE_AHEAD_S / 60:.0f} min before 13,000 ft"
-            )
+    def height_passing(
+        self, fix: Fix, path: Route, route: Route | None, lat: float, lon: float
+    ) -> float:
+        """The aircraft's height above the ground, metres, where it passes closest to (lat, lon)
+        on the path ahead, or on the flight plan it follows: its altitude with its vertical speed
+        over the time it takes to get there, above the ground's highest point round that place
+        (:class:`Ground`, as a minimum safe altitude), or the ground under it now where that is
+        not known. The aircraft's, never a camera's: X-Plane takes the levels for the aircraft."""
+        d, along, plat, plon = path.nearest(lat, lon)
+        if route is not None:
+            on_route = route.nearest(lat, lon)
+            if on_route[0] < d:
+                _, along, plat, plon = on_route
+        t = along * 1000.0 / fix.gs_ms if fix.gs_ms > MOVING_MS else 0.0
+        ground = self.ground.highest_m(plat, plon)
+        return fix.alt_m + fix.vs_ms * t - (fix.alt_m - fix.agl_m if ground is None else ground)
+
+    def _dsf_for(self, square: tuple[int, int]) -> Path | None:
+        """The DSF the pack takes for ``square``, whose elevation raster gives :class:`Ground`."""
+        if self.region is not None:
+            return self.region.dsf_of(square)
+        dsf = self.pack_dir / dsf_rel_path(*square)
+        return dsf if dsf.is_file() else None
 
     def turn_rate(self, fix: Fix, now: float) -> float:
         """The aircraft's turn in degrees a second, positive to the right, from its track at this
@@ -1401,14 +1388,6 @@ class Streamer:
         # Never from the camera: X-Plane reads nothing again for it, in the drone view or the
         # circle view, 25 km out near the ground
         h = max(0.0, fix.agl_m) / 1000.0
-        # descending, the path ahead lies lower: the 8192 px levels (_sharpest) are measured from
-        # the height the aircraft reaches within the path's minutes, as the distance along the
-        # ground is from the path. At 3,800 ft a minute it is 2.3 km lower in two; measured from
-        # the height now, those levels came due all at once under the aircraft as it got down,
-        # while X-Plane loaded scenery (17/19, a fast descent over the Alps, 2026-11-28: 25 to 30
-        # of them queued, 92 textures late). Their urgency stays from the height now
-        h_path = max(0.0, h + min(0.0, fix.vs_ms) * LOOKAHEAD_MIN * 60.0 / 1000.0)
-        self._cruise_height(fix, starting)
         jobs: dict[str, tuple[float, int]] = {}
         late: list[str] = []  # 8192 px levels to copy the 4096 px one into now (copied_up)
         block = self._airport_block(fix.lat, fix.lon) if starting else set()
@@ -1422,7 +1401,6 @@ class Streamer:
             d = path.distance_km(lat, lon)
             if route is not None:
                 d = min(d, route.distance_km(lat, lon))
-            s, s_now = math.hypot(d, h_path), math.hypot(d_now, h)  # the same in three dimensions
             top = self.top_of(name)
             finest = top  # every level the zoom chosen gives, whatever X-Plane's texture quality
             # the aircraft and its path: the camera may be anywhere within the reach of them, near
@@ -1434,9 +1412,12 @@ class Streamer:
             if name in block and level > max(finest, 0):  # the airport's, all at 4096 px
                 level, urgency = max(finest, 0), min(urgency, 0.0)
             if level == 0 and self.zooms.top(zoom) == MIN_LEVEL:  # built in an 8192 px file
+                above = self.height_passing(fix, path, route, lat, lon)
+                # the same in three dimensions: from the path at that height, from the aircraft now
+                s, s_now = math.hypot(d, above / 1000.0), math.hypot(d_now, h)
                 sharp = self._sharpest(zoom, s, s_now, starting)
                 if sharp is not None:
-                    if not self.cruising:  # at cruise height, the copy alone (CRUISE_ON_M)
+                    if starting or above < SEEN_M:  # higher, the copy alone (SEEN_M)
                         level, urgency = MIN_LEVEL, sharp
                     if (  # photos late or not wanted, X-Plane about to read that level: the copy
                         not starting

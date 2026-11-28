@@ -680,21 +680,18 @@ def test_in_flight_all_around_and_ahead(tmp_path: Path) -> None:
 
 
 def test_the_8192_px_in_three_dimensions(tmp_path: Path) -> None:
-    """X-Plane measures from the aircraft in three dimensions: high up, fewer textures are within
-    12 km, none above 15 km; a camera down low changes nothing. From 18,500 ft none gets its photos
-    any more (test_no_8192_px_photos_at_cruise_height)."""
+    """X-Plane measures from the aircraft in three dimensions: up to 13,000 ft from the ground the
+    height adds little to a texture's 13.6 km, higher no 8192 px level gets its photos
+    (test_no_8192_px_photos_above_13000_ft); a camera down low changes nothing."""
     s = row_streamer(tmp_path)
     for name in ROW:  # their 4096 px built: the 8192 px is the next step
         s.built[f"{name}.dds"] = 0
     north = {"gs_ms": 200.0, "trk_deg": 0.0}  # the row is east: only its distance counts
     assert sharp(s.plan(at(0, **north), x_plane_there=False)) == [0, 1, 2]
-    assert sharp(s.plan(at(0, agl_m=5_000.0, **north), x_plane_there=False)) == [
-        0,
-        1,
-        2,
-    ]  # 16,400 ft
+    low = at(0, agl_m=3_900.0, **north)  # 12,800 ft: 14.1 km in three dimensions
+    assert sharp(s.plan(low, x_plane_there=False)) == [0, 1, 2]
+    assert sharp(s.plan(at(0, agl_m=5_000.0, **north), x_plane_there=False)) == []  # 16,400 ft
     assert sharp(s.plan(at(0, agl_m=10_700.0, **north), x_plane_there=False)) == []  # FL350
-    assert sharp(s.plan(at(0, agl_m=16_000.0, **north), x_plane_there=False)) == []
     low_camera = at(0, agl_m=10_700.0, **north)  # X-Plane takes nothing more for a camera
     low_camera.cam_lat, low_camera.cam_lon = at(5).lat, at(5).lon
     low_camera.cam_agl_m = 300.0
@@ -702,84 +699,122 @@ def test_the_8192_px_in_three_dimensions(tmp_path: Path) -> None:
     s.cache.close()
 
 
-def test_a_fast_descent_gets_its_8192_px_photos_from_the_height_it_reaches(
-    tmp_path: Path,
-) -> None:
-    """Descending, the 8192 px levels are measured from the height the aircraft reaches within
-    the path's two minutes, as the distance along the ground is from the path: 7 km from the
-    ground at 3,900 ft a minute, a texture 13.6 km away (15.3 km in three dimensions now, 14.3 at
-    the height reached) gets its photos, its urgency from the height now (17/19, a fast descent
-    over the Alps, 2026-11-28)."""
+def test_a_fast_descent_gets_its_8192_px_photos_where_it_will_be_low(tmp_path: Path) -> None:
+    """Descending, a texture gets its 8192 px photos where the aircraft will be under 13,000 ft
+    from the ground as it passes it, by its vertical speed over the time it takes to get there;
+    the ground it flies over still higher keeps the copy (a fast descent over the Alps queued
+    some 800 textures at once with a switch for all, 2026-11-28). Their urgency is from now."""
     s = row_streamer(tmp_path)
     for name in ROW:
         s.built[f"{name}.dds"] = 0
-    north = {"gs_ms": 200.0, "trk_deg": 0.0}
-    plan = s.plan(at(0, agl_m=7_000.0, vs_ms=-20.0, **north), x_plane_there=False)
-    assert sharp(plan) == [0, 1, 2]
-    assert plan[f"{ROW[2]}.dds"][0] > 0  # not read yet: not urgent
+    # 19,700 ft from the ground at 3,900 ft a minute, 150 m/s along the row: it passes the
+    # textures 6.8 km apart 45 s apart, and is 18 km on at the path's end, 11,800 ft up
+    plan = s.plan(at(0, agl_m=6_000.0, vs_ms=-20.0, gs_ms=150.0, trk_deg=90.0), x_plane_there=False)
+    assert sharp(plan) == [3, 4]  # 3,600 m when passed; 4,200 at the third, 5,100 at the second
+    assert plan[f"{ROW[3]}.dds"][0] > 0  # 21 km from the aircraft now: not urgent
+    level = s.plan(at(0, agl_m=6_000.0, gs_ms=150.0, trk_deg=90.0), x_plane_there=False)
+    assert sharp(level) == []  # level up there: none
     s.cache.close()
 
 
-def test_no_8192_px_photos_at_cruise_height(tmp_path: Path) -> None:
-    """Above 18,500 ft from the ground no 8192 px level gets its photos: the screen cannot show
-    them from there (the user's rule of 2026-10-01). Those X-Plane is about to read get the copy of
-    their 4096 px level, never the neutral colour; their photos again below 17,500 ft, and at a
-    start, where X-Plane gives no height; not for a camera down low, X-Plane taking the levels for
-    the aircraft."""
+def test_no_8192_px_photos_above_13000_ft(tmp_path: Path) -> None:
+    """Where the aircraft passes above 13,000 ft from the ground no 8192 px level gets its photos:
+    the screen cannot show them from there (the user's rule of 2026-10-01). Those X-Plane is about
+    to read get the copy of their 4096 px level, never the neutral colour; at a start, where
+    X-Plane gives no height, their photos; not for a camera down low, X-Plane taking the levels
+    for the aircraft."""
     s = row_streamer(tmp_path)
-    lines: list[str] = []
-    s.log = lines.append
     for k in (0, 1, 2):
         s.built[f"{ROW[k]}.dds"] = 0
     west = {"gs_ms": 150.0, "trk_deg": 270.0}  # away from the row: only its distance counts
     assert sharp(s.plan(at(0, agl_m=3_000.0, **west), x_plane_there=False)) == [0, 1, 2]
-    assert not s.cruising and lines == []
     s.to_copy.clear()
     assert sharp(s.plan(at(0, agl_m=9_144.0, **west), x_plane_there=False)) == []  # FL300
-    assert s.cruising and len(lines) == 1 and lines[0].startswith("  above 18,500 ft")
     assert s.to_copy == {f"{ROW[0]}.dds", f"{ROW[1]}.dds"}  # 9.1 and 11.4 km: X-Plane reads them
-    assert sharp(s.plan(at(0, agl_m=5_500.0, **west), x_plane_there=False)) == []  # 18,000 ft
-    assert s.cruising and len(lines) == 1
-    assert {0, 1} <= set(sharp(s.plan(at(0, agl_m=5_000.0, **west), x_plane_there=False)))
-    assert not s.cruising and lines[-1].startswith("  below 17,500 ft")
-    s.plan(at(0, agl_m=9_144.0, **west), x_plane_there=False)
+    assert sharp(s.plan(at(0, agl_m=4_500.0, **west), x_plane_there=False)) == []  # 14,800 ft
     low_camera = at(0, agl_m=9_144.0, **west)
     low_camera.cam_lat, low_camera.cam_lon = at(4).lat, at(4).lon
     low_camera.cam_agl_m = 300.0
     assert sharp(s.plan(low_camera, x_plane_there=False)) == []  # the aircraft's height counts
-    assert s.cruising
-    s.plan(at(0, agl_m=9_144.0), x_plane_there=False, starting=True)
-    assert not s.cruising  # a start: planned as on the ground
+    start = s.plan(at(0, agl_m=9_144.0), x_plane_there=False, starting=True)
+    assert sharp(start) == [0, 1]  # a start: within 15.1 km in three dimensions
     s.cache.close()
 
 
-def test_a_descent_gets_its_8192_px_photos_ahead_of_time(tmp_path: Path) -> None:
-    """Descending, the 8192 px photos come again five minutes before the aircraft is 13,000 ft
-    from the ground, where they begin to show, higher the faster it descends (the user's wish,
-    2026-10-01: after a switch at 17,500 ft, 17 were late, the last near 15,000 ft; three minutes
-    until 2026-11-28); level or descending slowly, at 17,500 ft as before."""
+def test_the_height_is_over_the_highest_ground_round(tmp_path: Path) -> None:
+    """The aircraft's height where it passes is over the ground's highest point round there (as a
+    minimum safe altitude, Ground), not over the ground under it now: 5,700 m over a valley but
+    3,700 m over the summits round it, the 8192 px photos come; the ground under it while the
+    summits are not known."""
     s = row_streamer(tmp_path)
-    lines: list[str] = []
-    s.log = lines.append
-    ft, fpm = 0.3048, 0.3048 / 60  # metres in a foot, metres a second in a foot a minute
+    for k in (0, 1, 2):
+        s.built[f"{ROW[k]}.dds"] = 0
     west = {"gs_ms": 150.0, "trk_deg": 270.0}
+    valley = at(0, alt_m=6_200.0, agl_m=5_700.0, **west)
+    assert sharp(s.plan(valley, x_plane_there=False)) == []
 
-    def high(feet: float, rate: float = 0.0) -> bool:
-        s.plan(at(0, agl_m=feet * ft, vs_ms=rate * fpm, **west), x_plane_there=False)
-        return s.cruising
+    class Summits:
+        def highest_m(self, lat: float, lon: float) -> float:
+            return 2_500.0
 
-    assert high(30_000)
-    assert high(26_000, -2_500)  # 312 s from 13,000 ft
-    assert not high(25_000, -2_500)  # 288 s: the photos again
-    assert lines[-1].startswith("  descending at 2500 ft a minute, 25000 ft from the ground")
-    assert high(24_000)  # level again above 18,500 ft: no 8192 px photos up there
-    assert high(33_500, -4_000)  # 308 s
-    assert not high(32_500, -4_000)  # 293 s
-    assert high(30_000)
-    assert high(18_000, -1_000)  # 300 s: a slow descent, the rule as before
-    assert not high(17_000, -1_000)
-    assert lines[-1].startswith("  below 17,500 ft")
+    s.ground = Summits()
+    assert sharp(s.plan(valley, x_plane_there=False)) == [0, 1, 2]
     s.cache.close()
+
+
+def test_the_ground_is_the_highest_post_of_each_cell(tmp_path: Path) -> None:
+    """Ground reads the elevation raster of a square's DSF (X-Plane 12's, which Live's mesh
+    carries) once, and keeps the highest post of each 1/20 degree cell; a post on a cell's edge
+    counts for both. A square without a DSF gives nothing."""
+    import hashlib
+    import struct
+    import time
+
+    import numpy as np
+
+    from orthostudio.live.ground import CELLS, Ground, highest_cells
+
+    def atom(name: str, payload: bytes) -> bytes:
+        return name[::-1].encode() + struct.pack("<I", 8 + len(payload)) + payload
+
+    posts = np.zeros((41, 41), dtype="<i2")  # 41 posts a side: two a cell
+    posts[30, 10] = 3_000  # row 30 from the south: on the edge of cells 14 and 15
+    body = (
+        b"XPLNEDSF"
+        + struct.pack("<I", 1)
+        + atom("DEFN", atom("DEMN", b"elevation\0sea_level\0"))
+        + atom(
+            "DEMS",
+            atom("DEMI", struct.pack("<BBHIIff", 1, 2, 5, 41, 41, 1.0, 0.0))
+            + atom("DEMD", posts.tobytes()),
+        )
+    )
+    data = body + hashlib.md5(body).digest()
+    cells = highest_cells(data)
+    assert cells is not None and cells.shape == (CELLS, CELLS)
+    assert cells[15, 5] == cells[14, 5] == 3_000.0 and cells[0, 0] == 0.0
+    dsf = tmp_path / "+45+007.dsf"
+    dsf.write_bytes(data)
+    ground = Ground(lambda square: dsf if square == (45, 7) else None)
+    assert ground.highest_m(45.775, 7.275) is None  # asked: read in the background
+    for _ in range(100):
+        if ground.highest_m(45.775, 7.275) is not None:
+            break
+        time.sleep(0.05)
+    assert ground.highest_m(45.775, 7.275) == 3_000.0
+    assert ground.highest_m(45.01, 7.01) == 0.0
+    assert ground.highest_m(46.5, 7.5) is None and ground.read((46, 7)) is None
+
+
+def test_the_route_says_where_its_nearest_point_lies() -> None:
+    """Route.nearest: the distance, how far along the route, and where, for the height the
+    aircraft will have there (Streamer.height_passing)."""
+    from orthostudio.live.route import Route
+
+    d, along, lat, lon = Route(["a", "b"], [(45.0, 7.0), (45.0, 8.0)]).nearest(45.1, 7.5)
+    assert d == pytest.approx(11.1, abs=0.1)
+    assert along == pytest.approx(39.3, abs=0.2)
+    assert (lat, lon) == pytest.approx((45.0, 7.5), abs=1e-6)
 
 
 def test_the_rings_grow_with_xplanes_image() -> None:
