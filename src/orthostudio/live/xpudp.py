@@ -85,7 +85,11 @@ class XPlaneUDP:
         self.sock.sendto(b"CMND\x00" + name.encode("ascii") + b"\x00", self.addr)
 
     def receive(self, timeout: float) -> dict[int, float] | None:
-        """Values of one RREF packet, {index: value}, or None on timeout or another packet."""
+        """The values of every RREF packet waiting, {index: value}, the newest over the older
+        (waiting ``timeout`` for the first), or None on timeout or no RREF packet. One packet a
+        call kept Live minutes behind when its loop slowed: X-Plane sends ``freq_hz`` a second,
+        and over AutoOrtho's Alps Live planned up to 25 km behind the aircraft for 90 s, then
+        jumped, while X-Plane showed neutral textures under it (2026-11-28)."""
         self.sock.settimeout(timeout)
         try:
             data, _ = self.sock.recvfrom(8192)
@@ -93,7 +97,19 @@ class XPlaneUDP:
             return None
         except ConnectionResetError:  # Windows: an ask found no X-Plane listening, it is not up
             return None
-        return decode_rref(data)
+        out = decode_rref(data)
+        self.sock.setblocking(False)  # the first came: then only those there already
+        try:
+            while True:
+                try:
+                    data, _ = self.sock.recvfrom(8192)
+                except (BlockingIOError, ConnectionResetError):
+                    return out
+                values = decode_rref(data)
+                if values is not None:
+                    out = {**(out or {}), **values}
+        finally:
+            self.sock.settimeout(timeout)
 
     def close(self) -> None:
         try:

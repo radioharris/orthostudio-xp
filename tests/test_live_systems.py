@@ -6,6 +6,7 @@ taken on any system, the system's own parts faked; what only a system can do is 
 
 import os
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -325,3 +326,21 @@ def test_another_streamer_is_said_in_the_page_s_words_never_by_its_name():
     strings = (UI_DIR / "strings.js").read_text(encoding="utf-8")
     assert f'n === "{scenery.ANOTHER_STREAMER}" ? t("checks.another_streamer")' in live_js
     assert strings.count('"checks.another_streamer":') == 2  # English and French
+
+
+def test_the_newest_of_the_packets_waiting_is_read():
+    """Every packet waiting is read at once, the newest values over the older: one a call left
+    Live up to 25 km behind the aircraft when its loop slowed (2026-11-28)."""
+    xp = XPlaneUDP(["sim/flightmodel/position/latitude"], port=_closed_port())
+    sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        to = ("127.0.0.1", xp.sock.getsockname()[1])
+        for lat in (45.0, 45.1, 45.2):
+            sender.sendto(b"RREF\x00" + struct.pack("<if", 0, lat), to)
+        time.sleep(0.2)
+        got = xp.receive(timeout=1.0)
+        assert got is not None and abs(got[0] - 45.2) < 1e-4
+        assert xp.receive(timeout=0.1) is None  # none left
+    finally:
+        sender.close()
+        xp.close()
