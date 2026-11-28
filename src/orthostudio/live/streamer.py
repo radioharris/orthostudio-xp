@@ -1514,6 +1514,53 @@ class Streamer:
         with self.lock:
             return self._urgent_locked()
 
+    def _audit_late(self) -> str:
+        """Test flights' (the profiler on): the textures X-Plane reads sharper than they are built
+        now, by the rings alone (the aircraft's distance on the ground, no margin, no reach), and
+        of those the ones Late does not count, by why: the plan gives them another urgency or
+        another level, or none. Over AutoOrtho's Alps X-Plane showed neutral textures while Late
+        said 0 (2026-11-28)."""
+        fix = self.last_fix
+        if fix is None:
+            return "  audit: no position yet"
+        with self.lock:
+            queue, in_flight = dict(self.queue), dict(self.in_flight)
+            built = dict(self.built)
+        why: Counter[str] = Counter()
+        examples: list[str] = []
+        due = 0
+        for name, lat, lon, zoom, *_ in self.index.around(fix.lat, fix.lon, PLACEHOLDER_KM):
+            if name in self.theirs:
+                continue
+            d = haversine_m(fix.lat, fix.lon, lat, lon) / 1000.0
+            if d > PLACEHOLDER_KM:
+                continue
+            top = self.top_of(name)
+            needed = top_level_for(d / self.scale, zoom, max(top, 0), 1.0)
+            have = built.get(name, NEUTRAL_LEVEL)
+            if have <= needed:
+                continue
+            due += 1
+            planned = in_flight.get(name) or queue.get(name)
+            if planned is not None and planned[0] <= 0:
+                continue  # counted late
+            if planned is None:
+                reason = "not planned"
+            elif planned[1] > needed:
+                reason = "planned coarser"
+            else:
+                reason = "planned not urgent"
+            why[reason] += 1
+            if len(examples) < 4:
+                examples.append(
+                    f"{name} z{zoom} {d:.1f} km needs {dds.size_of(needed)} px has "
+                    f"{'none' if have >= NEUTRAL_LEVEL else dds.size_of(have)} plan {planned}"
+                )
+        said = ", ".join(f"{n} {w}" for w, n in why.most_common()) or "all counted"
+        return f"  audit: {due} read sharper than built; not counted late: {said}" + (
+            f" ({'; '.join(examples)})" if examples else ""
+        )
+
     def _where_late(self, jobs: dict, copying: Collection[str]) -> str:
         """Test flights' (the profiler on): where the textures X-Plane may show already wait, for
         the log every WHERE_S. Over AutoOrtho's Alps 300 of them stayed 3 minutes with the
@@ -1976,6 +2023,7 @@ class Streamer:
                         self.last_progress = time.monotonic()
                     if self.profiler is not None and time.monotonic() - last_where > WHERE_S:
                         self.log(self._where_late(jobs, copying))
+                        self.log(self._audit_late())
                         last_where = time.monotonic()
                     if to_cache and (len(to_cache) >= 256 or time.monotonic() - last_flush > 1.0):
                         self.cache.put_many(self.provider, to_cache)
