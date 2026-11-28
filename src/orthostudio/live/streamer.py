@@ -1368,6 +1368,17 @@ class Streamer:
                         and s_now <= ring_km(0, zoom) * self.scale * COPY_UP_AT
                     ):
                         late.append(name)
+            if urgency > 0:
+                # the levels X-Plane reads now come first: X-Plane reads a file's levels in turn as
+                # it nears, and those above what is built are neutral. While the sharpest level is
+                # not due, one X-Plane reads at the aircraft's distance now and not built yet is
+                # built now, up to it. Urgent only once the sharpest was due, a ZL18 texture built
+                # at 256 px showed neutral from 20 km (its 512 px) to 4 km (its 4096 px) while
+                # Late said 0 (Alps, 2026-11-28)
+                now, now_km = self._level(max(0.0, d_now - reach) / self.scale, zoom, top, finest)
+                if self.level_of(name) > now:
+                    ring_now = LOAD_KM if now == LOAD_LEVEL else now_km * self.scale + reach
+                    level, urgency = now, d_now - ring_now
             if night is not None:  # its night texture at that level, at night (NightWork.want)
                 night.want(name, level)
             if name in self.built and level <= self.built[name]:

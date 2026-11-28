@@ -31,7 +31,7 @@ from orthostudio.live import dds, session
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.evict import texture_bytes
 from orthostudio.live.filesystem import folder_link
-from orthostudio.live.geo import parse_texture_name
+from orthostudio.live.geo import bearing_deg, parse_texture_name
 from orthostudio.live.region import (
     LAYOUT_FIXED,
     LAYOUT_GROWING,
@@ -634,11 +634,41 @@ def test_a_start_builds_x_plane_s_4096_px_ring_at_the_default_zooms(tmp_path: Pa
     cache.close()
 
 
+def test_the_levels_x_plane_reads_now_come_first(tmp_path: Path) -> None:
+    """A texture built at 256 px that the aircraft flies over: its 4096 px in the end, not due
+    yet, but X-Plane reads its 1024 px at 27 km already, neutral while not built: built now up to
+    it, urgent. Urgent only once its 4096 px was due, it showed neutral and Late said 0 (Alps,
+    2026-11-28). Once the levels read now are there, the sharpest waits for its ring again."""
+    pack = region(tmp_path, Zooms(16, 18), textures=ROW)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    s = Streamer(
+        pack, cache, FakeDownloader, max_zoom=16, max_zoom_airports=18, reach_km=0.0, log=quiet
+    )
+    far = f"{ROW[4]}.dds"  # 27.2 km east
+    lat, lon = parse_texture_name(f"{ROW[0]}.dds").center
+    tlat, tlon = parse_texture_name(far).center
+    fix = Fix(lat, lon, gs_ms=250.0, trk_deg=bearing_deg(lat, lon, tlat, tlon))
+    s.built[far] = 4  # its 256 px level
+    urgency, level = s.plan(fix)[far]
+    assert (level, urgency <= 0) == (2, True)  # its 1024 px, read now
+    s.built[far] = 2
+    urgency, level = s.plan(fix)[far]
+    assert (level, urgency > 0) == (0, True)  # its 4096 px, read at 15.1 km
+    cache.close()
+
+
 def test_in_flight_all_around_and_ahead(tmp_path: Path) -> None:
     """In flight: within 15 km of the path ahead, the aircraft and the camera, whatever the way it
     flies, nothing guessed of where it turns; urgent once X-Plane reads them (13.6 km). The path is
-    two minutes long: in a turn, five minutes swept 38 km of it all around the aircraft."""
+    two minutes long: in a turn, five minutes swept 38 km of it all around the aircraft. Their
+    4096 px levels built: before, those X-Plane reads now come first, one step at a time
+    (test_the_levels_x_plane_reads_now_come_first), the 8192 px after."""
     s = row_streamer(tmp_path)
+    nothing = s.plan(at(0, gs_ms=150.0, trk_deg=90.0), x_plane_there=False)
+    assert nothing[f"{ROW[3]}.dds"][1] == 0  # its 4096 px, read now with the reach
+    assert nothing[f"{ROW[3]}.dds"][0] <= 0
+    for name in ROW:
+        s.built[f"{name}.dds"] = 0
     east = s.plan(at(0, gs_ms=150.0, trk_deg=90.0), x_plane_there=False)
     assert sharp(east) == list(range(5))  # the path: 13.5 km ahead, 15.1 km around its end
     assert east[f"{ROW[1]}.dds"][0] <= 0  # 6.8 km: X-Plane reads it now
@@ -654,6 +684,8 @@ def test_the_8192_px_in_three_dimensions(tmp_path: Path) -> None:
     12 km, none above 15 km; a camera down low changes nothing. From 18,500 ft none gets its photos
     any more (test_no_8192_px_photos_at_cruise_height)."""
     s = row_streamer(tmp_path)
+    for name in ROW:  # their 4096 px built: the 8192 px is the next step
+        s.built[f"{name}.dds"] = 0
     north = {"gs_ms": 200.0, "trk_deg": 0.0}  # the row is east: only its distance counts
     assert sharp(s.plan(at(0, **north), x_plane_there=False)) == [0, 1, 2]
     assert sharp(s.plan(at(0, agl_m=5_000.0, **north), x_plane_there=False)) == [

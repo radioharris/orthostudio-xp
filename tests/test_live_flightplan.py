@@ -94,7 +94,8 @@ def test_the_route_after_a_turn_is_prepared(
 ) -> None:
     """Heading north, a straight line misses the row of textures east of the turn: only those
     around the aircraft get their 8192 px. The plan reaches the row past the turn, as far as the
-    track's look-ahead, and those textures get their 8192 px before X-Plane reads them."""
+    track's look-ahead, and those textures get their 8192 px before X-Plane reads them: their
+    4096 px built, the levels X-Plane reads now coming first (test_live_zoom)."""
     pack = tmp_path / "pack"
     set_up(make_source(tmp_path, textures=ROW), pack, log=lambda _: None, zooms=Zooms(17, 18))
     s = Streamer(
@@ -107,6 +108,8 @@ def test_the_route_after_a_turn_is_prepared(
         simbrief_user="radioharris",
     )
     fix = Fix(*center(0), gs_ms=200.0, trk_deg=0.0)
+    for name in ROW:
+        s.built[f"{name}.dds"] = 0
 
     def sharp(jobs: dict) -> list[int]:
         return [k for k, name in enumerate(ROW) if jobs.get(f"{name}.dds", (0, 0))[1] == -1]
