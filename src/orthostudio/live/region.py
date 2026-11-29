@@ -851,10 +851,11 @@ def _changed(was, now) -> bool:
 
 @dataclass(frozen=True)
 class TerLines:
-    """What Live's settings write on the terrain files it places (``names.run_ops``): the land's
-    decal (``names.with_decal``, on the photo laid on the water too; None: the region's own) and
-    how matte the land is against a low sun (``orthostudio.textures.ter.with_roughness``; None:
-    the file's own)."""
+    """What Live writes on the terrain files it places (``names.run_ops``), from its settings at a
+    start (:func:`set_ter_lines`), as the pack's record says (:func:`ter_lines_on`): the land's
+    decal (``names.with_decal``, on the photo laid on the water too) and how matte the land is
+    against a low sun (``orthostudio.textures.ter.with_roughness``). None, either: the file's own
+    line kept, never taken away."""
 
     decal: str | None = None
     roughness: float | None = None
@@ -879,11 +880,18 @@ def ter_lines_on(pack_dir: Path) -> TerLines:
     (:func:`set_ter_lines`): the files of squares flown while X-Plane kept them are made the same,
     never with lines a start could not lay on the others (as ``night_on`` and ``water_record``);
     none recorded: the regions' own."""
+    said = _ter_record(pack_dir)
+    return THEIR_LINES if said is None else TerLines(said.get("decal"), said.get("roughness"))
+
+
+def _ter_record(pack_dir: Path) -> dict | None:
+    """The pack's record of its terrain lines (:data:`TER_LINES_RECORD`); None where it has none
+    that reads (a pack of before)."""
     try:
         said = json.loads((pack_dir / TER_LINES_RECORD).read_text(encoding="utf-8"))
-        return TerLines(said.get("decal"), said.get("roughness"))
-    except (OSError, ValueError, AttributeError):
-        return THEIR_LINES
+    except (OSError, ValueError):
+        return None
+    return said if isinstance(said, dict) else None
 
 
 def set_ter_lines(
@@ -901,12 +909,7 @@ def set_ter_lines(
     if lines == THEIR_LINES:
         return
     now = {"decal": lines.decal, "on_water": DECAL_ON_WATER, "roughness": lines.roughness}
-    record = pack_dir / TER_LINES_RECORD
-    try:
-        was = json.loads(record.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        was = None  # a pack of before: its .ter files as its regions have them
-    if was == now:
+    if _ter_record(pack_dir) == now:  # on_water too: a record without it made the water's again
         return
     said = f"the decal {lines.decal or 'none'}, the ground's roughness {lines.roughness}"
     terrain = pack_dir / "terrain"
@@ -919,6 +922,7 @@ def set_ter_lines(
             return
         _terrain_out(pack_dir, log)
         log(f"{said}: the terrain files made again as X-Plane comes")
+    record = pack_dir / TER_LINES_RECORD
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps(now), encoding="utf-8")
 

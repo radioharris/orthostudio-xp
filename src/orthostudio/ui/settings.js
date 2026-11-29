@@ -571,9 +571,11 @@ const FIELD_TEXT = {
 
 const OPTION_TEXT = {
   "expert.decal": { "maquify_2_green_key.dcl": () => t("settings.x.decal_ortho4xp") },
-  "expert.ground_roughness": {
-    0.5: () => t("settings.x.roughness_xplane", { value: fmtNum(0.5, 1) }),
-    1: () => t("settings.x.roughness_matte", { value: fmtNum(1, 1) }),
+  // by its place in the list, as Live's window: X-Plane's own first, the most matte last
+  "expert.ground_roughness": (v, i, all) => {
+    const value = fmtNum(v, 1, 1);
+    if (i === 0) return t("settings.x.roughness_xplane", { value });
+    return i === all.length - 1 ? t("settings.x.roughness_matte", { value }) : value;
   },
   "advanced.road_level": {
     0: () => t("settings.x.road_0"),
@@ -1188,7 +1190,9 @@ function expertField(view, path, prop) {
     });
   } else if (Array.isArray(prop.enum)) {
     const names = OPTION_TEXT[path] || {};
-    control = h("select", { id, dataset: key }, prop.enum.filter((v) => v !== null).map((v) => h("option", { value: String(v) }, names[v] ? names[v]() : typeof v === "number" ? fmtNum(v, 2) : String(v))));
+    const values = prop.enum.filter((v) => v !== null);
+    const label = (v, i) => (typeof names === "function" ? names(v, i, values) : names[v] ? names[v]() : String(v));
+    control = h("select", { id, dataset: key }, values.map((v, i) => h("option", { value: String(v) }, label(v, i))));
     control.value = String(getPath(d, path));
     control.addEventListener("change", () => {
       const raw = control.value;

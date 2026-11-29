@@ -493,6 +493,28 @@ def test_a_new_decal_or_roughness_makes_the_pack_s_terrain_files_again(tmp_path:
     assert json.loads((pack / TER_LINES_RECORD).read_text())["decal"] == ""
 
 
+def test_the_squares_flown_take_the_lines_the_pack_s_record_says(tmp_path: Path) -> None:
+    """A roughness changed while X-Plane ran: the streamer makes the squares flown with the lines
+    the pack's files were made with, never the settings' (the review of 2026-11-29)."""
+    from live_helpers import FakeDownloader, make_source, set_up
+    from orthostudio.live.cache import ChunkCache
+    from orthostudio.live.region import TerLines, set_ter_lines
+    from orthostudio.live.streamer import Streamer
+
+    pack = tmp_path / "pack"
+    set_up(make_source(tmp_path), pack, log=lambda _: None)
+    made = TerLines("grass_and_stony_dirt_1.dcl", 0.5)
+    set_ter_lines(pack, made, log=lambda _: None)
+    (pack / "terrain" / "a.ter").write_text("made with them\n")
+    matte = TerLines("grass_and_stony_dirt_1.dcl", 1.0)
+    set_ter_lines(pack, matte, log=lambda _: None, xplane_running=lambda: True)
+    s = Streamer(pack, ChunkCache(tmp_path / "c.sqlite"), FakeDownloader, log=lambda _: None)
+    try:
+        assert s.names is not None and s.names.lines == made
+    finally:
+        s.cache.close()
+
+
 def test_a_pack_of_before_makes_its_terrain_files_again_once(tmp_path: Path) -> None:
     """A pack whose record said its decal alone (before the roughness, 2026-11-29) makes its .ter
     files again once, at a start with X-Plane not running; meanwhile its squares are made with the

@@ -357,7 +357,7 @@ def _pack_roughness(cfg: Mapping[str, Any]) -> float:
     ``ROUGHNESS_STEPS``; another value (``--set ground_roughness=...``) is refused before anything
     is built, as a decal X-Plane does not have."""
     value = cfg.get("ground_roughness", GROUND_ROUGHNESS)
-    if isinstance(value, bool) or value not in ROUGHNESS_STEPS:
+    if value not in ROUGHNESS_STEPS:
         steps = ", ".join(f"{step:.1f}" for step in ROUGHNESS_STEPS)
         raise OsxpError(
             "CFG_VALUE_INVALID",

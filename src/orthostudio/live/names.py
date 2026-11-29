@@ -637,10 +637,10 @@ def _ter_text(
     kind: TerKind,
     on_water: bool = False,
 ) -> bytes:
-    """A ``.ter`` file of ``kind`` as the pack has it: the lines Live's settings write
-    (``region.TerLines``: the decal, on the photo laid on the water too, ``on_water``; the land's
-    roughness), and its night texture when the night lights are on (``lit``: the land's; None for
-    the water's files)."""
+    """A ``.ter`` file of ``kind`` as the pack has it: the lines its record says
+    (``region.TerLines``, ``region.ter_lines_on``: the decal, on the photo laid on the water too,
+    ``on_water``; the land's roughness), and its night texture when the night lights are on
+    (``lit``: the land's; None for the water's files)."""
     if lines.decal is not None:
         text = with_decal(text, lines.decal, on_water=on_water)
     if lines.roughness is not None:
@@ -770,7 +770,7 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     real start, several minutes behind a busy thread (the review of 2026-09-30).
 
     ``ops``: ("file", source, destination), a ``.ter`` or a water mask copied if not there;
-    ("ter", source, destination, lines), a ``.ter`` copied with the lines Live's settings write
+    ("ter", source, destination, lines), a ``.ter`` copied with the lines the pack's record says
     (``region.TerLines``); ("make", source, destination, lines), the same made from its name (a
     region naming its terrain files); ("name", top, destination), a name of the neutral texture
     made if not there;
@@ -838,10 +838,9 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
 
                             text = ter_text(text, water)
                     on_water = photo_on_water(op[2], water)
-                    kind = ter_kind(os.path.basename(op[2]))
-                    _write_new(
-                        op[2], _ter_text(text, op[3], lit, night, kind=kind, on_water=on_water)
-                    )
+                    file_kind = ter_kind(os.path.basename(op[2]))  # never ``kind``, the op's
+                    text = _ter_text(text, op[3], lit, night, kind=file_kind, on_water=on_water)
+                    _write_new(op[2], text)
                     placed += 1
             elif kind == "water":  # a water photo, before the terrain files naming it
                 from . import waterphoto
@@ -1042,7 +1041,7 @@ class Names:
         self.overlay = overlay
         self.water = water  # region.WaterRecord, or None: the water terrain files name the masks
         self.watered = watered
-        self.lines = lines  # what the settings write on its .ter files (region.TerLines)
+        self.lines = lines  # what its .ter files say, as the pack's record (region.ter_lines_on)
         self.night = night  # the land's .ter files name a night texture (:func:`with_night`)
         self.by_tile = textures  # the streamer's index: textures by the square of their centre
         self.sources = list(sources)

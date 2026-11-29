@@ -1252,7 +1252,7 @@ const STRINGS = {
     "settings.x.decal_name_hint": "Lequel des decals d'X-Plane 12 le sol reçoit quand le grain est activé : maquify_2_green_key est celui d'Ortho4XP, grass_and_stony_dirt_1 met de l'herbe folle sur le vert et de la terre caillouteuse ailleurs. Une tuile déjà construite prend le nouveau à sa prochaine construction, qui ne réécrit que ses fichiers de terrain.",
     "settings.x.decal_ortho4xp": "maquify_2_green_key.dcl (Ortho4XP)",
     "settings.x.roughness": "Reflet du sol, soleil bas",
-    "settings.x.roughness_hint": "Plus le chiffre monte, moins le sol brille face au soleil bas : 0,5 comme le sol d'X-Plane, 1,0 le plus mat. Une tuile déjà construite prend la nouvelle valeur à sa prochaine construction, qui réécrit ses fichiers de terrain et rien d'autre.",
+    "settings.x.roughness_hint": "Plus le chiffre monte, moins le sol brille face au soleil bas : du sol d'X-Plane au plus mat. Une tuile déjà construite prend la nouvelle valeur à sa prochaine construction, qui réécrit ses fichiers de terrain et rien d'autre.",
     "settings.x.roughness_xplane": "{value} : comme le sol d'X-Plane (recommandé)",
     "settings.x.roughness_matte": "{value} : le plus mat",
     "settings.x.patches": "Dossier des retouches du maillage",
@@ -2692,7 +2692,7 @@ const STRINGS = {
     "settings.x.decal_name_hint": "Which of X-Plane 12's decals the ground takes when the grain is on: maquify_2_green_key is Ortho4XP's, grass_and_stony_dirt_1 lays rough grass on green and stony dirt elsewhere. A tile already built takes the new one at its next build, which only writes its terrain files again.",
     "settings.x.decal_ortho4xp": "maquify_2_green_key.dcl (Ortho4XP)",
     "settings.x.roughness": "Ground shine with a low sun",
-    "settings.x.roughness_hint": "The higher the number, the less the ground shines with the sun low ahead: 0.5 as X-Plane's own ground, 1.0 the most matte. A tile already built takes the new value at its next build, which writes its terrain files again and nothing else.",
+    "settings.x.roughness_hint": "The higher the number, the less the ground shines with the sun low ahead: from X-Plane's own ground to the most matte. A tile already built takes the new value at its next build, which writes its terrain files again and nothing else.",
     "settings.x.roughness_xplane": "{value}: as X-Plane's own ground (recommended)",
     "settings.x.roughness_matte": "{value}: the most matte",
     "settings.x.patches": "Folder of hand-made mesh patches",
@@ -3308,10 +3308,10 @@ export function fmtInt(n) {
   return new Intl.NumberFormat(locale(), { maximumFractionDigits: 0 }).format(n);
 }
 
-export function fmtNum(n, digits = 1) {
+export function fmtNum(n, digits = 1, least = 0) {
   if (n == null || Number.isNaN(n)) return "—";
   return new Intl.NumberFormat(locale(), {
-    minimumFractionDigits: 0,
+    minimumFractionDigits: least,
     maximumFractionDigits: digits,
   }).format(n);
 }

@@ -795,6 +795,27 @@ def test_a_square_s_terrain_files_are_written_with_the_decal(tmp_path: Path) -> 
     assert b"flinty_dirt_1" in (pack / "terrain" / "a.ter").read_bytes()
 
 
+def test_a_terrain_file_that_cannot_be_written_is_said_and_its_dsf_waits(tmp_path: Path) -> None:
+    """A ("ter", ...) operation whose file cannot be written (its folder gone) is said missing,
+    and the square's DSF after it is not placed: never a DSF without its terrain files (the review
+    of 2026-11-29 found the file's kind written over the operation's, which hid it)."""
+    from orthostudio.live.names import run_ops
+
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.ter").write_bytes(TER_LAND)
+    (src / "x.dsf").write_bytes(b"dsf")
+    pack = tmp_path / "pack"
+    (pack / "_live").mkdir(parents=True)  # no terrain folder
+    ops = [
+        ("ter", str(src / "a.ter"), str(pack / "terrain" / "a.ter"), TerLines("", 0.7)),
+        ("place", str(src / "x.dsf"), str(pack / "Earth nav data" / "x.dsf")),
+    ]
+    result = run_ops(str(pack), ops)
+    assert result["missing"] == [str(src / "a.ter")]
+    assert not (pack / "Earth nav data" / "x.dsf").exists()
+
+
 def test_a_region_that_names_its_terrain_files(tmp_path: Path) -> None:
     """Live's mesh no longer holds its 698,351 terrain files a region: it names them in a list a
     zip, and each is made from its name as its bake wrote it, with Live's decal (2026-10-19)."""
