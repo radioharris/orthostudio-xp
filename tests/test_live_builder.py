@@ -263,7 +263,8 @@ def test_what_x_plane_reads_now_takes_every_encoder(tmp_path: Path) -> None:
         # 4096 px one waiting, still goes beside it in its own pool
         later = [Job(name="s_later", urgency=-0.5, level=-1)]
         assert names(s.choose_encodes(now + later, busy(now_=3))) == ["s_later"]
-        assert s.choose_encodes(now, busy(now_=3, sharp_now=1)) == []  # all full: none looked at
+        # every place taken, the 8192 px pool too: nothing looked at
+        assert s.choose_encodes(now, busy(now_=3, ahead_=1, sharp_now=1)) == []
         s._memory_pressure = lambda: machine.SHORT
         s.pressure = machine.SHORT
         assert len(s.choose_encodes(now)) == 1  # short of memory: one at a time still

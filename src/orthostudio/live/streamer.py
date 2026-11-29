@@ -178,6 +178,8 @@ COPY_UP_AT = 1.1  # an 8192 px level not built yet this near where X-Plane reads
 # At a start, the airport's block is followed this far from the start at most: airports near each
 # other make one block of ZL18 textures (London's), which would grow on and on
 BLOCK_KM = 10.0
+# the notice worked out again this often over the same square: a region installed meanwhile
+NOTICE_AGAIN_S = 30.0
 STUTTER_MS = 100  # a frame of X-Plane this long, as its plugin measures it, is logged as a stutter
 BETWEEN_S = 5.0  # how often the stream looks at what may change between two flights (own tiles)
 # textures made coarser per round, a round every EVICT_EVERY_S: small rounds, never while X-Plane
@@ -620,6 +622,7 @@ class Streamer:
         self.installed_here = installed_here
         self.notice: dict | None = None
         self._notice_square: tuple[int, int] | None = None
+        self._notice_at = 0.0  # when the notice was last worked out (time.monotonic)
         self.lock = threading.Lock()
         self._named: dict[tuple[int, int], tuple[int, frozenset[str]]] = {}  # shows, by square
         self.queue: dict[str, tuple[float, int]] = {}  # name -> (urgency km, level)
@@ -1591,14 +1594,16 @@ class Streamer:
         "installed"}, the region to install, or installed since Live started (used from its next
         start: a start sets the pack up from the regions on the disk). None over the pack's mesh,
         and where no region has any (the open sea). Looked at again when the position enters
-        another square."""
+        another square, and every NOTICE_AGAIN_S over the same one (a region installed
+        meanwhile)."""
         if lat is None or lon is None:
             self.notice, self._notice_square = None, None
             return None
         square = (math.floor(lat), math.floor(lon))
-        if square == self._notice_square:
+        now = time.monotonic()
+        if square == self._notice_square and now - self._notice_at < NOTICE_AGAIN_S:
             return self.notice
-        self._notice_square = square
+        self._notice_square, self._notice_at = square, now
         region = None if self.covers(lat, lon) else region_of(lat, lon)
         # its square on the disk since the start, not the region alone: a region half downloaded
         # said « installed » over the squares it lacks (the review of 2026-11-29)
@@ -2550,10 +2555,7 @@ def plugin_note(notice: dict, language: str) -> str:
         return f"Live: {notice_text(notice)}"
     name = REGION_NAMES_FR.get(notice["region"], notice["region"])
     if notice.get("installed"):
-        return (
-            f"Live : {name} est installée, elle servira au prochain démarrage de Live, "
-            "X-Plane fermé"
-        )
+        return f"Live : {name} installée, servira au prochain démarrage de Live, X-Plane fermé"
     return f"Live : pas de mesh ici, installez {name} dans la fenêtre de Live"
 
 

@@ -492,7 +492,7 @@ the other, the bar shows the download, and the line under it the
 gigabytes downloaded, the pace and the squares done. **Stop** stops it, keeping what came, and
 the same button again goes on from there. You may fly while it downloads: the squares already on
 the disk fly, and those it brings meanwhile come into Live's scenery at its next start with X-Plane
-closed (a first region, or one taking squares another mesh gave, needs that start). Its roads,
+closed. Its roads,
 forests and buildings come with it, unless "Roads, forests and buildings" says "No", and its
 masks of rivers and lakes once you chose Soft banks.
 
