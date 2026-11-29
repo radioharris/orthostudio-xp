@@ -4,23 +4,21 @@
 
 ### Just fly. We'll handle the scenery.
 
-<img src="docs/images/live/mer-de-glace.jpg" alt="A small aircraft over the Mer de Glace near Chamonix at the end of the day, the glacier winding between the Aiguilles, all the ground in aerial photos streamed by Live" width="100%">
-
-Real-world aerial imagery beneath your aircraft in X-Plane 12.<br>
-Stream it as you fly, or build tiles to keep.<br>
-**Free and open source. Mac, Windows and Linux.**<br>
-No virtual drives. No FUSE. No WinFsp.
+Real photos under your aircraft, anywhere in X-Plane 12.<br>
+Stream them as you fly, or build tiles to keep.
 
 **[Download for Mac, Windows and Linux](https://github.com/radioharris/orthostudio-xp/releases/latest)**
 
+<img src="docs/images/live/mer-de-glace.jpg" alt="A small aircraft over the Mer de Glace near Chamonix at the end of the day, the glacier winding between the Aiguilles, all the ground in aerial photos streamed by Live" width="100%">
+
 </div>
 
-## Two ways to fly over photos
+## One app, two ways to fly
 
-| Fly anywhere with **Live** | Build tiles to keep with **Build** |
+| **Live**, stream and fly | **Build**, tiles to keep |
 |---|---|
 | ![Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures](docs/images/live/flight.png) | ![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](docs/images/plan.png) |
-| Choose a flight anywhere: the imagery is downloaded while you fly, ahead of the aircraft, with no tiles to build. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once before flying. | Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. |
+| Real photos downloaded as you fly, ahead of the aircraft, with nothing to build first. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once from the app. | Your scenery, your quality, yours to keep. Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. |
 | [The guide to flying with Live](docs/live.md) | [The guide to building tiles](docs/build.md) |
 
 | Live over the Matterhorn | Live by night over Paris |
@@ -30,7 +28,22 @@ No virtual drives. No FUSE. No WinFsp.
 Both at once: build your tiles where you want them (your airport, your region), and Live takes
 care of the rest; X-Plane shows your tiles first.
 
+## Built for pilots
+
+- No virtual drive to set up: no FUSE, no WinFsp.
+- Live and tiles to keep, in one app.
+- Its own mesh of the world: install a region and fly.
+- The photos in the colours of your flight's season, and towns lit at night.
+- Free and open source, on Mac, Windows and Linux.
+- New versions install in one click.
+
 ## Getting started
+
+1. Download the installer of your system and install OrthoStudio XP.
+2. In Live's Settings, install the regions you fly over.
+3. Start Live, then X-Plane, and fly.
+
+The details, system by system:
 
 Requirements: X-Plane 12, and macOS 15 or later (Apple Silicon or Intel), Windows 10 or 11
 (64-bit) or a 64-bit Linux. Download the installer of your system from the releases of this repository; each has
