@@ -1283,7 +1283,7 @@ def setup_region(
     version = old.get("version", 1) if old else REGION_VERSION
     now = _fingerprints(sources)
     held_record = {key: sorted(tile_name(*sq) for sq in sqs) for key, sqs in sorted(held.items())}
-    # set up again or merged into by the one rule a start reads too (pack_to_redo): a start with
+    # set up again or merged into by the one rule a start reads too (setup_why): a start with
     # X-Plane running on a pack to set up again is refused before (session.refuse_redo)
     changed = changed_regions(sources, pack_dir)
     if changed:

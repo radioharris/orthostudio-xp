@@ -98,7 +98,7 @@ def test_a_start_says_why_it_sets_the_pack_up_again(tmp_path: Path) -> None:
     gave, by name; a region gone, the meshes; a pack of before, its regions; nothing for a pack
     as it was set up."""
     from orthostudio.live.region import setup_why, start_held
-    from orthostudio.live.startwork import MESHES, REGION
+    from orthostudio.live.startwork import MESHES, REGION, StartWork
 
     def named(source: Path, name: str) -> Path:
         return source.rename(source.with_name(name))
@@ -119,6 +119,11 @@ def test_a_start_says_why_it_sets_the_pack_up_again(tmp_path: Path) -> None:
     later = nav.stat().st_mtime_ns + 10**9
     os.utime(nav, ns=(later, later))  # put in place: updated
     assert why([eur, na]) == (REGION, ["z_ao_eur"])
+    work = StartWork()  # as the start's set-up says it, its textures sorted counted
+    set_up([eur, na], pack, log=quiet, work=work)
+    said = work.snapshot()
+    assert (said["why"], said["regions"], said["step"]) == (REGION, ["z_ao_eur"], "setup")
+    assert said["done"] == said["total"] > 0
     marker = pack / REGION_MARKER
     marker.write_text(json.dumps({**json.loads(marker.read_text()), "version": 3}))
     assert why([eur, na]) == (REGION, ["z_ao_eur", "z_ao_na"])

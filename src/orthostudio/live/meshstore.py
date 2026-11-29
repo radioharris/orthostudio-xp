@@ -704,7 +704,8 @@ def settle(root: Path, log: Log = print, work: StartWork = UNSEEN) -> None:
     regions = regions_dir(root)
     with contextlib.suppress(OSError):
         folders = sorted(p for p in regions.glob("z_osxp_*") if p.is_dir())
-        released = [folder.name for folder in folders if unread(read_marker(folder))]
+        # those convert converts, said as they are
+        released = [f.name for f in folders if "squares" not in read_marker(f)]
         if released:
             work.said(UPDATE, released)
         for folder in folders:
