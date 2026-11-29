@@ -793,3 +793,17 @@ def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: P
     assert not (tens / "+45+005.dsf").exists()  # Live's own, its region deleted
     assert (tens / "+45+006.dsf").exists() and (tens / "+46+007.dsf").exists()
     assert drop_dsfs_of(pack, eur) == 0
+
+
+def test_a_square_of_before_changes_by_its_mesh_and_masks_never_by_its_overlay() -> None:
+    """A region by square: a square of before changes when its mesh is of another world, its river
+    masks come, or it goes; its overlay coming or changing sets nothing up again (Live's overlay
+    pack apart, placed at each start); a new square only adds."""
+    from orthostudio.live.region import _changed
+
+    was = {"+45+006": {"mesh": "2026-11-18"}}
+    assert not _changed(was, {"+45+006": {"mesh": "2026-11-18", "overlay": "2026-11-18"}})
+    assert not _changed(was, {**was, "+45+007": {"mesh": "2026-11-18"}})  # a new square
+    assert _changed(was, {"+45+006": {"mesh": "2026-11-18", "rivers": "2026-11-18"}})
+    assert _changed(was, {"+45+006": {"mesh": "2026-12-01"}})
+    assert _changed(was, {})  # the square gone

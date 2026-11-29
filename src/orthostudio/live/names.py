@@ -1105,9 +1105,9 @@ class Names:
         that gets none: a texture of Live's own mesh whose sea fades (its mask in the region's
         ``textures``), or whose rivers and lakes do with ``rivers_fade`` and their region has their
         mask (in ``textures`` where the texture has sea too, else in :data:`RIVER_MASKS`). A
-        region's river masks may come any time (an Install while Live streams): taken at the next
-        start with X-Plane closed, whose set-up makes the region's terrain files again for them
-        (region._changed)."""
+        region's river masks may come any time (an Install while Live streams): taken at once by the
+        squares made after them; those made before, at the next start with X-Plane closed, whose
+        set-up makes their terrain files again (region._changed)."""
         name, kinds, i = entry.name, entry.kinds, entry.masks
         if self.water is None or not self.sources or not own[i]:
             return None

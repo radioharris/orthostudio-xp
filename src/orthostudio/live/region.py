@@ -833,8 +833,9 @@ def _changed(was, now) -> bool:
     """Whether a region changed since its fingerprint ``was`` (:func:`_fingerprints`): a region of
     squares where a square of before has a file of another world now, a file it lacked (its river
     masks come with an Install after soft banks were chosen: squares made before kept X-Plane's
-    water, the review of 2026-11-29), or none (squares downloaded since only add); any other where
-    its folders' times differ."""
+    water, the review of 2026-11-29), or none (squares downloaded since only add), its overlay
+    left out (Live's overlay pack apart, placed at each start); any other where its folders' times
+    differ."""
     if isinstance(was, dict) and isinstance(now, dict):
 
         def named(kinds) -> dict:  # the files the pack's DSFs and terrain files name: not the
