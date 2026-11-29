@@ -1052,18 +1052,19 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
   let size = "";
   let state = "";
   if (mine && r.unread) { // a released Live's region, read by square at Live's next start
-    size = mine.size ? t("regions.size", { gb: gb(mine.size) }) : "";
+    size = mine.size ? amount(mine.size) : "";
     state = t("regions.unread");
   } else if (mine) {
-    const sized = { n: number(mine.squares || 0), gb: gb(mine.size || 0) };
+    const sized = { n: number(mine.squares || 0), size: amount(mine.size || 0) };
     size = t(mine.squares === 1 ? "regions.on_disk_one" : "regions.on_disk", sized);
     if (r.download !== undefined && !(busy && running)) { // its line says it all then
-      state = !r.download ? t("regions.installed")
-        : regionUpdating(mine, r) ? t("regions.update_size", { gb: gb(r.update) })
-          : t("regions.to_download", { gb: gb(r.download) });
+      state = regionUpdating(mine, r) ? t("regions.update_size", { size: amount(r.update) })
+        : r.download ? t("regions.to_download", { size: amount(r.download) })
+          : r.waiting ? "" // its line says « Update ready » alone
+            : t("regions.installed");
     }
   } else if (r.download) {
-    size = t("regions.sizes", { download: gb(r.download) });
+    size = amount(r.download);
   }
   // one download, named as the pilot sees it: Update a region whose disk has every file, some from
   // a world before; Install one not there or short of files (never downloaded whole, stopped)
@@ -1239,8 +1240,8 @@ function drawRegions(status) {
   if (running && $("region-progress")) { // the download under way's progress, its end said by its row
     const line = $("region-progress");
     const pace = progress.mbs >= 0.05 ? progress.mbs : 0;
-    line.textContent = t(pace ? "regions.progress_pace" : "regions.progress", { done: gb(progress.done_bytes),
-      total: gb(progress.total_bytes), mbs: number(pace, 1), squares_done: progress.squares_done, squares: progress.squares });
+    line.textContent = t(pace ? "regions.progress_pace" : "regions.progress", { done: amount(progress.done_bytes),
+      total: amount(progress.total_bytes), mbs: number(pace, 1), squares_done: progress.squares_done, squares: progress.squares });
     if ($("region-bar")) {
       const share = progress.total_bytes ? progress.done_bytes / progress.total_bytes : 0;
       $("region-bar").style.width = `${Math.round(share * 1000) / 10}%`;

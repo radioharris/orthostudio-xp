@@ -19,7 +19,8 @@ The host's file, every field but ``link``, ``until`` and ``versions`` required::
 Plain text only, shown as such; a link only to an https address, opened in the system's browser.
 ``until``: shown through that day. ``versions``: every condition must hold for this build's
 version (``<``, ``<=``, ``>``, ``>=``, ``==`` or a bare version for ``==``; a pre-release counts
-just before its final, as ``update`` reads it). A message that does not read is left out alone.
+just before its final, as ``update`` reads it), one condition alone read as a list of one. A
+message that does not read is left out alone.
 """
 
 from __future__ import annotations
@@ -72,10 +73,12 @@ def _words(value: object) -> dict[str, str] | None:
 
 
 def holds(conditions: object, version: str = __version__) -> bool:
-    """Whether ``version`` meets every condition of a message's ``versions``; False for a
-    condition that does not read, or a version that does not."""
+    """Whether ``version`` meets every condition of a message's ``versions`` (one written alone,
+    as a list of one); False for a condition that does not read, or a version that does not."""
     if conditions is None:
         return True
+    if isinstance(conditions, str):
+        conditions = [conditions]
     current = running_order(version)
     if not isinstance(conditions, list) or current is None:
         return False

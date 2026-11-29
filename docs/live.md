@@ -480,8 +480,8 @@ a square's mesh is missing, another mesh you have gives it, else X-Plane shows i
 its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
 itself when something needs you (a download running, stopped or failed, the list not come), and
 otherwise stays as you left it; a search in the Settings opens it while you type. The panel lists
-the six, each with what it downloads (Europe: 16.3 GB), or, for one with squares on the disk, how
-many and their size (« 212 squares on the disk, 1.9 GB »). A region not there, or short of squares
+the six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk, how
+many and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A region not there, or short of squares
 (a download stopped), says how many gigabytes it still takes, with **Install**; a region whole but
 some of whose squares were made again on the server says « Update: 0.8 GB », with **Update**, and
 the folded list says how many regions have one (« 2 updates ») and opens by itself; once the whole
@@ -497,7 +497,7 @@ masks of rivers and lakes once you chose Soft banks.
 
 **Delete** (click twice, with Live stopped and X-Plane closed: X-Plane reads its roads, forests and
 buildings) deletes the region's squares and their roads, forests and buildings, freeing their room;
-X-Plane shows its own ground on them until you download the region again. To keep AutoOrtho's mesh,
+X-Plane shows its own ground on them until you install the region again. To keep AutoOrtho's mesh,
 or another tool's, where Live has its own, add its folder under « Other meshes » (for AutoOrtho,
 `Custom Scenery/z_autoortho/scenery` in X-Plane's folder), then **All in front** (below): Live's
 mesh leaves the squares put in front to it.

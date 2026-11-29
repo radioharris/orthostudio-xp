@@ -1653,7 +1653,8 @@ def test_a_region_deleted_by_the_rule_of_a_deletion(
     """« Supprimer » on a region of Live's own mesh: refused while Live streams and while X-Plane
     runs, which reads its roads, in one wording each; then its squares, its overlays and its files
     kept for the next start deleted, the region listed with nothing on the disk, downloaded again
-    at a click; a region not on the disk refused."""
+    at a click; a region not on the disk refused. Its download stopped, then the region deleted:
+    the line « Stopped. Click Install to go on from there. » goes with it."""
     from orthostudio.live import osxpregions
     from orthostudio.live.pack import live_root
 
@@ -1687,6 +1688,10 @@ def test_a_region_deleted_by_the_rule_of_a_deletion(
     assert c.regions()["progress"]["region"] == "eur"
     c.cancel_download()
     wait_for(lambda: not c.downloading())
+    assert c.regions()["progress"]["phase"] == "cancelled"
+    put_region("eur", SQ_EUR, {"mesh": "2026-11-18"})  # what it downloaded before its Stop
+    c.remove_region("eur")
+    assert c.regions()["progress"] is None
 
 
 @pytest.mark.anyio
@@ -2011,7 +2016,7 @@ def test_a_region_whole_with_squares_made_again_is_an_update(home: Path) -> None
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> None:
     """A region's Delete, clicked once, says X-Plane shows its own scenery there until the region
-    is downloaded again; « Other meshes » says how to keep AutoOrtho's mesh where Live has its own:
+    is installed again; « Other meshes » says how to keep AutoOrtho's mesh where Live has its own:
     its folder added, all in front."""
     keys = ["regions.confirm_remove", "other_mesh.help", "other_mesh.all_front"]
     script = (
@@ -2031,13 +2036,13 @@ def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> Non
     )
     said = json.loads(out.stdout)
     en, fr = said["en"], said["fr"]
-    assert en["regions.confirm_remove"] == (
-        "Click Sure? to delete Europe: X-Plane shows its own scenery there until you download it "
+    assert en["regions.confirm_remove"] == (  # in the words of its button, Install
+        "Click Sure? to delete Europe: X-Plane shows its own scenery there until you install it "
         "again."
     )
     assert fr["regions.confirm_remove"] == (
         "Cliquez sur Sûr ? pour supprimer Europe : X-Plane y affichera sa propre scène jusqu'à ce "
-        "que vous la téléchargiez à nouveau."
+        "que vous l'installiez à nouveau."
     )
     for words in (en, fr):  # the folder to add and the button, in the page's own words
         assert "Custom Scenery/z_autoortho/scenery" in words["other_mesh.help"]
@@ -2250,7 +2255,9 @@ def test_a_region_s_row() -> None:
     Queued: no Install nor Update, its Delete greyed with why, its place and its Cancel on its line,
     before any failure. Install or Update stays offered while another download runs, Delete greyed
     then; the running one's Stop says it empties the queue, and where no download shows one, the
-    first queued row has it. A failure is the region's own word, never the download's."""
+    first queued row has it. A failure is the region's own word, never the download's. Sizes under
+    a gigabyte in megabytes (« 0.0 GB » before, 2026-11-29); newer files waiting for Live's next
+    start: « Update ready » alone on its line, no « Up to date » beside it."""
     eur = {"region": "eur", "phase": "downloading"}
     na = {"id": "na", "download": 1e9}
     mine = {"id": "na", "squares": 3, "size": 1e9}
@@ -2273,7 +2280,11 @@ def test_a_region_s_row() -> None:
         args("afr", None, {"id": "afr", "download": 1e9}, None, False),
         args("na", mine, {**na, "update": 1e9}, None, False),  # whole, some squares made again
         args("na", mine, {**na, "update": 4e8}, None, False),  # short of squares too: Install
+        args("na", {**mine, "squares": 50, "size": 4e8}, {**na, "download": 3e8}, None, False),
+        args("na", mine, {**na, "download": 0, "waiting": True}, None, False),
+        args("afr", None, {"id": "afr", "download": 5e8}, None, False),
     ]
+    raw = _page("regionRow", cases)
     rows = [
         {
             "acts": [b["act"] for b in row["buttons"]],
@@ -2288,7 +2299,7 @@ def test_a_region_s_row() -> None:
                 "warn": bool(row["line"].get("warn")),
             },
         }
-        for row in _page("regionRow", cases)
+        for row in raw
     ]
     queued_line = {"progress": False, "button": "unqueue", "warn": False}
     assert rows[0] == {
@@ -2309,11 +2320,16 @@ def test_a_region_s_row() -> None:
     assert rows[6]["acts"] == ["arm"] and rows[6]["greyed"] == [False]
     assert rows[6]["state"] == "Up to date"
     assert rows[7]["acts"] == ["download", "arm"] and rows[7]["labels"][0] == "Install"
-    assert rows[7]["state"] == "1.0 GB left for the whole region"
+    assert rows[7]["state"] == "1.00 GB left for the whole region"
     assert rows[8]["acts"] == ["download"] and rows[8]["state"] == ""
     assert rows[8]["labels"] == ["Install"]  # a region not on the disk
-    assert rows[9]["labels"][0] == "Update" and rows[9]["state"] == "Update: 1.0 GB"
+    assert rows[9]["labels"][0] == "Update" and rows[9]["state"] == "Update: 1.00 GB"
     assert rows[10]["labels"][0] == "Install"  # squares lacking: the same download, Install
+    assert raw[11]["size"] == "50 squares on the disk, 400 MB"
+    assert raw[11]["state"] == "300 MB left for the whole region"
+    assert raw[12]["state"] == ""
+    assert raw[12]["line"]["text"] == "Update ready: in place at Live's next start, X-Plane closed."
+    assert raw[13]["size"] == "500 MB"
 
 
 def test_the_window_puts_back_a_region_a_power_cut_left_aside(

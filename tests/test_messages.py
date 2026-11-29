@@ -39,7 +39,8 @@ def message(ident: str = "a", day: str = "2026-11-29", **more) -> dict:
         ([">2.5.0"], "2.6.0rc2", True),
         (["<2.6.0"], "not a version", False),
         (["< two"], "2.6.0", False),  # a condition that does not read: never shown
-        ("<2.6.0", "2.5.0", False),  # a list, not a string
+        ("<2.6.0", "2.5.0", True),  # one condition alone, as a list of one
+        ("<2.6.0", "2.6.0", False),
     ],
 )
 def test_a_message_goes_to_the_versions_it_names(conditions, version, shown) -> None:
