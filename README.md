@@ -15,15 +15,32 @@ Stream them as you fly, or build tiles to keep.
 
 ## One app, two ways to fly
 
-| **Live**, stream and fly | **Build**, tiles to keep |
-|---|---|
-| ![A small aircraft over the Mer de Glace near Chamonix at the end of the day, the glacier winding between the Aiguilles, all the ground in aerial photos streamed by Live](docs/images/live/mer-de-glace.jpg) | ![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](docs/images/plan.png) |
-| Real photos downloaded as you fly, ahead of the aircraft, with nothing to build first. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once from the app. | Your scenery, your quality, yours to keep. Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. |
-| [The guide to flying with Live](docs/live.md) | [The guide to building tiles](docs/build.md) |
-
-| Live by night over Paris | Live's window in flight |
-|---|---|
-| ![Paris at night with Live's night lights: the Eiffel Tower lit beside the Seine, the streets and bridges in orange and white light as far as the horizon](docs/images/live/paris-eiffel-tower-night.jpg) | ![Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures](docs/images/live/flight.png) |
+<table>
+<tr>
+<th width="50%"><b>Live</b>, stream and fly</th>
+<th width="50%"><b>Build</b>, tiles to keep</th>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/live/flight.png" alt="Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures" width="100%"></td>
+<td width="50%"><img src="docs/images/plan.png" alt="The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps" width="100%"></td>
+</tr>
+<tr>
+<td width="50%">Real photos downloaded as you fly, ahead of the aircraft, with nothing to build first. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once from the app.</td>
+<td width="50%">Your scenery, your quality, yours to keep. Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space.</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/live.md">The guide to flying with Live</a></td>
+<td width="50%"><a href="docs/build.md">The guide to building tiles</a></td>
+</tr>
+<tr>
+<th width="50%">Live over the Mer de Glace</th>
+<th width="50%">Live by night over Paris</th>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/live/mer-de-glace.jpg" alt="A small aircraft over the Mer de Glace near Chamonix at the end of the day, the glacier winding between the Aiguilles, all the ground in aerial photos streamed by Live" width="100%"></td>
+<td width="50%"><img src="docs/images/live/paris-eiffel-tower-night.jpg" alt="Paris at night with Live's night lights: the Eiffel Tower lit beside the Seine, the streets and bridges in orange and white light as far as the horizon" width="100%"></td>
+</tr>
+</table>
 
 Both at once: build your tiles where you want them (your airport, your region), and Live takes
 care of the rest; X-Plane shows your tiles first.
