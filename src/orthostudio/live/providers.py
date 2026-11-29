@@ -42,6 +42,7 @@ __all__ = [
     "provider",
     "quadkey",
     "registry",
+    "see_through",
     "tile_url",
 ]
 

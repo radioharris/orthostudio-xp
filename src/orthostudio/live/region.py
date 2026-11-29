@@ -836,8 +836,13 @@ def _changed(was, now) -> bool:
     water, the review of 2026-11-29), or none (squares downloaded since only add); any other where
     its folders' times differ."""
     if isinstance(was, dict) and isinstance(now, dict):
+
+        def named(kinds) -> dict:  # the files the pack's DSFs and terrain files name: not the
+            # overlay, which goes into Live's overlay pack apart (the review of 2026-11-29)
+            return {k: v for k, v in kinds.items() if k != "overlay"}
+
         return any(
-            not isinstance(kinds, dict) or now.get(square, {}) != kinds
+            not isinstance(kinds, dict) or named(now.get(square, {})) != named(kinds)
             for square, kinds in was.items()
         )
     return was != now

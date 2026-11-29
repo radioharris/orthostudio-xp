@@ -376,10 +376,9 @@ more, once.
 **Soft banks downloads the masks of rivers and lakes.** Each square keeps them apart, and only Soft
 banks downloads them: for Europe, about 3.2 GB more (an estimate from the bake of 17 November
 2026). Under « Soft banks », the Settings say how much they add to download for the squares you
-have. Chosen, they come with a region's download, and a square's rivers and lakes are laid in
-X-Plane only once its masks are there, never with X-Plane's water first then faded later. For the
-squares already on the disk, the region's **Install** downloads the masks alone; a square
-whose masks did not come yet shows X-Plane's own scenery there until they do. Soft banks
+have. Chosen, they come with a region's download. For the squares already on the disk, the
+region's **Install** downloads the masks alone; a square made before its masks came keeps X-Plane's
+water until Live's next start with X-Plane closed, which makes it again with them. Soft banks
 chosen while X-Plane is open applies at Live's next start with X-Plane closed. Once downloaded,
 the masks stay: choosing Even again leaves them on the disk, unused, and choosing Soft banks again
 downloads nothing.
@@ -509,8 +508,9 @@ much that is. A square X-Plane may be reading is never replaced while it runs: i
 the panel saying « Update ready », and takes its place at Live's next start with X-Plane closed
 (one found damaged then is deleted, and the region offers **Update** again). When the meshes Live streams onto changed since its last start (squares put in place
 again, a region deleted, another tool's mesh or an AutoOrtho region changed, a disk holding a
-mesh not connected, the first start after an update that lays Live's scenery out anew), Live does
-not start while X-Plane is open, which may be reading those of
+mesh not connected, the first start after an update that lays Live's scenery out anew, river masks
+come for squares already there), Live does not start while X-Plane is open, which may be reading
+those of
 before: quit X-Plane, or connect that disk, then start. On Windows, a file another program holds
 open cannot be replaced: that square waits for the next start, nothing else touched; one Live must
 move as it starts makes it say so in one sentence and not start, until that program lets it go. A region may
