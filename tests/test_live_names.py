@@ -814,6 +814,10 @@ def test_a_terrain_file_that_cannot_be_written_is_said_and_its_dsf_waits(tmp_pat
     result = run_ops(str(pack), ops)
     assert result["missing"] == [str(src / "a.ter")]
     assert not (pack / "Earth nav data" / "x.dsf").exists()
+    made = [("make", "", str(pack / "terrain" / "19024_33744_BI16.ter"), TerLines("", 0.7)), ops[1]]
+    result = run_ops(str(pack), made)  # Live's own mesh, its file made from its name: the same
+    assert [path for path, _ in result["errors"]] == [made[0][2]]
+    assert not (pack / "Earth nav data" / "x.dsf").exists()
 
 
 def test_a_region_that_names_its_terrain_files(tmp_path: Path) -> None:

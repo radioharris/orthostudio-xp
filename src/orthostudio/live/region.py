@@ -911,7 +911,9 @@ def set_ter_lines(
     now = {"decal": lines.decal, "on_water": DECAL_ON_WATER, "roughness": lines.roughness}
     if _ter_record(pack_dir) == now:  # on_water too: a record without it made the water's again
         return
-    said = f"the decal {lines.decal or 'none'}, the ground's roughness {lines.roughness}"
+    decal = "the regions' own" if lines.decal is None else lines.decal or "none"
+    roughness = "the regions' own" if lines.roughness is None else lines.roughness
+    said = f"the decal {decal}, the ground's roughness {roughness}"
     terrain = pack_dir / "terrain"
     if terrain.is_dir() and next(terrain.glob("*.ter"), None) is not None:
         if xplane_running():

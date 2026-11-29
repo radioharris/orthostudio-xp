@@ -3308,6 +3308,7 @@ export function fmtInt(n) {
   return new Intl.NumberFormat(locale(), { maximumFractionDigits: 0 }).format(n);
 }
 
+/** ``n`` in the page's language, ``digits`` decimals at most and ``least`` at least ("1,0"). */
 export function fmtNum(n, digits = 1, least = 0) {
   if (n == null || Number.isNaN(n)) return "—";
   return new Intl.NumberFormat(locale(), {

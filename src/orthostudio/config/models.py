@@ -372,8 +372,8 @@ class Expert(BaseModel):
         "expert",
         None,
         "",
-        hint="How little the ground shines with the sun low ahead: 0.5 as X-Plane's own ground, "
-        "1.0 the most matte. A tile already built takes another value at its next build, which "
+        hint="How little the ground shines with the sun low ahead, from X-Plane's own ground to "
+        "the most matte. A tile already built takes another value at its next build, which "
         "writes its terrain files again and nothing else.",
     )
     photo_brightness: float = _field(

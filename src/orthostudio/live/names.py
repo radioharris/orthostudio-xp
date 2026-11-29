@@ -644,8 +644,7 @@ def _ter_text(
     if lines.decal is not None:
         text = with_decal(text, lines.decal, on_water=on_water)
     if lines.roughness is not None:
-        text = with_roughness(text.decode("latin-1"), kind, lines.roughness)
-        text = text.encode("latin-1")
+        text = with_roughness(text.decode("latin-1"), kind, lines.roughness).encode("latin-1")
     return with_night(text, lit) if night else text
 
 
@@ -955,7 +954,7 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
         except FileNotFoundError as e:
             if kind in ("file", "ter"):
                 missing.append(op[1])
-            elif kind in ("fit", "check", "place"):  # never a square readable without them
+            elif kind in ("make", "fit", "check", "place"):  # never a square readable without them
                 errors.append((str(op[2]), f"{type(e).__name__}: {e}"))
         except OSError as e:  # said with its file: the one made, else the one removed
             errors.append(
