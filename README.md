@@ -47,12 +47,12 @@ care of the rest; X-Plane shows your tiles first.
 
 ## Built for pilots
 
-- No virtual drive to set up: no FUSE, no WinFsp.
-- Live and tiles to keep, in one app.
-- Its own mesh of the world: install a region and fly.
-- The photos in the colours of your flight's season, and towns lit at night.
-- Free and open source, on Mac, Windows and Linux.
-- New versions install in one click.
+✅ No virtual drive to set up: no FUSE, no WinFsp.<br>
+✅ Live and tiles to keep, in one app.<br>
+✅ Its own mesh of the world: install a region and fly.<br>
+✅ The photos in the colours of your flight's season, and towns lit at night.<br>
+✅ Free and open source, on Mac, Windows and Linux.<br>
+✅ New versions install in one click.
 
 ## Getting started
 
