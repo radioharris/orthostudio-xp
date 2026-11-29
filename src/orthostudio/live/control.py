@@ -582,20 +582,21 @@ class LiveControl:
         out). A region's download goes on meanwhile: it only adds files, its replacements waiting
         for a start with X-Plane not running (``meshstore``); the stream takes its squares from its
         next start, as a start sets the pack up from the regions on the disk."""
+        options = options_for(self._settings())
+        if departure:
+            options.start = departure
         with self._lock:
             if self._state != IDLE:
                 return False
             if self._download_thread is None:  # a download over ends with this start, and the
                 self._download = None  # line of one stopped with it
             self._failed.clear()
+            # with its options at once: the status never reads the start of before's work
             self._state, self._error, self._report = STARTING, None, None
+            self._starting_with = options
             self._stop.clear()
             self._leave.clear()
             self._departure = None
-        options = options_for(self._settings())
-        if departure:
-            options.start = departure
-        self._starting_with = options
         self._thread = threading.Thread(
             target=self._run, args=(options,), name="live-stream", daemon=True
         )

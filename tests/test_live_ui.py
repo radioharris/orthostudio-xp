@@ -1218,6 +1218,42 @@ def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> 
     ]
 
 
+def test_the_status_says_the_start_s_work_while_it_starts() -> None:
+    """The status's start_work: the start under way's (``session.Options.work``), its regions by
+    id as the window names them, once each (Live's Europe and AutoOrtho's); none once the start
+    is over."""
+    go_on = threading.Event()
+
+    def prepare(options: session.Options, log) -> session.Prepared:
+        options.work.said("update", ["z_osxp_eur", "z_ao_eur", "z_osxp_na"])
+        options.work.begin("convert", "z_osxp_na", 10)
+        options.work.advance()
+        go_on.wait(5)
+        raise session.RefusedError("stopped here")
+
+    c = LiveControl(
+        prepare=prepare,
+        checks=checks(),
+        settings=lambda: LiveSettings(disk_gb=66),
+        echo=lambda _: None,
+        lists=lambda root: (None, {}),  # never the host from a test
+    )
+    assert c.status()["start_work"] is None
+    assert c.start()
+    wait_for(lambda: c.status()["start_work"] is not None)
+    assert c.status()["start_work"] == {
+        "why": "update",
+        "regions": ["eur", "na"],
+        "step": "convert",
+        "region": "na",
+        "done": 1,
+        "total": 10,
+    }
+    go_on.set()
+    wait_for(lambda: c.status()["state"] == IDLE)
+    assert c.status()["start_work"] is None
+
+
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_window_says_what_goes_wrong_with_the_source() -> None:
     """While Live runs: a source whose server refuses this computer (403, access denied) is said
