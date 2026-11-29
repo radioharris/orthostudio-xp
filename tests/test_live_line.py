@@ -120,19 +120,14 @@ def test_the_setting_moves_the_line_once(tmp_path: Path) -> None:
     assert not move_live(xp, "under") and names(xp) == before
 
 
-def test_a_tile_built_joins_the_others(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Build lists a new tile right after the last of its tiles, above Live's line with "Yours
-    first", never above it with "Live everywhere" (Live's settings, as Build reads them)."""
-    from live_helpers import save_settings
-    from orthostudio.live.settings import LiveSettings
-
-    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
+def test_a_tile_built_joins_the_others(tmp_path: Path) -> None:
+    """Build lists a new tile right after the last of its tiles, so on the side of Live's line the
+    setting chose (a first tile with "Live everywhere": test_install_scenery_packs)."""
     new = f"{ORTHO_PREFIX}+47+006"
     for own_tiles, expected in (
         ("first", [*LIST[:5], new, "Photo Lyon", LINK_NAME, "zzz_mesh"]),
         ("under", [*LIST[:4], LINK_NAME, TILE, new, "Photo Lyon", "zzz_mesh"]),
     ):
-        save_settings(LiveSettings(own_tiles=own_tiles))
         xp = xplane(tmp_path / own_tiles, LIST)
         pack = tmp_path / own_tiles / "pack"
         pack.mkdir()

@@ -82,9 +82,7 @@ def is_overlay_name(name: str) -> bool:
 
 
 def _live_everywhere() -> bool:
-    """Whether Live's settings put Live's photos over the pilot's tiles (own_tiles "under", *Live
-    everywhere*: ``orthostudio.live.scenery.live_anchor``): a new tile never goes above Live's line
-    then (:meth:`SceneryPacks._insertion_index`)."""
+    """Whether Live's settings say *Live everywhere* (own_tiles "under")."""
     from orthostudio.live.settings import load_settings
 
     return load_settings().own_tiles == "under"
@@ -268,14 +266,13 @@ class SceneryPacks:
 
     def is_mesh(self, entry: SceneryPackEntry) -> bool:
         """A base mesh, which tiles and Live's line go right above: AutoOrtho's or XPME's (by their
-        names: mounts), Live's own (by its name: its DSFs come in as its squares are made, none
-        at rest; never a tile above it with *Live everywhere*: :meth:`_insertion_index`), or a
-        pack named as meshes are (:attr:`SceneryPackEntry.named_as_mesh`) whose first DSF is
-        ground (no ``sim/overlay 1``). A library (no DSF) or overlays so named is not one: a
+        names: mounts), Live's own (by its name: its DSFs come in as its squares are made, none at
+        rest), or a pack named as meshes are (:attr:`SceneryPackEntry.named_as_mesh`) whose first
+        DSF is ground (no ``sim/overlay 1``). A library (no DSF) or overlays so named is not one: a
         library named ``z...`` above simHeaven X-World took Live's line above every X-World pack,
         whose buildings Live's photos then hid (issue 24), and a first tile there too. Its name
-        decides when that DSF cannot be read (a disk unplugged), or when the list was not read
-        from X-Plane's folder."""
+        decides when that DSF cannot be read (a disk unplugged), or when the list was not read from
+        X-Plane's folder."""
         from orthostudio.live.pack import LINK_NAME
 
         from .dsf_head import dsf_properties
@@ -307,9 +304,9 @@ class SceneryPacks:
         return 0
 
     def _insertion_index(self, kind: PackKind) -> int:
-        """Where a new line of ``kind`` goes (:meth:`ensure`): by the ordering rule, a tile never
-        above Live's line with *Live everywhere* (:func:`_live_everywhere`), which Live never moves
-        once listed."""
+        """Where a new line of ``kind`` goes (:meth:`ensure`, but for ``above``): by the ordering
+        rule, a tile never above Live's line with *Live everywhere* (:func:`_live_everywhere`),
+        which Live never moves once listed."""
         from orthostudio.live.pack import LINK_NAME
 
         index = self._ordering_index(kind)

@@ -440,8 +440,9 @@ it was still checked (Live crashed, was left installed, or the app was quit duri
 while Live's folder was out of reach (its disk unplugged).
 
 A tile you build or import goes with your other tiles, above Live's line with "Yours first"; with
-"Live everywhere", never above Live's line once Live has listed it, so that Live's photos show
-there.
+"Live everywhere", under Live's line once Live has listed it, so that Live's photos show there
+(unless you moved the lines by hand: a tile built over an imported Ortho4XP tile of its square
+goes right above that one).
 
 A tile you build, take out or put back in OrthoStudio XP while Live runs counts from the next
 flight: once X-Plane is closed, Live sees X-Plane's list of sceneries change and looks for your

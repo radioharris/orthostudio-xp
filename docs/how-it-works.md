@@ -938,8 +938,8 @@ where they are.
 
 In `scenery_packs.ini`, OrthoStudio XP puts the overlays just above the photo tiles, both below
 custom airports and object packs (such as simHeaven) and above the base meshes; with Live's
-"Live everywhere", a new tile goes under Live's line (unless it replaces an imported Ortho4XP tile
-of its square, whose place it takes). Before its
+"Live everywhere", a new tile goes under Live's line (unless it goes right above an imported
+Ortho4XP tile of its square, listed above Live's line by hand). Before its
 first change it keeps the original as `scenery_packs.ini.bak`, and before every change the previous
 version as `scenery_packs.ini.osxp-previous`.
 
