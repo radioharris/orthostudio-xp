@@ -1198,7 +1198,7 @@ class LiveControl:
         (:meth:`_deleting`): its squares deleted with their roads, forests and buildings
         (``osxpregions.remove``), and its files kept for the next start
         (``meshstore.forget_waiting``), freeing their room. X-Plane shows its own ground on its
-        squares until the region is downloaded again, unless another mesh gives it there."""
+        squares until the region is installed again, unless another mesh gives it there."""
         root = live_root()
         with self._deleting(region_id):
             if not osxpregions.present(root, region_id) and not meshstore.waiting(root, region_id):
@@ -1220,9 +1220,12 @@ class LiveControl:
             except osxpregions.InstallError as e:  # held open: the region kept
                 raise session.RefusedError(str(e)) from e
             meshstore.forget_waiting(root, region_id)
-            with self._lock:  # its last download's failure, or its line once stopped, go with it
+            # its last download's failure and progress go with it, never a download of it that a
+            # click queued meanwhile and that now runs
+            with self._lock:
                 self._failed.pop(region_id, None)
-                if self._download is not None and self._download.region_id == region_id:
+                over = self._download_thread in (None, threading.current_thread())
+                if over and self._download is not None and self._download.region_id == region_id:
                     self._download = None
 
     def wait_idle(self, timeout: float | None = None) -> bool:

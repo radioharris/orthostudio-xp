@@ -1090,7 +1090,7 @@ Live flies on the regions on the disk; where none has a square, another mesh you
 (AutoOrtho's regions, a folder of another tool's), else X-Plane shows its own scenery there, and
 Live says which region to install. A region downloaded while Live runs comes into
 Live's scenery at its next start with X-Plane closed. Live always takes the server's latest mesh: when squares are made
-again there, the region says « Update: 0.8 GB » and its **Update** downloads only those; a square
+again there, the region says « Update: 800 MB » and its **Update** downloads only those; a square
 X-Plane may be reading is never
 replaced while it runs: its new file waits (« Update ready ») and takes its place at Live's next start
 with X-Plane closed. A region clicked while another downloads waits in a queue and starts as the one

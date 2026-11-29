@@ -72,8 +72,10 @@ const sum = (counts) => counts.reduce((total, n) => total + n, 0);
 
 const gb = (bytes) => number(bytes / 1e9, 1);
 
-/** Bytes in megabytes under a gigabyte, in gigabytes from one: "553 MB", "1.55 GB". */
+/** Bytes in megabytes under a gigabyte, in gigabytes from one: "553 MB", "1.55 GB"; "< 1 MB" for a
+ * few kilobytes, never "0 MB" for something left to download. */
 function amount(bytes) {
+  if (bytes > 0 && bytes < 0.5e6) return `< 1 ${t("unit.mb")}`;
   if (bytes < 0.9995e9) return `${number(bytes / 1e6)} ${t("unit.mb")}`;
   return `${number(bytes / 1e9, 2)} ${t("unit.gb")}`;
 }

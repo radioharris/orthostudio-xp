@@ -480,15 +480,16 @@ a square's mesh is missing, another mesh you have gives it, else X-Plane shows i
 its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
 itself when something needs you (a download running, stopped or failed, the list not come), and
 otherwise stays as you left it; a search in the Settings opens it while you type. The panel lists
-the six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk, how
-many and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A region not there, or short of squares
-(a download stopped), says how many gigabytes it still takes, with **Install**; a region whole but
-some of whose squares were made again on the server says « Update: 0.8 GB », with **Update**, and
+the six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk,
+how many and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A
+region not there, or short of squares (a download stopped), says how much it still takes, with
+**Install**; a region whole but some of whose squares were made again on the server says « Update:
+800 MB », with **Update**, and
 the folded list says how many regions have one (« 2 updates ») and opens by itself; once the whole
 region is there and current, « Up to date », and no button. With two updates or more, **Update
 all** queues them all. Live downloads its squares one after
-the other, the bar shows the download, and the line under it the
-gigabytes downloaded, the pace and the squares done. **Stop** stops it, keeping what came, and
+the other, the bar shows the download, and the line under it what it
+has downloaded, the pace and the squares done. **Stop** stops it, keeping what came, and
 the same button again goes on from there. You may fly while it downloads: the squares already on
 the disk fly, and those it brings meanwhile come into Live's scenery at its next start with X-Plane
 closed. Its roads,

@@ -2283,36 +2283,45 @@ def test_a_region_s_row() -> None:
         args("na", {**mine, "squares": 50, "size": 4e8}, {**na, "download": 3e8}, None, False),
         args("na", mine, {**na, "download": 0, "waiting": True}, None, False),
         args("afr", None, {"id": "afr", "download": 5e8}, None, False),
+        args("na", mine, {**na, "download": 3e5}, None, False),  # a few kilobytes left
     ]
-    raw = _page("regionRow", cases)
     rows = [
         {
             "acts": [b["act"] for b in row["buttons"]],
             "greyed": [bool(b.get("disabled")) for b in row["buttons"]],
             "why": [bool(b.get("title")) for b in row["buttons"]],
             "state": row["state"],
+            "size": row["size"],
             "labels": [b["label"] for b in row["buttons"]],
             "line": row["line"]
             and {
                 "progress": bool(row["line"].get("progress")),
                 "button": (row["line"].get("button") or {}).get("act"),
                 "warn": bool(row["line"].get("warn")),
+                "text": row["line"].get("text"),
             },
         }
-        for row in raw
+        for row in _page("regionRow", cases)
     ]
-    queued_line = {"progress": False, "button": "unqueue", "warn": False}
+    queued_line = {
+        "progress": False,
+        "button": "unqueue",
+        "warn": False,
+        "text": "Waiting: next in line",
+    }
     assert rows[0] == {
         "acts": ["arm"],
         "greyed": [True],
         "why": [True],
         "state": rows[0]["state"],
+        "size": "3 squares on the disk, 1.00 GB",
         "labels": ["Delete"],
         "line": queued_line,
     }
-    assert rows[1]["acts"] == [] and rows[1]["line"] == queued_line and rows[1]["state"] == ""
+    assert rows[1]["acts"] == [] and rows[1]["state"] == ""
+    assert rows[1]["line"] == {**queued_line, "text": "Waiting: 2 ahead of it"}
     assert rows[2]["acts"] == ["download", "arm"] and rows[2]["greyed"] == [False, True]
-    assert rows[2]["line"] == {"progress": False, "button": None, "warn": True}  # its failure
+    assert rows[2]["line"]["warn"] and not rows[2]["line"]["button"]  # its failure
     assert rows[3]["acts"] == ["cancel"] and rows[3]["why"] == [True]
     assert rows[3]["line"]["progress"]
     assert rows[4]["line"] is None  # a failed download says nothing by itself
@@ -2325,11 +2334,14 @@ def test_a_region_s_row() -> None:
     assert rows[8]["labels"] == ["Install"]  # a region not on the disk
     assert rows[9]["labels"][0] == "Update" and rows[9]["state"] == "Update: 1.00 GB"
     assert rows[10]["labels"][0] == "Install"  # squares lacking: the same download, Install
-    assert raw[11]["size"] == "50 squares on the disk, 400 MB"
-    assert raw[11]["state"] == "300 MB left for the whole region"
-    assert raw[12]["state"] == ""
-    assert raw[12]["line"]["text"] == "Update ready: in place at Live's next start, X-Plane closed."
-    assert raw[13]["size"] == "500 MB"
+    assert rows[11]["size"] == "50 squares on the disk, 400 MB"
+    assert rows[11]["state"] == "300 MB left for the whole region"
+    assert rows[12]["state"] == ""
+    assert (
+        rows[12]["line"]["text"] == "Update ready: in place at Live's next start, X-Plane closed."
+    )
+    assert rows[13]["size"] == "500 MB"
+    assert rows[14]["state"] == "< 1 MB left for the whole region"
 
 
 def test_the_window_puts_back_a_region_a_power_cut_left_aside(

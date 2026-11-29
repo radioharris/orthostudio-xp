@@ -25,7 +25,7 @@ export const WORDS = {
     building: "build under way", starting: "starting", streaming: "in flight", stopping: "stopping",
     leaving: "waiting for X-Plane", deleting: "deleting",
     messages: "Messages", bell: "Messages from OrthoStudio XP",
-    unread: "{n} new", unread_many: "{n} new",
+    unread_one: "1 new", unread: "{n} new",
     no_messages: "No message for now.", close: "Close", more: "Read more",
   },
   fr: {
@@ -33,7 +33,7 @@ export const WORDS = {
     building: "build en cours", starting: "démarre", streaming: "en vol", stopping: "s'arrête",
     leaving: "attend X-Plane", deleting: "efface",
     messages: "Messages", bell: "Messages d'OrthoStudio XP",
-    unread: "{n} nouveau", unread_many: "{n} nouveaux",
+    unread_one: "1 nouveau", unread: "{n} nouveaux",
     no_messages: "Aucun message pour l'instant.", close: "Fermer", more: "En savoir plus",
   },
 };
@@ -365,8 +365,8 @@ function drawBell(state) {
   count.textContent = unread > 9 ? "9+" : String(unread);
   count.hidden = unread === 0;
   const bell = $("frame-bell");
-  const many = word(unread === 1 ? "unread" : "unread_many").replace("{n}", unread);
-  bell.title = word("bell") + (unread ? ` (${many})` : "");
+  const said = unread === 1 ? word("unread_one") : word("unread").replace("{n}", unread);
+  bell.title = word("bell") + (unread ? ` (${said})` : "");
   bell.setAttribute("aria-label", bell.title);
 }
 
