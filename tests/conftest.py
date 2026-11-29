@@ -139,6 +139,22 @@ def link_kind(request: pytest.FixtureRequest) -> str:
 
 
 @pytest.fixture(autouse=True)
+def _no_live_settings_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where a new tile goes reads Live's settings (``$OSXP_HOME/live.toml``,
+    ``install.scenery_packs._live_everywhere``): a test that does not set ``$OSXP_HOME`` never
+    reads those of the machine it runs on."""
+    from orthostudio import home
+    from orthostudio.install import scenery_packs
+
+    real = scenery_packs._live_everywhere
+    monkeypatch.setattr(
+        scenery_packs,
+        "_live_everywhere",
+        lambda: real() if os.environ.get(home.OSXP_HOME_ENV) else False,
+    )
+
+
+@pytest.fixture(autouse=True)
 def _no_xplane_folder_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """The X-Plane folder a user named (``essential.xplane_dir``) is read from
     ``$OSXP_HOME/config.toml``: a test that does not set ``$OSXP_HOME`` never reads that of the

@@ -81,14 +81,13 @@ def is_overlay_name(name: str) -> bool:
     return name == IMPORTED_OVERLAY_PACK or OVERLAY_LINK_NAME.fullmatch(name) is not None
 
 
-def _live_over_tiles() -> str | None:
-    """Live's line when Live's settings put Live's photos over the pilot's tiles (own_tiles
-    "under", *Live everywhere*: ``orthostudio.live.scenery.live_anchor``), which a new tile never
-    goes above (:meth:`SceneryPacks._insertion_index`); else None."""
-    from orthostudio.live.pack import LINK_NAME
+def _live_everywhere() -> bool:
+    """Whether Live's settings put Live's photos over the pilot's tiles (own_tiles "under", *Live
+    everywhere*: ``orthostudio.live.scenery.live_anchor``): a new tile never goes above Live's line
+    then (:meth:`SceneryPacks._insertion_index`)."""
     from orthostudio.live.settings import load_settings
 
-    return LINK_NAME if load_settings().own_tiles == "under" else None
+    return load_settings().own_tiles == "under"
 
 
 def pack_kind(name: str) -> PackKind:
@@ -268,14 +267,15 @@ class SceneryPacks:
         return None
 
     def is_mesh(self, entry: SceneryPackEntry) -> bool:
-        """A base mesh, which tiles (with *Yours first*) and Live's line go right above:
-        AutoOrtho's or XPME's (by their names: mounts), Live's own (by its name: its DSFs come in
-        as its squares are made, none at rest), or a pack named as meshes are
-        (:attr:`SceneryPackEntry.named_as_mesh`) whose first DSF is ground (no ``sim/overlay
-        1``). A library (no DSF) or overlays so named is not one: a library named ``z...`` above
-        simHeaven X-World took Live's line above every X-World pack, whose buildings Live's
-        photos then hid (issue 24), and a first tile there too. Its name decides when that DSF
-        cannot be read (a disk unplugged), or when the list was not read from X-Plane's folder."""
+        """A base mesh, which tiles and Live's line go right above: AutoOrtho's or XPME's (by their
+        names: mounts), Live's own (by its name: its DSFs come in as its squares are made, none
+        at rest; never a tile above it with *Live everywhere*: :meth:`_insertion_index`), or a
+        pack named as meshes are (:attr:`SceneryPackEntry.named_as_mesh`) whose first DSF is
+        ground (no ``sim/overlay 1``). A library (no DSF) or overlays so named is not one: a
+        library named ``z...`` above simHeaven X-World took Live's line above every X-World pack,
+        whose buildings Live's photos then hid (issue 24), and a first tile there too. Its name
+        decides when that DSF cannot be read (a disk unplugged), or when the list was not read
+        from X-Plane's folder."""
         from orthostudio.live.pack import LINK_NAME
 
         from .dsf_head import dsf_properties
@@ -308,13 +308,13 @@ class SceneryPacks:
 
     def _insertion_index(self, kind: PackKind) -> int:
         """Where a new line of ``kind`` goes (:meth:`ensure`): by the ordering rule, a tile never
-        above Live's line with *Live everywhere* (:func:`_live_over_tiles`), whatever that rule
-        says. Live never moves its line once listed: a first tile, put above it as above a mesh,
-        showed through *Live everywhere* (2026-11-29)."""
+        above Live's line with *Live everywhere* (:func:`_live_everywhere`), which Live never moves
+        once listed."""
+        from orthostudio.live.pack import LINK_NAME
+
         index = self._ordering_index(kind)
-        live = _live_over_tiles() if kind == "ortho" else None
-        under = None if live is None else self._index(live)
-        return index if under is None else max(index, under + 1)
+        live = self._index(LINK_NAME) if kind == "ortho" and _live_everywhere() else None
+        return index if live is None else max(index, live + 1)
 
     def _ordering_index(self, kind: PackKind) -> int:
         floor = self._floor()
@@ -350,7 +350,8 @@ class SceneryPacks:
         X-World replaces, and a later install must not turn them back on. A new line goes,
         enabled, where the ordering rule says, never above
         ``*GLOBAL_AIRPORTS*`` -- or right above the line of ``above`` when that one is listed: a
-        tile OrthoStudio XP built draws over an imported tile of the same square.
+        tile OrthoStudio XP built draws over an imported tile of the same square, wherever that one
+        is listed.
         """
         idx = self._index(pack_name)
         if idx is not None:

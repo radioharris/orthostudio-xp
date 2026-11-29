@@ -125,9 +125,9 @@ def test_a_new_tile_never_goes_above_live_with_live_everywhere(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With *Live everywhere*, a new tile keeps the ordering rule's place, with the other tiles,
-    but never above Live's line: a first tile went above it as above a mesh, and Live, which never
-    moves its line once listed, left it showing (Geneva, 2026-11-29). An imported tile of a square
-    built already still goes after it, so the built one shows with Live stopped."""
+    but never above Live's line, even the first one (above it as above a mesh, it showed through).
+    An imported tile of a square built already still goes after it, so the built one shows with
+    Live stopped."""
     from live_helpers import save_settings
     from orthostudio.live.settings import LiveSettings
 
