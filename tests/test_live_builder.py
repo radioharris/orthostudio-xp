@@ -259,6 +259,11 @@ def test_what_x_plane_reads_now_takes_every_encoder(tmp_path: Path) -> None:
         s.sharp_builds = 1
         assert names(s.choose_encodes(sharp + now)) == ["s19", "n3", "n2", "n1"]
         assert names(s.choose_encodes(sharp + now, busy(sharp_now=1))) == ["n3", "n2", "n1"]
+        # every encoder at work on what X-Plane reads now: one read now, less urgent than the
+        # 4096 px one waiting, still goes beside it in its own pool
+        later = [Job(name="s_later", urgency=-0.5, level=-1)]
+        assert names(s.choose_encodes(now + later, busy(now_=3))) == ["s_later"]
+        assert s.choose_encodes(now, busy(now_=3, sharp_now=1)) == []  # all full: none looked at
         s._memory_pressure = lambda: machine.SHORT
         s.pressure = machine.SHORT
         assert len(s.choose_encodes(now)) == 1  # short of memory: one at a time still

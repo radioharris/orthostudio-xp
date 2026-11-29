@@ -427,7 +427,7 @@ class Streamer:
         covered: Collection[tuple[int, int]] = (),
         simbrief_user: str = "",
         overlay_of: Callable[[tuple[int, int]], tuple[Path, Path] | None] | None = None,
-        installed_regions: Callable[[], Collection[str]] = frozenset,
+        installed_here: Callable[[str, tuple[int, int]], bool] = lambda region, square: False,
         tint_8192: bool = False,
         looks: dict[str, Look] | None = None,
         season: str = "summer",
@@ -445,8 +445,9 @@ class Streamer:
         ``looks``: each season's colours (``orthostudio.live.look``); ``season``: the one the
         textures are built in, until :meth:`choose_season` changes it. ``overlay_of``: where a
         square of Live's own mesh has its overlay put, (its source, its place), by a start's rule
-        (``session._overlay_of``); None: none. ``installed_regions``: the regions of Live's own
-        mesh on the disk, for the notice where none is under the aircraft (:meth:`notice_at`)."""
+        (``session._overlay_of``); None: none. ``installed_here``: whether a region of Live's own
+        mesh has a square on the disk, for the notice where none is under the aircraft
+        (:meth:`notice_at`)."""
         self.pack_dir = pack_dir
         # the disk's step for the night textures, set at the start (region.compress_nights)
         self.night_block = night_block(pack_dir)
@@ -616,7 +617,7 @@ class Streamer:
         self.theirs = self._theirs(set(covered))
         # where no region of Live's mesh on the disk has the square below: the region to install,
         # for the window and X-Plane (notice_at)
-        self.installed_regions = installed_regions
+        self.installed_here = installed_here
         self.notice: dict | None = None
         self._notice_square: tuple[int, int] | None = None
         self.lock = threading.Lock()
@@ -946,25 +947,19 @@ class Streamer:
         that those waiting for it never hold the others' places: read now in flight, beside what
         X-Plane reads now; farther, counted with the rest too (the reviews of 2026-11-29). Never
         one in ``skip`` (getting its copy up), being set to a new zoom's size or held
-        (:meth:`may_encode`). Sorted once: thousands may wait."""
+        (:meth:`may_encode`). Two partial sorts: thousands may wait."""
         cap = self.encode_cap()  # the memory's state read with it (self.pressure)
         shared = not self.flying or self.pressure >= machine.SHORT
-        busy_now = busy_ahead = busy_sharp = busy_sharp_now = 0
-        for job in running:
-            sharp = job.level < 0
-            busy_sharp += sharp
-            if not job.read_now:
-                busy_ahead += 1
-            elif sharp:
-                busy_sharp_now += 1
-            else:
-                busy_now += 1
+        running = list(running)
+        busy_now = sum(j.read_now and j.level >= 0 for j in running)
+        busy_ahead = sum(not j.read_now for j in running)
+        sharp_room = self.sharp_at_once() - sum(j.level < 0 for j in running)
         if shared:
-            now_room = ahead_room = cap - busy_now - busy_ahead - busy_sharp_now
+            now_room = ahead_room = cap - len(running)
         else:
             now_room, ahead_room = self.workers - busy_now, cap - busy_ahead
-        if not ready:
-            return []
+        if not ready or (now_room <= 0 and ahead_room <= 0 and (shared or sharp_room <= 0)):
+            return []  # every place taken: nothing looked at
         fit = [
             j
             for j in ready
@@ -974,17 +969,17 @@ class Streamer:
         ]
         urgency = operator.attrgetter("urgency")
         sharp_jobs = heapq.nsmallest(
-            max(self.sharp_at_once() - busy_sharp, 0), (j for j in fit if j.level < 0), key=urgency
+            max(sharp_room, 0), (j for j in fit if j.level < 0), key=urgency
         )
+        chosen = []
+        if not shared:  # read now in flight: in their own pool, beside what X-Plane reads now
+            chosen = [j for j in sharp_jobs if j.urgency <= 0]
+            sharp_jobs = [j for j in sharp_jobs if j.urgency > 0]
         others = heapq.nsmallest(
             max(now_room, 0) + max(ahead_room, 0) + 1, (j for j in fit if j.level >= 0), key=urgency
         )
-        chosen = []
         for j in sorted(sharp_jobs + others, key=urgency):
             now = j.urgency <= 0
-            if j.level < 0 and now and not shared:
-                chosen.append(j)  # in its own pool, beside what X-Plane reads now
-                continue
             if (now_room if now else ahead_room) <= 0:
                 break  # sorted: one read now waits, or none after it is read now either
             chosen.append(j)
@@ -1605,13 +1600,19 @@ class Streamer:
             return self.notice
         self._notice_square = square
         region = None if self.covers(lat, lon) else region_of(lat, lon)
+        # its square on the disk since the start, not the region alone: a region half downloaded
+        # said « installed » over the squares it lacks (the review of 2026-11-29)
+        installed = region is not None and self.installed_here(region, square)
         if region is None:
             self.notice = None
-        elif self.notice is None or self.notice["region"] != region:
+        elif self.notice is None or (self.notice["region"], self.notice["installed"]) != (
+            region,
+            installed,
+        ):
             self.notice = {
                 "id": int(time.time()) % 1_000_000_000,
                 "region": region,
-                "installed": region in set(self.installed_regions()),
+                "installed": installed,
             }
         return self.notice
 
@@ -2539,7 +2540,7 @@ def notice_text(notice: dict) -> str:
     """The notice as the log says it (the window and the plugin have their own words)."""
     name = REGION_NAMES.get(notice["region"], notice["region"])
     if notice.get("installed"):
-        return f"{name} is downloaded: used from Live's next start"
+        return f"{name} is installed: used from Live's next start with X-Plane closed"
     return f"no mesh here: install {name} in the Live window"
 
 
@@ -2549,7 +2550,10 @@ def plugin_note(notice: dict, language: str) -> str:
         return f"Live: {notice_text(notice)}"
     name = REGION_NAMES_FR.get(notice["region"], notice["region"])
     if notice.get("installed"):
-        return f"Live : {name} est téléchargée, elle servira au prochain démarrage de Live"
+        return (
+            f"Live : {name} est installée, elle servira au prochain démarrage de Live, "
+            "X-Plane fermé"
+        )
     return f"Live : pas de mesh ici, installez {name} dans la fenêtre de Live"
 
 

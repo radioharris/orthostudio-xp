@@ -96,7 +96,7 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 ## Getting started
 
 1. **Install the mesh of your region first.** Live lays its photos on a mesh, the ground's
-   shape: install the regions you fly over before flying, Settings, first question, **Install**
+   shape: install the regions you fly over before flying, Settings, The mesh, by region, **Install**
    (see [The mesh, by region](#the-mesh-by-region)). Live flies on the regions on your disk;
    elsewhere X-Plane shows its own ground. A region AutoOrtho's installer already put in
    X-Plane is found, and so is a mesh in AutoOrtho's format you keep elsewhere, once its folder is
@@ -465,11 +465,10 @@ files three minutes later in case X-Plane was reading it: X-Plane finds no file 
 squares away only while X-Plane flies and says where it is: loading a jump, X-Plane says nothing,
 and the aircraft may be just where Live would take them away. A jump X-Plane does not wait for (its
 map in flight) can land on squares not ready yet: X-Plane shows its own ground there until it
-loads them again, and Live's log names those squares. When Live's mesh starts covering a square another mesh gave (a region downloaded, an update
-bringing a new square), the change comes at Live's next start with X-Plane closed. A region
-downloaded since the last start is a change of the meshes like any other: Live does not start
-while X-Plane is open, which may be reading those of before; squares added to a region already
-there wait for that start too, a start with X-Plane open keeping the squares as they were.
+loads them again, and Live's log names those squares. A region installed since the last start
+comes in at Live's next start with X-Plane closed: where it takes a square another mesh gave, Live
+does not start while X-Plane is open, which may be reading that mesh; squares added to a region
+already there wait for that start too, a start with X-Plane open keeping the squares as they were.
 
 **When a square does not come.** When the server fails a moment for every file (no
 connection, a time out, a transfer cut, a busy server), the region's download tries again 10 s
@@ -491,9 +490,9 @@ region is there and current, « Up to date », and no button. With two updates o
 all** queues them all. Live downloads its squares one after
 the other, the bar shows the download, and the line under it the
 gigabytes downloaded, the pace and the squares done. **Stop** stops it, keeping what came, and
-the same button again goes on from there. You may start Live and fly while it downloads: the
-squares already on the disk fly, and those it brings meanwhile come into Live's scenery at its next
-start with X-Plane closed. Its roads,
+the same button again goes on from there. You may fly while it downloads: the squares already on
+the disk fly, and those it brings meanwhile come into Live's scenery at its next start with X-Plane
+closed (a first region, or one taking squares another mesh gave, needs that start). Its roads,
 forests and buildings come with it, unless "Roads, forests and buildings" says "No", and its
 masks of rivers and lakes once you chose Soft banks.
 

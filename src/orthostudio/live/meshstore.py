@@ -660,7 +660,7 @@ def _settle_region(root: Path, region_dir: Path, log: Log) -> None:
                 try:
                     unpack(path.read_bytes(), dest, over=True)
                 except Exception as e:
-                    if failure(e) != FILE:  # Windows holding a file: the region stops, this kept
+                    if failure(e) != FILE:  # the disk, a file held: the region stops, kept
                         raise
                     # not a zip, or not whole (failure's word): its square keeps its file, Update
                     # downloads it again

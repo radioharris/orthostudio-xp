@@ -47,7 +47,6 @@ from orthostudio.live.scenery import (
     list_live,
     live_held,
     ortho_streamers,
-    osxp_regions,
     osxp_sources,
     other_mesh_said,
     quality_said,
@@ -399,8 +398,8 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
         raise RefusedError(
             f"no mesh: {which} not there (its disk unplugged?), and no region is installed. Plug "
-            "it in, or install the region you fly over in the Live window (Settings, first "
-            "question)"
+            "it in, or install the region you fly over in the Live window (Settings, The mesh, "
+            "by region)"
         )
     # the files the DSFs name come from the regions while Live streams, round the aircraft
     # (orthostudio.live.names): a region taken away leaves nothing to make them from, where the
@@ -409,8 +408,7 @@ def prepare(options: Options, log: Log) -> Prepared:
     gone = [str(s) for s in sources if s not in own and not terrain_folder(s).is_dir()]
     if gone:
         raise RefusedError(
-            f"the AutoOrtho region {gone[0]} is gone or incomplete: install it again, in the Live "
-            "window (Settings, first question) or with "
+            f"the AutoOrtho region {gone[0]} is gone or incomplete: install it again with "
             "`python -m orthostudio.live regions install <region>`"
         )
     if not sources:
@@ -760,9 +758,7 @@ def follow(
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
                     overlay_of=_overlay_of(prepared, options),
-                    installed_regions=lambda: {
-                        p.name.removeprefix("z_osxp_") for p in osxp_regions(live_root())
-                    },
+                    installed_here=_installed_here,
                     region_lists=aoregions.lists_dir(live_root()),
                     # as the pack's terrain files name them, made only when the settings say so:
                     # turned off while X-Plane ran, those made before were neither counted nor
@@ -821,6 +817,15 @@ def follow(
     finally:
         if prepared.gate is not None:
             prepared.gate.close()
+
+
+def _installed_here(region: str, square: tuple[int, int]) -> bool:
+    """Whether ``square`` of a region of Live's own mesh is on the disk (its marker), for the
+    notice over a square no mesh gives (``Streamer.notice_at``)."""
+    from orthostudio.live import meshstore
+    from orthostudio.live.geo import tile_name
+
+    return tile_name(*square) in meshstore.squares_of(meshstore.mesh_dir(live_root(), region))
 
 
 def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, int]], Any]:

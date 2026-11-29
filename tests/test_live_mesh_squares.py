@@ -88,7 +88,7 @@ class Stream:
         overlay_of=None,
         front=None,
         xplane_open: bool = False,
-        installed_regions=frozenset,
+        installed_here=lambda region, square: False,
     ):
         self.root, self.host, self.said = root, host, []
         self.client = host.client()
@@ -107,7 +107,7 @@ class Stream:
             overlay_of=overlay_of,
             region_lists=lists_dir(root),
             covered=covered,
-            installed_regions=installed_regions,
+            installed_here=installed_here,
         )
         self.names = self.s.names
 
@@ -149,11 +149,17 @@ def test_the_notice_says_which_region_to_install(
         assert st.s.notice_at(40.0, -40.0) is None and st.s.notice_at(None, None) is None
     finally:
         st.close()
-    st = Stream(home, tmp_path / "since", host, installed_regions=lambda: {"eur"})
+    # one square of the region downloaded since the start: « installed » over it alone; over a
+    # square the region still lacks, install it, the half region no answer (session's rule)
+    st = Stream(home, tmp_path / "since", host, installed_here=session._installed_here)
     try:
-        notice = st.s.notice_at(45.5, 5.5)
+        download(home, host, WEST)  # while Live runs
+        notice = st.s.notice_at(WEST[0] + 0.5, WEST[1] + 0.5)
         assert notice["installed"]
-        assert notice_text(notice) == "Europe is downloaded: used from Live's next start"
+        assert notice_text(notice) == (
+            "Europe is installed: used from Live's next start with X-Plane closed"
+        )
+        assert not st.s.notice_at(EAST[0] + 0.5, EAST[1] + 0.5)["installed"]
     finally:
         st.close()
     download(home, host, WEST, EAST)
