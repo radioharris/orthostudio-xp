@@ -233,29 +233,36 @@ def test_what_x_plane_reads_now_takes_every_encoder(tmp_path: Path) -> None:
     s._memory_pressure = lambda: machine.NORMAL
     ahead = [Job(name=f"a{k}", urgency=40.0 + k, level=LEVEL) for k in range(3)]
     now = [Job(name=f"n{k}", urgency=-1.0 - k, level=LEVEL) for k in range(4)]
+
+    def busy(now_: int = 0, ahead_: int = 0, sharp_now: int = 0) -> list:
+        """Jobs being encoded: read now, farther, 8192 px read now."""
+        return (
+            [Job(read_now=True, level=LEVEL)] * now_
+            + [Job(read_now=False, level=LEVEL)] * ahead_
+            + [Job(read_now=True, level=-1)] * sharp_now
+        )
+
+    names = lambda jobs: [j.name for j in jobs]  # noqa: E731
     try:
-        assert [j.name for j in s.choose_encodes(ahead, 0, 0)] == ["a0"]  # the flight's one
-        assert s.choose_encodes(ahead, 0, 1) == []
-        assert [j.name for j in s.choose_encodes(now + ahead, 0, 0)] == ["n3", "n2", "n1"]  # all
-        assert [j.name for j in s.choose_encodes(now + ahead, 2, 0)] == ["n3"]
+        assert names(s.choose_encodes(ahead)) == ["a0"]  # the flight's one
+        assert s.choose_encodes(ahead, busy(ahead_=1)) == []
+        assert names(s.choose_encodes(now + ahead)) == ["n3", "n2", "n1"]  # all
+        assert names(s.choose_encodes(now + ahead, busy(now_=2))) == ["n3"]
         # a farther one being encoded takes no encoder from those read now
-        assert [j.name for j in s.choose_encodes(now + ahead, 0, 1)] == ["n3", "n2", "n1"]
+        assert names(s.choose_encodes(now + ahead, busy(ahead_=1))) == ["n3", "n2", "n1"]
         # none read now waiting: a farther one beside them
-        assert [j.name for j in s.choose_encodes(now[:1] + ahead, 0, 0)] == ["n0", "a0"]
-        assert [j.name for j in s.choose_encodes(now, 0, 0, skip={"n3"})] == ["n2", "n1", "n0"]
-        # an 8192 px level read now in its own pool (sharp_builds 1 here): beside those read now,
-        # never in their place, and its pool full, the others go on
-        sharp = [Job(name=f"s{k}", urgency=-9.0 - k, level=-1) for k in range(2)]
+        assert names(s.choose_encodes(now[:1] + ahead)) == ["n0", "a0"]
+        assert names(s.choose_encodes(now, skip={"n3"})) == ["n2", "n1", "n0"]
+        # 8192 px levels read now in their own pool (one here): beside those read now, never in
+        # their place; those waiting for it, however many and however urgent, hold no place
+        sharp = [Job(name=f"s{k}", urgency=-9.0 - k, level=-1) for k in range(20)]
         s.sharp_builds = 1
-        assert [j.name for j in s.choose_encodes(sharp + now, 0, 0)] == ["s1", "n3", "n2", "n1"]
-        assert [j.name for j in s.choose_encodes(sharp + now, 0, 0, busy_sharp=1)] == [
-            "n3",
-            "n2",
-            "n1",
-        ]
+        assert names(s.choose_encodes(sharp + now)) == ["s19", "n3", "n2", "n1"]
+        assert names(s.choose_encodes(sharp + now, busy(sharp_now=1))) == ["n3", "n2", "n1"]
         s._memory_pressure = lambda: machine.SHORT
         s.pressure = machine.SHORT
-        assert len(s.choose_encodes(now, 0, 0)) == 1  # short of memory: one at a time still
-        assert s.choose_encodes(now, 0, 1) == []  # in all
+        assert len(s.choose_encodes(now)) == 1  # short of memory: one at a time still
+        assert s.choose_encodes(now, busy(ahead_=1)) == []  # in all
+        assert s.choose_encodes(sharp + now, busy(sharp_now=1)) == []  # an 8192 px one counts
     finally:
         s.cache.close()

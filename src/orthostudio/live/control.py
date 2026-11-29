@@ -695,9 +695,8 @@ class LiveControl:
         """The window's Quit, once the pilot said yes to its question, as OrthoStudio XP's, and
         every end of the process (``web``): a stream stops as Stop stops it (Live waits for
         X-Plane to quit when X-Plane reads the pack, which comes out then), the window goes once
-        that is done (:meth:`gone`); the downloads stop as the window's Stop stops them, the night
-        grids' own download too, each going on from there the next time, waited for as the
-        process ends (:meth:`wait_idle`)."""
+        that is done (:meth:`gone`); the downloads stop as the window's Stop stops them, each going
+        on from there the next time, waited for as the process ends (:meth:`wait_idle`)."""
         self.closing = True
         if self._state != IDLE:
             self.stop()

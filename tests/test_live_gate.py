@@ -333,7 +333,7 @@ class GateTest(unittest.TestCase):
                 note = streamer_module.plugin_note(notice, "fr")
                 self.assertEqual(
                     note,
-                    "Live : pas de mesh ici, téléchargez Amérique du Nord dans la fenêtre de Live",
+                    "Live : pas de mesh ici, installez Amérique du Nord dans la fenêtre de Live",
                 )
                 gate.note(addr, note, notice, lang="fr")
                 self.assertEqual(p.recv(200), f"LIVE1 NOTE 12 lang=fr {note}".encode())

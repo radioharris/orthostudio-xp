@@ -415,8 +415,8 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
     if not sources:
         raise RefusedError(
-            "no mesh yet: install the region you fly over, in the Live window (Settings, first "
-            "question) or with `python -m orthostudio.live regions install <region>`"
+            "no mesh yet: install the region you fly over, in the Live window (Settings, The "
+            "mesh, by region)"
             + ("" if other.folders else "; or choose another tool's mesh in its Settings")
         )
     clock.done("checks")

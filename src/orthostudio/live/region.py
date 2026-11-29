@@ -706,7 +706,7 @@ def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]]:
 
 def start_held(sources: Sequence[Path], pack_dir: Path, xplane_running: bool) -> dict:
     """What Live's own regions hold for a start (:func:`owners`), which sets the pack up with it
-    and its flight reads: the one rule that a flight uses the claims its pack was set up with. With
+    and its flight reads: the one rule that a flight uses the squares its pack was set up with. With
     X-Plane running on a pack set up, what the pack recorded; else as now (:func:`held_now`), a
     change setting the pack up again where it moves a square's DSF (:func:`_merges`)."""
     return pack_held(pack_dir) if xplane_running and _marker(pack_dir) else held_now(sources)

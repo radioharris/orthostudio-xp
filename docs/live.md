@@ -466,8 +466,10 @@ squares away only while X-Plane flies and says where it is: loading a jump, X-Pl
 and the aircraft may be just where Live would take them away. A jump X-Plane does not wait for (its
 map in flight) can land on squares not ready yet: X-Plane shows its own ground there until it
 loads them again, and Live's log names those squares. When Live's mesh starts covering a square another mesh gave (a region downloaded, an update
-bringing a new square), the change comes at Live's next start with X-Plane closed; a start with
-X-Plane open keeps the squares as they were.
+bringing a new square), the change comes at Live's next start with X-Plane closed. A region
+downloaded since the last start is a change of the meshes like any other: Live does not start
+while X-Plane is open, which may be reading those of before; squares added to a region already
+there wait for that start too, a start with X-Plane open keeping the squares as they were.
 
 **When a square does not come.** When the server fails a moment for every file (no
 connection, a time out, a transfer cut, a busy server), the region's download tries again 10 s
@@ -491,7 +493,7 @@ the other, the bar shows the download, and the line under it the
 gigabytes downloaded, the pace and the squares done. **Stop** stops it, keeping what came, and
 the same button again goes on from there. You may start Live and fly while it downloads: the
 squares already on the disk fly, and those it brings meanwhile come into Live's scenery at its next
-start. Its roads,
+start with X-Plane closed. Its roads,
 forests and buildings come with it, unless "Roads, forests and buildings" says "No", and its
 masks of rivers and lakes once you chose Soft banks.
 
@@ -596,8 +598,8 @@ there (above).
 
 Where no mesh has a square, X-Plane shows its own scenery, without photos: where a region of Live's
 mesh has it, Live says so, in its window and in a small panel in X-Plane ("Live: no mesh here:
-download North America in the Live window"; a region downloaded since Live started is used from
-its next start), from the map of OrthoStudio XP's regions (`meshmap.json`). Over the open sea,
+install North America in the Live window"; a region installed since Live started is used from
+its next start with X-Plane closed), from the map of OrthoStudio XP's regions (`meshmap.json`). Over the open sea,
 where no region has any mesh, Live says nothing. The map shades the squares of Live's mesh on your disk
 (« Live's mesh on the disk »), each as a region's download brings it (every square
 of a region an older Live installed whole, until Live's next start with X-Plane closed reads it by

@@ -133,18 +133,18 @@ def host() -> MeshHost:
     return h
 
 
-def test_the_notice_says_which_region_to_download(
+def test_the_notice_says_which_region_to_install(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
     """Over a square no region on the disk has, the region of Live's mesh that has it, to
-    download, in the window and in X-Plane's panel; a region downloaded since Live started is
+    install, in the window and in X-Plane's panel; a region installed since Live started is
     used from its next start; nothing over the region's own squares, nor over the open sea."""
     st = Stream(home, tmp_path, host)  # nothing downloaded
     try:
         notice = st.s.notice_at(45.5, 5.5)
         assert notice["region"] == "eur" and not notice["installed"]
-        assert notice_text(notice) == "no mesh here: download Europe in the Live window"
-        assert "téléchargez Europe" in plugin_note(notice, "fr")
+        assert notice_text(notice) == "no mesh here: install Europe in the Live window"
+        assert "installez Europe" in plugin_note(notice, "fr")
         assert st.s.notice_at(45.5, 5.6) is notice  # the same square: the same notice
         assert st.s.notice_at(40.0, -40.0) is None and st.s.notice_at(None, None) is None
     finally:
@@ -205,27 +205,21 @@ def test_a_region_downloaded_after_the_pack_was_set_up_moves_a_square_with_x_pla
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
     """A first start, nothing of Live's region on the disk: AutoOrtho's DSF on a square Live's list
-    offers. The square downloaded since, a start with X-Plane running keeps the pack as it was set
-    up (a flight uses the claims its pack was set up with): AutoOrtho's ground there, the start not
-    refused. The next start with X-Plane closed sets the pack up again: Live's square."""
+    offers. The region downloaded since is a mesh a start did not have: with X-Plane running, the
+    start is refused (the meshes changed, as for any other: X-Plane may be reading those of before);
+    the next start with X-Plane closed sets the pack up again: Live's square."""
     from orthostudio.live.region import start_held
+    from orthostudio.live.scenery import osxp_sources
 
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
-    theirs = (ao / dsf_rel_path(*WEST)).read_bytes()
-    Stream(home, tmp_path, host, after=[ao]).close()
+    assert osxp_sources(home) == []  # a start has AutoOrtho's alone
+    pack = tmp_path / "pack"  # the one Stream sets up below
+    set_up([ao], pack, log=quiet)
     download(home, host, WEST)
-    st = Stream(home, tmp_path, host, after=[ao], xplane_open=True)
-    try:
-        assert st.s.region.dsf_of(WEST).read_bytes() == theirs  # what the pack takes there
-        held = start_held(st.sources, st.pack, xplane_running=True)
-        assert not pack_to_redo(st.sources, st.pack, held=held)  # the start goes on
-        assert to_redo(st.sources, st.pack)  # with X-Plane closed: set up again
-        assert st.s.region.owner(WEST) == 1
-        st.s.plan(Fix(45.5, 5.5), x_plane_there=False, starting=True)
-        st.make(WEST)
-        assert st.dsf(WEST).read_bytes() == theirs
-    finally:
-        st.close()
+    sources = [*osxp_sources(home), ao]  # what a start takes now
+    assert sources[0] == meshstore.mesh_dir(home, "eur")
+    held = start_held(sources, pack, xplane_running=True)
+    assert pack_to_redo(sources, pack, held=held)  # X-Plane open: refused (session.refuse_redo)
     st = Stream(home, tmp_path, host, after=[ao])  # X-Plane closed
     try:
         assert not st.dsf(WEST).exists() and st.s.region.owner(WEST) == 0

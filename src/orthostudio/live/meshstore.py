@@ -659,9 +659,11 @@ def _settle_region(root: Path, region_dir: Path, log: Log) -> None:
                 dest = regions_dir(root) / OVERLAYS if kind == "overlay" else folder
                 try:
                     unpack(path.read_bytes(), dest, over=True)
-                except OSError:  # Windows holding a file: the region stops here, this one kept
-                    raise
-                except Exception as e:  # not a zip, or not whole: its square keeps its file
+                except Exception as e:
+                    if failure(e) != FILE:  # Windows holding a file: the region stops, this kept
+                        raise
+                    # not a zip, or not whole (failure's word): its square keeps its file, Update
+                    # downloads it again
                     log(f"  {region}: {path.name} does not unpack ({type(e).__name__}: {e})")
                     since = None
                 else:

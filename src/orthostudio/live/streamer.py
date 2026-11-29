@@ -45,6 +45,7 @@ from __future__ import annotations
 import contextlib
 import heapq
 import math
+import operator
 import os
 import queue
 import threading
@@ -177,18 +178,6 @@ COPY_UP_AT = 1.1  # an 8192 px level not built yet this near where X-Plane reads
 # At a start, the airport's block is followed this far from the start at most: airports near each
 # other make one block of ZL18 textures (London's), which would grow on and on
 BLOCK_KM = 10.0
-# An 8192 px level gets its photos only where the aircraft will pass nearer its ground than the
-# screen can show that level from (rings.shown_8192_m: 4.0 km, 13,100 ft, for ZL17 photos in the
-# Alps on a 2704 px image at 65 degrees, 1.0 km for the ZL19 ones round airports), over the
-# highest ground round where it passes closest (height_passing): the copy of its 4096 px level
-# otherwise, never the neutral colour, as X-Plane may read it. At FL300 those levels were about
-# half of what Live downloaded and encoded in flight, and with them X-Plane's background workers
-# were all busy 61 % of a flight on a hot Mac (the user's rule, 2026-10-01). Until 2026-11-28 a
-# switch for every texture, at 18,500 ft (17,500 going down, from five minutes before 13,000 ft
-# descending): a fast descent over the Alps queued some 800 textures at once, photos of ground it
-# flew over still 20,000 ft up (the user: "On devrait ignorer les textures jusqu'à 13000", ground
-# as a minimum safe altitude). Then 13,000 ft for every texture and screen, the same day, until
-# the pink test measured where the screen shows that level.
 STUTTER_MS = 100  # a frame of X-Plane this long, as its plugin measures it, is logged as a stutter
 BETWEEN_S = 5.0  # how often the stream looks at what may change between two flights (own tiles)
 # textures made coarser per round, a round every EVICT_EVERY_S: small rounds, never while X-Plane
@@ -576,7 +565,7 @@ class Streamer:
                 self.sources,
                 lists=region_lists,
                 front=front_of_pack(pack_dir),
-                held=pack_held(pack_dir),  # a flight uses the claims its pack was set up with
+                held=pack_held(pack_dir),  # a flight uses the squares its pack was set up with
             )
             if per_square
             else None
@@ -625,7 +614,7 @@ class Streamer:
         # squares whose ground X-Plane takes from the user's own tiles (orthostudio.live.covered):
         # a texture only there is never read, and never built
         self.theirs = self._theirs(set(covered))
-        # where no region of Live's mesh on the disk has the square below: the region to download,
+        # where no region of Live's mesh on the disk has the square below: the region to install,
         # for the window and X-Plane (notice_at)
         self.installed_regions = installed_regions
         self.notice: dict | None = None
@@ -937,58 +926,65 @@ class Streamer:
             return 1
         return min(self.workers, self.flight_encodes)
 
+    def sharp_at_once(self) -> int:
+        """How many 8192 px levels are encoded at once: their own pool's size."""
+        return min(self.sharp_builds, self.workers)
+
     def choose_encodes(
-        self,
-        ready: list,
-        busy_now: int,
-        busy_ahead: int,
-        skip: Collection[str] = (),
-        busy_sharp: int = 0,
+        self, ready: list, running: Iterable = (), skip: Collection[str] = ()
     ) -> list:
-        """The most urgent of the textures ``ready`` (all their photos in) to encode now,
-        ``busy_now`` of those X-Plane reads now (urgency <= 0) being encoded and ``busy_ahead`` of
-        the rest. Those read now take every encoder there is, in the pool at X-Plane's own
-        priority (``texture.worker_ignores_ctrl_c``), whatever the rest holds: four at once in
-        flight let 56 of them wait over AutoOrtho's Alps (2026-11-27), and counted with the rest
-        they had eight encoders of twelve while four farther ones, slow at the lower priority
-        with X-Plane busy, kept theirs (17/19 over the Alps, 2026-11-28). The rest, as many as
-        the encoders may take beside them (:meth:`encode_cap`), none while one read now waits for
-        an encoder. One budget for both while X-Plane waits on a start (every encoder) or the
-        computer is short of memory (one at a time). An 8192 px level in its own pool
-        (``sharp_builds`` at once, ``busy_sharp`` of them at work), never in the place of what
-        X-Plane reads now beside it: one read now left none for the 4096 px levels read now while
-        it waited for that pool (the review of 2026-11-29); farther, counted with the rest too.
-        Never one in ``skip`` (getting its copy up), being set to a new zoom's size or held
+        """The most urgent of the textures ``ready`` (all their photos in) to encode now, beside
+        those ``running`` (their ``read_now`` and ``level``). Those X-Plane reads now (urgency
+        <= 0) take every encoder there is, in the pool at X-Plane's own priority
+        (``texture.worker_ignores_ctrl_c``), whatever the rest holds: four at once in flight let 56
+        of them wait over AutoOrtho's Alps (2026-11-27), and counted with the rest they had eight
+        encoders of twelve while four farther ones, slow at the lower priority with X-Plane busy,
+        kept theirs (17/19 over the Alps, 2026-11-28). The rest, as many as the encoders may take
+        beside them (:meth:`encode_cap`), none while one read now waits for an encoder. One budget
+        for all while X-Plane waits on a start (every encoder) or the computer is short of memory
+        (one at a time). An 8192 px level in its own pool (:meth:`sharp_at_once`), chosen apart so
+        that those waiting for it never hold the others' places: read now in flight, beside what
+        X-Plane reads now; farther, counted with the rest too (the reviews of 2026-11-29). Never
+        one in ``skip`` (getting its copy up), being set to a new zoom's size or held
         (:meth:`may_encode`). Sorted once: thousands may wait."""
         cap = self.encode_cap()  # the memory's state read with it (self.pressure)
         shared = not self.flying or self.pressure >= machine.SHORT
+        busy_now = busy_ahead = busy_sharp = busy_sharp_now = 0
+        for job in running:
+            sharp = job.level < 0
+            busy_sharp += sharp
+            if not job.read_now:
+                busy_ahead += 1
+            elif sharp:
+                busy_sharp_now += 1
+            else:
+                busy_now += 1
         if shared:
-            now_room = ahead_room = cap - busy_now - busy_ahead
+            now_room = ahead_room = cap - busy_now - busy_ahead - busy_sharp_now
         else:
             now_room, ahead_room = self.workers - busy_now, cap - busy_ahead
-        sharp_room = min(self.sharp_builds, self.workers) - busy_sharp
-        if max(now_room, ahead_room) <= 0 or not ready:
+        if not ready:
             return []
+        fit = [
+            j
+            for j in ready
+            if j.name not in skip
+            and not self._fitting(j.name)
+            and self.may_encode(j.urgency, j.level)
+        ]
+        urgency = operator.attrgetter("urgency")
+        sharp_jobs = heapq.nsmallest(
+            max(self.sharp_at_once() - busy_sharp, 0), (j for j in fit if j.level < 0), key=urgency
+        )
+        others = heapq.nsmallest(
+            max(now_room, 0) + max(ahead_room, 0) + 1, (j for j in fit if j.level >= 0), key=urgency
+        )
         chosen = []
-        for j in heapq.nsmallest(
-            max(now_room, 0) + max(ahead_room, 0) + 1,
-            (
-                j
-                for j in ready
-                if j.name not in skip
-                and not self._fitting(j.name)
-                and self.may_encode(j.urgency, j.level)
-            ),
-            key=lambda j: j.urgency,
-        ):
+        for j in sorted(sharp_jobs + others, key=urgency):
             now = j.urgency <= 0
-            if j.level < 0:
-                if sharp_room <= 0:
-                    continue  # its own pool full: the others go on
-                sharp_room -= 1
-                if now and not shared:
-                    chosen.append(j)  # beside what X-Plane reads now, never in its place
-                    continue
+            if j.level < 0 and now and not shared:
+                chosen.append(j)  # in its own pool, beside what X-Plane reads now
+                continue
             if (now_room if now else ahead_room) <= 0:
                 break  # sorted: one read now waits, or none after it is read now either
             chosen.append(j)
@@ -1335,6 +1331,8 @@ class Streamer:
                 sharp = self._sharpest(zoom, s, s_now, starting)
                 if sharp is not None:
                     # higher, the copy alone: the screen cannot show that level from there
+                    # (rings.shown_8192_m; until 2026-11-28 a switch at the aircraft's height for
+                    # every texture, 18,500 ft, then 13,000)
                     if starting or above < shown_8192_m(zoom, lat, self.scale):
                         level, urgency = MIN_LEVEL, sharp
                     if (  # photos late or not wanted, X-Plane about to read that level: the copy
@@ -1595,7 +1593,7 @@ class Streamer:
 
     def notice_at(self, lat: float | None, lon: float | None) -> dict | None:
         """Where the pack has no mesh but a region of Live's own has one: {"id", "region",
-        "installed"}, the region to download, or downloaded since Live started (used from its next
+        "installed"}, the region to install, or installed since Live started (used from its next
         start: a start sets the pack up from the regions on the disk). None over the pack's mesh,
         and where no region has any (the open sea). Looked at again when the position enters
         another square."""
@@ -1791,10 +1789,7 @@ class Streamer:
             """The textures to encode now (:meth:`choose_encodes`), once a pass; an 8192 px level
             in a process of its own (``sharp_pool``, ``sharp_builds`` of them), one getting its
             copy only once it has it. Urgent as the last plan says (``follow``)."""
-            busy_sharp = sum(j.level < 0 for j in encoding.values())
-            busy_now = sum(j.read_now and j.level >= 0 for j in encoding.values())
-            busy_ahead = sum(not j.read_now for j in encoding.values())
-            chosen = self.choose_encodes(ready, busy_now, busy_ahead, copying, busy_sharp)
+            chosen = self.choose_encodes(ready, encoding.values(), copying)
             if not chosen:
                 return
             taken = {id(j) for j in chosen}
@@ -1954,7 +1949,7 @@ class Streamer:
             ) as urgent_pool,
             pools.RenewingPool(
                 lambda: ProcessPoolExecutor(
-                    max_workers=min(self.sharp_builds, self.workers),
+                    max_workers=self.sharp_at_once(),
                     initializer=worker_ignores_ctrl_c,
                     mp_context=pools.context(),
                     max_tasks_per_child=1,
@@ -2545,7 +2540,7 @@ def notice_text(notice: dict) -> str:
     name = REGION_NAMES.get(notice["region"], notice["region"])
     if notice.get("installed"):
         return f"{name} is downloaded: used from Live's next start"
-    return f"no mesh here: download {name} in the Live window"
+    return f"no mesh here: install {name} in the Live window"
 
 
 def plugin_note(notice: dict, language: str) -> str:
@@ -2555,7 +2550,7 @@ def plugin_note(notice: dict, language: str) -> str:
     name = REGION_NAMES_FR.get(notice["region"], notice["region"])
     if notice.get("installed"):
         return f"Live : {name} est téléchargée, elle servira au prochain démarrage de Live"
-    return f"Live : pas de mesh ici, téléchargez {name} dans la fenêtre de Live"
+    return f"Live : pas de mesh ici, installez {name} dans la fenêtre de Live"
 
 
 _EXPECTED = {
