@@ -659,7 +659,7 @@ _SPECS: tuple[ErrorSpec, ...] = (
         _B,
         _S,
         "The night lights' grids of the region {region} could not be downloaded ({reason}).",
-        "Check the internet connection, then build again; or untick Night textures in the Plan.",
+        "Check the internet connection, then try again: each region's grids are downloaded once.",
     ),
     _spec(
         "TEX_MISSING",

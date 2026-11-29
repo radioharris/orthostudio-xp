@@ -8,6 +8,8 @@ fake X-Planes only."""
 from __future__ import annotations
 
 import asyncio
+import errno
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -391,3 +393,48 @@ async def test_a_tile_whose_clouds_are_at_work_keeps_them(
     assert r.status_code == 409 and r.json()["error"]["code"] == "SYS_BUSY", r.text
     assert "clouds" in r.json()["error"]["message"]
     assert look.get("skipped") != "changing"
+
+
+def test_what_a_night_cut_short_left_goes_when_the_engine_starts(tmp_path: Path) -> None:
+    """The app killed while it drew a tile's night left its drawings aside in the tile's folder,
+    counted in its size until its next night (a campaign, 2026-11-29): the engine takes them away
+    as it starts, those of a program gone and those named before 2.6; those of a program under way
+    stay, this one's too."""
+    pack = tmp_path / pack_dir_name(T)
+    names = {
+        "gone": f"{night.ASIDE}999-a1b2c3d4",
+        "older": f"{night.ASIDE}a1b2c3d4",
+        "running": f"{night.ASIDE}4242-e5f6g7h8",
+        "this": f"{night.ASIDE}{os.getpid()}-i9j0k1l2",
+    }
+    for name in names.values():
+        (pack / name / NIGHT_FOLDER).mkdir(parents=True)
+    with mock.patch.object(night, "_pid_alive", lambda pid: pid == 4242):
+        night.sweep_cut_short([pack, tmp_path / "away"])
+    assert sorted(p.name for p in pack.iterdir()) == sorted([names["running"], names["this"]])
+
+
+@pytest.mark.anyio
+async def test_a_tile_whose_disk_goes_while_its_night_is_drawn_is_said_away(
+    app: Any, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its disk let go while its night was drawn: the page said « The engine does not answer
+    (500) » (a campaign, 2026-11-29). Said as before it began, its folder not where the Library
+    says; a disk full said as such. Fails on the code before: 500."""
+    application, _mgr = app
+    pack = _built(home)
+
+    def away(path: Path, **_: Any) -> int:
+        Path(path).rename(Path(path).with_name("away"))
+        raise FileNotFoundError(errno.ENOENT, "gone", str(path))
+
+    def full(path: Path, **_: Any) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device", str(path))
+
+    async with client_for(application) as c:
+        monkeypatch.setattr(api_app, "add_night", full)
+        no_room = await _ask(c, pack)
+        monkeypatch.setattr(api_app, "add_night", away)
+        gone = await _ask(c, pack)
+    assert no_room.json()["error"]["code"] == "SYS_DISK_FULL", no_room.text
+    assert gone.status_code == 409 and gone.json()["error"]["code"] == "SYS_TILE_MISSING", gone.text

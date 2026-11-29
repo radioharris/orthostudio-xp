@@ -598,7 +598,10 @@ def _measure_pack(
     lib: Library, pack: Path, store: _PhotoStore, known_stamp: str | None = None
 ) -> PackFacts | None:
     """Measure ``pack``, read its manifest and remember both, unless its stamp is still
-    ``known_stamp``: then nothing is read but the stamp. ``None`` when unchanged or unreadable."""
+    ``known_stamp``: then nothing is read but the stamp. ``None`` when unchanged or unreadable,
+    or changed while it was read: then the measure that follows the change says it. One read
+    while the Library's Night changed the tile, and remembered after the measure that followed,
+    left its row with its old size and no night (a campaign, 2026-11-29)."""
     at = time.time()  # before the stamp: a pack registered meanwhile is measured again
     stamp = _pack_stamp(pack)
     if stamp is None or stamp == known_stamp:
@@ -610,6 +613,8 @@ def _measure_pack(
     photo = _pack_photos([pack], store)[pack]
     size, shared = sizes
     facts = PackFacts(stamp, size, photo, _pack_built([pack])[pack], at, shared, str(root))
+    if _pack_stamp(pack) != stamp:
+        return None
     lib.remember_facts(pack, facts)
     return facts
 
@@ -624,9 +629,12 @@ def _measured_before(came: Mapping[str, float]) -> list[Path]:
 
 def _measure_again(packs: list[Path]) -> None:
     """Measure ``packs`` now, whatever the Library remembers of them."""
-    with contextlib.suppress(Exception), Library(default_library_path()) as lib, _PhotoStore() as s:
-        for pack in packs:
-            _measure_pack(lib, pack, s)
+    try:
+        with Library(default_library_path()) as lib, _PhotoStore() as store:
+            for pack in packs:
+                _measure_pack(lib, pack, store)
+    except Exception:  # a figure of the page never stops the engine
+        log.warning("measuring %s again failed", ", ".join(map(str, packs)), exc_info=True)
 
 
 def _measure_later(library: Path, packs: list[tuple[Path, str | None]]) -> None:
@@ -1016,14 +1024,17 @@ def create_app(
                 context=context,
             )
         if not await asyncio.to_thread(Path(entry.path).is_dir):
-            return _plain_error(
-                "SYS_TILE_MISSING",
-                f"{entry.tile.name} is not where the Library says, {entry.path}.",
-                "Find it again first.",
-                status=409,
-                context=context,
-            )
+            return tile_missing(entry)
         return entry
+
+    def tile_missing(entry: LibraryEntry) -> JSONResponse:
+        return _plain_error(
+            "SYS_TILE_MISSING",
+            f"{entry.tile.name} is not where the Library says, {entry.path}.",
+            "Find it again first.",
+            status=409,
+            context={"tile": entry.tile.name, "path": str(entry.path)},
+        )
 
     def busy_deleting() -> JSONResponse:
         return _plain_error(
@@ -2736,7 +2747,14 @@ def create_app(
                     workers=library_night_workers(settings().expert.build_memory),
                 )
 
-            count = await asyncio.to_thread(run)
+            try:
+                count = await asyncio.to_thread(run)
+            except OSError as exc:
+                # its folder gone meanwhile (its disk let go): said as before it began, not as an
+                # engine that does not answer (a campaign, 2026-11-29)
+                if not await asyncio.to_thread(Path(entry.path).is_dir):
+                    return tile_missing(entry)
+                raise wrap(exc) from exc
         finally:
             night_now.pop(key, None)
         await asyncio.to_thread(_measure_again, [Path(entry.path)])

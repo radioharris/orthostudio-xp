@@ -29,6 +29,7 @@ from orthostudio.dem.xplane import XP12_INPUTS, xp12_squares
 from orthostudio.errors import OsxpError
 from orthostudio.fsutil import atomic_write_bytes
 from orthostudio.graph import Rule, RuleParams, RunContext, rule
+from orthostudio.graph.store import _pid_alive
 from orthostudio.home import data_root
 from orthostudio.model import TileRef
 from orthostudio.parentwatch import leave_with_parent
@@ -275,17 +276,21 @@ def set_strength(pack_dirs: Iterable[Path], lum: int) -> int:
     return tiles
 
 
-def library_strength(lum: int) -> int:
-    """``lum`` given to the tiles of the Library; returns the tiles changed."""
+def _library_dirs() -> list[Path]:
+    """The folders of the Library's tiles; none when it cannot be read."""
     from orthostudio.install import Library
 
     try:
         with Library() as lib:
-            dirs = [e.path for e in lib.list(kind="ortho")]
+            return [e.path for e in lib.list(kind="ortho")]
     except sqlite3.Error as exc:
         log.warning("the Library could not be read: %s", exc)
-        return 0
-    return set_strength(dirs, lum)
+        return []
+
+
+def library_strength(lum: int) -> int:
+    """``lum`` given to the tiles of the Library; returns the tiles changed."""
+    return set_strength(_library_dirs(), lum)
 
 
 # -- the Library's night -------------------------------------------------------------------------
@@ -306,10 +311,35 @@ def global_roads(global_scenery: Path | None, tile: TileRef) -> dict[tuple[int, 
     return out
 
 
+ASIDE = ".night-"
+"""The hidden folders a night draws in, in the tile's folder, named with the program drawing
+(``.night-<pid>-<random>``)."""
+
+
 def _sweep_aside(pack_dir: Path) -> None:
     """The drawings aside a run cut short (Quit) left in the tile's folder taken away."""
-    for left in pack_dir.glob(".night-*"):
+    for left in pack_dir.glob(f"{ASIDE}*"):
         shutil.rmtree(left, ignore_errors=True)
+
+
+def _aside_pid(name: str) -> int | None:
+    """The program that draws in the folder aside ``name``; ``None`` when its name says none (one
+    named before 2.6)."""
+    parts = name[len(ASIDE) :].split("-")
+    return int(parts[0]) if len(parts) == 2 and parts[0].isdigit() else None
+
+
+def sweep_cut_short(pack_dirs: Iterable[Path] | None = None) -> None:
+    """What nights cut short left in the tiles' folders (``pack_dirs``, the Library's by default)
+    taken away: the drawings aside of a program that is gone (the app killed, a power cut while it
+    drew), one whose name says no program too; one of a program under way stays. The engine does it
+    as it starts: until the tile's next night they were counted in its size (a campaign,
+    2026-11-29)."""
+    for pack_dir in _library_dirs() if pack_dirs is None else pack_dirs:
+        for left in Path(pack_dir).glob(f"{ASIDE}*"):
+            pid = _aside_pid(left.name)
+            if pid is None or (pid != os.getpid() and not _pid_alive(pid)):
+                shutil.rmtree(left, ignore_errors=True)
 
 
 def _note_night(count: int, lum: int, chosen: bool) -> Callable[[PackManifest], None]:
@@ -354,7 +384,7 @@ def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> i
     try:
         _sweep_aside(pack_dir)
         with tempfile.TemporaryDirectory(
-            prefix=".night-", dir=pack_dir, ignore_cleanup_errors=True
+            prefix=f"{ASIDE}{os.getpid()}-", dir=pack_dir, ignore_cleanup_errors=True
         ) as aside:
             work = Path(aside)
             made = draw_night(tile, land_textures(pack_dir), roads, work, workers)

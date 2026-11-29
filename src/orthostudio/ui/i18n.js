@@ -2990,7 +2990,7 @@ const CODES = {
     CFG_DATA_DIR_INVALID: (c) => DATA_DIR_WHY.fr[c.why] || ["Ce dossier ne peut pas recevoir les données d'OrthoStudio XP.", "Choisissez un autre dossier."],
     CFG_PROVIDER_UNKNOWN: ["Fournisseur inconnu.", "Choisissez-en un dans la liste."],
     DEM_DOWNLOAD_FAILED: ["Le relief n'a pas pu être téléchargé.", "Réessayez, ou fournissez un fichier d'altitudes dans Réglages."],
-    TEX_NIGHT_GRIDS_FAILED: ["Les grilles des lumières de nuit de la région n'ont pas pu être téléchargées.", "Vérifiez la connexion Internet et relancez, ou décochez Textures de nuit dans le Plan."],
+    TEX_NIGHT_GRIDS_FAILED: ["Les grilles des lumières de nuit de la région n'ont pas pu être téléchargées.", "Vérifiez la connexion Internet, puis réessayez : les grilles de chaque région se téléchargent une seule fois."],
     DEM_TILE_UNAVAILABLE: (c) => (c.path
       ? ["Pas de relief pour {tile} : son fichier de décor X-Plane 12 manque ({path}). OrthoStudio XP ne construit pas une tuile plate.", "Installez cette région du décor X-Plane 12 avec l'installeur d'X-Plane, ou donnez un fichier d'altitudes dans Réglages."]
       : String(c.source || "").startsWith("NED")
@@ -3156,7 +3156,7 @@ const CODES = {
     CFG_DATA_DIR_INVALID: (c) => DATA_DIR_WHY.en[c.why] || ["This folder cannot hold OrthoStudio XP's data.", "Choose another folder."],
     CFG_PROVIDER_UNKNOWN: ["Unknown provider.", "Pick one from the list."],
     DEM_DOWNLOAD_FAILED: ["The elevation data could not be downloaded.", "Retry, or provide an elevation file in Settings."],
-    TEX_NIGHT_GRIDS_FAILED: ["The night lights' grids of the region could not be downloaded.", "Check the internet connection and build again, or untick Night textures in the Plan."],
+    TEX_NIGHT_GRIDS_FAILED: ["The night lights' grids of the region could not be downloaded.", "Check the internet connection, then try again: each region's grids are downloaded once."],
     DEM_TILE_UNAVAILABLE: (c) => (c.path
       ? ["No relief for {tile}: its X-Plane 12 scenery file is missing ({path}). OrthoStudio XP does not build a flat tile.", "Install this region of the X-Plane 12 scenery with the X-Plane installer, or provide an elevation file in Settings."]
       : String(c.source || "").startsWith("NED")

@@ -751,7 +751,8 @@ included, without building the tile again. A tile already built gets them from t
 *Night* menu, drawn the same way in its folder, from the photos its terrain files name, X-Plane's
 roads round it and NASA's map of the square; *Remove night textures* takes them out. Its file
 `orthostudio.toml` says whether it has them, and *Build again* keeps that choice. Two tiles at a
-time, between builds; the rest of the tile is not touched.
+time, between builds; the rest of the tile is not touched. A drawing cut short (the app quit, a
+crash) leaves the tile as it was, and what it drew aside goes when the app starts again.
 
 **What the map marks.** A square you already have in X-Plane is outlined in green, a square you
 chose in blue. A square built and kept in the Library but not in X-Plane (*Build only*, or taken

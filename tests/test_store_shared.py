@@ -89,6 +89,30 @@ def test_a_tile_s_images_kept_by_the_store_count_once(tmp_path: Path) -> None:
     assert pack_disk_bytes(linked, None) == (total, 0)
 
 
+def test_a_measure_read_while_the_tile_changed_is_not_kept(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Library's Night on three tiles left one row with its old size and no night until the
+    page was reloaded (a campaign, 2026-11-29): a measure begun before the tile changed, and
+    remembered after the measure that followed the change, wrote over it. One read while the tile
+    changed is not kept; read again, it is. Fails on the code before: the figure remembered."""
+    pack = _pack(home / "tiles", _store(home / "store"))
+    measure = appmod._pack_bytes
+
+    def changing(path: Path, root: Path) -> tuple[int, int] | None:
+        sizes = measure(path, root)
+        (path / "terrain" / "b.ter").write_text("B\n800\nTERRAIN\n")  # a night names it meanwhile
+        return sizes
+
+    with Library(default_library_path()) as lib, appmod._PhotoStore() as photos:
+        monkeypatch.setattr(appmod, "_pack_bytes", changing)
+        assert appmod._measure_pack(lib, pack, photos) is None
+        assert lib.remembered_facts() == {}
+        monkeypatch.setattr(appmod, "_pack_bytes", measure)
+        assert appmod._measure_pack(lib, pack, photos) is not None
+        assert list(lib.remembered_facts()) == [str(pack)]
+
+
 def test_a_library_of_an_older_version_gains_the_new_figures(tmp_path: Path) -> None:
     """What the Library remembers of a tile had no room for the files it shares with the store:
     a library written before keeps its rows, gains the columns, and its facts say nothing of
