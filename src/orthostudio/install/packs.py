@@ -25,7 +25,7 @@ from orthostudio.fsutil import (
     redirection_guard,
     temp_name,
 )
-from orthostudio.install.scenery_packs import SceneryPacks, pack_kind, tile_below
+from orthostudio.install.scenery_packs import SceneryPacks, pack_kind
 from orthostudio.install.xplane import xplane_running
 from orthostudio.meter import written
 
@@ -225,14 +225,7 @@ def _update_ini(custom_scenery: Path, name: str, *, add: bool) -> bool:
     packs = SceneryPacks.load(ini)
     kind = pack_kind(name)
     changed = (
-        packs.ensure(
-            name,
-            kind=kind,
-            reenable=kind != "overlay",
-            below=tile_below() if kind == "ortho" else None,  # under Live's with Live everywhere
-        )
-        if add
-        else packs.remove(name)
+        packs.ensure(name, kind=kind, reenable=kind != "overlay") if add else packs.remove(name)
     )
     if changed:
         packs.save(ini, backup=True)

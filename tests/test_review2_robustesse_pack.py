@@ -211,8 +211,8 @@ def test_ini_backup_is_the_state_before_the_install(
 def test_a_tile_built_while_live_is_listed_goes_under_it_with_live_everywhere(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Geneva built, then Live started with *Live everywhere*: the tile showed, put above Live's
-    line as above a mesh (2026-11-29). Installed now right under Live's line."""
+    """Live listed with *Live everywhere*, then Geneva built and installed: the tile showed, put
+    above Live's line as above a mesh (2026-11-29). Installed now under Live's line."""
     from live_helpers import save_settings
     from orthostudio.live.settings import LiveSettings
 

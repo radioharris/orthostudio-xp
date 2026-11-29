@@ -40,7 +40,6 @@ __all__ = [
     "SceneryPacks",
     "is_overlay_name",
     "pack_kind",
-    "tile_below",
 ]
 
 PackKind = Literal["ortho", "overlay"]
@@ -82,12 +81,10 @@ def is_overlay_name(name: str) -> bool:
     return name == IMPORTED_OVERLAY_PACK or OVERLAY_LINK_NAME.fullmatch(name) is not None
 
 
-def tile_below() -> str | None:
-    """The line a new tile of the pilot's (OrthoStudio XP's, or imported from Ortho4XP) goes right
-    under: Live's, when Live's settings put Live's photos over the pilot's tiles (own_tiles "under",
-    *Live everywhere*: ``orthostudio.live.scenery.live_anchor``); else None, the ordering rule's
-    place. Live never moves its line once listed, so a tile built after it, put above it as above
-    a mesh, showed through *Live everywhere* (2026-11-29)."""
+def _live_over_tiles() -> str | None:
+    """Live's line when Live's settings put Live's photos over the pilot's tiles (own_tiles
+    "under", *Live everywhere*: ``orthostudio.live.scenery.live_anchor``), which a new tile never
+    goes above (:meth:`SceneryPacks._insertion_index`); else None."""
     from orthostudio.live.pack import LINK_NAME
     from orthostudio.live.settings import load_settings
 
@@ -271,9 +268,9 @@ class SceneryPacks:
         return None
 
     def is_mesh(self, entry: SceneryPackEntry) -> bool:
-        """A base mesh, which tiles and Live's line go right above: AutoOrtho's or XPME's (by
-        their names: mounts), Live's own (by its name: its DSFs come in as its squares are made,
-        none at rest), or a pack named as meshes are
+        """A base mesh, which tiles (with *Yours first*) and Live's line go right above:
+        AutoOrtho's or XPME's (by their names: mounts), Live's own (by its name: its DSFs come in
+        as its squares are made, none at rest), or a pack named as meshes are
         (:attr:`SceneryPackEntry.named_as_mesh`) whose first DSF is ground (no ``sim/overlay
         1``). A library (no DSF) or overlays so named is not one: a library named ``z...`` above
         simHeaven X-World took Live's line above every X-World pack, whose buildings Live's
@@ -310,6 +307,16 @@ class SceneryPacks:
         return 0
 
     def _insertion_index(self, kind: PackKind) -> int:
+        """Where a new line of ``kind`` goes (:meth:`ensure`): by the ordering rule, a tile never
+        above Live's line with *Live everywhere* (:func:`_live_over_tiles`), whatever that rule
+        says. Live never moves its line once listed: a first tile, put above it as above a mesh,
+        showed through *Live everywhere* (2026-11-29)."""
+        index = self._ordering_index(kind)
+        live = _live_over_tiles() if kind == "ortho" else None
+        under = None if live is None else self._index(live)
+        return index if under is None else max(index, under + 1)
+
+    def _ordering_index(self, kind: PackKind) -> int:
         floor = self._floor()
         entries = [(i, x) for i, x in enumerate(self.body) if isinstance(x, SceneryPackEntry)]
         if kind == "overlay":
@@ -334,13 +341,7 @@ class SceneryPacks:
     # ------------------------------------------------------------ mutators
 
     def ensure(
-        self,
-        pack_name: str,
-        *,
-        kind: PackKind,
-        reenable: bool = True,
-        above: str | None = None,
-        below: str | None = None,
+        self, pack_name: str, *, kind: PackKind, reenable: bool = True, above: str | None = None
     ) -> bool:
         """Make ``pack_name`` listed and enabled; returns whether the list changed.
 
@@ -349,9 +350,7 @@ class SceneryPacks:
         X-World replaces, and a later install must not turn them back on. A new line goes,
         enabled, where the ordering rule says, never above
         ``*GLOBAL_AIRPORTS*`` -- or right above the line of ``above`` when that one is listed: a
-        tile OrthoStudio XP built draws over an imported tile of the same square; else right below
-        the line of ``below`` when that one is listed: a tile under Live's photos
-        (:func:`tile_below`).
+        tile OrthoStudio XP built draws over an imported tile of the same square.
         """
         idx = self._index(pack_name)
         if idx is not None:
@@ -363,13 +362,7 @@ class SceneryPacks:
             return True
         entry = SceneryPackEntry(f"Custom Scenery/{pack_name}/", enabled=True)
         other = None if above is None else self._index(above)
-        under = None if below is None else self._index(below)
-        if other is not None:
-            index = max(other, self._floor())
-        elif under is not None:
-            index = max(under + 1, self._floor())
-        else:
-            index = self._insertion_index(kind)
+        index = self._insertion_index(kind) if other is None else max(other, self._floor())
         self.body.insert(index, entry)
         return True
 

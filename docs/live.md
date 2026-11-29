@@ -439,9 +439,9 @@ is unchecked). Live lists it at its first place again when the line is gone: X-P
 it was still checked (Live crashed, was left installed, or the app was quit during a flight), or
 while Live's folder was out of reach (its disk unplugged).
 
-A tile you build goes on the side of Live's line the setting above says: with your other tiles,
-under them with "Yours first"; with "Live everywhere", right under Live's line once Live has
-listed it, so that Live's photos show there.
+A tile you build or import goes with your other tiles, above Live's line with "Yours first"; with
+"Live everywhere", never above Live's line once Live has listed it, so that Live's photos show
+there.
 
 A tile you build, take out or put back in OrthoStudio XP while Live runs counts from the next
 flight: once X-Plane is closed, Live sees X-Plane's list of sceneries change and looks for your
