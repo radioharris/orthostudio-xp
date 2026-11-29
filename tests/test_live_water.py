@@ -748,3 +748,30 @@ def test_soft_banks_says_what_it_downloads_for_the_regions_installed() -> None:
     assert "riversAccepted" not in js and '"rivers.ask_title"' not in strings
     assert "Soft banks come with a region's download" in strings
     assert "Les rives adoucies viennent avec le téléchargement d'une région" in strings
+
+
+def test_river_masks_installed_after_a_square_was_made_set_the_pack_up_again(
+    tmp_path: Path,
+) -> None:
+    """A square of a region by square made with soft banks before its river masks came: the
+    region's Install brings them, and the next start sets the pack up again, the square's rivers
+    then naming their masks, never X-Plane's water alone (the review of 2026-11-29)."""
+    from orthostudio.live.aoregions import MARKER
+
+    src = live_region(tmp_path, rivers=())  # no river masks yet
+    lat, lon = TILE
+    sq = f"{lat:+03d}{lon:+04d}"
+    (src / TERRAIN_LISTS / f"z_osxp_test_{sq}.txt").rename(src / TERRAIN_LISTS / f"{sq}.txt")
+    (src / MARKER).write_text(json.dumps({"world": "W", "squares": {sq: {"mesh": "W"}}}))
+    pack = tmp_path / "pack"
+    set_up(src, pack, log=quiet)
+    set_water(pack, True, log=quiet)  # soft banks
+    live_names(pack, water=water_record(pack)).make(TILE)
+    assert f"../textures/{RIVER}_water.dds" not in ter_of(pack, RIVER, "_water_overlay")
+    (src / "rivers" / "textures" / mask_name(f"{RIVER}.dds")).write_bytes(mask_png())
+    (src / MARKER).write_text(
+        json.dumps({"world": "W", "squares": {sq: {"mesh": "W", "rivers": "W"}}})
+    )
+    set_up(src, pack, log=quiet)  # the next start
+    live_names(pack, water=water_record(pack)).make(TILE)
+    assert f"../textures/{RIVER}_water.dds" in ter_of(pack, RIVER, "_water_overlay")

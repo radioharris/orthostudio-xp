@@ -80,6 +80,7 @@ from .names import (
 )
 from .nightwork import ROADS_KEPT_MB, NightWork
 from .pack import copies_in, load_built, save_built
+from .providers import see_through
 from .region import (
     NEUTRAL_LEVEL,
     Zooms,
@@ -930,6 +931,13 @@ class Streamer:
             return 1
         return min(self.workers, self.flight_encodes)
 
+    def cached_pieces(self, keys: Iterable[Key]) -> dict[Key, tuple[int, bytes | None]]:
+        """The pieces the cache holds, {key: (status, body)}; never a see-through one kept as a
+        photo by a Live before that rule (USGS's at sea, 2.5): asked again, so that Bing completes
+        it (the review of 2026-11-29)."""
+        got = self.cache.get_many(self.provider, keys)
+        return {k: v for k, v in got.items() if v[0] != IMAGE or not v[1] or not see_through(v[1])}
+
     def sharp_at_once(self) -> int:
         """How many 8192 px levels are encoded at once: their own pool's size."""
         return min(self.sharp_builds, self.workers)
@@ -1745,7 +1753,7 @@ class Streamer:
         to_cache: list[tuple[Key, int, bytes | None]] = []
 
         def known(keys: list[Key]) -> dict[Key, bytes | None]:
-            got = self.cache.get_many(self.provider, keys)
+            got = self.cached_pieces(keys)
             self.from_cache += len(got)
             if got:
                 self.last_progress = time.monotonic()

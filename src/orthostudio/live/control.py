@@ -487,7 +487,7 @@ class LiveControl:
     def keep_region_lists_aside(self) -> threading.Thread:
         """As the window opens, in the background: the deletions of regions or stages a quit
         stopped taken up (``osxpregions.take_up_deletions``, once, before anything else), what a
-        stop of a released Live's update left made right (``osxpregions.settle``, nothing deleted),
+        stop of a released Live's update left made right (``osxpregions.settle``),
         then each region read into its list where that list is missing or old
         (``session.keep_region_lists``), so that Start or Prepare reads lists only, or waits for
         the one being made."""

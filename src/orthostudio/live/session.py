@@ -369,8 +369,8 @@ def prepare(options: Options, log: Log) -> Prepared:
     from orthostudio.live import winsearch
 
     winsearch.keep_out(live_root(), log)  # Windows: its files too many for the indexer
-    # Live's regions as a stop left them made right, an update a released Live left waiting whole
-    # put in place first (orthostudio.live.osxpregions); then, X-Plane not running, each region in
+    # Live's regions as a stop left them made right, an update or a kept old mesh a released Live
+    # left deleted (orthostudio.live.osxpregions.settle); then, X-Plane not running, each region in
     # today's form, read by square, and its squares' new files put in place
     # (orthostudio.live.meshstore): else Live flies the regions of before, the updates waiting
     from orthostudio.live import aoregions, meshstore, osxpregions

@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -295,8 +296,9 @@ def _another_disk(monkeypatch, sources: tuple[Path, ...]) -> None:
 
 def test_a_pack_on_another_disk_links_the_mesh(tmp_path: Path, monkeypatch) -> None:
     """Live's folder on another disk than AutoOrtho's region (an external disk): each DSF is
-    linked as its square is made, in real folders, X-Plane reading it from there; the files they
-    name are real files on Live's disk, copies of the small ones, the textures Live's own."""
+    linked as its square is made (copied on Windows), in real folders, X-Plane reading it from
+    there; the files they name are real files on Live's disk, copies of the small ones, the
+    textures Live's own."""
     eur = make_source(tmp_path / "eur", tile=(45, 6), textures=NAMES)
     _another_disk(monkeypatch, (eur,))
     pack = tmp_path / "pack"
@@ -310,8 +312,11 @@ def test_a_pack_on_another_disk_links_the_mesh(tmp_path: Path, monkeypatch) -> N
     assert any("copied from another disk" in line for line in lines)
     make_squares(pack)
     assert not is_folder_link(nav / "+40+000")
-    dsf = pack / dsf_rel_path(45, 6)
-    assert dsf.is_symlink() and dsf.resolve() == (eur / dsf_rel_path(45, 6)).resolve()
+    dsf, given = pack / dsf_rel_path(45, 6), eur / dsf_rel_path(45, 6)
+    if sys.platform == "win32":  # a copy there, never a link (filesystem.place_file)
+        assert not dsf.is_symlink() and dsf.read_bytes() == given.read_bytes()
+    else:
+        assert dsf.is_symlink() and dsf.resolve() == given.resolve()
     ter = pack / "terrain" / f"{NAMES[0]}.ter"
     assert ter.is_file() and not ter.is_symlink()  # X-Plane finds ../textures beside it
     texture = pack / "textures" / f"{NAMES[0]}.dds"

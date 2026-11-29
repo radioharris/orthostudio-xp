@@ -831,12 +831,13 @@ def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
 
 def _changed(was, now) -> bool:
     """Whether a region changed since its fingerprint ``was`` (:func:`_fingerprints`): a region of
-    squares where a square of before has a file of another world now, or none (squares and files
-    downloaded since only add); any other where its folders' times differ."""
+    squares where a square of before has a file of another world now, a file it lacked (its river
+    masks come with an Install after soft banks were chosen: squares made before kept X-Plane's
+    water, the review of 2026-11-29), or none (squares downloaded since only add); any other where
+    its folders' times differ."""
     if isinstance(was, dict) and isinstance(now, dict):
         return any(
-            not isinstance(kinds, dict)
-            or any(now.get(square, {}).get(kind) != world for kind, world in kinds.items())
+            not isinstance(kinds, dict) or now.get(square, {}) != kinds
             for square, kinds in was.items()
         )
     return was != now

@@ -82,11 +82,11 @@ def tile_url(p: Provider, x: int, y: int, zoom: int, shift: int = 0) -> str:
 
 def no_imagery(p: Provider, headers: Mapping[str, str], body: bytes = b"") -> bool:
     """Whether an answer is the source's word that it has no imagery there: its placeholder, or a
-    piece with a pixel that shows nothing (:func:`_see_through`)."""
-    return is_placeholder(p, headers, body) is not None or _see_through(body)
+    piece with a pixel that shows nothing (:func:`see_through`)."""
+    return is_placeholder(p, headers, body) is not None or see_through(body)
 
 
-def _see_through(body: bytes) -> bool:
+def see_through(body: bytes) -> bool:
     """Whether ``body`` is an image with a fully transparent pixel: a source's way of saying it has
     no photo there, in the whole piece or in part of it. USGS answers so at sea and over Edwards Air
     Force Base, which was taken for a photo and flown as black ground (2026-11-25); its pieces on

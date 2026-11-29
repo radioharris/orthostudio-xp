@@ -1411,3 +1411,28 @@ def test_the_turn_is_read_from_the_track() -> None:
     assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=0.0, trk_deg=60.0), 122.0) == 0.0
     # a start's plan, standing, then the flight's: no turn from the one to the other
     assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=200.0, trk_deg=333.0), 124.0) == 0.0
+
+
+def test_a_see_through_piece_kept_by_a_live_before_is_asked_again(tmp_path: Path) -> None:
+    """A piece a Live before the see-through rule kept as a photo (USGS's at sea, 2.5) is not
+    taken from the cache: asked again, Bing completes it; a photo and a source's no imagery stay."""
+    import io
+
+    from PIL import Image
+
+    from orthostudio.live.cache import IMAGE, NO_IMAGERY
+
+    clear = io.BytesIO()
+    Image.new("RGBA", (4, 4), (0, 0, 0, 0)).save(clear, "PNG")
+    s = row_streamer(tmp_path)
+    photo, sea, none = (16, 1, 1), (16, 1, 2), (16, 1, 3)
+    s.cache.put_many(
+        s.provider,
+        [
+            (photo, IMAGE, b"\xff\xd8\xff jpeg"),
+            (sea, IMAGE, clear.getvalue()),
+            (none, NO_IMAGERY, None),
+        ],
+    )
+    assert set(s.cached_pieces([photo, sea, none])) == {photo, none}
+    s.cache.close()
