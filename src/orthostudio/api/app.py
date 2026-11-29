@@ -599,7 +599,8 @@ def _measure_pack(
 ) -> PackFacts | None:
     """Measure ``pack``, read its manifest and remember both, unless its stamp is still
     ``known_stamp``: then nothing is read but the stamp. ``None`` when unchanged or unreadable,
-    or changed while it was read: then the measure that follows the change says it. One read
+    or changed while it was read: then the measure that follows the change says it, or the next
+    list, its size missing meanwhile. One read
     while the Library's Night changed the tile, and remembered after the measure that followed,
     left its row with its old size and no night (a campaign, 2026-11-29)."""
     at = time.time()  # before the stamp: a pack registered meanwhile is measured again
@@ -2755,9 +2756,10 @@ def create_app(
                 if not await asyncio.to_thread(Path(entry.path).is_dir):
                     return tile_missing(entry)
                 raise wrap(exc) from exc
+            finally:  # ended or failed, the Library reads it again: a failure may change it too
+                await asyncio.to_thread(_measure_again, [Path(entry.path)])
         finally:
             night_now.pop(key, None)
-        await asyncio.to_thread(_measure_again, [Path(entry.path)])
         return {"tile": entry.tile.name, "night": count}
 
     @app.post("/api/library/{name}/delete")

@@ -316,30 +316,31 @@ ASIDE = ".night-"
 (``.night-<pid>-<random>``)."""
 
 
-def _sweep_aside(pack_dir: Path) -> None:
-    """The drawings aside a run cut short (Quit) left in the tile's folder taken away."""
-    for left in pack_dir.glob(f"{ASIDE}*"):
-        shutil.rmtree(left, ignore_errors=True)
-
-
 def _aside_pid(name: str) -> int | None:
-    """The program that draws in the folder aside ``name``; ``None`` when its name says none (one
-    named before 2.6)."""
+    """The program that draws in the folder aside ``name``; ``None`` when its name says none."""
     parts = name[len(ASIDE) :].split("-")
     return int(parts[0]) if len(parts) == 2 and parts[0].isdigit() else None
 
 
+def _sweep_aside(pack_dir: Path, *, ours: bool = True) -> None:
+    """The drawings aside nights cut short left in the tile's folder taken away: those of a program
+    that is gone (the app killed, a power cut while it drew) or whose name says none, and with
+    ``ours`` this program's (a Quit: none of its nights draws in this tile now); those of another
+    program under way stay."""
+    for left in Path(pack_dir).glob(f"{ASIDE}*"):
+        pid = _aside_pid(left.name)
+        mine = pid == os.getpid()
+        if pid is None or (ours if mine else not _pid_alive(pid)):
+            shutil.rmtree(left, ignore_errors=True)
+
+
 def sweep_cut_short(pack_dirs: Iterable[Path] | None = None) -> None:
     """What nights cut short left in the tiles' folders (``pack_dirs``, the Library's by default)
-    taken away: the drawings aside of a program that is gone (the app killed, a power cut while it
-    drew), one whose name says no program too; one of a program under way stays. The engine does it
-    as it starts: until the tile's next night they were counted in its size (a campaign,
-    2026-11-29)."""
+    taken away, as the engine starts (:func:`_sweep_aside`), this program's left to the night
+    that may begin meanwhile: until the tile's next night they were counted in its size (a
+    campaign, 2026-11-29)."""
     for pack_dir in _library_dirs() if pack_dirs is None else pack_dirs:
-        for left in Path(pack_dir).glob(f"{ASIDE}*"):
-            pid = _aside_pid(left.name)
-            if pid is None or (pid != os.getpid() and not _pid_alive(pid)):
-                shutil.rmtree(left, ignore_errors=True)
+        _sweep_aside(Path(pack_dir), ours=False)
 
 
 def _note_night(count: int, lum: int, chosen: bool) -> Callable[[PackManifest], None]:

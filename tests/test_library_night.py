@@ -109,7 +109,7 @@ def test_a_tile_built_without_night_gets_what_its_build_would_have_given_it(
     assert manifest.built["night_textures"] is True  # built again from the Library, it keeps them
     assert (pack / "orthostudio.toml").stat().st_mtime_ns == built_on
     assert pack_is_intact(pack, manifest)
-    assert not [p for p in pack.iterdir() if p.name.startswith(".night-")]
+    assert not [p for p in pack.iterdir() if p.name.startswith(night.ASIDE)]
 
 
 def test_taken_out_the_tile_is_as_it_was_built(tmp_path: Path) -> None:
@@ -218,7 +218,7 @@ def test_without_x_plane_s_scenery_of_the_square_nothing_is_written(tmp_path: Pa
     assert err.value.context["tile"] == T.name
     assert files() == before and (pack / "orthostudio.toml").stat().st_mtime_ns == built_on
     assert sorted(p.name for p in pack.iterdir()) == sorted(
-        p.name for p in pack.iterdir() if not p.name.startswith(".night-")
+        p.name for p in pack.iterdir() if not p.name.startswith(night.ASIDE)
     )
 
 
