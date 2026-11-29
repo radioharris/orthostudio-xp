@@ -571,7 +571,10 @@ const FIELD_TEXT = {
 
 const OPTION_TEXT = {
   "expert.decal": { "maquify_2_green_key.dcl": () => t("settings.x.decal_ortho4xp") },
-  "expert.ground_roughness": { 0.5: () => t("settings.x.roughness_xplane"), 1: () => t("settings.x.roughness_matte") },
+  "expert.ground_roughness": {
+    0.5: () => t("settings.x.roughness_xplane", { value: fmtNum(0.5, 1) }),
+    1: () => t("settings.x.roughness_matte", { value: fmtNum(1, 1) }),
+  },
   "advanced.road_level": {
     0: () => t("settings.x.road_0"),
     1: () => t("settings.x.road_1"),
@@ -1185,7 +1188,7 @@ function expertField(view, path, prop) {
     });
   } else if (Array.isArray(prop.enum)) {
     const names = OPTION_TEXT[path] || {};
-    control = h("select", { id, dataset: key }, prop.enum.filter((v) => v !== null).map((v) => h("option", { value: String(v) }, names[v] ? names[v]() : String(v))));
+    control = h("select", { id, dataset: key }, prop.enum.filter((v) => v !== null).map((v) => h("option", { value: String(v) }, names[v] ? names[v]() : typeof v === "number" ? fmtNum(v, 2) : String(v))));
     control.value = String(getPath(d, path));
     control.addEventListener("change", () => {
       const raw = control.value;

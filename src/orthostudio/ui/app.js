@@ -2594,7 +2594,7 @@ function routeFromHash() {
 // ------------------------------------------------------------------ status bar
 
 /** The engine API this page needs (orthostudio.api.app.API_LEVEL); a test keeps the two equal. */
-const PAGE_API_LEVEL = 59;
+const PAGE_API_LEVEL = 60;
 
 async function loadStatus() {
   try {

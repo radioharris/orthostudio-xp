@@ -35,6 +35,7 @@ from typing import NamedTuple
 from orthostudio.imagery.grid import TextureId
 from orthostudio.textures.ter import (
     WATER_TRANSITION_PNG,
+    TerKind,
     TerParams,
     night_name,
     ter_center,
@@ -48,7 +49,7 @@ from .evict import HYSTERESIS_DEG, tiles_of, xplane_tiles
 from .filesystem import BINARY, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name, tile_name
 from .meshstore import TERRAIN_LISTS
-from .region import Held, owners
+from .region import THEIR_LINES, Held, TerLines, owners
 
 Square = tuple[int, int]
 
@@ -550,21 +551,6 @@ def with_decal(ter: bytes, decal: str, *, on_water: bool = False) -> bytes:
     return b"\n".join(out)
 
 
-@dataclass(frozen=True)
-class TerLines:
-    """What Live's settings write on the terrain files it places: the land's decal
-    (:func:`with_decal`, on the photo laid on the water too; None: the region's own) and how matte
-    the land is against a low sun (``orthostudio.textures.ter.with_roughness``; None: the file's
-    own)."""
-
-    decal: str | None = None
-    roughness: float | None = None
-
-
-THEIR_LINES = TerLines()
-"""The terrain files as their region writes them: nothing of the settings."""
-
-
 def with_night(ter: bytes, lit: str | None) -> bytes:
     """A land ``.ter`` file naming its night texture ``lit`` (``LIT_TEX_NOWRAP``) right after its
     photo, or naming none when ``lit`` is None. X-Plane adds it to the photo at night."""
@@ -648,17 +634,17 @@ def _ter_text(
     lit: str | None,
     night: bool,
     *,
-    name: str,
+    kind: TerKind,
     on_water: bool = False,
 ) -> bytes:
-    """The ``.ter`` file ``name`` as the pack has it: the lines Live's settings write
-    (:class:`TerLines`: the decal, on the photo laid on the water too, ``on_water``; the land's
+    """A ``.ter`` file of ``kind`` as the pack has it: the lines Live's settings write
+    (``region.TerLines``: the decal, on the photo laid on the water too, ``on_water``; the land's
     roughness), and its night texture when the night lights are on (``lit``: the land's; None for
     the water's files)."""
     if lines.decal is not None:
         text = with_decal(text, lines.decal, on_water=on_water)
     if lines.roughness is not None:
-        text = with_roughness(text.decode("latin-1"), ter_kind(name), lines.roughness)
+        text = with_roughness(text.decode("latin-1"), kind, lines.roughness)
         text = text.encode("latin-1")
     return with_night(text, lit) if night else text
 
@@ -785,7 +771,7 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
 
     ``ops``: ("file", source, destination), a ``.ter`` or a water mask copied if not there;
     ("ter", source, destination, lines), a ``.ter`` copied with the lines Live's settings write
-    (:class:`TerLines`); ("make", source, destination, lines), the same made from its name (a
+    (``region.TerLines``); ("make", source, destination, lines), the same made from its name (a
     region naming its terrain files); ("name", top, destination), a name of the neutral texture
     made if not there;
     ("fit", top, destination, level built or None), the same, and a texture there already set to
@@ -852,9 +838,9 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
 
                             text = ter_text(text, water)
                     on_water = photo_on_water(op[2], water)
-                    name = os.path.basename(op[2])
+                    kind = ter_kind(os.path.basename(op[2]))
                     _write_new(
-                        op[2], _ter_text(text, op[3], lit, night, name=name, on_water=on_water)
+                        op[2], _ter_text(text, op[3], lit, night, kind=kind, on_water=on_water)
                     )
                     placed += 1
             elif kind == "water":  # a water photo, before the terrain files naming it
@@ -1056,7 +1042,7 @@ class Names:
         self.overlay = overlay
         self.water = water  # region.WaterRecord, or None: the water terrain files name the masks
         self.watered = watered
-        self.lines = lines  # what the settings write on its .ter files (:class:`TerLines`)
+        self.lines = lines  # what the settings write on its .ter files (region.TerLines)
         self.night = night  # the land's .ter files name a night texture (:func:`with_night`)
         self.by_tile = textures  # the streamer's index: textures by the square of their centre
         self.sources = list(sources)

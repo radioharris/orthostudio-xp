@@ -72,7 +72,6 @@ from .names import (
     Names,
     RegionTextures,
     SquareTextures,
-    TerLines,
     built_files,
     named_by,
     own_mesh,
@@ -92,6 +91,7 @@ from .region import (
     night_on,
     pack_held,
     sources_of_pack,
+    ter_lines_on,
     water_record,
 )
 from .rings import (
@@ -435,8 +435,6 @@ class Streamer:
         tint_8192: bool = False,
         looks: dict[str, Look] | None = None,
         season: str = "summer",
-        decal: str | None = None,
-        ground_roughness: float | None = None,
         flight_encodes: int = FLIGHT_ENCODES,
         sharp_builds: int = SHARP_WORKERS,
         memory_pressure: Callable[[], int] = machine.memory_pressure,
@@ -655,10 +653,10 @@ class Streamer:
                 building=lambda name: name in self.in_flight,  # taken: being written soon
                 level_of=self.built.get,
                 refit=self._refit,
-                lines=TerLines(decal, ground_roughness),
                 # as the pack's .ter files say, not as the settings: turned off while X-Plane ran,
                 # then on again, squares flown meanwhile stayed without night for good (the review
-                # of 2026-11-11)
+                # of 2026-11-11); the same for the decal and the roughness (2026-11-29)
+                lines=ter_lines_on(pack_dir),
                 night=night_on(pack_dir),
                 # the same for the water: what the pack's record says its terrain files name
                 water=water_record(pack_dir),

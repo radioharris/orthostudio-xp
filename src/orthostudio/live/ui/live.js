@@ -1645,11 +1645,11 @@ function fillDecal(decals, chosen) {
   select.value = chosen ?? LIVE_DECAL;
 }
 
-const LIVE_ROUGHNESS = 0.5; // orthostudio.textures.ter.GROUND_ROUGHNESS
 let roughnessSteps = []; // the values offered, from the status (orthostudio.textures.ter.ROUGHNESS_STEPS)
 let roughnessDrawn = "";
 
-/** The ground's roughness the select offers, in the window's language, X-Plane's own first. */
+/** The ground's roughness the select offers, in the window's language: X-Plane's own first, the
+ * default, then up to the most matte. */
 function fillRoughness(steps, chosen) {
   const select = $("set-roughness");
   const shape = JSON.stringify([language(), steps]);
@@ -1659,12 +1659,12 @@ function fillRoughness(steps, chosen) {
       const option = document.createElement("option");
       option.value = String(step);
       const value = number(step, 1);
-      option.textContent = step === LIVE_ROUGHNESS ? t("roughness.xplane", { value })
+      option.textContent = i === 0 ? t("roughness.xplane", { value })
         : i === steps.length - 1 ? t("roughness.matte", { value }) : value;
       return option;
     }));
   }
-  select.value = String(chosen ?? LIVE_ROUGHNESS);
+  select.value = String(chosen ?? steps[0]);
 }
 
 function fillSettings(settings) {
@@ -1722,7 +1722,7 @@ function formSettings() {
       || (saved?.rivers_fade ? "soft" : "even")) === "soft",
     decal: $("set-decal").options.length ? $("set-decal").value : (saved?.decal ?? LIVE_DECAL),
     ground_roughness: $("set-roughness").options.length ? Number($("set-roughness").value)
-      : (saved?.ground_roughness ?? LIVE_ROUGHNESS),
+      : (saved?.ground_roughness ?? roughnessSteps[0]),
     season: seasonChosen(),
     seasons: seasonLooks || saved?.seasons,
   };

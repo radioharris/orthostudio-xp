@@ -186,7 +186,7 @@ class LiveSettings(BaseModel):
     (:data:`orthostudio.decals.DECALS`): the fine ground detail drawn over the photo near the
     ground, written on the ``DECAL_LIB`` line of every land ``.ter`` file Live places
     (:mod:`orthostudio.live.names`); empty: none. The sea keeps none."""
-    ground_roughness: float = GROUND_ROUGHNESS
+    ground_roughness: Literal[ROUGHNESS_STEPS] = GROUND_ROUGHNESS  # type: ignore[valid-type]
     """How little the land of Live's squares shines with the sun low ahead, one of
     :data:`orthostudio.textures.ter.ROUGHNESS_STEPS`: the ``SUPER_ROUGHNESS`` line of every land
     ``.ter`` file Live places, 0.5 as X-Plane's own ground, 1.0 the most matte (discussion 56,
@@ -270,13 +270,6 @@ class LiveSettings(BaseModel):
         if name and name not in DECALS:
             raise ValueError(f"unknown decal {name!r}")
         return name
-
-    @field_validator("ground_roughness")
-    @classmethod
-    def _a_roughness_step(cls, value: float) -> float:
-        if round(value, 1) not in ROUGHNESS_STEPS:
-            raise ValueError(f"ground_roughness {value} is not one of 0.5, 0.6 ... 1.0")
-        return round(value, 1)
 
     @field_validator("provider")
     @classmethod

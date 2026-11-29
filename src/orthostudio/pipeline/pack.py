@@ -184,7 +184,7 @@ class PackParams(RuleParams):
                 doc.pop(name, None)  # a plain pack keeps the key it had
         for name in ("decal", "decal_on_sea", "night_lum", "roughness"):
             if not doc.get(name):
-                doc.pop(name, None)  # no decal: the key of every pack built without them
+                doc.pop(name, None)  # none of them: the key of every pack built without them
         return doc
 
 

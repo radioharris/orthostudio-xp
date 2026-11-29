@@ -326,6 +326,7 @@ def prepare(options: Options, log: Log) -> Prepared:
     from orthostudio.live.gate import GATE_PORT, Gate
     from orthostudio.live.region import (
         LAYOUT_FIXED,
+        TerLines,
         Zooms,
         compress_nights,
         needs_relayout,
@@ -442,13 +443,8 @@ def prepare(options: Options, log: Log) -> Prepared:
             held=held,
         )
         clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
-        set_ter_lines(
-            pack_dir,
-            options.decal,
-            options.ground_roughness,
-            log=log,
-            xplane_running=xplane_running,
-        )
+        lines = TerLines(options.decal, options.ground_roughness)
+        set_ter_lines(pack_dir, lines, log=log, xplane_running=xplane_running)
         set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
         set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
         clock.done("terrain")
@@ -763,8 +759,6 @@ def follow(
                     tint_8192=options.tint_8192,
                     looks=options.looks,
                     season=season,
-                    decal=options.decal,
-                    ground_roughness=options.ground_roughness,
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
                     overlay_of=_overlay_of(prepared, options),

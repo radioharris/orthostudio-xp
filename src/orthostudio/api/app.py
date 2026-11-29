@@ -175,7 +175,7 @@ __all__ = [
     "sse_message",
 ]
 
-API_LEVEL = 59
+API_LEVEL = 60
 """What this engine's API offers, for the page: 1 = P2b, 2 = zones (``/api/zones``) and the base map
 (``/api/map``), 3 = deleting a tile (``POST /api/library/{name}/delete``) and the sizes of the
 library, 4 = the disk space of the Library (``GET /api/disk``, ``POST /api/clean``), 5 = clearing
@@ -242,7 +242,8 @@ Clouds cell), 56 = the app's own update (``/api/update/install``; ``installable`
 (``POST /api/update/later``, ``later`` in ``GET /api/update``), 58 = the setting
 ``expert.clouds_half_processor`` (an older engine leaves it out of a settings document) and
 ``settings_not_here`` in the status, 59 = the Library's Night (``POST /api/library/{name}/night``)
-and the cloud mode's tile state ``night``. A page
+and the cloud mode's tile state ``night``, 60 = the setting ``expert.ground_roughness`` (an older
+engine leaves it out of a settings document). A page
 served by an engine older than itself (a ``osxp serve`` started before an update: the page's files
 are read from disk at each load, the routes were imported at start) asks the user to restart
 OrthoStudio XP instead of showing "Not Found"."""

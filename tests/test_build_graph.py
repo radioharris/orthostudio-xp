@@ -315,7 +315,7 @@ def test_the_ground_roughness_reaches_the_pack_alone(tmp_path: Path, env: BuildE
     plain, matte = keys(), keys(ground_roughness=1.0)
     assert plain["pack"]["roughness"] == 0.5 and matte["pack"]["roughness"] == 1.0
     assert matte["dsf"] == plain["dsf"] and matte["textures"] == plain["textures"]
-    for wrong in (0.3, 1.5, "matte"):
+    for wrong in (0.3, 0.75, 1.5, "matte", True):
         with pytest.raises(OsxpError) as exc:
             keys(ground_roughness=wrong)
         assert exc.value.code == "CFG_VALUE_INVALID"

@@ -849,12 +849,24 @@ def _changed(was, now) -> bool:
     return was != now
 
 
-TER_LINES_RECORD = "_live/terrain.json"
-"""What the ``.ter`` files of the pack say of Live's settings (:func:`set_ter_lines`): the land's
-decal, on the photo over the water too, and the land's roughness."""
+@dataclass(frozen=True)
+class TerLines:
+    """What Live's settings write on the terrain files it places (``names.run_ops``): the land's
+    decal (``names.with_decal``, on the photo laid on the water too; None: the region's own) and
+    how matte the land is against a low sun (``orthostudio.textures.ter.with_roughness``; None:
+    the file's own)."""
 
-OLD_DECAL_RECORD = "_live/decal.json"
-"""The record of before 2026-11-29, which said the decal alone: gone with its first set-up since."""
+    decal: str | None = None
+    roughness: float | None = None
+
+
+THEIR_LINES = TerLines()
+"""The terrain files as their region writes them: nothing of the settings."""
+
+TER_LINES_RECORD = "_live/decal.json"
+"""What the ``.ter`` files of the pack say of Live's settings (:func:`set_ter_lines`): the land's
+decal, on the photo over the water too, and the land's roughness; named when it said the decal
+alone, whose records, without a roughness, are other lines: their files are made again once."""
 
 DECAL_ON_WATER = True
 """The photo laid on the water through a mask takes the decal too (``names.photo_on_water``,
@@ -862,29 +874,41 @@ DECAL_ON_WATER = True
 not say so had its water's files made without it, and makes them again once."""
 
 
+def ter_lines_on(pack_dir: Path) -> TerLines:
+    """The lines the pack's ``.ter`` files were made with, as its record says
+    (:func:`set_ter_lines`): the files of squares flown while X-Plane kept them are made the same,
+    never with lines a start could not lay on the others (as ``night_on`` and ``water_record``);
+    none recorded: the regions' own."""
+    try:
+        said = json.loads((pack_dir / TER_LINES_RECORD).read_text(encoding="utf-8"))
+        return TerLines(said.get("decal"), said.get("roughness"))
+    except (OSError, ValueError, AttributeError):
+        return THEIR_LINES
+
+
 def set_ter_lines(
     pack_dir: Path,
-    decal: str | None,
-    roughness: float | None,
+    lines: TerLines,
     log: Callable[[str], None] = print,
     xplane_running: Callable[[], bool] = lambda: False,
 ) -> None:
     """The ``.ter`` files of the pack made again when the lines Live's settings write on them
-    (``names.TerLines``: the decal, on the photo over the water too, :data:`DECAL_ON_WATER`; the
+    (:class:`TerLines`: the decal, on the photo over the water too, :data:`DECAL_ON_WATER`; the
     land's roughness) are not those they were made with: taken away, made again per square as
-    X-Plane comes. Not while X-Plane runs, which may be reading them: at the next start. Both
-    None: the regions' own files, nothing to do."""
-    if decal is None and roughness is None:
+    X-Plane comes. Not while X-Plane runs, which may be reading them: at the next start, the squares
+    flown meanwhile made with the lines recorded (:func:`ter_lines_on`). :data:`THEIR_LINES`: the
+    regions' own files, nothing to do."""
+    if lines == THEIR_LINES:
         return
-    now = {"decal": decal, "on_water": DECAL_ON_WATER, "roughness": roughness}
+    now = {"decal": lines.decal, "on_water": DECAL_ON_WATER, "roughness": lines.roughness}
     record = pack_dir / TER_LINES_RECORD
     try:
         was = json.loads(record.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        was = None  # a pack of before: its .ter files as its regions or the decal's record had them
+        was = None  # a pack of before: its .ter files as its regions have them
     if was == now:
         return
-    said = f"the decal {decal or 'none'}, the ground's roughness {roughness}"
+    said = f"the decal {lines.decal or 'none'}, the ground's roughness {lines.roughness}"
     terrain = pack_dir / "terrain"
     if terrain.is_dir() and next(terrain.glob("*.ter"), None) is not None:
         if xplane_running():
@@ -897,7 +921,6 @@ def set_ter_lines(
         log(f"{said}: the terrain files made again as X-Plane comes")
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps(now), encoding="utf-8")
-    (pack_dir / OLD_DECAL_RECORD).unlink(missing_ok=True)
 
 
 NIGHT_RECORD = "_live/night.json"

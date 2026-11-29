@@ -745,7 +745,7 @@ a tile. The decal goes on land only unless *Fine ground detail on the sea too* i
 rivers never have one.
 
 **The shine of the ground.** With the sun low ahead, X-Plane makes the ground shine, more on the
-photo than on its own ground around it. *Ground shine, low sun*, in the same group, says how little
+photo than on its own ground around it. *Ground shine with a low sun*, in the same group, says how little
 it does, from 0.5 to 1.0 by tenths: 0.5, the default, is the value X-Plane's own terrain files
 carry; 1.0 is the most matte. It is the `SUPER_ROUGHNESS` line of the land's terrain files, written
 as the decal's line is: a new value reaches a tile already built at its next build, its terrain
