@@ -9,7 +9,7 @@ Stream them as you fly, or build tiles to keep.
 
 **[Download for Mac, Windows and Linux](https://github.com/radioharris/orthostudio-xp/releases/latest)**
 
-<img src="docs/images/live/mer-de-glace.jpg" alt="A small aircraft over the Mer de Glace near Chamonix at the end of the day, the glacier winding between the Aiguilles, all the ground in aerial photos streamed by Live" width="100%">
+<img src="docs/images/live/matterhorn.jpg" alt="A small aircraft flying towards the Matterhorn above Zermatt with Live's photos, the north and east faces in the morning sun, the glaciers and the valley below" width="100%">
 
 </div>
 
@@ -17,13 +17,13 @@ Stream them as you fly, or build tiles to keep.
 
 | **Live**, stream and fly | **Build**, tiles to keep |
 |---|---|
-| ![Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures](docs/images/live/flight.png) | ![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](docs/images/plan.png) |
+| ![A small aircraft over the Mer de Glace near Chamonix at the end of the day, the glacier winding between the Aiguilles, all the ground in aerial photos streamed by Live](docs/images/live/mer-de-glace.jpg) | ![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](docs/images/plan.png) |
 | Real photos downloaded as you fly, ahead of the aircraft, with nothing to build first. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once from the app. | Your scenery, your quality, yours to keep. Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. |
 | [The guide to flying with Live](docs/live.md) | [The guide to building tiles](docs/build.md) |
 
-| Live over the Matterhorn | Live by night over Paris |
+| Live by night over Paris | Live's window in flight |
 |---|---|
-| ![A small aircraft flying towards the Matterhorn above Zermatt with Live's photos, the north and east faces in the morning sun, the glaciers and the valley below](docs/images/live/matterhorn.jpg) | ![Paris at night with Live's night lights: the Eiffel Tower lit beside the Seine, the streets and bridges in orange and white light as far as the horizon](docs/images/live/paris-eiffel-tower-night.jpg) |
+| ![Paris at night with Live's night lights: the Eiffel Tower lit beside the Seine, the streets and bridges in orange and white light as far as the horizon](docs/images/live/paris-eiffel-tower-night.jpg) | ![Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures](docs/images/live/flight.png) |
 
 Both at once: build your tiles where you want them (your airport, your region), and Live takes
 care of the rest; X-Plane shows your tiles first.
