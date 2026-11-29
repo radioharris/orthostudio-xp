@@ -50,6 +50,7 @@ from .filesystem import BINARY, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name, tile_name
 from .meshstore import TERRAIN_LISTS
 from .region import THEIR_LINES, Held, TerLines, owners
+from .startwork import LIST, UNSEEN, StartWork
 
 Square = tuple[int, int]
 
@@ -227,7 +228,7 @@ def _list_lock(path: Path) -> threading.Lock:
         return _LOCKS.setdefault(str(path), threading.Lock())
 
 
-def one_region(source: Path, lists: Path | None) -> OneRegion:
+def one_region(source: Path, lists: Path | None, work: StartWork = UNSEEN) -> OneRegion:
     """A region's textures: from its list kept in ``lists`` while its ``terrain`` folder has not
     changed since, else listed from that folder, and the list kept for the next time.
 
@@ -236,9 +237,10 @@ def one_region(source: Path, lists: Path | None) -> OneRegion:
     next time (2026-10-03). So a region is listed before any start: by Live's install as it ends
     (``orthostudio.live.aoregions``), by the Windows setup and as Live's window opens
     (``session.keep_region_lists``). A start that comes while the window's thread lists a region
-    waits for that list, never listing it again alongside."""
+    waits for that list, never listing it again alongside. ``work`` counts its squares' lists
+    read."""
     if lists is None:
-        return _by_square(*_listed(source), listed=True)
+        return _by_square(*_listed(source, work), listed=True)
     path = region_list_file(lists, source)
     with _list_lock(path):
         now = folder_now(source)
@@ -255,7 +257,8 @@ def one_region(source: Path, lists: Path | None) -> OneRegion:
                 and isinstance(data.get("others"), dict)
             ):
                 return OneRegion(data["squares"], data["zooms"], data["others"], listed=False)
-        one = _by_square(*_listed(source), listed=True)  # now taken before: a change shows later
+        # now taken before: a change shows later
+        one = _by_square(*_listed(source, work), listed=True)
         data = {
             "version": LIST_VERSION,
             "folder": now,
@@ -275,18 +278,21 @@ def one_region(source: Path, lists: Path | None) -> OneRegion:
         return one
 
 
-def _listed(source: Path) -> tuple[dict[str, int], dict[str, list[str]]]:
+def _listed(source: Path, work: StartWork) -> tuple[dict[str, int], dict[str, list[str]]]:
     """A region's textures from its ``terrain`` folder: {name: kinds}, {name: other .ter names}.
-    An error on the way stops the start, never a list kept half made."""
+    An error on the way stops the start, never a list kept half made. ``work``: the lists of Live's
+    own mesh counted as they are read, one a square; a folder of terrain files read at once."""
     folder = terrain_folder(source)
     try:
         if folder.name == TERRAIN_LISTS:
-            files = [
-                line
-                for lst in sorted(folder.glob("*.txt"))
-                for line in lst.read_text(encoding="ascii").split()
-            ]
+            lists = sorted(folder.glob("*.txt"))
+            work.begin(LIST, source.name, len(lists))
+            files = []
+            for lst in lists:
+                files += lst.read_text(encoding="ascii").split()
+                work.advance()
         else:
+            work.begin(LIST, source.name, 0)
             with os.scandir(folder) as entries:
                 files = [entry.name for entry in entries]
     except OSError:

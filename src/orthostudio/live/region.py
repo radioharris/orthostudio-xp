@@ -50,6 +50,7 @@ from .filesystem import (
 from .filesystem import replace as replace_file
 from .geo import dsf_rel_path, parse_texture_name, tile_name
 from .rings import file_top, zoom_for
+from .startwork import MESHES, REGION, SETUP, UNSEEN, UPDATE, StartWork
 from .texture import write_sparse
 
 NEUTRAL_RGB = (86, 92, 74)
@@ -515,14 +516,18 @@ def _remove_tree(folder: Path, log: Callable[[str], None], what: str) -> int:
 
 
 def _to_squares(
-    pack_dir: Path, log: Callable[[str], None], forget: Collection[str] = frozenset()
+    pack_dir: Path,
+    log: Callable[[str], None],
+    forget: Collection[str] = frozenset(),
+    work: StartWork = UNSEEN,
 ) -> None:
     """A pack that had every square's files (versions 1 and 2), or set up again: the ``.ter``
     files, the water masks, the water photos and the neutral textures taken away, the textures
     built kept, made again per square as X-Plane comes (orthostudio.live.names), and the night
     textures of no texture (:func:`_drop_orphan_nights`). With X-Plane not running: a minute or two
     for the 684,000 ``.ter`` and 400,000 textures of Europe. ``forget``: built textures no square
-    names any more (:func:`_unnamed`), forgotten first, so that they go as the neutral ones do."""
+    names any more (:func:`_unnamed`), forgotten first, so that they go as the neutral ones do.
+    ``work`` counts the textures looked at."""
     from .names import MASK_RE
     from .pack import load_built, save_built
 
@@ -545,15 +550,17 @@ def _to_squares(
     if is_folder_link(textures):
         remove_folder_link(textures)
     textures.mkdir(exist_ok=True)
-    for entry in os.scandir(textures):
-        name = entry.name
+    names = os.listdir(textures)  # all first: their count for the window
+    work.begin(SETUP, "", len(names))
+    for name in names:
         texture = name.endswith(".dds") and parse_texture_name(name) is not None
         if (texture and name not in built) or MASK_RE.match(name) or name.startswith(".live-tmp-"):
             with contextlib.suppress(FileNotFoundError):
-                os.unlink(entry.path)
+                os.unlink(os.path.join(textures, name))
             removed += 1
             if removed % 100_000 == 0:
                 log(f"  {removed} neutral textures and masks removed...")
+        work.advance()
     _forget_water(pack_dir)  # every water photo went with the neutral textures: made again
     nights = _drop_orphan_nights(pack_dir)
     log(
@@ -606,13 +613,18 @@ def _drop_orphan_nights(pack_dir: Path) -> int:
 
 
 def _unnamed(
-    pack_dir: Path, sources: Sequence[Path], changed: Sequence[Path], lists: Path | None
+    pack_dir: Path,
+    sources: Sequence[Path],
+    changed: Sequence[Path],
+    lists: Path | None,
+    work: StartWork = UNSEEN,
 ) -> set[str]:
     """The textures built on the squares of the regions that ``changed`` (updated: their textures
     made again, some under other names) that no square of the regions names any more: kept, they
     took Live's space for good. Never one of a square no region changed, so that a region only
     away for a while (another tool's mesh on a disk unplugged) loses nothing; none where a region
-    reads as no texture at all (its folder unreadable a moment)."""
+    reads as no texture at all (its folder unreadable a moment). ``work`` counts the regions'
+    lists read."""
     from .evict import tiles_of
     from .names import one_region
     from .overlays import squares_of
@@ -624,7 +636,7 @@ def _unnamed(
     named: set[str] = set()
     for source in sources:
         try:
-            one = one_region(source, lists)
+            one = one_region(source, lists, work)
         except OSError:
             return set()
         names = {name for square in one.squares.values() for name in square}
@@ -1183,6 +1195,41 @@ def front_changed(pack_dir: Path, front: Mapping[tuple[int, int], Path]) -> bool
     return _marker(pack_dir).get("front", {}) != _front_record(front)
 
 
+def setup_why(
+    sources: Sequence[Path],
+    pack_dir: Path,
+    front: Mapping[tuple[int, int], Path] | None = None,
+    *,
+    held: Held,
+) -> tuple[str, list[str]] | None:
+    """Why a start on ``sources`` and ``front`` sets the pack up again (:func:`setup_region`), its
+    DSFs taken out, and for which regions (their folders' names), as the window says it
+    (``orthostudio.live.startwork``); None when it does not. A pack of before
+    (:data:`REGION_VERSION`): the update, its regions. A region changed since
+    (:func:`changed_regions`: updated, given its river masks, a square of Live's own mesh put in
+    place again): that region. The regions no longer those it was set up from, unless what they add
+    merges in (:func:`_merges`): a region added, else the meshes (one deleted, one whose disk is not
+    connected, the mesh of a folder coming or going with the squares put in front of Live, Live's
+    own mesh holding a square another region gave: ``held``, :func:`start_held`, against what the
+    pack recorded, :func:`pack_held`). Those squares, or the DSF of one of them, changed
+    (:func:`front_changed`): the meshes. A pack not set up: None."""
+    had = sources_of(_marker(pack_dir))
+    if not had:
+        return None
+    keys = [str(s) for s in sources]
+    if region_version(pack_dir) < REGION_VERSION:
+        return UPDATE, [s.name for s in sources]
+    changed = changed_regions(sources, pack_dir)
+    if changed:
+        return REGION, [s.name for s in changed]
+    if not _merges(had, pack_held(pack_dir), keys, held):
+        added = [s.name for s in sources if str(s) not in had]
+        return (REGION, added) if added else (MESHES, [])
+    if front_changed(pack_dir, front or {}):
+        return MESHES, []
+    return None
+
+
 def pack_to_redo(
     sources: Sequence[Path],
     pack_dir: Path,
@@ -1190,26 +1237,10 @@ def pack_to_redo(
     *,
     held: Held,
 ) -> bool:
-    """Whether a start on ``sources`` and ``front`` sets the pack up again (:func:`setup_region`),
-    its DSFs taken out: a pack of before (:data:`REGION_VERSION`); a region changed since
-    (:func:`changed_regions`: updated, given its river masks, a square of Live's own mesh put in
-    place again); the regions no longer those it was set up from, unless what they add merges in
-    (:func:`_merges`): one deleted, one whose disk is not connected, the mesh of a folder coming or
-    going with the squares put in front of Live, Live's own mesh holding a square another region
-    gave (``held``, :func:`start_held`, against what the pack recorded, :func:`pack_held`); or
-    those squares, or the DSF of one of them, changed (:func:`front_changed`). Never with X-Plane
-    running, which may be reading the DSFs of before (``session.refuse_redo``, for a start and the
-    command line's ``setup``, which says why: refused once). A pack not set up: no."""
-    had = sources_of(_marker(pack_dir))
-    if not had:
-        return False
-    keys = [str(s) for s in sources]
-    return (
-        region_version(pack_dir) < REGION_VERSION
-        or bool(changed_regions(sources, pack_dir))
-        or not _merges(had, pack_held(pack_dir), keys, held)
-        or front_changed(pack_dir, front or {})
-    )
+    """Whether a start on ``sources`` and ``front`` sets the pack up again (:func:`setup_why`).
+    Never with X-Plane running, which may be reading the DSFs of before (``session.refuse_redo``,
+    for a start and the command line's ``setup``, which says why: refused once)."""
+    return setup_why(sources, pack_dir, front, held=held) is not None
 
 
 def setup_region(
@@ -1222,6 +1253,7 @@ def setup_region(
     front: Mapping[tuple[int, int], Path] | None = None,
     *,
     held: Held,
+    work: StartWork = UNSEEN,
 ) -> dict:
     """Make ``pack_dir`` stream onto the regions of ``source`` (one, or several: Europe, North
     America...), a square's DSF the first's that has one but on the squares of ``front``, each
@@ -1238,7 +1270,8 @@ def setup_region(
     square names any more going too (:func:`_unnamed`, read from the lists kept in ``lists``:
     ``names.one_region``); with X-Plane running, a pack to set up again is refused before
     (``session.refuse_redo``). ``held``: what Live's own regions hold for this
-    start (:func:`start_held`), recorded with the pack for its flights (:func:`pack_held`)."""
+    start (:func:`start_held`), recorded with the pack for its flights (:func:`pack_held`).
+    ``work`` counts what a set-up again reads and sorts, for the window."""
     sources = [source] if isinstance(source, Path) else list(source)
     keys = [str(s) for s in sources]
     front = dict(front or {})
@@ -1277,8 +1310,8 @@ def setup_region(
         if old:  # the files of before, its DSFs first: never while X-Plane runs (pack_to_redo)
             if version < 2:
                 _upgrade(pack_dir, log)
-            forget = _unnamed(pack_dir, sources, changed, lists) if changed else set()
-            _to_squares(pack_dir, log, forget)
+            forget = _unnamed(pack_dir, sources, changed, lists, work) if changed else set()
+            _to_squares(pack_dir, log, forget, work)
         else:
             _new_dir(pack_dir / "Earth nav data", log)  # each DSF put in with its square's files
     if front:

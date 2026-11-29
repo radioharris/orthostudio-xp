@@ -530,6 +530,26 @@ def test_an_old_region_turned_into_squares_once(tmp_path: Path, host: Host):
     assert not meshstore.convert(folder, log=lambda _: None)  # once
 
 
+def test_a_start_says_the_regions_it_converts_and_counts_their_squares(tmp_path: Path):
+    """The window's line while a start converts the regions a released Live installed: they are
+    said first, then each one's squares counted to the last, then its lists read counted, one a
+    square; a region of today says nothing."""
+    from orthostudio.live.names import one_region
+    from orthostudio.live.startwork import StartWork
+
+    old_region(tmp_path, {f"eur/{WORLD}/zips/z_osxp_eur_+45+005.zip": "sha"})
+    work = StartWork()
+    meshstore.settle(tmp_path, log=lambda _: None, work=work)
+    said = {"why": "update", "regions": ["z_osxp_eur"], "region": "z_osxp_eur"}
+    assert work.snapshot() == {**said, "step": "convert", "done": 1, "total": 1}
+    one_region(meshstore.mesh_dir(tmp_path, "eur"), None, work)
+    assert work.snapshot() == {**said, "step": "list", "done": 1, "total": 1}
+    work.over()
+    assert work.snapshot() is None
+    meshstore.settle(tmp_path, log=lambda _: None, work=work)
+    assert work.snapshot() is None  # converted: nothing more to say
+
+
 def test_a_region_laid_by_hand_is_of_the_oldest_world(tmp_path: Path):
     folder = old_region(tmp_path, {"eur/zips/z_osxp_eur_+45+005.zip": "sha"})
     meshstore.convert(folder, log=lambda _: None)

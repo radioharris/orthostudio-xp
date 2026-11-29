@@ -232,6 +232,12 @@ def _textures_bytes(pack: Path) -> int:
     return usage(textures, file_tops(pack), lit, copies_in(meta), water, night_block(pack))
 
 
+def region_id(folder_name: str) -> str:
+    """A region as the window names it: Live's and AutoOrtho's by their region ("eur" for
+    z_osxp_eur and z_ao_eur), another tool's mesh by its folder's name."""
+    return re.sub(r"^z_(?:ao|osxp)_", "", folder_name)
+
+
 def gather_checks() -> dict[str, Any]:
     """What streaming needs, as the page lists it."""
     from orthostudio.live import machine, plugin
@@ -279,9 +285,9 @@ def gather_checks() -> dict[str, Any]:
         xplane_quality=xplane_texture_quality(xp),
         # the regions installed, by name, or where they would be
         mesh=", ".join(s.name for s in sources) if sources else str(autoortho_scenery(xp)),
-        # by region, Live's and AutoOrtho's ("eur"); another tool's by its folder's name; once
-        # each: Live's Europe and AutoOrtho's both said "Europe, Europe"
-        mesh_regions=list(dict.fromkeys(re.sub(r"^z_(?:ao|osxp)_", "", s.name) for s in sources)),
+        # by region (region_id), once each: Live's Europe and AutoOrtho's both said "Europe,
+        # Europe"
+        mesh_regions=list(dict.fromkeys(region_id(s.name) for s in sources)),
         mesh_found=bool(sources),
         region_ready=session.region_ready(default_pack_dir(), meshes),
         autoortho_mounted=autoortho_mounted(xp),
@@ -528,6 +534,7 @@ class LiveControl:
             "busy": self.busy(),  # a stream or a region's download: what quitting Live stops
             "relayout": state == STARTING and self._starting(session.relayout_due),
             "nights": state == STARTING and self._starting(session.nights_due),
+            "start_work": self._start_work() if state == STARTING else None,
             "error": error,
             "stream": report,
             "log_seq": seq,
@@ -551,6 +558,16 @@ class LiveControl:
             return due(options)
         except Exception:  # the pack unreadable this second: the start says the rest
             return False
+
+    def _start_work(self) -> dict[str, Any] | None:
+        """What the start under way does that takes long (``session.Options.work``), its regions
+        by id ("eur"), as the window names them."""
+        options = self._starting_with
+        work = None if options is None else options.work.snapshot()
+        if work is not None:
+            work["regions"] = list(dict.fromkeys(region_id(name) for name in work["regions"]))
+            work["region"] = region_id(work["region"])
+        return work
 
     def log_after(self, after: int) -> dict[str, Any]:
         with self._lock:

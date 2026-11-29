@@ -327,6 +327,73 @@ def test_a_start_with_x_plane_open_goes_on_the_pack_s_claims_when_a_download_mov
     assert ground_of(pack, WEST).read_bytes() == b"XPLNEDSF"  # Live's: set up again
 
 
+def test_a_start_after_the_update_says_it_converts_the_region_and_counts_each_step(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Through a whole start (``session.prepare``) after the update, X-Plane closed: a region a
+    released Live installed from zips is converted, the pack set up from it again. The window says
+    the conversion alone, naming the region, never a region installed or updated for the set-up
+    that follows it, and counts each step to its end (the user, 2026-11-29: say exactly what is
+    done, once); then the start's next steps."""
+    from live_helpers import under_x_plane
+    from orthostudio.live import osxpregions, scenery
+    from orthostudio.live.startwork import StartWork
+
+    class Seen(StartWork):
+        def __init__(self) -> None:
+            super().__init__()
+            self.causes: list = []
+            self.steps: list = []
+
+        def said(self, why: str, regions: list[str]) -> None:
+            self.causes.append((why, regions))
+            super().said(why, regions)
+
+        def begin(self, step: str, region: str, total: int) -> None:
+            self.steps.append([step, region, 0, total])
+            super().begin(step, region, total)
+
+        def advance(self) -> None:
+            super().advance()
+            self.steps[-1][2] = self.done
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    options = under_x_plane(tmp_path, monkeypatch, pack)
+    host = MeshHost()
+    world(host)
+    root = live_root()
+    live = meshstore.mesh_dir(root, "eur")
+    download(root, host, WEST, EAST)
+    # as a released Live left it, and its pack: one list for the piece of 28 squares, a marker of
+    # zips
+    lists = live / meshstore.TERRAIN_LISTS
+    names = [n for f in sorted(lists.glob("*.txt")) for n in f.read_text().split()]
+    for f in lists.glob("*.txt"):
+        f.unlink()
+    (lists / "z_osxp_eur_+40+000.txt").write_text("\n".join(names) + "\n")
+    zips = {f"eur/{MESH_WORLD}/zips/z_osxp_eur_+40+000.zip": "sha"}
+    meshstore.write_marker(live, {"id": "eur", "zips": zips})
+    set_up([live], pack, log=quiet)
+    monkeypatch.setattr(osxpregions, "shipped_host", lambda: (MESH_URL, "token"))
+    monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
+    monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: Meshes([live], {}))
+    monkeypatch.setattr(session, "xplane_running", lambda: False)
+    monkeypatch.setattr(scenery, "xplane_running", lambda: False)
+    options.work = work = Seen()
+    session.prepare(options, log=quiet)
+    assert work.causes == [("update", ["z_osxp_eur"])]
+    assert [step[:2] for step in work.steps] == [
+        ["convert", "z_osxp_eur"],
+        ["list", "z_osxp_eur"],
+        ["setup", ""],
+    ]
+    assert work.steps[0][3] == 2  # its two squares
+    assert all(done == total for _, _, done, total in work.steps)
+    assert work.snapshot() is None  # done: the window says the start's next steps
+    assert meshstore.squares_of(live).keys() == {W, E}
+
+
 def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
     tmp_path: Path, monkeypatch
 ) -> None:

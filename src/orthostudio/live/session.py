@@ -56,6 +56,7 @@ from orthostudio.live.scenery import (
     xplane_running,
     xplane_texture_quality,
 )
+from orthostudio.live.startwork import StartWork
 
 Log = Callable[[str], None]
 
@@ -146,6 +147,8 @@ class Options:
     # rivers and lakes faded at their banks through their masks (orthostudio.live.waterphoto), or
     # evenly see-through; the sea always fades
     rivers_fade: bool = False
+    # what the start does that takes long, as it goes: the window says it (control.status)
+    work: StartWork = field(default_factory=StartWork, compare=False, repr=False)
 
 
 class StartClock:
@@ -339,6 +342,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         set_water,
         set_zooms,
         setup_region,
+        setup_why,
     )
     from orthostudio.live.route import AirportIndex, Route, airport_files, apt_dat
     from orthostudio.live.streamer import Fix
@@ -382,7 +386,7 @@ def prepare(options: Options, log: Log) -> Prepared:
     try:
         osxpregions.settle(live_root(), log, swap=not xplane_running())
         if not xplane_running():
-            meshstore.settle(live_root(), log)
+            meshstore.settle(live_root(), log, options.work)
     except OSError as e:  # the regions as they are: the checks below say what is missing
         log(f"Live's regions could not be checked: {e}")
     # what Live's own regions hold, the other tools' meshes as they are now (their meshes and
@@ -433,6 +437,9 @@ def prepare(options: Options, log: Log) -> Prepared:
     zooms = Zooms(options.max_zoom, options.max_zoom_airports)
     try:  # the pack laid out for this start
         refuse_redo(sources, pack_dir, front, held)
+        why = setup_why(sources, pack_dir, front, held=held)
+        if why is not None and not options.work.why:  # a conversion said: its set-up is part of it
+            options.work.said(*why)
         setup_region(
             sources,
             pack_dir,
@@ -441,7 +448,9 @@ def prepare(options: Options, log: Log) -> Prepared:
             lists=aoregions.lists_dir(live_root()),
             front=front,
             held=held,
+            work=options.work,
         )
+        options.work.over()
         clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
         lines = TerLines(options.decal, options.ground_roughness)
         set_ter_lines(pack_dir, lines, log=log, xplane_running=xplane_running)

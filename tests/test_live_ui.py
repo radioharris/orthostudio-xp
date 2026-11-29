@@ -1146,21 +1146,41 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> None:
-    """While Live starts: the region installed or updated set up, the night textures compressed on
-    Windows (the status's nights), the textures set to the size of a new zoom (its relayout), else
-    the pack put in X-Plane, not the last while it does one of the others."""
-    starting = {"state": "starting", "checks": {"region_ready": True}, "relayout": False}
+    """While Live starts: why it sets the pack up, once, naming the regions (the regions converted
+    after the update, regions installed or updated, the meshes changed), with how far its step is;
+    else the night textures compressed on Windows (the status's nights), the textures set to the
+    size of a new zoom (its relayout), else the pack put in X-Plane."""
+    starting = {"state": "starting", "checks": {}, "relayout": False, "start_work": None}
+
+    def work(why: str, regions: list[str], step: str = "", region: str = "", done=0, total=0):
+        return {
+            **starting,
+            "start_work": {
+                "why": why,
+                "regions": regions,
+                "step": step,
+                "region": region,
+                "done": done,
+                "total": total,
+            },
+        }
+
     statuses = [
-        {**starting, "checks": {"region_ready": False}},
+        work("update", ["eur"], "convert", "eur", 3100, 9400),
+        work("update", ["eur", "na", "asi"], "list", "na", 12, 1500),
+        work("region", ["eur"], "setup", "", 5000, 6400),
+        work("region", ["eur", "Alps-mesh"]),
+        work("meshes", []),
         {**starting, "nights": True},
         {**starting, "relayout": True},
         starting,
     ]
     script = (
-        f"import {{ headline }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
+        f"import {{ headline, workText }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
         f"import {{ setLanguage }} from {json.dumps((UI_DIR / 'strings.js').as_uri())};"
         f"const all = {json.dumps(statuses)}; setLanguage('fr');"
-        "console.log(JSON.stringify(all.map((s) => headline(s)[1])));"
+        "console.log(JSON.stringify(all.map((s) => [headline(s)[1],"
+        " s.start_work && s.start_work.total ? workText(s.start_work) : null])));"
     )
     out = subprocess.run(
         [NODE or "node", "--input-type=module", "-e", script],
@@ -1168,13 +1188,42 @@ def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> 
         encoding="utf-8",
         check=True,
     )
-    assert json.loads(out.stdout) == [
-        "Mise en place de la région, une seule fois : ça peut prendre du temps.",
-        "Compression des textures de nuit pour qu'elles prennent moins de place, une seule fois : "
-        "une vingtaine de secondes, ou plus.",
-        "Mise des textures au nouveau zoom, une seule fois : quelques secondes, "
-        "rien à télécharger.",
-        "Installation du pack et du plugin dans X-Plane.",
+    once = (
+        "au nouveau format de Live : une seule fois, après la mise à jour. Ensuite, Live démarre "
+        "en quelques secondes."
+    )
+    assert json.loads(out.stdout.replace("\u202f", " ").replace("\u00a0", " ")) == [
+        [f"Conversion de la région Europe {once}", "Europe : 3 100 carrés convertis sur 9 400"],
+        [
+            f"Conversion des régions Europe, Amérique du Nord et Asie {once}",
+            "Amérique du Nord : lecture des textures, 12 carrés sur 1 500",
+        ],
+        [
+            "Mise en place de la région Europe, installée ou mise à jour depuis le dernier "
+            "démarrage : une seule fois.",
+            "Pack de Live : 5 000 textures triées sur 6 400",
+        ],
+        [
+            "Mise en place des régions Europe et Alps-mesh, installées ou mises à jour depuis le "
+            "dernier démarrage : une seule fois.",
+            None,
+        ],
+        [
+            "Les maillages ont changé depuis le dernier démarrage : Live remet son pack en place, "
+            "une seule fois.",
+            None,
+        ],
+        [
+            "Compression des textures de nuit pour qu'elles prennent moins de place, une seule "
+            "fois : une vingtaine de secondes, ou plus.",
+            None,
+        ],
+        [
+            "Mise des textures au nouveau zoom, une seule fois : quelques secondes, rien à "
+            "télécharger.",
+            None,
+        ],
+        ["Installation du pack et du plugin dans X-Plane.", None],
     ]
 
 

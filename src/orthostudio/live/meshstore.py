@@ -53,6 +53,7 @@ from .aoregions import MARKER, regions_dir
 from .evict import tiles_of
 from .filesystem import replace
 from .geo import dsf_rel_path, dsf_tile_of, parse_texture_name, tile_name
+from .startwork import CONVERT, UNSEEN, UPDATE, StartWork
 
 ENTRY = "live.json"
 """Live's one entry on the host, named so for good: a new world or format changes its content,
@@ -690,19 +691,25 @@ class Download:
 # --- at a start with X-Plane not running ----------------------------------------------------------
 
 
-def settle(root: Path, log: Log = print) -> None:
+def settle(root: Path, log: Log = print, work: StartWork = UNSEEN) -> None:
     """Every region in today's form (:func:`convert`), and the new files kept in :data:`NEXT` put
     in place, the region's masks no square names then taken away (:func:`prune`). Only with
     X-Plane not running: files are replaced here. A file Windows refuses to replace (another program
     holding it) stops that region where it is: that square's file kept and its marker unchanged,
     the rest at the next start. A file kept that does not unpack (cut short, damaged) is deleted,
     downloaded again by its region's Update. Whatever else fails is said and leaves that region as
-    it is for the next start, the others going on: never a start stopped."""
+    it is for the next start, the others going on: never a start stopped. ``work``: the regions
+    a released Live installed said first (:data:`~orthostudio.live.startwork.UPDATE`), then each
+    one's conversion counted, for the window."""
     regions = regions_dir(root)
     with contextlib.suppress(OSError):
-        for folder in sorted(p for p in regions.glob("z_osxp_*") if p.is_dir()):
+        folders = sorted(p for p in regions.glob("z_osxp_*") if p.is_dir())
+        released = [folder.name for folder in folders if unread(read_marker(folder))]
+        if released:
+            work.said(UPDATE, released)
+        for folder in folders:
             try:
-                convert(folder, log)
+                convert(folder, log, work)
             except Exception as e:
                 log(f"  {folder.name}: read by square at the next start ({type(e).__name__}: {e})")
     with contextlib.suppress(OSError):
@@ -760,13 +767,13 @@ def _square_list(folder: Path, square: str) -> Path:
     return folder / TERRAIN_LISTS / f"{square}.txt"
 
 
-def convert(folder: Path, log: Log = print) -> bool:
+def convert(folder: Path, log: Log = print, work: StartWork = UNSEEN) -> bool:
     """A region a released Live installed from zips of 28 squares turned, once, into one of
     squares: its pieces' terrain lists split by square (each name into the list of every square its
     texture lies on), its marker written (each square there at its zips' world, read from their
     dated folder, else :data:`OLDEST`), then the piece lists deleted. Cut anywhere, the next call
     finishes it: the square lists are written beside the piece lists first, the marker last but
-    one. True when it did something."""
+    one. True when it did something; ``work`` counts its squares."""
     marker = read_marker(folder)
     lists = folder / TERRAIN_LISTS
     pieces = [p for p in lists.glob("*.txt") if not SQUARE.match(p.stem)] if lists.is_dir() else []
@@ -779,6 +786,7 @@ def convert(folder: Path, log: Log = print) -> bool:
         for lat, lon in [tile]
     )
     if "squares" not in marker:
+        work.begin(CONVERT, folder.name, len(present))
         by_square: dict[str, set[str]] = {}
         held = set(present)
         for piece in pieces:
@@ -790,10 +798,13 @@ def convert(folder: Path, log: Log = print) -> bool:
                     key = tile_name(lat, lon)
                     if key in held:
                         by_square.setdefault(key, set()).add(name)
-        for square, names in by_square.items():
-            path = _square_list(folder, square)
-            have = set(path.read_text(encoding="ascii").split()) if path.exists() else set()
-            atomic_write_text(path, "\n".join(sorted(names | have)) + "\n")
+        for square in present:  # each counted, a square of the sea that names none too
+            names = by_square.get(square)
+            if names:
+                path = _square_list(folder, square)
+                have = set(path.read_text(encoding="ascii").split()) if path.exists() else set()
+                atomic_write_text(path, "\n".join(sorted(names | have)) + "\n")
+            work.advance()
         world = _zips_world(marker)
         rivers = (folder / "rivers" / "textures").is_dir()
         overlays = folder.parent / OVERLAYS

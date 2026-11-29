@@ -92,6 +92,38 @@ def test_a_region_updated_is_not_ready(tmp_path: Path) -> None:
     assert session.region_ready(pack, Meshes([eur, na], {}))
 
 
+def test_a_start_says_why_it_sets_the_pack_up_again(tmp_path: Path) -> None:
+    """What the window says while a start sets the pack up again (``region.setup_why``, the one
+    rule of ``pack_to_redo``): a region updated, or added before another on a square that one
+    gave, by name; a region gone, the meshes; a pack of before, the update and its regions;
+    nothing for a pack as it was set up."""
+    from orthostudio.live.region import setup_why, start_held
+    from orthostudio.live.startwork import MESHES, REGION, UPDATE
+
+    def named(source: Path, name: str) -> Path:
+        return source.rename(source.with_name(name))
+
+    eur = named(make_source(tmp_path / "eur", tile=(45, 6), textures=NAMES), "z_ao_eur")
+    na = named(make_source(tmp_path / "na", tile=(46, 2), textures=OTHERS), "z_ao_na")
+    alps = named(make_source(tmp_path / "alps", tile=(45, 6), textures=NAMES), "z_ao_alps")
+    pack = tmp_path / "pack"
+    set_up([eur, na], pack, log=quiet)
+
+    def why(sources: list[Path]):
+        return setup_why(sources, pack, held=start_held(sources, pack, False))
+
+    assert why([eur, na]) is None
+    assert why([alps, eur, na]) == (REGION, ["z_ao_alps"])  # first on Europe's square
+    assert why([eur]) == (MESHES, [])  # North America gone
+    nav = eur / "Earth nav data"
+    later = nav.stat().st_mtime_ns + 10**9
+    os.utime(nav, ns=(later, later))  # put in place: updated
+    assert why([eur, na]) == (REGION, ["z_ao_eur"])
+    marker = pack / REGION_MARKER
+    marker.write_text(json.dumps({**json.loads(marker.read_text()), "version": 3}))
+    assert why([eur, na]) == (UPDATE, ["z_ao_eur", "z_ao_na"])
+
+
 def test_two_regions_each_with_its_list(tmp_path: Path) -> None:
     """Europe and North America in one pack, each region's textures kept in a list of its own:
     North America added later is the only one listed then, each texture with its region. Both

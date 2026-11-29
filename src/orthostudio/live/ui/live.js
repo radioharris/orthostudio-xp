@@ -148,12 +148,12 @@ function drawFigures(box, figures, { lines = false } = {}) {
 export function headline(status) {
   const { state, stream, checks } = status;
   if (state === "starting") {
-    // the region set up (checks.region_ready false: installed, updated or changed); on Windows
-    // the night textures made before compressed (status.nights); the textures at the size of a new
-    // zoom (status.relayout); else the pack and the plugin put in X-Plane
+    // the pack set up, once, and why (status.start_work); on Windows the night textures made
+    // before compressed (status.nights); the textures at the size of a new zoom
+    // (status.relayout); else the pack and the plugin put in X-Plane
+    if (status.start_work) return [t("state.starting"), workLead(status.start_work), "running"];
     let lead = "state.starting_install";
-    if (!checks.region_ready) lead = "state.starting_region";
-    else if (status.nights) lead = "state.starting_nights";
+    if (status.nights) lead = "state.starting_nights";
     else if (status.relayout) lead = "state.starting_zoom";
     return [t("state.starting"), t(lead), "running"];
   }
@@ -185,14 +185,42 @@ export function headline(status) {
   return [t("state.idle"), t("state.idle_lead"), ""];
 }
 
+/** Names one after the other: "Europe, North America and Asia". */
+function listed(names) {
+  return names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} ${t("checks.and")} ${names[names.length - 1]}`;
+}
+
+/** A region's name from its id ("eur"), else the folder of another tool's mesh. */
+function regionName(id) {
+  return t(`region.${id}`) === `region.${id}` ? id : t(`region.${id}`);
+}
+
+/** Why the start sets the pack up, once, and for which regions (session.prepare): the regions
+ * converted after the update, regions installed or updated, the meshes changed. */
+export function workLead(work) {
+  if (work.why === "meshes") return t("state.starting_meshes");
+  const names = work.regions.map(regionName);
+  return t(`state.starting_${work.why}_${names.length > 1 ? "some" : "one"}`, { names: listed(names) });
+}
+
+/** How far the start's step under way is: "Europe: 3,100 of 9,400 squares converted". */
+export function workText(work) {
+  return t(`work.${work.step}`, {
+    region: regionName(work.region),
+    done: number(work.done),
+    total: number(work.total),
+  });
+}
+
 /** The other programs streaming ortho that run (XPME, AutoOrtho, another one Live does not name:
  * scenery.ANOTHER_STREAMER), and that they must go. */
 function streamersRunning(given) {
   const names = given.map((n) => (n === "another streamer" ? t("checks.another_streamer") : n));
-  const last = names[names.length - 1];
   const text = names.length === 1
-    ? t("checks.streamer_running", { name: last })
-    : t("checks.streamers_running", { names: `${names.slice(0, -1).join(", ")} ${t("checks.and")} ${last}` });
+    ? t("checks.streamer_running", { name: names[0] })
+    : t("checks.streamers_running", { names: listed(names) });
   return text[0].toUpperCase() + text.slice(1);
 }
 
@@ -242,12 +270,18 @@ function drawState(status) {
   $("state-lead").hidden = !lead;
   $("state-dot").className = dot ? `dot dot-${dot}` : "dot";
 
+  // the departure held, else the start's long work counted (status.start_work)
   const start = status.state === "streaming" && status.stream ? status.stream.start : null;
   const holding = Boolean(start && !start.ready);
-  $("hold").hidden = !holding;
+  const work = status.start_work;
+  const counting = Boolean(work && work.total);
+  $("hold").hidden = !holding && !counting;
   if (holding) {
     $("hold-bar").style.width = `${Math.round(start.progress * 1000) / 10}%`;
     $("hold-text").textContent = holdText(start, status.stream.mbs);
+  } else if (counting) {
+    $("hold-bar").style.width = `${Math.round((work.done / work.total) * 1000) / 10}%`;
+    $("hold-text").textContent = workText(work);
   }
 
   const error = status.state === "idle" && status.error;
@@ -489,9 +523,7 @@ function drawChecks(status) {
     add("done", t("checks.xplane_stopped"));
   }
   if (c.mesh) {
-    // a region's name, else the folder's (another tool's mesh)
-    const named = (id) => (t(`region.${id}`) === `region.${id}` ? id : t(`region.${id}`));
-    const names = (c.mesh_regions || []).map(named).join(", ") || c.mesh;
+    const names = (c.mesh_regions || []).map(regionName).join(", ") || c.mesh;
     add(c.mesh_found || c.region_ready ? "done" : "failed",
       t(c.mesh_found ? "checks.mesh" : noMesh("checks.mesh_missing", c), { path: names }), !c.mesh_found);
   }

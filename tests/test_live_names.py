@@ -517,11 +517,11 @@ def test_a_start_waits_for_the_list_being_made_never_listing_alongside(
     listing, go_on = threading.Event(), threading.Event()
     listed: list[Path] = []
 
-    def slow(source: Path):
+    def slow(source: Path, work):
         listed.append(source)
         listing.set()
         go_on.wait(5)
-        return real(source)
+        return real(source, work)
 
     monkeypatch.setattr(names_module, "_listed", slow)
     window = threading.Thread(target=one_region, args=(sources[0], lists))
