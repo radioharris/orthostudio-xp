@@ -293,6 +293,7 @@ async def test_the_route_refuses_what_it_cannot_change(
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("xplane")  # a build asked meanwhile needs an X-Plane folder to be refused
 async def test_nothing_else_changes_a_tile_while_its_night_is_drawn(
     app: Any, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
