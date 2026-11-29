@@ -274,36 +274,6 @@ def forget_imagery(log: Log) -> None:
     log(f"downloaded imagery deleted ({removed / 1e9:.1f} GB)")
 
 
-def mesh_host(log: Log):
-    """The host's entry of Live's own mesh, read at each start, the copy kept standing in when the
-    host does not answer (``meshstore.read_host``), and why none: this build carries no address
-    for it, none was ever read, or this Live is older than its format asks
-    (``meshstore.TOO_OLD``, said): it downloads no mesh then, and what is on its disk flies. Each
-    region's list read too where not kept yet: what the window's Install and Update download. Live's
-    own mesh holds the squares on its disk alone (``region.start_held``)."""
-    from orthostudio.live import meshstore
-    from orthostudio.live.osxpregions import shipped_host
-
-    url, token = shipped_host()
-    if not url:
-        return None, "this build of Live carries no address for its mesh"
-    try:
-        with meshstore.client(token) as c:
-            host = meshstore.read_host(live_root(), c, url)
-            if host.too_old():
-                log(meshstore.TOO_OLD)
-                return None, meshstore.TOO_OLD
-            for region in host.lists:
-                try:
-                    meshstore.region_list(live_root(), host, region, c, url)
-                except Exception as e:  # its squares on the disk alone hold, said
-                    log(f"the list of Live's region {region} could not be read: {meshstore.why(e)}")
-    except meshstore.HostError as e:
-        log(f"the list of Live's mesh could not be read ({e}): Live flies the regions on its disk")
-        return None, str(e)
-    return host, ""
-
-
 def keep_region_lists(xplane: Path | None, log: Log) -> None:
     """Each region a start would stream onto read into its list, where that list is missing or
     older than its folder (``orthostudio.live.names.one_region``): the Windows setup does it for
@@ -412,9 +382,6 @@ def prepare(options: Options, log: Log) -> Prepared:
             meshstore.settle(live_root(), log)
     except OSError as e:  # the regions as they are: the checks below say what is missing
         log(f"Live's regions could not be checked: {e}")
-    # the host's entry of Live's own mesh and its regions' lists, read again; none for a test
-    # flight's own region (--source)
-    _, unread = mesh_host(log) if options.source is None else (None, "a region of its own")
     # what Live's own regions hold, the other tools' meshes as they are now (their meshes and
     # their roads go together) and the meshes in their order, once for the start: its flight reads
     # what the pack was set up with (scenery.start_meshes, region.start_held)
@@ -448,9 +415,9 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
     if not sources:
         raise RefusedError(
-            f"no mesh yet: the list of Live's own mesh could not be read ({unread}). Connect to "
-            "the internet and start again"
-            + ("" if other.folders else ", or choose another tool's mesh in Live's Settings")
+            "no mesh yet: install the region you fly over, in the Live window (Settings, first "
+            "question) or with `python -m orthostudio.live regions install <region>`"
+            + ("" if other.folders else "; or choose another tool's mesh in its Settings")
         )
     clock.done("checks")
     fix = None

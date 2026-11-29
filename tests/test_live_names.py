@@ -307,7 +307,7 @@ def test_a_file_that_fails_is_tried_again_and_stops_nothing(
     try:
         names.want({HERE, EAST}, {HERE, EAST}, (46.5, 2.5))
         assert names.wait_ready({EAST}, 10.0)  # the other square made all the same
-        assert names.left({HERE}) == 1 and HERE in names.failing
+        assert names.waiting({HERE}) == {HERE} and HERE in names.failing
         assert any("could not all be made" in line for line in logged)
         assert (pack / "textures" / f"{ROW[4]}.dds").exists()  # its other files are there
         broken["on"] = False  # the disk has room again
@@ -327,12 +327,12 @@ def test_a_start_is_not_held_for_ever_by_a_failing_square(
     logged: list[str] = []
     names = live_names(pack, log=logged.append)
     names.failing[HERE] = [time.monotonic() - 1.0, time.monotonic() + 60, 1, "EPERM"]
-    assert names.left({HERE, EAST}) == 2
+    assert names.waiting({HERE, EAST}) == {HERE, EAST}
     names.done.add(EAST)
-    assert names.left({HERE, EAST}) == 1
+    assert names.waiting({HERE, EAST}) == {HERE}
     monkeypatch.setattr(names_module, "GIVE_UP_S", 0.5)  # HERE failing past it
-    assert names.left({HERE, EAST}) == 0
-    assert names.left({HERE, EAST}) == 0
+    assert not names.waiting({HERE, EAST})
+    assert not names.waiting({HERE, EAST})
     assert sum("X-Plane goes on without the files" in line for line in logged) == 1
 
 

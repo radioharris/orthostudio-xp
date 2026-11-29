@@ -70,7 +70,6 @@ FILES_AFTER_S = 180.0
 FAIL_RETRY_S = 10.0  # a square whose files could not all be made is tried again after this...
 FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this
 WAIT_RETRY_S = 1.0  # a square waiting for a texture being built at its old size: tried again
-BEING_BUILT = "a texture being built"  # the reason of a square waiting for one, never a failure
 GIVE_UP_S = 60.0  # a square failing this long holds X-Plane no more at a start: the log says it
 LIST_VERSION = 2  # of a region's list kept (one_region): another one is listed again
 
@@ -107,8 +106,8 @@ def wrap(lon: int) -> int:
 
 
 def distance(square: Square, center: tuple[float, float]) -> float:
-    """How far ``square``'s middle is from ``center``, in degrees of latitude: what is made or
-    downloaded first, the nearest."""
+    """How far ``square``'s middle is from ``center``, in degrees of latitude: what is made first,
+    the nearest."""
     lat, lon = center
     dlon = (square[1] + 0.5 - lon + 180) % 360 - 180
     return math.hypot(square[0] + 0.5 - lat, dlon * math.cos(math.radians(lat)))
@@ -1410,10 +1409,6 @@ class Names:
             self.target, self.keep, self.center = set(target), set(keep) | set(target), center
             self._cond.notify_all()
 
-    def left(self, squares: Iterable[Square]) -> int:
-        """How many of ``squares`` have files not made yet (:meth:`waiting`)."""
-        return len(self.waiting(squares))
-
     def waiting(self, squares: Iterable[Square]) -> set[Square]:
         """Those of ``squares`` whose files are not made yet: what a start waits for, which the
         plugin's loading window counts down. A square failing for :data:`GIVE_UP_S` counts as
@@ -1543,7 +1538,7 @@ class Names:
                 now = time.monotonic()
                 with self._cond:
                     first = self.failing.get(square, [now])[0]
-                    self.failing[square] = [first, now + WAIT_RETRY_S, 0, BEING_BUILT]
+                    self.failing[square] = [first, now + WAIT_RETRY_S, 0, "a texture being built"]
                 continue
             placed, named, count = placed + files, named + names, count + 1
             with self._cond:

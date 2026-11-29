@@ -311,8 +311,13 @@ def motion_from_positions(before: Fix | None, before_at: float, fix: Fix, at: fl
     an Alps flight, and the 8192 px photos were planned along a path the aircraft never flew, 20 to
     40 km beside its own, and back from cruise height at once (2026-11-28). X-Plane's own speed and
     track stay for an aircraft standing still between the two (parked, paused), and nothing comes
-    from a jump."""
-    if before is None or at - before_at < 0.5:
+    from a jump. No new packet since ``before``: its motion as it was worked out (X-Plane's frozen
+    values had the path turn 117 degrees in two seconds behind the aircraft, the review of
+    2026-11-29)."""
+    if before is None:
+        return
+    if at - before_at < 0.5:
+        fix.gs_ms, fix.trk_deg, fix.vs_ms = before.gs_ms, before.trk_deg, before.vs_ms
         return
     speed = haversine_m(before.lat, before.lon, fix.lat, fix.lon) / (at - before_at)
     climb = (fix.alt_m - before.alt_m) / (at - before_at)
@@ -619,8 +624,7 @@ class Streamer:
             self.set_screen(screen.get("width"), screen.get("fov"), quiet=True)
         # squares whose ground X-Plane takes from the user's own tiles (orthostudio.live.covered):
         # a texture only there is never read, and never built
-        self.covered = set(covered)
-        self.theirs = self._theirs(self.covered)
+        self.theirs = self._theirs(set(covered))
         # where no region of Live's mesh on the disk has the square below: the region to download,
         # for the window and X-Plane (notice_at)
         self.installed_regions = installed_regions
@@ -901,7 +905,6 @@ class Streamer:
         """The pilot's own squares changed between two flights (``session.own_ground_watch``)."""
         theirs = self._theirs(set(covered))
         with self.lock:
-            self.covered = set(covered)
             self.theirs = theirs
 
     def _theirs(self, covered: set[tuple[int, int]]) -> set[str]:
@@ -935,7 +938,12 @@ class Streamer:
         return min(self.workers, self.flight_encodes)
 
     def choose_encodes(
-        self, ready: list, busy_now: int, busy_ahead: int, skip: Collection[str] = ()
+        self,
+        ready: list,
+        busy_now: int,
+        busy_ahead: int,
+        skip: Collection[str] = (),
+        busy_sharp: int = 0,
     ) -> list:
         """The most urgent of the textures ``ready`` (all their photos in) to encode now,
         ``busy_now`` of those X-Plane reads now (urgency <= 0) being encoded and ``busy_ahead`` of
@@ -946,15 +954,19 @@ class Streamer:
         with X-Plane busy, kept theirs (17/19 over the Alps, 2026-11-28). The rest, as many as
         the encoders may take beside them (:meth:`encode_cap`), none while one read now waits for
         an encoder. One budget for both while X-Plane waits on a start (every encoder) or the
-        computer is short of memory (one at a time). Never one in ``skip`` (getting its copy
-        up), being set to a new zoom's size or held (:meth:`may_encode`). Sorted once: thousands
-        may wait."""
+        computer is short of memory (one at a time). An 8192 px level in its own pool
+        (``sharp_builds`` at once, ``busy_sharp`` of them at work), never in the place of what
+        X-Plane reads now beside it: one read now left none for the 4096 px levels read now while
+        it waited for that pool (the review of 2026-11-29); farther, counted with the rest too.
+        Never one in ``skip`` (getting its copy up), being set to a new zoom's size or held
+        (:meth:`may_encode`). Sorted once: thousands may wait."""
         cap = self.encode_cap()  # the memory's state read with it (self.pressure)
         shared = not self.flying or self.pressure >= machine.SHORT
         if shared:
             now_room = ahead_room = cap - busy_now - busy_ahead
         else:
             now_room, ahead_room = self.workers - busy_now, cap - busy_ahead
+        sharp_room = min(self.sharp_builds, self.workers) - busy_sharp
         if max(now_room, ahead_room) <= 0 or not ready:
             return []
         chosen = []
@@ -970,6 +982,13 @@ class Streamer:
             key=lambda j: j.urgency,
         ):
             now = j.urgency <= 0
+            if j.level < 0:
+                if sharp_room <= 0:
+                    continue  # its own pool full: the others go on
+                sharp_room -= 1
+                if now and not shared:
+                    chosen.append(j)  # beside what X-Plane reads now, never in its place
+                    continue
             if (now_room if now else ahead_room) <= 0:
                 break  # sorted: one read now waits, or none after it is read now either
             chosen.append(j)
@@ -1214,7 +1233,8 @@ class Streamer:
         on the path ahead, or on the flight plan it follows: its altitude with its vertical speed
         over the time it takes to get there, above the ground's highest point round that place
         (:class:`Ground`, as a minimum safe altitude), or the ground under it now where that is
-        not known. The aircraft's, never a camera's: X-Plane takes the levels for the aircraft."""
+        not known; 0 at least. The aircraft's, never a camera's: X-Plane takes the levels for the
+        aircraft."""
         d, along, plat, plon = path.nearest(lat, lon)
         if route is not None:
             on_route = route.nearest(lat, lon)
@@ -1222,7 +1242,8 @@ class Streamer:
                 _, along, plat, plon = on_route
         t = along * 1000.0 / fix.gs_ms if fix.gs_ms > MOVING_MS else 0.0
         ground = self.ground.highest_m(plat, plon)
-        return fix.alt_m + fix.vs_ms * t - (fix.alt_m - fix.agl_m if ground is None else ground)
+        height = fix.alt_m + fix.vs_ms * t - (fix.alt_m - fix.agl_m if ground is None else ground)
+        return max(0.0, height)  # in a valley under its cell's summits: on the ground, no nearer
 
     def _dsf_for(self, square: tuple[int, int]) -> Path | None:
         """The DSF the pack takes for ``square``, whose elevation raster gives :class:`Ground`."""
@@ -1330,10 +1351,12 @@ class Streamer:
                 # built now, up to it. Urgent only once the sharpest was due, a ZL18 texture built
                 # at 256 px showed neutral from 20 km (its 512 px) to 4 km (its 4096 px) while
                 # Late said 0 (Alps, 2026-11-28)
-                now, now_km = self._level(max(0.0, d_now - reach) / self.scale, zoom, top, finest)
-                if self.level_of(name) > now:
-                    ring_now = LOAD_KM if now == LOAD_LEVEL else now_km * self.scale + reach
-                    level, urgency = now, d_now - ring_now
+                read_now, now_km = self._level(
+                    max(0.0, d_now - reach) / self.scale, zoom, top, finest
+                )
+                if self.level_of(name) > read_now:
+                    ring_now = LOAD_KM if read_now == LOAD_LEVEL else now_km * self.scale + reach
+                    level, urgency = read_now, d_now - ring_now
             if night is not None:  # its night texture at that level, at night (NightWork.want)
                 night.want(name, level)
             if name in self.built and level <= self.built[name]:
@@ -1768,8 +1791,10 @@ class Streamer:
             """The textures to encode now (:meth:`choose_encodes`), once a pass; an 8192 px level
             in a process of its own (``sharp_pool``, ``sharp_builds`` of them), one getting its
             copy only once it has it. Urgent as the last plan says (``follow``)."""
-            busy_now = sum(j.read_now for j in encoding.values())
-            chosen = self.choose_encodes(ready, busy_now, len(encoding) - busy_now, copying)
+            busy_sharp = sum(j.level < 0 for j in encoding.values())
+            busy_now = sum(j.read_now and j.level >= 0 for j in encoding.values())
+            busy_ahead = sum(not j.read_now for j in encoding.values())
+            chosen = self.choose_encodes(ready, busy_now, busy_ahead, copying, busy_sharp)
             if not chosen:
                 return
             taken = {id(j) for j in chosen}

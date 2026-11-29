@@ -692,8 +692,8 @@ def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]]:
     """What Live's own regions held as the pack was set up (:func:`setup_region` records it):
     what a flight on it reads (``names.RegionTextures``). None recorded (a pack set
     up before it was, or none set up): nothing held beyond the squares on their disks, the rule of
-    the Lives before, so that a start with X-Plane closed sets such a pack up again where Live's
-    lists move a square (:func:`_merges`)."""
+    the Lives before, so that a start with X-Plane closed sets such a pack up again where a region
+    installed or updated since moves a square (:func:`_merges`)."""
     held = _marker(pack_dir).get("held")
     if not isinstance(held, dict):
         return {}
@@ -1125,8 +1125,8 @@ def _merges(had: Sequence[str], was: Held, keys: Sequence[str], now: Held) -> bo
     same region (:func:`owners`). The one rule of a start's set-up: a region added after the
     others, or holding squares none of before holds, merged in (its record alone); a region of
     before gone (deleted, its disk not connected), one added before a region of before on a square
-    that one holds, or Live's own mesh holding now a square another region gave (its list read
-    since, a new world), the pack set up again, its DSFs of before taken out."""
+    that one holds, or Live's own mesh holding now a square another region gave (installed or
+    updated since), the pack set up again, its DSFs of before taken out."""
     if list(had) == list(keys) and was == now:
         return True
     if any(key not in keys for key in had):

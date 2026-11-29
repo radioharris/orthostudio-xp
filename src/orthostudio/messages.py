@@ -4,10 +4,11 @@
 counting those not read yet, and their page, newest first (the user's design, 2026-11-28).
 
 The author writes :data:`HOST_FILE` beside Live's mesh on its host, which serves it as it serves
-the mesh, to Live's token (``live.osxpregions.shipped_host``). The app reads it at most every
-:data:`CHECK_EVERY_S`, or :data:`RETRY_S` after a failed read, and keeps it in :data:`CACHE_NAME`
-in the OrthoStudio XP home with the messages already read, so that a start with no network still
-shows them and a message once read stays read. Nothing of the user is sent: a read of one file.
+the mesh, to Live's token (``live.osxpregions.shipped_host``); a host without it yet has no
+messages. The app reads it at most every :data:`CHECK_EVERY_S`, or :data:`RETRY_S` after a failed
+read, and keeps it in :data:`CACHE_NAME` in the OrthoStudio XP home with the messages already read,
+so that a start with no network still shows them and a message once read stays read. Nothing of the
+user is sent: a read of one file.
 
 The host's file, every field but ``link``, ``until`` and ``versions`` required::
 
@@ -129,10 +130,10 @@ def readable(raw: object) -> dict[str, Any] | None:
 
 def shown(doc: dict[str, Any], version: str = __version__, today: date | None = None) -> list:
     """The messages this build shows from the kept file, newest first: those that read, not past
-    their ``until``, for this version."""
+    their ``until``, for this version, the newest :data:`MAX_MESSAGES` of them."""
     today = today or date.today()
     out = []
-    for raw in (doc.get("messages") or [])[:MAX_MESSAGES]:
+    for raw in doc.get("messages") or []:
         message = readable(raw)
         if message is None:
             continue
@@ -143,7 +144,7 @@ def shown(doc: dict[str, Any], version: str = __version__, today: date | None = 
             continue
         out.append(message)
     out.sort(key=lambda m: (m["date"], m["id"]), reverse=True)
-    return out
+    return out[:MAX_MESSAGES]
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -165,15 +166,16 @@ _lock = threading.Lock()
 
 def refresh(path: Path, get: Callable[[], object] | None, now: float | None = None) -> bool:
     """Read the host's file again when the kept one is older than :data:`CHECK_EVERY_S` (or
-    :data:`RETRY_S` after a failed read): ``get`` returns the host's answer, parsed, or raises.
-    Whether the kept messages changed. ``get`` None: no host in this build, nothing read."""
+    :data:`RETRY_S` after a failed read), or read at a time still to come (the clock set back):
+    ``get`` returns the host's answer, parsed, or raises. Whether the kept messages changed.
+    ``get`` None: no host in this build, nothing read."""
     if get is None:
         return False
     now = time.time() if now is None else now
     with _lock:
         doc = load(path)
     fetched, tried = float(doc.get("fetched") or 0.0), float(doc.get("tried") or 0.0)
-    if now - fetched < CHECK_EVERY_S or now - tried < RETRY_S:
+    if 0 <= now - fetched < CHECK_EVERY_S or 0 <= now - tried < RETRY_S:
         return False
     try:
         answer = get()
@@ -221,8 +223,8 @@ def mark_read(path: Path, ids: object) -> dict[str, Any]:
 
 
 def host_get() -> Callable[[], object] | None:
-    """How this build reads the host's file: Live's host and token, as the mesh is read; None
-    when the build carries no host."""
+    """How this build reads the host's file: Live's host and token, as the mesh is read; a host
+    without the file yet (404) gives no messages. None when the build carries no host."""
     from orthostudio.live.osxpregions import shipped_host
 
     url, token = shipped_host()
@@ -234,6 +236,8 @@ def host_get() -> Callable[[], object] | None:
 
         with meshstore.client(token) as client:
             answer = client.get(f"{url}/{HOST_FILE}")
+            if answer.status_code == 404:
+                return {"messages": []}
             answer.raise_for_status()
             return answer.json()
 

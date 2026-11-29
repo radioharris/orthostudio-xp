@@ -95,9 +95,9 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 
 ## Getting started
 
-1. **Download the mesh of your region first.** Live lays its photos on a mesh, the ground's
-   shape: download the regions you fly over before flying, Settings, first question, **Download
-   all** (see [The mesh, by region](#the-mesh-by-region)). Live flies on the regions on your disk;
+1. **Install the mesh of your region first.** Live lays its photos on a mesh, the ground's
+   shape: install the regions you fly over before flying, Settings, first question, **Install**
+   (see [The mesh, by region](#the-mesh-by-region)). Live flies on the regions on your disk;
    elsewhere X-Plane shows its own ground. A region AutoOrtho's installer already put in
    X-Plane is found, and so is a mesh in AutoOrtho's format you keep elsewhere, once its folder is
    chosen: Live's own mesh comes first where it has one, and theirs on the squares you put in front
@@ -115,8 +115,8 @@ a while, and Live's state says so under Starting. So does the first start of thi
 region an older Live installed whole: it reads it square by square, once, with X-Plane closed (a
 start with X-Plane open is refused that once), nothing downloaded again; until then its row says
 so, with no download. An update an older Live had downloaded but not put in place yet, and an old mesh it kept,
-are deleted then, freeing their room: Live always flies the server's latest mesh, **Download
-all** bringing the squares that changed.
+are deleted then, freeing their room: Live always flies the server's latest mesh, **Update** (or
+**Update all**) bringing the squares that changed.
 
 ## A flight, step by step
 
@@ -458,11 +458,8 @@ of the world but Antarctica: 19,295 squares.
 below); nothing of the mesh is downloaded in flight. Each square of a region is one file of a few
 megabytes (its roads, forests and buildings another, its masks of rivers and lakes a third with
 Soft banks), checked as it comes. Live's mesh comes first on every square your regions have; a
-square none has shows what is under Live's scenery there. A trial version downloaded each square
-as X-Plane came near it: over the Alps those downloads made X-Plane's background workers look busy
-again and again in cruise, and Live kept stopping its work for them, where the same flight on a
-region downloaded before had no such stop (28 November 2026). AutoOrtho's regions and other tools' meshes give the
-squares Live's mesh lacks. Whatever mesh gives a square, its ground goes into Live's scenery only
+square none has shows what is under Live's scenery there. AutoOrtho's regions and other tools'
+meshes give the squares Live's mesh lacks. Whatever mesh gives a square, its ground goes into Live's scenery only
 with every file it needs, and out first, its roads, forests and buildings with it, its other
 files three minutes later in case X-Plane was reading it: X-Plane finds no file missing. Live takes
 squares away only while X-Plane flies and says where it is: loading a jump, X-Plane says nothing,
@@ -508,7 +505,8 @@ mesh leaves the squares put in front to it.
 **Updates.** When squares are made again on the server (a new world), Live always takes the
 server's latest: **Update** downloads only the squares made again, the region's line saying how
 much that is. A square X-Plane may be reading is never replaced while it runs: its new file waits,
-the panel saying « Update ready », and takes its place at Live's next start with X-Plane closed. When the meshes Live streams onto changed since its last start (squares put in place
+the panel saying « Update ready », and takes its place at Live's next start with X-Plane closed
+(one found damaged then is deleted, and the region offers **Update** again). When the meshes Live streams onto changed since its last start (squares put in place
 again, a region deleted, another tool's mesh or an AutoOrtho region changed, a disk holding a
 mesh not connected, the first start after an update that lays Live's scenery out anew), Live does
 not start while X-Plane is open, which may be reading those of

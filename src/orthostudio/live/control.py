@@ -1065,26 +1065,17 @@ class LiveControl:
             return
         self._start_holder(thread, turn.region, download)
 
-    def _start_holder(
-        self, thread: threading.Thread, region_id: str | None = None, download: Any = None
-    ) -> bool:
-        """Start a thread just given the downloads' place (a region's download, the river masks' or
-        the night grids' round). None to be had: the place taken back by the calling thread and
-        given on (:meth:`_give_place`), never held by a thread that never ran, the failure noted
-        on the region where it has one, else in the log. Whether it started."""
+    def _start_holder(self, thread: threading.Thread, region_id: str, download: Any) -> None:
+        """Start the thread of a region's download just given the downloads' place. None to be
+        had: the place taken back by the calling thread and given on (:meth:`_give_place`), never
+        held by a thread that never ran, the failure noted on the region."""
         try:
             thread.start()
-            return True
         except RuntimeError as e:
             with self._lock:
                 self._download_thread = threading.current_thread()
-            said = f"{type(e).__name__}: {e}"
-            if region_id is not None:
-                self._note_failed(region_id, said, download)
-            else:
-                self.log(f"{thread.name} not started: {said}")
+            self._note_failed(region_id, f"{type(e).__name__}: {e}", download)
             self._give_place()
-            return False
 
     def _download_for(self, turn: Queued) -> Any:
         """A turn's download (``meshstore.Download``), once its checks are made again
@@ -1110,21 +1101,19 @@ class LiveControl:
         self._run_shown(download)
         self.checks_changed()
 
-    def _run_shown(self, download: Any) -> str:
-        """A download the page shows run, a region's or its river masks': its failure kept as the
-        region's (``failed``), in its download's words or, raised outside them (its client made,
-        say), in the error's; its last phase."""
+    def _run_shown(self, download: Any) -> None:
+        """A region's download the page shows run: its failure kept as the region's (``failed``),
+        in its download's words or, raised outside them (its client made, say), in the error's."""
         region_id = download.region_id
         try:
             download.run()
         except Exception as e:
             self._note_failed(region_id, f"{type(e).__name__}: {e}", download)
-            return "failed"
+            return
         progress = download.snapshot()
         if progress.get("phase") == "failed":
             with self._lock:
                 self._failed[region_id] = progress.get("error") or "failed"
-        return progress.get("phase", "")
 
     def _note_failed(self, region_id: str, said: str, download: Any = None) -> None:
         """A region's download that failed outside its download's own words (refused at its turn,

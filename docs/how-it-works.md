@@ -1088,7 +1088,7 @@ Live lays its photos on its own mesh of the world, by region (Europe, North Amer
 before flying from its Settings tab (**Install**), square by square, a few megabytes a square.
 Live flies on the regions on the disk; where none has a square, another mesh you have gives it
 (AutoOrtho's regions, a folder of another tool's), else X-Plane shows its own scenery there, and
-Live says which region to download. A region downloaded while Live runs comes into
+Live says which region to install. A region downloaded while Live runs comes into
 Live's scenery at its next start. Live always takes the server's latest mesh: when squares are made
 again there, the region says « Update: 0.8 GB » and its **Update** downloads only those; a square
 X-Plane may be reading is never

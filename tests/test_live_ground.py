@@ -1,0 +1,87 @@
+# OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
+# Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
+"""Live's ground under the 8192 px photos (``orthostudio.live.ground``): the highest post of each
+cell of a square, read from its DSF's elevation raster by ``dem.xplane``."""
+
+from __future__ import annotations
+
+import hashlib
+import struct
+import time
+from pathlib import Path
+
+import numpy as np
+
+from orthostudio.live.ground import CELLS, Ground, highest_cells
+
+
+def _atom(name: str, payload: bytes) -> bytes:
+    return name[::-1].encode() + struct.pack("<I", 8 + len(payload)) + payload
+
+
+def _dsf(posts_from_south: np.ndarray) -> bytes:
+    """A DSF holding only an elevation raster of these posts, 16-bit signed, post-centred."""
+    height, width = posts_from_south.shape
+    body = (
+        b"XPLNEDSF"
+        + struct.pack("<I", 1)
+        + _atom("DEFN", _atom("DEMN", b"elevation\0sea_level\0"))
+        + _atom(
+            "DEMS",
+            _atom("DEMI", struct.pack("<BBHIIff", 1, 2, 5, width, height, 1.0, 0.0))
+            + _atom("DEMD", posts_from_south.astype("<i2").tobytes()),
+        )
+    )
+    return body + hashlib.md5(body).digest()
+
+
+def _known(ground: Ground, lat: float, lon: float) -> float | None:
+    """``ground.highest_m`` once its background read is done, or None after 5 s."""
+    for _ in range(100):
+        if (found := ground.highest_m(lat, lon)) is not None:
+            return found
+        time.sleep(0.05)
+    return None
+
+
+def test_the_ground_is_the_highest_post_of_each_cell(tmp_path: Path) -> None:
+    """Ground reads the elevation raster of a square's DSF (X-Plane 12's, which Live's mesh
+    carries) once, and keeps the highest post of each 1/20 degree cell; a post on a cell's edge
+    counts for both. A square without a DSF gives nothing."""
+    posts = np.zeros((41, 41), dtype="<i2")  # 41 posts a side: two a cell
+    posts[30, 10] = 3_000  # row 30 from the south: on the edge of cells 14 and 15
+    dsf = tmp_path / "+45+007.dsf"
+    dsf.write_bytes(_dsf(posts))
+    ground = Ground(lambda square: dsf if square == (45, 7) else None)
+    cells = ground.read((45, 7))
+    assert cells is not None and cells.shape == (CELLS, CELLS)
+    assert cells[15, 5] == cells[14, 5] == 3_000.0 and cells[0, 0] == 0.0
+    assert ground.highest_m(45.775, 7.275) is None  # asked: read in the background
+    assert _known(ground, 45.775, 7.275) == 3_000.0
+    assert ground.highest_m(45.01, 7.01) == 0.0
+    assert ground.highest_m(46.5, 7.5) is None and ground.read((46, 7)) is None
+
+
+def test_a_cell_of_voids_alone_is_not_known() -> None:
+    """A void post (the raster's most negative value) is no ground: a cell of voids alone gives
+    nothing, a cell with one post known gives that post."""
+    posts = np.zeros((41, 41), dtype=np.float32)
+    posts[:3, :3] = -32768.0  # rows from the north: the north-west cell's posts
+    posts[0, 0] = 120.0
+    posts[38:, 38:] = -32768.0  # the south-east cell's posts
+    cells = highest_cells(posts)
+    assert cells[CELLS - 1, 0] == 120.0  # north-west: rows from the south
+    assert cells[0, CELLS - 1] == -np.inf
+
+
+def test_a_dsf_that_does_not_read_skips_its_square_alone(tmp_path: Path) -> None:
+    """A DSF cut short (a download stopped, a disk failing) leaves its square unknown; the
+    background thread goes on with the next square asked."""
+    cut = tmp_path / "+45+007.dsf"
+    cut.write_bytes(_dsf(np.zeros((41, 41)))[:100])
+    good = tmp_path / "+45+008.dsf"
+    good.write_bytes(_dsf(np.full((41, 41), 900)))
+    ground = Ground(lambda square: {(45, 7): cut, (45, 8): good}.get(square))
+    assert ground.highest_m(45.5, 7.5) is None
+    assert _known(ground, 45.5, 8.5) == 900.0
+    assert ground.highest_m(45.5, 7.5) is None

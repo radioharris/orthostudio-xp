@@ -1,0 +1,26 @@
+title = "Alpes : descente rapide dans un grand virage pendant qu'X-Plane charge, cap tenu vers le lac Majeur"
+note = """In the Alps all along, the fast descent and the big turn timed on X-Plane's load: from the Valle
+Stura at FL350 and 490 kt north-west (X-Plane's start holds rows 43 to 45), the fast descent (about
+3,800 ft a minute at 450 kt) begins half a minute before 45.1 N, where X-Plane loads row 46, in a
+right turn of 90 degrees, 20 km round, over the Haute Maurienne; then east-north-east, a heading
+held 12 minutes towards ground never approached: the Orco valley, the Canavese's mountains, the
+Valsesia, down to Lake Maggiore at 7,000 ft. Above every summit on the way (the Uja di Ciamarella,
+3,676 m, passed 5 km away at 19,000 ft; the Mottarone, 1,491 m, at 7,900 ft)."""
+zulu = [11, 271]
+waypoints = [[44.4, 7.25],
+             [44.95, 6.85],
+             [45.04, 6.816],
+             [45.13, 6.85],
+             [45.196, 6.943],
+             [45.45, 7.55],
+             [45.75, 7.98],
+             [45.92, 8.52],
+             [45.97, 8.64]]
+profile = [[0, 35000, 490],
+           [62, 35000, 490],
+           [135, 15000, 420],
+           [202, 13000, 380],
+           [240, 8000, 300],
+           [-1, 7000, 250]]
+cameras = ["0 99999 chase 99 37 191"]
+screenshots = [120, 300, 420, 540, 660, 780, 900, 1020]

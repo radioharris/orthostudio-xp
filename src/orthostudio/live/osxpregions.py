@@ -42,7 +42,6 @@ from orthostudio.errors import OsxpError
 from orthostudio.fsutil import WINDOWS, atomic_write_text
 from orthostudio.live.aoregions import (
     MARKER,
-    CancelledError,
     InstallError,
     _pause,
     lists_dir,
@@ -210,26 +209,14 @@ def catalog(
         raise CatalogError("the copy kept on this computer is unreadable") from e
 
 
-def fetch_zip(
-    client,
-    url: str,
-    z: Zip,
-    path: Path,
-    add: Callable[[int], None] = lambda n: None,
-    stop: threading.Event | None = None,
-) -> Path:
-    """``z`` whole at ``path``, resumed where an earlier try stopped, checked; ``add`` told each
-    byte that comes (or goes, a part thrown away). ``stop`` stops it at the next megabyte, and
-    between two tries."""
+def fetch_zip(client, url: str, z: Zip, path: Path) -> Path:
+    """``z`` whole at ``path``, resumed where an earlier try stopped, checked."""
     import httpx
 
     for attempt in range(ATTEMPTS):
-        if stop is not None and stop.is_set():
-            raise CancelledError
         have = path.stat().st_size if path.exists() else 0
         if have > z.size:
             path.unlink()
-            add(-have)
             have = 0
         if have == z.size:
             break
@@ -237,7 +224,6 @@ def fetch_zip(
             headers = {"Range": f"bytes={have}-"} if have else {}
             with client.stream("GET", f"{url}/{z.path}", headers=headers) as r:
                 if r.status_code == 200 and have:  # the range was not honoured
-                    add(-have)
                     have = 0
                 elif r.status_code == 401:
                     raise InstallError("the host refused Live's key: a newer Live has another")
@@ -245,17 +231,14 @@ def fetch_zip(
                     r.raise_for_status()  # tried again below where it passes (meshstore.failure)
                 with open(path, "ab" if have else "wb") as f:
                     for chunk in r.iter_bytes():  # as it comes: a cut loses nothing
-                        if stop is not None and stop.is_set():
-                            raise CancelledError
                         f.write(chunk)
-                        add(len(chunk))
         except (httpx.HTTPError, OSError) as e:
             # the host failing for every file a moment, or on Windows a file held a moment
             # (fsutil's rule): tried again; the disk otherwise would refuse again
             again = failure(e) == HOST or (WINDOWS and isinstance(e, PermissionError))
             if not again or attempt == ATTEMPTS - 1:
                 raise InstallError(f"{z.local}: {why(e)}") from e
-            _pause(attempt, stop)
+            _pause(attempt)
     size = path.stat().st_size
     if size != z.size:
         raise InstallError(f"{z.local} arrived incomplete ({size} of {z.size} bytes)")
@@ -265,7 +248,6 @@ def fetch_zip(
             h.update(block)
     if h.hexdigest() != z.sha256:
         path.unlink()
-        add(-size)
         raise InstallError(f"{z.local} arrived damaged: it is downloaded again the next time")
     return path
 
@@ -526,8 +508,8 @@ def _repair(real: Path, log: Log, what: str) -> bool:
 def settle(root: Path, log: Log = print, *, swap: bool) -> None:
     """What a stop or a power cut left, made right (:func:`_repair`), for each region and for its
     river masks; with ``swap`` (Live stopped and X-Plane not running), what a released Live left
-    beside a region deleted, freeing its room: an update staged (the flights and « Tout
-    télécharger » bring the squares that changed, ``meshstore``) and the mesh of before it kept
+    beside a region deleted, freeing its room: an update staged (a region's Update brings the
+    squares that changed, ``meshstore``) and the mesh of before it kept
     (:func:`_kept_of`), the Settings' « Mesh » gone with it: Live streams onto the host's latest
     mesh alone. As Live's window opens (``swap`` False) and at Live's start, before anything reads
     the regions."""

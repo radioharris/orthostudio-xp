@@ -44,7 +44,6 @@ import zlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
 
 from orthostudio import __version__
 from orthostudio.fsutil import atomic_write_text
@@ -162,33 +161,31 @@ def why(e: BaseException) -> str:
     return "the server's answer did not read: try again later"
 
 
-FILE, HOST, DISK, STOP = "file", "host", "disk", "stop"
+FILE, HOST = "file", "host"
 """The classes of a failed file of the host (:func:`failure`)."""
 
 
-def failure(e: BaseException) -> str:
+def failure(e: BaseException) -> str | None:
     """The one classification of a failed file of the host, which a region's download reads
     (:class:`Download`). :data:`FILE`, that file's own:
-    missing on the host (404, or another answer of the 400s but those below), come whole but not
+    missing on the host (404, or another answer of the 400s but 401 and 403), come whole but not
     as listed (:class:`DamagedError`, a zip that does not read), or a region's list that does not
     read (:class:`ListError`). :data:`HOST`, the host failing a moment for every file: no
-    connection, a time out, a transfer cut, 429, 5xx; waited out. :data:`DISK`, our side: the disk
-    full (:class:`DiskFullError`) or refusing (any system error, read-only, no rights, failing).
-    :data:`STOP`, what waiting does not mend: Live's key refused (401, 403), Live's own words."""
+    connection, a time out, a transfer cut, 429, 5xx; waited out. None, what waiting does not mend:
+    our disk full (:class:`DiskFullError`) or refusing (any system error), Live's key refused (401,
+    403), Live's own words."""
     import httpx
 
-    if isinstance(e, (DiskFullError, OSError)):
-        return DISK
     if isinstance(e, httpx.HTTPStatusError):
         code = e.response.status_code
         if code in (401, 403):
-            return STOP
+            return None
         return HOST if code == 429 or code >= 500 else FILE
     if isinstance(e, httpx.TransportError):
         return HOST
     if isinstance(e, (DamagedError, ListError, zipfile.BadZipFile, zlib.error, EOFError)):
         return FILE
-    return STOP
+    return None
 
 
 def _get(c, url: str, expected: File | None = None) -> bytes:
@@ -241,15 +238,6 @@ def read_host(root: Path, c, url: str) -> Host:
             return _host(json.loads(kept.read_text(encoding="utf-8")))
         except (OSError, ValueError, KeyError, TypeError):
             raise HostError(why(e)) from e
-
-
-def kept_host(root: Path) -> Host | None:
-    """The host's entry as last read and kept (:func:`read_host`), never asking the host: what
-    the window and a start's sources read. None where none was ever read."""
-    try:
-        return _host(json.loads((_kept(root) / ENTRY).read_text(encoding="utf-8")))
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
 
 
 def _host(doc: dict) -> Host:
@@ -435,14 +423,6 @@ def next_file(root: Path, region: str, square: str, kind: str) -> Path:
     return regions_dir(root) / NEXT / region / f"{square}-{kind}.zip"
 
 
-class Came(NamedTuple):
-    """What a square's download brought (:func:`fetch`): the kinds put in place now, which X-Plane
-    may read, and those kept for the next start."""
-
-    placed: list[str]
-    kept: list[str]
-
-
 def fetch(
     root: Path,
     host: Host,
@@ -452,7 +432,7 @@ def fetch(
     kinds: Iterable[str],
     c,
     url: str,
-) -> Came:
+) -> None:
     """A square's due files downloaded (:func:`due`), each whole and checked (:func:`_get`). A
     file the square has not yet is unpacked at once into its region (the overlay into Live's
     overlay store), adding only; a file it has from a world before is kept in :data:`NEXT` for the
@@ -460,7 +440,6 @@ def fetch(
     world. The region's marker is written before the first file of a new region, and records each
     file once it is in place."""
     folder = mesh_dir(root, region)
-    came = Came([], [])
     with _lock(folder):
         marker = read_marker(folder)
         if not marker:
@@ -477,14 +456,11 @@ def fetch(
             if kind in on_disk:
                 _write_whole(next_file(root, region, square, kind), data)
                 marker.setdefault("waiting", {}).setdefault(square, {})[kind] = f.since
-                came.kept.append(kind)
             else:
                 dest = regions_dir(root) / OVERLAYS if kind == "overlay" else folder
                 unpack(data, dest, over=False)
                 marker["squares"].setdefault(square, {})[kind] = f.since
-                came.placed.append(kind)
             write_marker(folder, marker)
-    return came
 
 
 def waiting(root: Path, region: str) -> int:
@@ -644,18 +620,25 @@ def settle(root: Path, log: Log = print) -> None:
     in place, the region's masks no square names then taken away (:func:`prune`). Only with
     X-Plane not running: files are replaced here. A file Windows refuses to replace (another program
     holding it) stops that region where it is: that square's file kept and its marker unchanged,
-    the rest at the next start."""
+    the rest at the next start. A file kept that does not unpack (cut short, damaged) is deleted,
+    downloaded again by its region's Update. Whatever else fails is said and leaves that region as
+    it is for the next start, the others going on: never a start stopped."""
     regions = regions_dir(root)
     with contextlib.suppress(OSError):
-        for folder in sorted(regions.glob("z_osxp_*")):
-            if folder.is_dir():
+        for folder in sorted(p for p in regions.glob("z_osxp_*") if p.is_dir()):
+            try:
                 convert(folder, log)
+            except Exception as e:
+                log(f"  {folder.name}: read by square at the next start ({type(e).__name__}: {e})")
     with contextlib.suppress(OSError):
         for region_dir in sorted(p for p in (regions / NEXT).glob("*") if p.is_dir()):
             try:
                 _settle_region(root, region_dir, log)
-            except OSError as e:
-                log(f"  {region_dir.name}: its new files wait for the next start ({why(e)})")
+            except Exception as e:
+                log(
+                    f"  {region_dir.name}: its new files wait for the next start "
+                    f"({type(e).__name__}: {e})"
+                )
 
 
 def _settle_region(root: Path, region_dir: Path, log: Log) -> None:
@@ -668,19 +651,28 @@ def _settle_region(root: Path, region_dir: Path, log: Log) -> None:
         marker = read_marker(folder) or {"world": OLDEST, "squares": {}}
         placed = 0
         for path in files:
-            square, kind = path.stem.rsplit("-", 1)
+            square, _, kind = path.stem.rpartition("-")
             kept = (marker.get("waiting") or {}).get(square, {})
             # one its marker waits for no more is one put in place already, whose delete Windows
             # refused, or one whose marker was never written: never put in place over a newer one
             if kind in kept:
                 dest = regions_dir(root) / OVERLAYS if kind == "overlay" else folder
-                unpack(path.read_bytes(), dest, over=True)
-                since = kept.pop(kind)
+                try:
+                    unpack(path.read_bytes(), dest, over=True)
+                except OSError:  # Windows holding a file: the region stops here, this one kept
+                    raise
+                except Exception as e:  # not a zip, or not whole: its square keeps its file
+                    log(f"  {region}: {path.name} does not unpack ({type(e).__name__}: {e})")
+                    since = None
+                else:
+                    since = kept[kind]
+                del kept[kind]
                 if not kept:
                     del marker["waiting"][square]
-                marker.setdefault("squares", {}).setdefault(square, {})[kind] = since
+                if since is not None:
+                    marker.setdefault("squares", {}).setdefault(square, {})[kind] = since
+                    placed += 1
                 write_marker(folder, marker)
-                placed += 1
             path.unlink()
         prune(folder)
     if placed:

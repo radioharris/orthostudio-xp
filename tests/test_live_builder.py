@@ -243,6 +243,16 @@ def test_what_x_plane_reads_now_takes_every_encoder(tmp_path: Path) -> None:
         # none read now waiting: a farther one beside them
         assert [j.name for j in s.choose_encodes(now[:1] + ahead, 0, 0)] == ["n0", "a0"]
         assert [j.name for j in s.choose_encodes(now, 0, 0, skip={"n3"})] == ["n2", "n1", "n0"]
+        # an 8192 px level read now in its own pool (sharp_builds 1 here): beside those read now,
+        # never in their place, and its pool full, the others go on
+        sharp = [Job(name=f"s{k}", urgency=-9.0 - k, level=-1) for k in range(2)]
+        s.sharp_builds = 1
+        assert [j.name for j in s.choose_encodes(sharp + now, 0, 0)] == ["s1", "n3", "n2", "n1"]
+        assert [j.name for j in s.choose_encodes(sharp + now, 0, 0, busy_sharp=1)] == [
+            "n3",
+            "n2",
+            "n1",
+        ]
         s._memory_pressure = lambda: machine.SHORT
         s.pressure = machine.SHORT
         assert len(s.choose_encodes(now, 0, 0)) == 1  # short of memory: one at a time still

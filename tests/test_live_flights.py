@@ -411,14 +411,9 @@ def test_a_cold_live_streams_onto_the_region_live_installed(
 ) -> None:
     """A computer without AutoOrtho (a Shadow PC): the region is the one Live installed in the
     user's folder, which a cold Live's own folder does not hold; where X-Plane holds AutoOrtho's
-    (the developer's Mac), Live finds it itself, as always; where Live's own mesh comes from its
-    host in flight, none: a cold Live downloads it as a new user's does."""
-    from orthostudio.live import aoregions, osxpregions, pack
+    (the developer's Mac), Live finds it itself, as always."""
+    from orthostudio.live import aoregions, pack
 
-    monkeypatch.setattr(osxpregions, "shipped_host", lambda: ("https://mesh.example", "t"))
-    started = scenario.parse("start 43.63 1.37 3000 320 230\nleg 60 0 0\n", "toulouse")
-    assert fly.cold_source(tmp_path, [started]) is None
-    monkeypatch.setattr(osxpregions, "shipped_host", lambda: ("", ""))  # a build without one
     xp = tmp_path / "X-Plane 12"
     (xp / "Custom Scenery").mkdir(parents=True)
     users = tmp_path / "live"

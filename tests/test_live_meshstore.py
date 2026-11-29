@@ -45,11 +45,16 @@ def host() -> Host:
 
 
 def fetch(root: Path, h: Host, kinds=("mesh", "overlay")) -> list[str]:
-    """The kinds of the square put in place now (those kept for the next start apart)."""
+    """The kinds of the square put in place now (those kept for the next start apart), as its
+    region's marker records them."""
+    folder = meshstore.mesh_dir(root, "eur")
+    before = meshstore.squares_of(folder).get(SQ, {})
     with h.client() as c:
         top = meshstore.read_host(root, c, URL)
         squares = meshstore.region_list(root, top, "eur", c, URL)
-        return meshstore.fetch(root, top, "eur", SQ, squares[SQ], kinds, c, URL).placed
+        meshstore.fetch(root, top, "eur", SQ, squares[SQ], kinds, c, URL)
+    after = meshstore.squares_of(folder).get(SQ, {})
+    return [kind for kind, world in after.items() if before.get(kind) != world]
 
 
 def test_the_texture_of_the_fixture_lies_on_its_square():
@@ -90,7 +95,7 @@ def test_soft_banks_later_bring_the_river_masks_alone(tmp_path: Path):
     assert (folder / f"rivers/textures/{TEX[:12]}ZL16.png").read_bytes() == b"river"
 
 
-def test_a_file_already_there_is_never_written_over_in_flight(tmp_path: Path, host: Host):
+def test_a_file_already_there_is_never_written_over_by_a_download(tmp_path: Path, host: Host):
     folder = meshstore.mesh_dir(tmp_path, "eur")
     mask = folder / f"textures/{TEX[:12]}ZL16.png"
     mask.parent.mkdir(parents=True)
@@ -138,9 +143,9 @@ def test_a_kept_file_takes_the_world_it_came_from(tmp_path: Path, host: Host):
     assert meshstore.waiting(tmp_path, "eur") == 1
 
 
-def test_download_all_takes_what_the_disk_lacks_or_has_older(tmp_path: Path, host: Host):
-    """« Tout télécharger » downloads the squares the disk lacks and those on it whose files the
-    list changed since, never one current: the one button of a region, its update too."""
+def test_install_or_update_takes_what_the_disk_lacks_or_has_older(tmp_path: Path, host: Host):
+    """A region's Install or Update downloads the squares the disk lacks and those on it whose
+    files the list changed since, never one current: one download for both buttons."""
     other = "+46+005"
     host.world({SQ: {"mesh": mesh_zip()}, other: {"mesh": zipped({"x.txt": b"x"})}})
     fetch(tmp_path, host, kinds=("mesh",))  # SQ on the disk, current
@@ -237,11 +242,36 @@ def test_a_file_windows_will_not_replace_waits_whole_for_the_next_start(
     assert meshstore.squares_of(folder)[SQ]["mesh"] == "2026-12-20"
 
 
+def test_a_kept_file_that_does_not_unpack_never_stops_the_start(tmp_path: Path, host: Host):
+    """A file kept for the next start cut short or damaged (a power cut, a failing disk): the start
+    says it, deletes it and goes on with the other regions; its square keeps its file, which the
+    region's Update downloads again."""
+    fetch(tmp_path, host)
+    folder = meshstore.mesh_dir(tmp_path, "eur")
+    host.world({SQ: {"mesh": mesh_zip(b"new dsf")}}, world="2026-12-20")
+    fetch(tmp_path, host, kinds=("mesh",))
+    pending = meshstore.next_file(tmp_path, "eur", SQ, "mesh")
+    pending.write_bytes(b"not a zip")
+    other = meshstore.next_file(tmp_path, "usa", "+40-075", "mesh")
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"neither")
+    said: list[str] = []
+    meshstore.settle(tmp_path, log=said.append)
+    assert any("does not unpack" in line for line in said)
+    assert not pending.exists() and not other.exists()
+    assert (folder / DSF).read_bytes() == b"dsf"
+    assert meshstore.squares_of(folder)[SQ]["mesh"] == WORLD
+    assert not meshstore.read_marker(folder).get("waiting")
+    assert fetch(tmp_path, host, kinds=("mesh",)) == []  # downloaded again, kept for a start
+    meshstore.settle(tmp_path, log=lambda _: None)
+    assert (folder / DSF).read_bytes() == b"new dsf"
+
+
 def test_a_new_file_windows_refuses_is_tried_again_adding_only(
     tmp_path: Path, host: Host, monkeypatch
 ):
-    """In flight a refused rename leaves the square unrecorded, its DSF never there without what it
-    names; the next try adds what is missing."""
+    """A refused rename in a region's download leaves the square unrecorded, its DSF never there
+    without what it names; the next try adds what is missing."""
     real = meshstore.replace
 
     def held_dsf(src, dst):
@@ -325,10 +355,10 @@ def test_the_entry_s_min_live_is_read_first_and_new_fields_left_aside(tmp_path: 
 
 
 @pytest.mark.parametrize("code", [errno.ENOSPC, errno.EACCES, errno.EROFS, errno.EIO])
-def test_our_disk_refusing_is_the_disk_s_failure(code: int):
-    """Full, read-only, without rights or failing: our side, every download waiting, never the
-    host asked nor the file downloaded again square after square."""
-    assert meshstore.failure(OSError(code, os.strerror(code))) == meshstore.DISK
+def test_our_disk_refusing_is_never_waited_out(code: int):
+    """Full, read-only, without rights or failing: our side, neither the host failing a moment
+    (waited out) nor the file's own: a region's download stops at once."""
+    assert meshstore.failure(OSError(code, os.strerror(code))) is None
 
 
 def test_a_full_disk(tmp_path: Path, host: Host, monkeypatch):

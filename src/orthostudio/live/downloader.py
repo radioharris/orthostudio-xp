@@ -50,6 +50,7 @@ import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from . import profiler
 from .cache import IMAGE, NO_IMAGERY, Key
 from .providers import Provider, covers, fallback_for, no_imagery, tile_url
 from .providers import provider as provider_named
@@ -68,7 +69,7 @@ FAILING_S = 60.0  # a piece failed within this and none came: downloads fail (Do
 # lateness at a nap of TICK_S, the requests on their way, and how long those answered took, in the
 # log: a stall with answers late is the servers', one with the loop late is Live's (2026-11-27:
 # a request timed out after 11 s with all its bytes in, 1,000 pieces awaited at 0 MB/s)
-MEASURE = bool(os.environ.get("OSXP_LIVE_PROFILE"))
+MEASURE = bool(os.environ.get(profiler.ENV))
 MEASURE_S = 10.0
 TICK_S = 0.1
 
@@ -129,7 +130,7 @@ class Downloader:
         # piece let through, the queue being by priority
         self.hold_above: Callable[[], float] = lambda: math.inf
         self._seq = itertools.count()
-        self._took: list[float] = []  # how long each request took since the last measure
+        self._took: list[float] = []  # how long each request took since the last measure (MEASURE)
         self._late = 0.0  # the loop's most lateness since then (_measure)
         # each piece's most urgent priority queued, and those being fetched: one request a piece
         # (submit), the loop's own state
@@ -353,7 +354,8 @@ class Downloader:
             return None
         finally:
             self.in_flight -= 1
-            self._took.append(time.monotonic() - began)
+            if MEASURE:
+                self._took.append(time.monotonic() - began)
         self._last_answer = time.monotonic()
         if chosen and r.status_code != 403:  # a 403 is the refusal's (_answered)
             self._heard, self._unanswered = self._last_answer, 0
@@ -587,7 +589,10 @@ def serve(provider, options: dict, asks, back) -> None:
     """The process's side of :class:`DownloadProcess`: a :class:`Downloader` asked what comes on
     ``asks``, its pieces, the log's lines and its counters sent on ``back`` every SEND_S while
     there are some, every STATE_S at least; until ``("stop", None)``, or Live's end of the pipe
-    closed (Live gone)."""
+    closed (Live gone). A Ctrl-C is Live's to take, which closes it, as for its encoders."""
+    from .texture import worker_ignores_ctrl_c
+
+    worker_ignores_ctrl_c(lower=False)
     lock = threading.Lock()
     pieces: list[tuple[Key, int, bytes | None]] = []
     lines: list[str] = []

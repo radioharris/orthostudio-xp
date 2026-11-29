@@ -60,7 +60,7 @@ def world(host: MeshHost, **files) -> None:
 
 
 def download(root: Path, host: MeshHost, *squares, kinds=("mesh",)) -> None:
-    """The ``squares`` of Live's region ``eur`` downloaded into it, as « Tout télécharger » does
+    """The ``squares`` of Live's region ``eur`` downloaded into it, as its Install does
     (``meshstore.fetch``), before the start that sets the pack up from it."""
     with host.client() as c:
         top = meshstore.read_host(root, c, MESH_URL)
@@ -73,8 +73,8 @@ def download(root: Path, host: MeshHost, *squares, kinds=("mesh",)) -> None:
 class Stream:
     """A stream over the pack set up from Live's region ``eur`` first, then the regions ``after``
     (``scenery.base_sources``), the squares ``front`` put in front of Live, its squares made by
-    the test, one step at a time, no thread. The host's lists read as a start reads them
-    (``session.mesh_host``); the pack set up as a start with X-Plane running sets it up where
+    the test, one step at a time, no thread. The host's lists read as the window reads them
+    (``control.mesh_lists``); the pack set up as a start with X-Plane running sets it up where
     ``xplane_open``."""
 
     def __init__(
@@ -443,24 +443,6 @@ def test_a_folder_s_square_is_behind_lives_mesh_once_its_region_has_it(
     assert ahead.folders[0].found.meshes == [alps] and ahead.front == {EAST: alps}
 
 
-def test_a_pilot_whose_list_was_never_read_flies_autoortho_s_and_the_folders(
-    tmp_path: Path, home: Path
-) -> None:
-    """No list of Live's ever read (offline since the app was installed): Live's mesh holds the
-    squares on its disk alone, AutoOrtho's region and the folders the others, as before."""
-    from orthostudio.live.region import held_now, owners
-
-    ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
-    live = meshstore.mesh_dir(home, "eur")
-    put(live, EAST)
-    (live / "terrain-lists").mkdir()
-    pack = tmp_path / "pack"
-    set_up([live, ao], pack, log=quiet)
-    assert ground_of(pack, WEST) == ao / dsf_rel_path(*WEST)
-    owner = owners([live, ao], held_now([live, ao]))
-    assert [owner[sq] for sq in (WEST, EAST)] == [1, 0]
-
-
 def test_squares_added_merge_in_and_a_square_replaced_sets_the_pack_up_again(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
@@ -501,32 +483,32 @@ def test_squares_added_merge_in_and_a_square_replaced_sets_the_pack_up_again(
 def test_a_live_older_than_the_host_asks_downloads_nothing(
     tmp_path: Path, home: Path, monkeypatch
 ) -> None:
-    """``min_live`` above this Live: said plainly, no mesh downloaded, what is on the disk flies.
-    Live's own mesh a start takes is the regions on the disk alone, never the host's regions,
-    whatever the host says."""
+    """``min_live`` above this Live: the window's lists of regions (``control.mesh_lists``) are
+    none, so nothing is downloaded, and what is on the disk flies. Live's own mesh a start takes is
+    the regions on the disk alone, never the host's regions, whatever the host says."""
     from orthostudio.live import osxpregions
+    from orthostudio.live.control import mesh_lists
     from orthostudio.live.scenery import osxp_sources
 
     h = MeshHost()
     h.world({W: mesh_files(WEST)}, min_live="99.0.0")
     monkeypatch.setattr(osxpregions, "shipped_host", lambda: (MESH_URL, "token"))
     monkeypatch.setattr(meshstore, "client", lambda token="": h.client())
-    said: list[str] = []
-    top, why = session.mesh_host(said.append)
-    assert top is None and why == meshstore.TOO_OLD and said == [meshstore.TOO_OLD]
+    top, lists = mesh_lists(home)
+    assert top.too_old() and lists == {}
     assert osxp_sources(home) == []
     h.world({W: mesh_files(WEST)})
-    top, why = session.mesh_host(said.append)
-    assert top is not None and why == ""
+    top, lists = mesh_lists(home)
+    assert not top.too_old() and W in lists["eur"]
     assert osxp_sources(home) == []  # the host's regions: none on the disk
     h.down = True
-    top, _ = session.mesh_host(said.append)  # the copy kept stands in
-    assert top is not None
+    top, lists = mesh_lists(home)  # the copies kept stand in
+    assert not top.too_old() and W in lists["eur"]
     h.down = False
     download(home, h, WEST)
     h.world({W: mesh_files(WEST)}, min_live="99.0.0")
-    top, why = session.mesh_host(said.append)
-    assert top is None and why == meshstore.TOO_OLD
+    top, lists = mesh_lists(home)
+    assert top.too_old() and lists == {}
     assert osxp_sources(home) == [meshstore.mesh_dir(home, "eur")]  # what is on the disk flies
 
 

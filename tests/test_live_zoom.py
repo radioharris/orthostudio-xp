@@ -679,6 +679,25 @@ def test_in_flight_all_around_and_ahead(tmp_path: Path) -> None:
     s.cache.close()
 
 
+def test_a_plan_keeps_its_clock_for_every_texture(tmp_path: Path) -> None:
+    """A texture farther on, whose level read now is worked out in the plan, leaves the plan's
+    clock to the textures after it: the time each was last needed (kept for the disk's budget),
+    and a texture built without some pieces made again once its wait is over. The level took the
+    clock's name, and those textures were never made again (the review of 2026-11-29)."""
+    import time as clock
+
+    s = row_streamer(tmp_path)
+    for name in ROW:
+        s.built[f"{name}.dds"] = 0
+    patched = f"{ROW[1]}.dds"
+    s.patchy[patched] = (clock.time() - 1.0, 1)  # its wait over
+    before = clock.time()
+    jobs = s.plan(at(0, gs_ms=150.0, trk_deg=90.0), x_plane_there=False)
+    assert s.seen and min(s.seen.values()) >= before - 1.0  # times, never a level
+    assert patched in jobs  # built again, as sharp
+    s.cache.close()
+
+
 def test_the_8192_px_in_three_dimensions(tmp_path: Path) -> None:
     """X-Plane measures from the aircraft in three dimensions: up to 4.0 km from the ground (the
     screen, shown_8192_m) the height adds little to a texture's 13.6 km, higher no 8192 px level
@@ -789,50 +808,6 @@ def test_the_height_is_over_the_highest_ground_round(tmp_path: Path) -> None:
     s.ground = Summits()
     assert sharp(s.plan(valley, x_plane_there=False)) == [0, 1, 2]
     s.cache.close()
-
-
-def test_the_ground_is_the_highest_post_of_each_cell(tmp_path: Path) -> None:
-    """Ground reads the elevation raster of a square's DSF (X-Plane 12's, which Live's mesh
-    carries) once, and keeps the highest post of each 1/20 degree cell; a post on a cell's edge
-    counts for both. A square without a DSF gives nothing."""
-    import hashlib
-    import struct
-    import time
-
-    import numpy as np
-
-    from orthostudio.live.ground import CELLS, Ground, highest_cells
-
-    def atom(name: str, payload: bytes) -> bytes:
-        return name[::-1].encode() + struct.pack("<I", 8 + len(payload)) + payload
-
-    posts = np.zeros((41, 41), dtype="<i2")  # 41 posts a side: two a cell
-    posts[30, 10] = 3_000  # row 30 from the south: on the edge of cells 14 and 15
-    body = (
-        b"XPLNEDSF"
-        + struct.pack("<I", 1)
-        + atom("DEFN", atom("DEMN", b"elevation\0sea_level\0"))
-        + atom(
-            "DEMS",
-            atom("DEMI", struct.pack("<BBHIIff", 1, 2, 5, 41, 41, 1.0, 0.0))
-            + atom("DEMD", posts.tobytes()),
-        )
-    )
-    data = body + hashlib.md5(body).digest()
-    cells = highest_cells(data)
-    assert cells is not None and cells.shape == (CELLS, CELLS)
-    assert cells[15, 5] == cells[14, 5] == 3_000.0 and cells[0, 0] == 0.0
-    dsf = tmp_path / "+45+007.dsf"
-    dsf.write_bytes(data)
-    ground = Ground(lambda square: dsf if square == (45, 7) else None)
-    assert ground.highest_m(45.775, 7.275) is None  # asked: read in the background
-    for _ in range(100):
-        if ground.highest_m(45.775, 7.275) is not None:
-            break
-        time.sleep(0.05)
-    assert ground.highest_m(45.775, 7.275) == 3_000.0
-    assert ground.highest_m(45.01, 7.01) == 0.0
-    assert ground.highest_m(46.5, 7.5) is None and ground.read((46, 7)) is None
 
 
 def test_the_route_says_where_its_nearest_point_lies() -> None:
@@ -1303,6 +1278,10 @@ def test_speed_and_track_from_positions_while_the_aircraft_moves() -> None:
     assert jumped.gs_ms == 0.0
     motion_from_positions(None, 0.0, jumped, 102.0)  # the first position: nothing to go by
     assert jumped.gs_ms == 0.0
+    # no new packet since: the motion worked out before, never X-Plane's frozen values
+    again = Fix(fix.lat, fix.lon, gs_ms=250.0, trk_deg=333.0, vs_ms=-19.4)
+    motion_from_positions(fix, 102.0, again, 102.0)
+    assert (again.gs_ms, again.trk_deg, again.vs_ms) == (fix.gs_ms, fix.trk_deg, fix.vs_ms)
 
 
 def test_the_vertical_speed_comes_from_the_heights() -> None:
