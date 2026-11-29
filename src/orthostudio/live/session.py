@@ -214,7 +214,7 @@ def region_ready(pack: Path, meshes: Meshes) -> bool:
     """Whether ``pack`` holds the meshes a start sets it up from already (``meshes``: the regions
     in their order, the squares in front of Live): set up from them, nothing to set up again
     (:func:`orthostudio.live.region.pack_to_redo`: a region updated, the squares in front
-    changed). Else the start sets it up, and the window says so while it does."""
+    changed). Else the start sets it up, as the window's checks say before it."""
     from orthostudio.live.region import pack_to_redo
 
     wanted = [str(s) for s in meshes.sources]
@@ -342,7 +342,6 @@ def prepare(options: Options, log: Log) -> Prepared:
         set_water,
         set_zooms,
         setup_region,
-        setup_why,
     )
     from orthostudio.live.route import AirportIndex, Route, airport_files, apt_dat
     from orthostudio.live.streamer import Fix
@@ -437,9 +436,6 @@ def prepare(options: Options, log: Log) -> Prepared:
     zooms = Zooms(options.max_zoom, options.max_zoom_airports)
     try:  # the pack laid out for this start
         refuse_redo(sources, pack_dir, front, held)
-        why = setup_why(sources, pack_dir, front, held=held)
-        if why is not None and not options.work.why:  # a conversion said: its set-up is part of it
-            options.work.said(*why)
         setup_region(
             sources,
             pack_dir,

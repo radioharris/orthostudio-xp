@@ -95,10 +95,10 @@ def test_a_region_updated_is_not_ready(tmp_path: Path) -> None:
 def test_a_start_says_why_it_sets_the_pack_up_again(tmp_path: Path) -> None:
     """What the window says while a start sets the pack up again (``region.setup_why``, the one
     rule of ``pack_to_redo``): a region updated, or added before another on a square that one
-    gave, by name; a region gone, the meshes; a pack of before, the update and its regions;
-    nothing for a pack as it was set up."""
+    gave, by name; a region gone, the meshes; a pack of before, its regions; nothing for a pack
+    as it was set up."""
     from orthostudio.live.region import setup_why, start_held
-    from orthostudio.live.startwork import MESHES, REGION, UPDATE
+    from orthostudio.live.startwork import MESHES, REGION
 
     def named(source: Path, name: str) -> Path:
         return source.rename(source.with_name(name))
@@ -121,7 +121,7 @@ def test_a_start_says_why_it_sets_the_pack_up_again(tmp_path: Path) -> None:
     assert why([eur, na]) == (REGION, ["z_ao_eur"])
     marker = pack / REGION_MARKER
     marker.write_text(json.dumps({**json.loads(marker.read_text()), "version": 3}))
-    assert why([eur, na]) == (UPDATE, ["z_ao_eur", "z_ao_na"])
+    assert why([eur, na]) == (REGION, ["z_ao_eur", "z_ao_na"])
 
 
 def test_two_regions_each_with_its_list(tmp_path: Path) -> None:

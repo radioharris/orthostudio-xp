@@ -1188,31 +1188,22 @@ def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> 
         encoding="utf-8",
         check=True,
     )
-    once = (
-        "au nouveau format de Live : une seule fois, après la mise à jour. Ensuite, Live démarre "
-        "en quelques secondes."
-    )
     assert json.loads(out.stdout.replace("\u202f", " ").replace("\u00a0", " ")) == [
-        [f"Conversion de la région Europe {once}", "Europe : 3 100 carrés convertis sur 9 400"],
         [
-            f"Conversion des régions Europe, Amérique du Nord et Asie {once}",
-            "Amérique du Nord : lecture des textures, 12 carrés sur 1 500",
+            "Conversion de la région Europe au nouveau format, une seule fois.",
+            "Europe : 3 100 carrés sur 9 400",
         ],
         [
-            "Mise en place de la région Europe, installée ou mise à jour depuis le dernier "
-            "démarrage : une seule fois.",
-            "Pack de Live : 5 000 textures triées sur 6 400",
+            "Conversion des régions Europe, Amérique du Nord et Asie au nouveau format, une seule "
+            "fois.",
+            "Amérique du Nord : lecture, 12 carrés sur 1 500",
         ],
         [
-            "Mise en place des régions Europe et Alps-mesh, installées ou mises à jour depuis le "
-            "dernier démarrage : une seule fois.",
-            None,
+            "Mise en place de la région Europe, une seule fois.",
+            "Textures du pack : 5 000 sur 6 400",
         ],
-        [
-            "Les maillages ont changé depuis le dernier démarrage : Live remet son pack en place, "
-            "une seule fois.",
-            None,
-        ],
+        ["Mise en place des régions Europe et Alps-mesh, une seule fois.", None],
+        ["Les maillages ont changé : mise en place du pack, une seule fois.", None],
         [
             "Compression des textures de nuit pour qu'elles prennent moins de place, une seule "
             "fois : une vingtaine de secondes, ou plus.",

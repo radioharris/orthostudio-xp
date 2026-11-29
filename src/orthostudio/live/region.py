@@ -50,7 +50,7 @@ from .filesystem import (
 from .filesystem import replace as replace_file
 from .geo import dsf_rel_path, parse_texture_name, tile_name
 from .rings import file_top, zoom_for
-from .startwork import MESHES, REGION, SETUP, UNSEEN, UPDATE, StartWork
+from .startwork import MESHES, REGION, SETUP, UNSEEN, StartWork
 from .texture import write_sparse
 
 NEUTRAL_RGB = (86, 92, 74)
@@ -1205,7 +1205,8 @@ def setup_why(
     """Why a start on ``sources`` and ``front`` sets the pack up again (:func:`setup_region`), its
     DSFs taken out, and for which regions (their folders' names), as the window says it
     (``orthostudio.live.startwork``); None when it does not. A pack of before
-    (:data:`REGION_VERSION`): the update, its regions. A region changed since
+    (:data:`REGION_VERSION`): its regions set up again (the update's own word is for the regions
+    converted, ``meshstore.settle``). A region changed since
     (:func:`changed_regions`: updated, given its river masks, a square of Live's own mesh put in
     place again): that region. The regions no longer those it was set up from, unless what they add
     merges in (:func:`_merges`): a region added, else the meshes (one deleted, one whose disk is not
@@ -1218,7 +1219,7 @@ def setup_why(
         return None
     keys = [str(s) for s in sources]
     if region_version(pack_dir) < REGION_VERSION:
-        return UPDATE, [s.name for s in sources]
+        return REGION, [s.name for s in sources]
     changed = changed_regions(sources, pack_dir)
     if changed:
         return REGION, [s.name for s in changed]
@@ -1271,7 +1272,8 @@ def setup_region(
     ``names.one_region``); with X-Plane running, a pack to set up again is refused before
     (``session.refuse_redo``). ``held``: what Live's own regions hold for this
     start (:func:`start_held`), recorded with the pack for its flights (:func:`pack_held`).
-    ``work`` counts what a set-up again reads and sorts, for the window."""
+    ``work``: why it sets the pack up again (:func:`setup_why`), and what it reads and sorts
+    counted, for the window."""
     sources = [source] if isinstance(source, Path) else list(source)
     keys = [str(s) for s in sources]
     front = dict(front or {})
@@ -1286,7 +1288,10 @@ def setup_region(
     changed = changed_regions(sources, pack_dir)
     if changed:
         log(f"the region {changed[0].name} changed since the pack was set up: set up again")
-    redo = force or pack_to_redo(sources, pack_dir, front, held=held)
+    why = setup_why(sources, pack_dir, front, held=held)
+    if why is not None and not work.why:  # after a conversion, its set-up is part of it
+        work.said(*why)
+    redo = force or why is not None
     if old and not redo and had == keys:
         # what its regions are from now on: squares added in a flight before, what Live's own
         # regions hold where that moves no square's DSF

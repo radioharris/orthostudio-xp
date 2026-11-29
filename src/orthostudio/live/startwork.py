@@ -13,13 +13,13 @@ import threading
 from typing import Any
 
 UPDATE, REGION, MESHES = "update", "region", "meshes"
-"""Why a start sets the pack up: a released Live's regions, or a pack of before, once after the
-update; a region installed or updated since the last start; the meshes otherwise changed (a
-region deleted, a disk unplugged, another tool's mesh)."""
+"""Why a start sets the pack up: a released Live's regions converted, once after the update
+(``meshstore.settle``); regions installed, updated, or in a pack of before; the meshes otherwise
+changed (a region deleted, a disk unplugged, another tool's mesh): ``region.setup_why``."""
 
 CONVERT, LIST, SETUP = "convert", "list", "setup"
 """Its long steps, each counted: a released region turned into squares (``meshstore.convert``),
-a region's terrain lists read (``names.one_region``), the pack's files set aside
+a region's terrain lists read (``names.one_region``), the pack's textures sorted
 (``region._to_squares``)."""
 
 
