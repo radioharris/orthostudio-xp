@@ -1,23 +1,27 @@
+<div align="center">
+
 # OrthoStudio XP
 
-Orthophoto scenery for X-Plane 12 (XP12), two ways, in one app: tiles you build once, or aerial
-imagery downloaded while you fly. Both from a page that says in plain words what it is doing.
-OrthoStudio XP is a new program built on the rules of
-[Ortho4XP](https://github.com/oscarpilote/Ortho4XP), which Oscar Pilote and its contributors have
-refined for ten years: it makes the same kind of tiles, with a different architecture that builds
-them faster. It would not exist without Ortho4XP.
+### Just fly. We'll handle the scenery.
 
-**Status: building tiles is stable since 1.0; flying with Live comes with 2.0.** OrthoStudio XP
-builds and installs tiles end to end on macOS, Windows and Linux, with their installers, each built
-and checked automatically at every release.
+<img src="docs/images/live/mer-de-glace.jpg" alt="A small aircraft over the Mer de Glace near Chamonix at the end of the day, the glacier winding between the Aiguilles, all the ground in aerial photos streamed by Live" width="100%">
+
+Real-world aerial imagery beneath your aircraft in X-Plane 12.<br>
+Stream it as you fly, or build tiles to keep.<br>
+**Free and open source. Mac, Windows and Linux.**<br>
+No virtual drives. No FUSE. No WinFsp.
+
+**[Download for Mac, Windows and Linux](https://github.com/radioharris/orthostudio-xp/releases/latest)**
+
+</div>
 
 ## Two ways to fly over photos
 
-| Build your tiles: **OrthoStudio XP** | Fly now: **OrthoStudio XP Live** |
+| Fly anywhere with **Live** | Build tiles to keep with **Build** |
 |---|---|
-| ![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](docs/images/plan.png) | ![Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures](docs/images/live/flight.png) |
-| Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. | Choose a flight anywhere: the imagery is downloaded while you fly, ahead of the aircraft, with no tiles to build. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once before flying. |
-| [The guide to building tiles](docs/build.md) | [The guide to flying with Live](docs/live.md) |
+| ![Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures](docs/images/live/flight.png) | ![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](docs/images/plan.png) |
+| Choose a flight anywhere: the imagery is downloaded while you fly, ahead of the aircraft, with no tiles to build. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once before flying. | Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. |
+| [The guide to flying with Live](docs/live.md) | [The guide to building tiles](docs/build.md) |
 
 | Live over the Matterhorn | Live by night over Paris |
 |---|---|
@@ -212,6 +216,11 @@ or sell tiles built from them. You can add a source OrthoStudio XP does not ship
 the Plan): you add it yourself, and its terms apply to you as well.
 
 ## Relationship to Ortho4XP and licences
+
+OrthoStudio XP is a new program built on the rules of
+[Ortho4XP](https://github.com/oscarpilote/Ortho4XP), which Oscar Pilote and its contributors have
+refined for ten years: it makes the same kind of tiles, with a different architecture that builds
+them faster. It would not exist without Ortho4XP.
 
 OrthoStudio XP is Copyright (C) 2026 radioharris, licensed under the GNU GPL v3 or later (`LICENSE`,
 `NOTICE`). `NOTICE` adds three terms that section 7 of the GPL v3 allows: the author's credit is
