@@ -21,7 +21,7 @@ and checked automatically at every release.
 
 | Live over the Matterhorn | Live by night over Paris |
 |---|---|
-| ![A small aircraft flying towards the Matterhorn above Zermatt with Live's photos, the north and east faces in the morning sun, the glaciers and the valley below](docs/images/live/matterhorn.jpg) | ![Paris at night with Live's night lights: the Eiffel Tower lit beside the Seine, the streets and bridges in orange and white light as far as the horizon](docs/images/live/paris-night.jpg) |
+| ![A small aircraft flying towards the Matterhorn above Zermatt with Live's photos, the north and east faces in the morning sun, the glaciers and the valley below](docs/images/live/matterhorn.jpg) | ![Paris at night with Live's night lights: the Eiffel Tower lit beside the Seine, the streets and bridges in orange and white light as far as the horizon](docs/images/live/paris-eiffel-tower-night.jpg) |
 
 Both at once: build your tiles where you want them (your airport, your region), and Live takes
 care of the rest; X-Plane shows your tiles first.
