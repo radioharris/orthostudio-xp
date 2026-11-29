@@ -19,6 +19,10 @@ and checked automatically at every release.
 | Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space. | Choose a flight anywhere: the imagery is downloaded while you fly, ahead of the aircraft, with no tiles to build. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once before flying. |
 | [The guide to building tiles](docs/build.md) | [The guide to flying with Live](docs/live.md) |
 
+| Live over the Matterhorn | Live by night over Paris |
+|---|---|
+| ![A small aircraft flying towards the Matterhorn above Zermatt with Live's photos, the north and east faces in the morning sun, the glaciers and the valley below](docs/images/live/matterhorn.jpg) | ![An A320 at night over Paris with Live's night lights: the city lit in orange and white, the Seine, the Eiffel Tower and the moon](docs/images/live/paris-night.jpg) |
+
 Both at once: build your tiles where you want them (your airport, your region), and Live takes
 care of the rest; X-Plane shows your tiles first.
 
