@@ -18,6 +18,7 @@ from orthostudio.install.scenery_packs import (
     SceneryPackEntry,
     SceneryPacks,
     pack_kind,
+    tile_below,
 )
 
 REAL_INI = Path.home() / "X-Plane 12" / "Custom Scenery" / "scenery_packs.ini"
@@ -119,6 +120,54 @@ def test_a_first_tile_goes_above_the_mesh_not_a_library_named_z(tmp_path: Path) 
     p.body.insert(1, SceneryPackEntry("Custom Scenery/z_osxp_live/"))
     p.ensure("zOrthoStudio_+46+006", kind="ortho")
     assert _names(p)[:3] == ["z_library", "zOrthoStudio_+46+006", "z_osxp_live"]
+
+
+def test_a_new_tile_goes_under_live_with_live_everywhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With *Live everywhere*, a tile built while Live's line is listed goes right under it, so
+    that Live's photos show there; Live never moves its line once listed, and the tile, put above
+    it as above a mesh, showed through (2026-11-29). *Yours first*, or Live never started: the
+    ordering rule's place, above Live's line as above a mesh."""
+    from live_helpers import save_settings
+    from orthostudio.live.settings import LiveSettings
+
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
+    assert tile_below() is None  # Yours first, the default
+    names = ["simHeaven_X-World_Europe-1-vfr", "z_osxp_live", "zzz_unplugged"]
+    text = "I\n1000 Version\nSCENERY\n\n" + "".join(
+        f"SCENERY_PACK Custom Scenery/{n}/\n" for n in names
+    )
+    (tmp_path / "scenery_packs.ini").write_text(text)
+    p = SceneryPacks.load(tmp_path / "scenery_packs.ini")
+    p.ensure("zOrthoStudio_+46+006", kind="ortho", below=tile_below())
+    assert _names(p) == [
+        "simHeaven_X-World_Europe-1-vfr",
+        "zOrthoStudio_+46+006",
+        "z_osxp_live",
+        "zzz_unplugged",
+    ]
+    save_settings(LiveSettings(own_tiles="under"))
+    assert tile_below() == "z_osxp_live"
+    p = SceneryPacks.load(tmp_path / "scenery_packs.ini")
+    p.ensure("zOrthoStudio_+46+006", kind="ortho", below=tile_below())
+    assert _names(p) == [
+        "simHeaven_X-World_Europe-1-vfr",
+        "z_osxp_live",
+        "zOrthoStudio_+46+006",
+        "zzz_unplugged",
+    ]
+    p.ensure("zOrthoStudio_+46+006", kind="ortho", below=tile_below())  # listed: it stays
+    assert _names(p) == [
+        "simHeaven_X-World_Europe-1-vfr",
+        "z_osxp_live",
+        "zOrthoStudio_+46+006",
+        "zzz_unplugged",
+    ]
+    p = SceneryPacks.load(tmp_path / "scenery_packs.ini")
+    p.remove("z_osxp_live")  # Live never started: the ordering rule's place
+    p.ensure("zOrthoStudio_+46+006", kind="ortho", below=tile_below())
+    assert _names(p) == ["simHeaven_X-World_Europe-1-vfr", "zOrthoStudio_+46+006", "zzz_unplugged"]
 
 
 def test_a_built_tile_goes_above_the_imported_tile_of_its_square() -> None:

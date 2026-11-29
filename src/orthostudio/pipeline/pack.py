@@ -54,6 +54,7 @@ from orthostudio.install.scenery_packs import (
     SceneryPackEntry,
     SceneryPacks,
     pack_kind,
+    tile_below,
 )
 from orthostudio.model import OVERLAY_PACK, PACK_PREFIX, TileRef, pack_dir_name
 from orthostudio.textures.ter import (
@@ -961,12 +962,14 @@ def install_receipt(
         # OrthoStudio XP touched the file, not the half-updated list between the two installs.
         ini = custom_scenery / SCENERY_PACKS_INI
         packs = SceneryPacks.load(ini)
-        # Above an imported tile of the same square, if one is listed: this one is drawn.
-        # ``reenable=False``: a tile found again keeps the line the user disabled
+        # Above an imported tile of the same square, if one is listed: this one is drawn; under
+        # Live's line with Live everywhere. ``reenable=False``: a tile found again keeps the line
+        # the user disabled
         changed = packs.ensure(
             target.name,
             kind=pack_kind(target.name),
             above=IMPORTED_PACK_PREFIX + tile.name,
+            below=tile_below(),
             reenable=reenable,
         )
         if overlay_target is not None:

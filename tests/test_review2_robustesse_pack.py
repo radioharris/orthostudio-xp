@@ -208,6 +208,40 @@ def test_ini_backup_is_the_state_before_the_install(
     assert (cs / "scenery_packs.ini.bak").read_bytes() == INI
 
 
+def test_a_tile_built_while_live_is_listed_goes_under_it_with_live_everywhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Geneva built, then Live started with *Live everywhere*: the tile showed, put above Live's
+    line as above a mesh (2026-11-29). Installed now right under Live's line."""
+    from live_helpers import save_settings
+    from orthostudio.live.settings import LiveSettings
+
+    monkeypatch.setattr(packs, "xplane_running", lambda: False)
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
+    save_settings(LiveSettings(own_tiles="under"))
+    dsf_dir, tex_dir, overlay = _artefacts(tmp_path, dds=b"DDS" * 20, dsf=b"D", tag="BI14")
+    files = write_pack(
+        tmp_path / "out", T, dsf_dir=dsf_dir, textures_dir=tex_dir, overlay_file=overlay
+    )
+    manifest = PackManifest(T.name, "BI", 14, {}, {
+        "dsf": T.dsf_relpath.as_posix(), "dsf_size": files.dsf_size, "textures": 1,
+        "terrain": 1, "overlay": f"../yOrthoStudio_Overlays/{T.dsf_relpath.as_posix()}",
+    })  # fmt: skip
+    (files.pack_dir / "orthostudio.toml").write_text(manifest.to_toml())
+    cs = tmp_path / "Custom Scenery"
+    cs.mkdir()
+    (cs / "scenery_packs.ini").write_bytes(
+        INI.replace(
+            b"SCENERY_PACK Custom Scenery/z_autoortho/\n",
+            b"SCENERY_PACK_DISABLED Custom Scenery/z_osxp_live/\n"
+            b"SCENERY_PACK Custom Scenery/z_autoortho/\n",
+        )
+    )
+    install_receipt(files.pack_dir, cs, tile=T, library_path=tmp_path / "lib.sqlite")
+    names = SceneryPacks.load(cs / "scenery_packs.ini").names()
+    assert names.index("z_osxp_live") < names.index(pack_dir_name(T)) < names.index("z_autoortho")
+
+
 def test_install_refuses_while_xplane_runs_before_any_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
