@@ -1086,9 +1086,9 @@ in a folder Windows compresses, where they take more than ten times less space; 
 not compressed, as Windows would then unpack them while X-Plane reads them.
 
 Live lays its photos on its own mesh of the world, by region (Europe, North America...), downloaded
-before flying from its Settings tab (**Install**), square by square, a few megabytes a square,
-as many squares at once as the line takes: two at first, twice as many every 8 seconds while the
-pace grows by a tenth, then as many as it found.
+before flying from its Settings tab (**Install**), a few megabytes a square, as many squares at
+once as the line takes: two at first, twice as many every 8 seconds while the pace grows by a
+tenth, then the most that made it grow.
 Live flies on the regions on the disk; where none has a square, another mesh you have gives it
 (AutoOrtho's regions, a folder of another tool's), else X-Plane shows its own scenery there, and
 Live says which region to install. A region downloaded while Live runs comes into

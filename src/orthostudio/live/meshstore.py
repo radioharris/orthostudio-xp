@@ -35,6 +35,7 @@ import hashlib
 import io
 import json
 import os
+import queue
 import re
 import shutil
 import threading
@@ -42,7 +43,6 @@ import time
 import zipfile
 import zlib
 from collections.abc import Callable, Iterable, Mapping
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -142,7 +142,11 @@ def client(token: str = ""):
     headers = {"User-Agent": USER_AGENT}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    return httpx.Client(timeout=httpx.Timeout(30.0, connect=15.0), headers=headers)
+    return httpx.Client(
+        timeout=httpx.Timeout(30.0, connect=15.0),
+        headers=headers,
+        limits=httpx.Limits(max_keepalive_connections=RAMP_MOST),  # a region's squares at once
+    )
 
 
 def why(e: BaseException) -> str:
@@ -503,27 +507,28 @@ RAMP_MOST = 64  # a guard for the memory and the host, never what the line takes
 
 class Ramp:
     """How many of a region's squares download at once: as many as the line takes, whatever it
-    is. One square at a time, each file waited about 0.25 s for the host's answer, the line idle
-    meanwhile (0.7 to 6 MB/s where it gives 10 to 23, 2026-11-29). From :data:`RAMP_START`, the
-    number doubles after each :data:`RAMP_WINDOW_S` while the pace grew by :data:`RAMP_GAIN`;
-    the first time doubling did not pay, the line is full and the number stays. Never all at once:
-    each square under way ends before a Stop, and holds its file in memory."""
+    is. One square at a time, each file waiting for the host's answer, left the line idle most of
+    the time. From :data:`RAMP_START`, the number doubles after each :data:`RAMP_WINDOW_S` while
+    the pace grew by :data:`RAMP_GAIN`; the first time doubling did not pay, the line is full and
+    the number goes back to the last that paid, for good. Never all at once: each square under way
+    ends before a Stop, and holds its file in memory."""
 
     def __init__(self, now: float) -> None:
         self.width, self.full = RAMP_START, False
         self.pace, self.at, self.done = 0.0, now, 0
 
-    def update(self, done_bytes: int, now: float) -> int:
-        """The squares at once after ``done_bytes`` came by ``now``."""
+    def update(self, done_bytes: int, now: float) -> None:
+        """``width`` once ``done_bytes`` came by ``now``."""
         if self.full or now - self.at < RAMP_WINDOW_S:
-            return self.width
+            return
         pace = (done_bytes - self.done) / (now - self.at)
-        if pace >= self.pace * RAMP_GAIN and self.width < RAMP_MOST:
-            self.width = min(self.width * 2, RAMP_MOST)
+        if pace < self.pace * RAMP_GAIN:  # the line full: the doubling before was too many
+            self.width, self.full = self.width // 2, True
+        elif self.width < RAMP_MOST:
+            self.width *= 2
         else:
             self.full = True
         self.pace, self.at, self.done = pace, now, done_bytes
-        return self.width
 
 
 @dataclass
@@ -568,11 +573,13 @@ class Download:
         self.url, self.token, self.log = url, token, log
         self.may_settle = may_settle
         self.client = client
-        self.stop = threading.Event()
+        self.stop = threading.Event()  # no square starts any more, no retry waits on
+        self.cancelled = False  # the window's Stop, which a square failing is not
         self.lock = threading.Lock()
         self.progress = Progress(region)
 
     def cancel(self) -> None:
+        self.cancelled = True
         self.stop.set()
 
     def snapshot(self) -> dict:
@@ -603,34 +610,40 @@ class Download:
             total = sum(listed[sq][k].size for sq, kinds in squares.items() for k in kinds)
             self._set(phase="downloading", total_bytes=total, squares=len(squares))
 
-            def square_of(square: str, kinds: list[str]) -> None:
-                if self.stop.is_set():
-                    raise HostError("stopped")
-                args = (self.root, host, self.region_id, square, listed[square], kinds, c, self.url)
-                self._tried(functools.partial(fetch, *args))
+            ended: queue.SimpleQueue[BaseException | None] = queue.SimpleQueue()
+
+            def get_square(square: str, kinds: list[str]) -> None:
+                try:
+                    args = (self.root, host, self.region_id, square, listed[square], kinds)
+                    self._tried(functools.partial(fetch, *args, c, self.url))
+                except BaseException as e:  # the first one ends the download, said before the
+                    ended.put(e)  # others it stops in their retries
+                    self.stop.set()
+                    return
                 with self.lock:
                     self.progress.done_bytes += sum(listed[square][k].size for k in kinds)
                     self.progress.squares_done += 1
                     elapsed = time.monotonic() - t0
                     self.progress.mbs = self.progress.done_bytes / 1e6 / elapsed if elapsed else 0.0
+                ended.put(None)
 
-            # as many at once as the ramp says; the first square failing, or the Stop, ends it:
-            # those not started never start, those under way end their square
-            ramp, queue, running = Ramp(time.monotonic()), iter(squares.items()), set()
-            with ThreadPoolExecutor(RAMP_MOST, thread_name_prefix=f"live-{self.region_id}") as pool:
-                try:
-                    while not self.stop.is_set():
-                        while len(running) < ramp.width and (sq := next(queue, None)):
-                            running.add(pool.submit(square_of, *sq))
-                        if not running:
-                            break
-                        done, running = wait(running, timeout=1.0, return_when=FIRST_COMPLETED)
-                        for future in done:
-                            future.result()
-                        ramp.update(self.snapshot()["done_bytes"], time.monotonic())
-                finally:
-                    wait(running)
-            if self.stop.is_set() and next(queue, None) is not None:
+            # as many at once as the ramp says, each square in a thread of its own that a quit
+            # does not wait for (control.DOWNLOAD_STOP_S); a square failing, or the Stop: those
+            # not started never start, those under way end theirs
+            ramp, left, running, error = Ramp(time.monotonic()), iter(squares.items()), 0, None
+            while True:
+                while not self.stop.is_set() and running < ramp.width and (sq := next(left, None)):
+                    name = f"live-{self.region_id}-{sq[0]}"
+                    threading.Thread(target=get_square, args=sq, name=name, daemon=True).start()
+                    running += 1
+                if not running:
+                    break
+                came = ended.get()
+                error, running = error or came, running - 1
+                ramp.update(self.progress.done_bytes, time.monotonic())
+            if error is not None:
+                raise error
+            if self.progress.squares_done < len(squares):
                 raise HostError("stopped")
             if waiting(self.root, self.region_id) and self.may_settle():
                 settle(self.root, self.log)
@@ -641,7 +654,7 @@ class Download:
                 + (f", {left} files for Live's next start with X-Plane closed" if left else "")
             )
         except Exception as e:
-            if self.stop.is_set():
+            if self.cancelled:
                 self._set(phase="cancelled")
                 self.log(f"{what} stopped: it goes on from there the next time")
             else:

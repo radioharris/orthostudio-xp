@@ -488,10 +488,9 @@ region not there, or short of squares (a download stopped), says how much it sti
 the folded list says how many regions have one (« 2 updates ») and opens by itself; once the whole
 region is there and current, « Up to date », and no button. With two updates or more, **Update
 all** queues them all. Live downloads several squares at once, as many as your line takes: two
-at first, twice as many every 8 seconds while that makes it faster, then as many as it found (on
-a line of about 55 MB/s, Australia came whole in 81 s, at 44 MB/s, where one square at a time gave
-7). The bar shows the download, and the line under it what it has downloaded, the pace and the
-squares done. **Stop** stops it, keeping what came, and the same button again goes on from there.
+at first, twice as many every 8 seconds while that makes it faster, then the most that did. The
+bar shows the download, and the line under it what it has downloaded, the pace and the squares
+done. **Stop** stops it, keeping what came, and the same button again goes on from there.
 You may fly while it downloads: the squares already on the disk fly, and those it brings meanwhile
 come into Live's scenery at its next start with X-Plane closed. Its roads, forests and buildings
 come with it, unless "Roads, forests and buildings" says "No", and its masks of rivers and lakes
