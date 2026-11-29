@@ -150,6 +150,9 @@ def test_the_photo_look_and_the_decals_on_the_sea_reach_the_build() -> None:
     assert to_build_overrides(Settings())["decal"] == "maquify_2_green_key.dcl"
     grass = Settings(expert=Expert(decal="grass_and_stony_dirt_1.dcl"))
     assert to_build_overrides(grass)["decal"] == "grass_and_stony_dirt_1.dcl"
+    assert to_build_overrides(Settings())["ground_roughness"] == 0.5
+    matte = Settings(expert=Expert(ground_roughness=1.0))
+    assert to_build_overrides(matte)["ground_roughness"] == 1.0
     # idea 6: roads only keeps X-Plane's network, the user's own exclusions kept
     assert to_build_overrides(Settings())["ovl_exclude_pol"] == [0]
     roads = Settings(

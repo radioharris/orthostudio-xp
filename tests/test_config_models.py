@@ -28,7 +28,7 @@ def test_levels_and_field_counts() -> None:
     assert len(Advanced.model_fields) == 14
     # decal_on_sea, decal, flatten_helipads, road_smoothing, rounded_road_ends, build_memory and
     # clouds_half_processor are OrthoStudio XP's own
-    assert len(Expert.model_fields) == 34
+    assert len(Expert.model_fields) == 35
 
 
 def test_defaults_are_ortho4xp_s_but_the_airports() -> None:

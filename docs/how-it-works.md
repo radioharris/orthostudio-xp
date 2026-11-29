@@ -744,6 +744,14 @@ their terrain files again and nothing else: no download, no texture encoded agai
 a tile. The decal goes on land only unless *Fine ground detail on the sea too* is on; lakes and
 rivers never have one.
 
+**The shine of the ground.** With the sun low ahead, X-Plane makes the ground shine, more on the
+photo than on its own ground around it. *Ground shine, low sun*, in the same group, says how little
+it does, from 0.5 to 1.0 by tenths: 0.5, the default, is the value X-Plane's own terrain files
+carry; 1.0 is the most matte. It is the `SUPER_ROUGHNESS` line of the land's terrain files, written
+as the decal's line is: a new value reaches a tile already built at its next build, its terrain
+files alone written again. The water keeps X-Plane's shine. Live has the same choice in its own
+settings ([live.md](live.md#ground-shine-with-a-low-sun)).
+
 **Towns at night.** *Night textures*, in step 1 of the Plan ([build.md](build.md) says what they
 show), gives the tile Live's night lights, in its `textures_night` folder, made while the photos
 download. They follow the strength of Live's *Night lights* as soon as it is saved, *No*

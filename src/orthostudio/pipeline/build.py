@@ -181,7 +181,7 @@ from orthostudio.sched import (
 from orthostudio.sched.apart import ProcessLink
 from orthostudio.sched.costs import cost_name, timed_fraction
 from orthostudio.sources.osm import SnapshotStore, layers_for
-from orthostudio.textures.ter import TerKind, TerParams
+from orthostudio.textures.ter import GROUND_ROUGHNESS, ROUGHNESS_STEPS, TerKind, TerParams
 from orthostudio.tilefiles import OSXP_PARAMETERS, masks_index, tile_cfg_text, tile_defaults
 from orthostudio.vectors.roads import ROAD_SQUARES_FROM
 from orthostudio.vectors.rule import VECTORS as OSXP_VECTORS
@@ -350,6 +350,30 @@ def _pack_decals(cfg: Mapping[str, Any]) -> tuple[str, bool]:
             remedy="Choose one in Settings, For experts, Light and ground.",
         )
     return decal, bool(cfg.get("decal_on_sea"))
+
+
+def _pack_roughness(cfg: Mapping[str, Any]) -> float:
+    """How matte the pack makes the land against a low sun (``PackParams.roughness``), one of
+    ``ROUGHNESS_STEPS``; another value (``--set ground_roughness=...``) is refused before anything
+    is built, as a decal X-Plane does not have."""
+    value = cfg.get("ground_roughness", GROUND_ROUGHNESS)
+    try:
+        roughness = round(float(value), 1)
+    except (TypeError, ValueError):
+        roughness = None
+    if roughness not in ROUGHNESS_STEPS:
+        raise OsxpError(
+            "CFG_VALUE_INVALID",
+            context={
+                "name": "ground_roughness",
+                "value": value,
+                "type": "float",
+                "range": "0.5-1.0",
+            },
+            message=f"ground_roughness={value!r} is not one of 0.5, 0.6 ... 1.0.",
+            remedy="Choose one in Settings, For experts, Light and ground.",
+        )
+    return roughness
 
 
 MEMORY_SHARES: dict[str, float] = {"high": 0.8, "medium": 0.7, "low": 0.6}
@@ -2832,6 +2856,7 @@ def declare(
                 tile_cfg=tile_cfg_text(cfg),
                 decal=decal,
                 decal_on_sea=decal_on_sea,
+                roughness=_pack_roughness(cfg),
                 night_lum=night_lum if night is not None else 0,
             ),
             {"dsf": dsf, "textures": textures, "overlay": overlay, "night": night},
@@ -3620,6 +3645,7 @@ def _assemble_again(
         built=manifest.built or None,
         decal=params.decal,
         decal_on_sea=params.decal_on_sea,
+        roughness=params.roughness,
     )
     pack_dir = Path(spec.out_dir).expanduser().resolve() / pack_dir_name(spec.tile)
     write_manifest(pack_dir, spec.tile, manifest)

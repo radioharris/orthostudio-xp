@@ -22,6 +22,7 @@ from orthostudio.textures.ter import (
     ter_text,
     texture_dds_name,
     with_decal,
+    with_roughness,
 )
 
 T = TextureId(til_x=8416, til_y=5984, zl=14, provider="BI")
@@ -183,3 +184,24 @@ def test_with_decal_replaces_the_line_and_keeps_every_byte_else() -> None:
     assert with_decal(crlf, "") == ter_text(
         T, TerKind.LAND, lat_med=lat, lon_med=lon, params=DEFAULTS
     ).replace("\n", "\r\n")
+
+
+def test_the_roughness_goes_on_the_land_alone_beside_the_decal() -> None:
+    """``SUPER_ROUGHNESS`` (discussion 56, 2026-11-29) on the land's terrain files only, where the
+    decal's line goes, replaced rather than doubled, gone with None, every other byte kept; the
+    water keeps X-Plane's own shine."""
+    lat, lon = CENTER
+    on = TerParams(use_decal_on_terrain=True)
+    land = ter_text(T, TerKind.LAND, lat_med=lat, lon_med=lon, params=on)
+    matte = with_roughness(land, TerKind.LAND, 0.8)
+    assert matte.endswith(
+        "DECAL_LIB lib/g10/decals/maquify_2_green_key.dcl\nSUPER_ROUGHNESS 0.8\nNO_ALPHA\n"
+    )
+    assert with_roughness(matte, TerKind.LAND, 0.8) == matte
+    assert with_roughness(matte, TerKind.LAND, 0.5).count("SUPER_ROUGHNESS") == 1
+    assert with_roughness(matte, TerKind.LAND, None) == land
+    assert with_decal(matte, "grass_and_stony_dirt_1.dcl").count("SUPER_ROUGHNESS 0.8") == 1
+    for kind in TerKind:
+        if kind is not TerKind.LAND:
+            water = ter_text(T, kind, lat_med=lat, lon_med=lon, params=on)
+            assert with_roughness(water, kind, 0.8) == water, kind

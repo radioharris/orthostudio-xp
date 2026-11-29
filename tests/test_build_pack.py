@@ -387,6 +387,20 @@ def test_the_pack_writes_the_decals(tmp_path: Path) -> None:
     for kind in kinds:
         name = ter_filename(tex, kind)
         assert (pack / "terrain" / name).read_bytes() == (dsf_dir / "terrain" / name).read_bytes()
+    # the land's roughness against a low sun, the same way (discussion 56, 2026-11-29)
+    matte = write_pack(
+        out, T, dsf_dir=dsf_dir, textures_dir=tex_dir, overlay_file=None, roughness=0.8
+    )
+    assert matte.changed == 1  # the land's file alone
+    land = (pack / "terrain" / ter_filename(tex, TerKind.LAND)).read_text()
+    assert "SUPER_ROUGHNESS 0.8\nNO_ALPHA" in land
+    for kind in kinds[1:]:
+        assert "SUPER_ROUGHNESS" not in (pack / "terrain" / ter_filename(tex, kind)).read_text()
+    from orthostudio.pipeline.pack import PackParams
+
+    common = {"tile": T.name, "provider": "BI", "zl": 14, "out_dir": str(out)}
+    assert "roughness" not in PackParams(**common).canonical()  # every pack before keeps its key
+    assert PackParams(**common, roughness=0.5).canonical()["roughness"] == 0.5
 
 
 def test_a_pack_holding_another_assembly_is_not_intact(

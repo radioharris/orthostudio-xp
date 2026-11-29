@@ -62,6 +62,7 @@ from orthostudio.textures.ter import (
     ter_kind,
     with_decal,
     with_night_of,
+    with_roughness,
 )
 
 __all__ = [
@@ -167,6 +168,11 @@ class PackParams(RuleParams):
     ``decal_on_sea`` puts it on the sea too. The DSF step writes none, so turning them on or off,
     or choosing another, assembles the pack alone (2026-09-26)."""
     decal_on_sea: bool = False
+    roughness: float | None = None
+    """How matte the land's terrain files make the photo against a low sun
+    (``expert.ground_roughness``, ``with_roughness``); None writes no line, as every pack before
+    2026-11-29, whose key it keeps. Written by the pack alone, as the decal: a change assembles the
+    pack again, nothing else."""
     night_lum: int = 0
     """The ``LUMINANCE`` of the night textures the terrain files name, Live's strength; 0 names
     none (no night textures, or Live's night lights off)."""
@@ -176,7 +182,7 @@ class PackParams(RuleParams):
         if not (self.photo_brightness or self.photo_contrast or self.photo_saturation):
             for name in ("photo_brightness", "photo_contrast", "photo_saturation"):
                 doc.pop(name, None)  # a plain pack keeps the key it had
-        for name in ("decal", "decal_on_sea", "night_lum"):
+        for name in ("decal", "decal_on_sea", "night_lum", "roughness"):
             if not doc.get(name):
                 doc.pop(name, None)  # no decal: the key of every pack built without them
         return doc
@@ -421,6 +427,7 @@ def write_pack(
     decal_on_sea: bool = False,
     night_dir: Path | None = None,
     night_lum: int = 0,
+    roughness: float | None = None,
 ) -> PackFiles:
     """Assemble ``<out_root>/zOrthoStudio_<tile>/`` from the DSF and textures artefacts.
 
@@ -430,7 +437,8 @@ def write_pack(
     an existing DSF with different bytes becomes ``.dsf.bak`` (DDS are replaced without a
     backup). ``tile_cfg`` (the text of the 44 tile variables) is written as
     ``tile_settings.cfg``. ``decal``, when given, is written in the terrain files of the land,
-    and of the sea with ``decal_on_sea`` (``with_decal``); the DSF artefact's have none.
+    and of the sea with ``decal_on_sea`` (``with_decal``); the DSF artefact's have none. The land's
+    say ``roughness`` (``with_roughness``).
     ``night_dir`` holds the night textures (``textures_night/``), each named by its land terrain
     file at ``night_lum`` (``with_night_of``); without, a pack's night textures of before go.
 
@@ -504,6 +512,7 @@ def write_pack(
         wanted = decal if takes_decal(kind, on_sea=decal_on_sea) else ""
         try:
             text = with_decal(src.read_bytes().decode("ascii"), wanted)
+            text = with_roughness(text, kind, roughness)
             text = with_night_of(text, kind, lit, night_lum).encode("ascii")
         except FileNotFoundError as exc:
             raise OsxpError(
@@ -795,6 +804,7 @@ def assemble_pack(
     decal_on_sea: bool = False,
     night: ResolvedInput = NO_NIGHT,
     night_lum: int = 0,
+    roughness: float | None = None,
 ) -> tuple[PackManifest, PackFiles]:
     """Write the pack from the four inputs and build its manifest (upstream keys from the
     store's provenance edges of the DSF artefact). A DSF missing stops it, as a textures folder
@@ -816,6 +826,7 @@ def assemble_pack(
         decal_on_sea=decal_on_sea,
         night_dir=night.path,
         night_lum=night_lum,
+        roughness=roughness,
     )
     artefacts: dict[str, ArtefactEntry] = {}
     laid = (("dsf", dsf), ("textures", textures), ("overlay", overlay), ("night", night))
@@ -849,6 +860,7 @@ def assemble_pack(
             # which decal the terrain files name: without it, two packs apart by their decal
             # alone had the same manifest, and ``pack_is_intact`` could not tell them apart
             **({"decal": decal, "decal_on_sea": decal_on_sea} if decal else {}),
+            **({"roughness": roughness} if roughness is not None else {}),
             **night_listed(files.night, night_lum),
         },
     )
@@ -2108,6 +2120,7 @@ def _tile_pack(ctx: RunContext) -> None:
         decal_on_sea=params.decal_on_sea,
         night=ctx.inputs["night"],
         night_lum=params.night_lum,
+        roughness=params.roughness,
     )
     ctx.out.write_text(manifest.to_toml(), encoding="utf-8")
 

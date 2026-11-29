@@ -19,7 +19,9 @@ from orthostudio.imagery.grid import TextureId, texture_name, tile_to_wgs84, web
 
 __all__ = [
     "DECAL_LIB",
+    "GROUND_ROUGHNESS",
     "NIGHT_FOLDER",
+    "ROUGHNESS_STEPS",
     "TEST_TEXTURE",
     "WATER_TRANSITION_PNG",
     "TerKind",
@@ -38,6 +40,7 @@ __all__ = [
     "with_decal",
     "with_night",
     "with_night_of",
+    "with_roughness",
 ]
 
 DECAL_LIB = decal_lib(DEFAULT_DECAL)
@@ -194,13 +197,39 @@ def with_decal(text: str, decal: str) -> str:
     to a tile already built (its author asked for the choice, 2026-09-25). A file that needs no
     change comes back byte for byte.
     """
-    lines = [ln for ln in text.splitlines(keepends=True) if not ln.startswith("DECAL_LIB ")]
-    if decal:
+    return _with_line(text, "DECAL_LIB ", decal_lib(decal) if decal else None)
+
+
+GROUND_ROUGHNESS = 0.5
+"""How matte the land's terrain files make the photo where the sun is low ahead
+(``SUPER_ROUGHNESS``): X-Plane 12's own terrain files say 0.5, so the photo takes the shine of the
+ground X-Plane draws around it. Without the line the photo shone more: a pilot asked for it to
+shine less (discussion 56, 2026-11-29)."""
+
+ROUGHNESS_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+"""The values offered, from X-Plane's own to the most matte; none under 0.5 (shinier than
+X-Plane's ground) nor above 1.0, whose effect was never seen."""
+
+
+def with_roughness(text: str, kind: TerKind, roughness: float | None) -> str:
+    """``text`` of a terrain file with its ``SUPER_ROUGHNESS`` line at ``roughness`` where it is the
+    land's: the water keeps X-Plane's own shine. The line goes where the decal's does, any line
+    already there goes, None writes none; a file that needs no change comes back byte for byte.
+    Written as the decals are, by the pack (Build) and by Live, on the terrain files alone."""
+    line = f"{roughness:.1f}" if roughness is not None and kind is TerKind.LAND else None
+    return _with_line(text, "SUPER_ROUGHNESS ", line)
+
+
+def _with_line(text: str, word: str, value: str | None) -> str:
+    """``text`` of a terrain file whose line starting with ``word`` says ``value``, put before
+    ``WET`` or ``NO_ALPHA`` where ``ter_text`` ends a file, or gone when ``value`` is None."""
+    lines = [ln for ln in text.splitlines(keepends=True) if not ln.startswith(word)]
+    if value is not None:
         at = next(
             (i for i, ln in enumerate(lines) if ln.rstrip("\r\n") in ("WET", "NO_ALPHA")),
             len(lines),
         )
-        lines.insert(at, f"DECAL_LIB {decal_lib(decal)}\n")
+        lines.insert(at, f"{word}{value}\n")
     return "".join(lines)
 
 

@@ -446,57 +446,71 @@ def test_a_region_put_before_the_others_takes_their_squares(tmp_path: Path) -> N
     assert (pack / dsf).read_bytes() == (ours / dsf).read_bytes()
 
 
-def test_a_new_decal_makes_the_pack_s_terrain_files_again(tmp_path: Path) -> None:
-    """The .ter files made with another decal go at a start, to be made again as X-Plane comes;
-    the same decal keeps them; X-Plane running keeps them until the next start."""
-    from orthostudio.live.region import DECAL_RECORD, set_decal
+def test_a_new_decal_or_roughness_makes_the_pack_s_terrain_files_again(tmp_path: Path) -> None:
+    """The .ter files made with another decal, or another roughness of the land, go at a start,
+    to be made again as X-Plane comes; the same lines keep them; X-Plane running keeps them until
+    the next start; the regions' own lines (both None) touch nothing."""
+    from orthostudio.live.region import TER_LINES_RECORD, set_ter_lines
 
     pack = tmp_path / "pack"
     terrain = pack / "terrain"
     terrain.mkdir(parents=True)
     (terrain / "a.ter").write_text("DECAL_LIB lib/g10/decals/maquify_2_green_key.dcl\n")
     said: list[str] = []
-    set_decal(pack, "grass_and_stony_dirt_1.dcl", log=said.append, xplane_running=lambda: True)
-    assert (terrain / "a.ter").exists() and not (pack / DECAL_RECORD).exists()
-    set_decal(pack, "grass_and_stony_dirt_1.dcl", log=said.append)
+    grass = "grass_and_stony_dirt_1.dcl"
+    set_ter_lines(pack, grass, 0.5, log=said.append, xplane_running=lambda: True)
+    assert (terrain / "a.ter").exists() and not (pack / TER_LINES_RECORD).exists()
+    set_ter_lines(pack, grass, 0.5, log=said.append)
     assert not (terrain / "a.ter").exists() and terrain.is_dir()
-    assert json.loads((pack / DECAL_RECORD).read_text()) == {
-        "decal": "grass_and_stony_dirt_1.dcl",
+    assert json.loads((pack / TER_LINES_RECORD).read_text()) == {
+        "decal": grass,
         "on_water": True,
+        "roughness": 0.5,
     }
     (terrain / "b.ter").write_text("made since\n")
-    set_decal(pack, "grass_and_stony_dirt_1.dcl", log=said.append)
+    set_ter_lines(pack, grass, 0.5, log=said.append)
     assert (terrain / "b.ter").exists()
-    set_decal(pack, None, log=said.append)  # the regions' own decals: nothing done
-    assert (terrain / "b.ter").exists()
-    set_decal(pack, "", log=said.append)
+    set_ter_lines(pack, grass, 0.8, log=said.append)  # another roughness
     assert not (terrain / "b.ter").exists()
-    assert json.loads((pack / DECAL_RECORD).read_text()) == {"decal": "", "on_water": True}
+    (terrain / "c.ter").write_text("made since\n")
+    set_ter_lines(pack, None, None, log=said.append)  # the regions' own lines: nothing done
+    assert (terrain / "c.ter").exists()
+    set_ter_lines(pack, "", 0.8, log=said.append)  # no decal any more
+    assert not (terrain / "c.ter").exists()
+    assert json.loads((pack / TER_LINES_RECORD).read_text())["decal"] == ""
 
 
-def test_a_pack_made_before_the_water_took_the_decal_makes_its_terrain_files_again(
-    tmp_path: Path,
-) -> None:
-    """A record of before the photo on the water took the decal makes the .ter files again once, at
-    a start with X-Plane not running; with no decal chosen there is nothing to add, nothing done."""
-    from orthostudio.live.region import DECAL_RECORD, set_decal
+def test_a_pack_of_before_makes_its_terrain_files_again_once(tmp_path: Path) -> None:
+    """A pack whose record said its decal alone (before the roughness, 2026-11-29) makes its .ter
+    files again once, at a start with X-Plane not running, and its old record goes."""
+    from orthostudio.live.region import OLD_DECAL_RECORD, TER_LINES_RECORD, set_ter_lines
 
     pack = tmp_path / "pack"
     terrain = pack / "terrain"
     terrain.mkdir(parents=True)
     (terrain / "a.ter").write_text("made before\n")
-    (pack / DECAL_RECORD).parent.mkdir(parents=True)
-    (pack / DECAL_RECORD).write_text(json.dumps({"decal": "maquify_2_green_key.dcl"}))
-    set_decal(pack, "maquify_2_green_key.dcl", log=lambda _: None, xplane_running=lambda: True)
-    assert (terrain / "a.ter").exists()
-    set_decal(pack, "maquify_2_green_key.dcl", log=lambda _: None)
-    assert not (terrain / "a.ter").exists()
-    (terrain / "b.ter").write_text("made since\n")
-    set_decal(pack, "maquify_2_green_key.dcl", log=lambda _: None)
-    assert (terrain / "b.ter").exists()
-    (pack / DECAL_RECORD).write_text(json.dumps({"decal": ""}))
-    set_decal(pack, "", log=lambda _: None)
-    assert (terrain / "b.ter").exists()
+    old = pack / OLD_DECAL_RECORD
+    old.parent.mkdir(parents=True)
+    old.write_text(json.dumps({"decal": "maquify_2_green_key.dcl", "on_water": True}))
+    decal = "maquify_2_green_key.dcl"
+    set_ter_lines(pack, decal, 0.5, log=lambda _: None, xplane_running=lambda: True)
+    assert (terrain / "a.ter").exists() and old.exists()
+    set_ter_lines(pack, decal, 0.5, log=lambda _: None)
+    assert not (terrain / "a.ter").exists() and not old.exists()
+    assert (pack / TER_LINES_RECORD).exists()
+
+
+def test_live_s_ground_roughness_is_x_plane_s_unless_chosen() -> None:
+    """0.5 as X-Plane's own ground; 0.5 to 1.0 by tenths, read to the tenth; else refused."""
+    from pydantic import ValidationError
+
+    from orthostudio.live.settings import LiveSettings
+
+    assert LiveSettings().ground_roughness == 0.5
+    assert LiveSettings(ground_roughness=0.70000001).ground_roughness == 0.7
+    for wrong in (0.4, 1.1):
+        with pytest.raises(ValidationError):
+            LiveSettings(ground_roughness=wrong)
 
 
 def test_live_s_decal_is_one_of_osxp_s() -> None:

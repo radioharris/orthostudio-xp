@@ -67,6 +67,7 @@ _SAME: tuple[tuple[str, str], ...] = (
     ("road_smoothing", "road_smoothing"),
     ("rounded_road_ends", "rounded_road_ends"),
     ("decal", "decal"),
+    ("ground_roughness", "ground_roughness"),
     ("ovl_exclude_pol", "ovl_exclude_pol"),
     ("ovl_exclude_net", "ovl_exclude_net"),
 )

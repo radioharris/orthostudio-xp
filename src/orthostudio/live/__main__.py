@@ -249,6 +249,7 @@ def stream(
         season=saved.season if season is None else season,
         looks=saved.seasons.looks(),
         decal=saved.decal,
+        ground_roughness=saved.ground_roughness,
         own_tiles=saved.own_tiles,
         night=saved.night,
         night_light=saved.night_light,

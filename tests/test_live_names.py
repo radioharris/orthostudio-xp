@@ -34,6 +34,7 @@ from orthostudio.live.names import (
     Names,
     NeutralPool,
     RegionTextures,
+    TerLines,
     one_region,
     region_list_file,
     squares_round,
@@ -723,7 +724,7 @@ def test_live_s_own_sea_files_are_made_with_the_decal(tmp_path: Path) -> None:
         "22320_9984_BI16_sea_overlay.ter",
         "22320_9984_BI16_water_overlay.ter",
     )
-    ops = [("make", "", str(terrain / n), "grass_and_stony_dirt_1.dcl") for n in names]
+    ops = [("make", "", str(terrain / n), TerLines("grass_and_stony_dirt_1.dcl")) for n in names]
     result = run_ops(str(tmp_path), ops)
     assert not result["errors"]
     land, sea, water = ((terrain / n).read_bytes() for n in names)
@@ -749,7 +750,7 @@ def test_the_water_photo_takes_the_decal_and_the_even_border_none(tmp_path: Path
         "22320_10016_BI16_water_overlay.ter": ("border", EVEN_BORDER),
         "22320_10032_BI16_water_overlay.ter": ("border", NO_BORDER),
     }
-    decal = "maquify_2_green_key.dcl"
+    decal = TerLines("maquify_2_green_key.dcl")
     ops = [("make", "", str(terrain / n), decal, None, False, w) for n, w in cases.items()]
     assert not run_ops(str(tmp_path), ops)["errors"]
     sea, soft, even, alone = ((terrain / n).read_bytes() for n in cases)
@@ -772,21 +773,23 @@ def test_a_square_s_terrain_files_are_written_with_the_decal(tmp_path: Path) -> 
     pack = tmp_path / "pack"
     (pack / "terrain").mkdir(parents=True)
     (pack / "_live").mkdir()
+    flinty = TerLines("flinty_dirt_1.dcl", 0.7)
     result = run_ops(
         str(pack),
         [
-            ("ter", str(src / "a.ter"), str(pack / "terrain" / "a.ter"), "flinty_dirt_1.dcl"),
+            ("ter", str(src / "a.ter"), str(pack / "terrain" / "a.ter"), flinty),
             ("file", str(src / "b.ter"), str(pack / "terrain" / "b.ter")),
-            ("ter", str(src / "gone.ter"), str(pack / "terrain" / "gone.ter"), ""),
+            ("ter", str(src / "gone.ter"), str(pack / "terrain" / "gone.ter"), TerLines("")),
         ],
     )
     assert result["placed"] == 2
     assert result["missing"] == [str(src / "gone.ter")]
     assert b"decals/flinty_dirt_1.dcl" in (pack / "terrain" / "a.ter").read_bytes()
+    assert b"\nSUPER_ROUGHNESS 0.7\nNO_ALPHA" in (pack / "terrain" / "a.ter").read_bytes()
     assert (pack / "terrain" / "b.ter").read_bytes() == TER_LAND
     again = run_ops(
         str(pack),
-        [("ter", str(src / "a.ter"), str(pack / "terrain" / "a.ter"), "")],
+        [("ter", str(src / "a.ter"), str(pack / "terrain" / "a.ter"), TerLines(""))],
     )
     assert again["placed"] == 0  # there already: kept
     assert b"flinty_dirt_1" in (pack / "terrain" / "a.ter").read_bytes()
@@ -825,12 +828,14 @@ def test_a_region_that_names_its_terrain_files(tmp_path: Path) -> None:
     done = run_ops(
         str(pack),
         [
-            ("make", "", str(land), "grass_and_stony_dirt_1.dcl"),
-            ("make", "", str(sea), "grass_and_stony_dirt_1.dcl"),
+            ("make", "", str(land), TerLines("grass_and_stony_dirt_1.dcl", 0.8)),
+            ("make", "", str(sea), TerLines("grass_and_stony_dirt_1.dcl", 0.8)),
         ],
     )
     assert done["placed"] == 2 and not done["errors"]
-    assert b"DECAL_LIB lib/g10/decals/grass_and_stony_dirt_1.dcl\n" in land.read_bytes()
+    assert land.read_bytes().endswith(
+        b"DECAL_LIB lib/g10/decals/grass_and_stony_dirt_1.dcl\nSUPER_ROUGHNESS 0.8\nNO_ALPHA\n"
+    )  # the land's roughness; the sea keeps X-Plane's shine
     # the sea's photo takes the decal too, before WET (2026-11-16)
     assert sea.read_bytes() == made_ter(sea.name).replace(
         b"WET\n", b"DECAL_LIB lib/g10/decals/grass_and_stony_dirt_1.dcl\nWET\n"

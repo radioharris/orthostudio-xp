@@ -914,6 +914,7 @@ def test_the_settings_read_the_most_needed_first() -> None:
         "q-night",
         "q-rivers",
         "q-decal",
+        "q-roughness",
         "q-plan",
         "q-home",
     ]

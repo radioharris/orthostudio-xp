@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from orthostudio.config.hints import ORTHO4XP_HINTS
 from orthostudio.decals import DECALS, DEFAULT_DECAL
+from orthostudio.textures.ter import GROUND_ROUGHNESS, ROUGHNESS_STEPS
 
 __all__ = [
     "LEVELS",
@@ -365,6 +366,15 @@ class Expert(BaseModel):
         hint="Which of X-Plane 12's decals the ground takes, when decals are on: "
         "maquify_2_green_key.dcl is Ortho4XP's. A tile already built takes another at its next "
         "build, which writes its terrain files again and nothing else.",
+    )
+    ground_roughness: Literal[ROUGHNESS_STEPS] = _field(  # type: ignore[valid-type]
+        GROUND_ROUGHNESS,
+        "expert",
+        None,
+        "",
+        hint="How little the ground shines with the sun low ahead: 0.5 as X-Plane's own ground, "
+        "1.0 the most matte. A tile already built takes another value at its next build, which "
+        "writes its terrain files again and nothing else.",
     )
     photo_brightness: float = _field(
         0.0,

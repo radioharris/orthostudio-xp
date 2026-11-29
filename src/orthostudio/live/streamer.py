@@ -72,6 +72,7 @@ from .names import (
     Names,
     RegionTextures,
     SquareTextures,
+    TerLines,
     built_files,
     named_by,
     own_mesh,
@@ -435,6 +436,7 @@ class Streamer:
         looks: dict[str, Look] | None = None,
         season: str = "summer",
         decal: str | None = None,
+        ground_roughness: float | None = None,
         flight_encodes: int = FLIGHT_ENCODES,
         sharp_builds: int = SHARP_WORKERS,
         memory_pressure: Callable[[], int] = machine.memory_pressure,
@@ -653,7 +655,7 @@ class Streamer:
                 building=lambda name: name in self.in_flight,  # taken: being written soon
                 level_of=self.built.get,
                 refit=self._refit,
-                decal=decal,
+                lines=TerLines(decal, ground_roughness),
                 # as the pack's .ter files say, not as the settings: turned off while X-Plane ran,
                 # then on again, squares flown meanwhile stayed without night for good (the review
                 # of 2026-11-11)

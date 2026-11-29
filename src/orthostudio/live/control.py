@@ -75,6 +75,7 @@ from orthostudio.live.settings import (
     save_language,
     saved_with,
 )
+from orthostudio.textures.ter import ROUGHNESS_STEPS
 
 API = 3  # the page's /api/live answers, as the page reads them
 CHECKS_S = 3.0  # the checks are looked at again this often: pgrep and disks, not every second
@@ -148,6 +149,7 @@ def options_for(settings: LiveSettings) -> session.Options:
         season=settings.season,
         looks=settings.seasons.looks(),
         decal=settings.decal,
+        ground_roughness=settings.ground_roughness,
         own_tiles=settings.own_tiles,
         night=settings.night,
         night_light=settings.night_light,
@@ -535,6 +537,7 @@ class LiveControl:
             "checks": {**self.checks(), "downloading": self.downloading()},
             "settings": self._settings().model_dump(),
             "decals": list(DECALS),
+            "roughness_steps": list(ROUGHNESS_STEPS),
             "regions": self.regions(),
         }
 

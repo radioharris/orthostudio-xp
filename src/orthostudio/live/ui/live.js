@@ -1277,6 +1277,7 @@ function draw(status) {
   drawRivers(status);
   liveMap?.update({ ...status, providers });
   if (status.decals) decalList = status.decals;
+  if (status.roughness_steps) roughnessSteps = status.roughness_steps;
   if (saved === null) {
     saved = status.settings;
     fillSettings(saved);
@@ -1644,9 +1645,32 @@ function fillDecal(decals, chosen) {
   select.value = chosen ?? LIVE_DECAL;
 }
 
+const LIVE_ROUGHNESS = 0.5; // orthostudio.textures.ter.GROUND_ROUGHNESS
+let roughnessSteps = []; // the values offered, from the status (orthostudio.textures.ter.ROUGHNESS_STEPS)
+let roughnessDrawn = "";
+
+/** The ground's roughness the select offers, in the window's language, X-Plane's own first. */
+function fillRoughness(steps, chosen) {
+  const select = $("set-roughness");
+  const shape = JSON.stringify([language(), steps]);
+  if (shape !== roughnessDrawn) {
+    roughnessDrawn = shape;
+    select.replaceChildren(...steps.map((step, i) => {
+      const option = document.createElement("option");
+      option.value = String(step);
+      const value = number(step, 1);
+      option.textContent = step === LIVE_ROUGHNESS ? t("roughness.xplane", { value })
+        : i === steps.length - 1 ? t("roughness.matte", { value }) : value;
+      return option;
+    }));
+  }
+  select.value = String(chosen ?? LIVE_ROUGHNESS);
+}
+
 function fillSettings(settings) {
   renderZooms(`${settings.max_zoom}/${settings.max_zoom_airports}`);
   fillDecal(decalList, settings.decal);
+  fillRoughness(roughnessSteps, settings.ground_roughness);
   $("set-disk").value = String(settings.disk_gb);
   $("set-folder").value = settings.folder || "";
   $("set-simbrief").value = settings.simbrief_user || "";
@@ -1697,6 +1721,8 @@ function formSettings() {
     rivers_fade: (document.querySelector('input[name="rivers_fade"]:checked')?.value
       || (saved?.rivers_fade ? "soft" : "even")) === "soft",
     decal: $("set-decal").options.length ? $("set-decal").value : (saved?.decal ?? LIVE_DECAL),
+    ground_roughness: $("set-roughness").options.length ? Number($("set-roughness").value)
+      : (saved?.ground_roughness ?? LIVE_ROUGHNESS),
     season: seasonChosen(),
     seasons: seasonLooks || saved?.seasons,
   };
@@ -2336,6 +2362,7 @@ function languageChanged() {
   renderZooms();
   renderProviders($("set-provider").value);
   if ($("set-decal").options.length) fillDecal(decalList, $("set-decal").value); // its none, Live's
+  if ($("set-roughness").options.length) fillRoughness(roughnessSteps, Number($("set-roughness").value));
   if (seasonLooks) drawSeason();
   drawSearch();
   drawDeparture();

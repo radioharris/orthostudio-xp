@@ -16,6 +16,7 @@ from typing import Any, NamedTuple
 
 from orthostudio.decals import DEFAULT_DECAL
 from orthostudio.errors import OsxpError
+from orthostudio.textures.ter import GROUND_ROUGHNESS
 from orthostudio.tilefiles.paths import short_latlon, tile_cfg_path
 
 __all__ = [
@@ -95,6 +96,7 @@ TILE_PARAMETERS: dict[str, TileParameter] = {
 OSXP_PARAMETERS: dict[str, TileParameter] = {
     "decal_on_sea": TileParameter(bool, False),
     "decal": TileParameter(str, DEFAULT_DECAL),
+    "ground_roughness": TileParameter(float, GROUND_ROUGHNESS),
     "flatten_helipads": TileParameter(bool, True),
     "road_smoothing": TileParameter(int, 0),
     "rounded_road_ends": TileParameter(bool, False),
@@ -111,7 +113,7 @@ OSXP_PARAMETERS: dict[str, TileParameter] = {
 """Settings of OrthoStudio XP's own, read and written like a tile variable but absent from
 Ortho4XP: the decals on the sea (2026-09-17), the colours of the photo (2026-09-18), which decal
 the ground takes (2026-09-26), the smoothing of the levelled roads (2026-10-26) and their rounded
-ends (2026-10-27). They are not
+ends (2026-10-27), how little the ground shines against a low sun (2026-11-29). They are not
 part of the 44, so ``tile_cfg_text`` does not write them; ``--set`` and the page's overrides accept
 them beside the 44. Where a tile's map data may come from joined them on 2026-09-23: the settings
 existed, the page showed them, and nothing carried them to a build, so the folder source was never

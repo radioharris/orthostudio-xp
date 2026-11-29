@@ -75,6 +75,9 @@ the disk is in [how-it-works.md](how-it-works.md). To fly without building tiles
   service roads in a minute and a half instead of 23, in a tenth of the memory.
 - **The grain of the ground.** One of X-Plane 12's decals over the photos, the one you choose;
   turning it on, off or to another writes a tile's terrain files again, and nothing else.
+- **The shine of the ground.** With the sun low ahead, how little the ground shines: from 0.5, as
+  X-Plane's own ground, to 1.0, the most matte; a new value writes a tile's terrain files again,
+  and nothing else.
 - **Towns at night.** Tick *Night textures* in the Plan and the tiles you build get Live's night
   lights: street lamps along X-Plane's roads and windows along the streets, as many lit as NASA's
   Black Marble sees there. They are as bright as Live's *Night lights* are set, and follow them at

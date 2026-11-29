@@ -303,6 +303,24 @@ def test_the_decals_reach_the_pack_alone(tmp_path: Path, env: BuildEnv) -> None:
     assert exc.value.code == "CFG_VALUE_INVALID"
 
 
+def test_the_ground_roughness_reaches_the_pack_alone(tmp_path: Path, env: BuildEnv) -> None:
+    """How matte the land against a low sun (discussion 56, 2026-11-29) is the pack's alone, as
+    the decal: X-Plane's own 0.5 unless set, another value changing the pack's key and nothing
+    upstream; a value not offered refused before anything is built."""
+
+    def keys(**config: object) -> dict[str, dict]:
+        (g,) = _declare([_spec(tmp_path, config=config)], _sched(env), env)
+        return {role: g.by_role[role].params.canonical() for role in ("dsf", "textures", "pack")}
+
+    plain, matte = keys(), keys(ground_roughness=1.0)
+    assert plain["pack"]["roughness"] == 0.5 and matte["pack"]["roughness"] == 1.0
+    assert matte["dsf"] == plain["dsf"] and matte["textures"] == plain["textures"]
+    for wrong in (0.3, 1.5, "matte"):
+        with pytest.raises(OsxpError) as exc:
+            keys(ground_roughness=wrong)
+        assert exc.value.code == "CFG_VALUE_INVALID"
+
+
 def test_batch_fields_must_agree(tmp_path: Path) -> None:
     """``BuildEnv.create`` refuses specs that disagree on what is resolved once per batch."""
     a = _spec(tmp_path)

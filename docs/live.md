@@ -17,6 +17,7 @@ This guide is for pilots: what Live does, what you do, and why it asks for so fe
 - [The zoom](#the-zoom)
 - [The season](#the-season)
 - [Ground grain up close (decals)](#ground-grain-up-close-decals)
+- [Ground shine with a low sun](#ground-shine-with-a-low-sun)
 - [Towns at night](#towns-at-night)
 - [The sea, rivers and lakes](#the-sea-rivers-and-lakes)
 - [Imagery sources, your own tiles, roads and forests](#imagery-sources-your-own-tiles-roads-and-forests)
@@ -286,6 +287,16 @@ lakes with soft banks (*Rivers and lakes*). Even rivers and lakes take none, nor
 the shore, which is X-Plane's alone. A new choice takes effect at the next start: the terrain files
 of the squares flown already are made again as X-Plane comes, not while X-Plane runs. The first
 start after an update from a version whose water had no grain makes them again the same way, once.
+
+## Ground shine with a low sun
+
+With the sun low ahead, X-Plane makes the ground shine. *Ground shine with a low sun* says how
+little the land of Live's squares does, from 0.5, as X-Plane's own ground around it, to 1.0, the
+most matte: the higher the number, the less it shines. It is seen near the ground, looking toward
+the sun; from a few thousand feet up it hardly shows. Live writes it on the land's terrain files
+(their `SUPER_ROUGHNESS` line), never on the water's, which keeps X-Plane's shine. A new value takes
+effect at the next start, as the decal's: the terrain files of the squares flown already are made
+again as X-Plane comes. The first start after the update that brought it makes them again once.
 
 ## Towns at night
 

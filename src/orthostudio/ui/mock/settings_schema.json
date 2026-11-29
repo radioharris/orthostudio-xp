@@ -834,6 +834,24 @@
      "type": "string",
      "unit": ""
     },
+    "ground_roughness": {
+     "default": 0.5,
+     "description": "How little the ground shines with the sun low ahead: 0.5 as X-Plane's own ground, 1.0 the most matte. A tile already built takes another value at its next build, which writes its terrain files again and nothing else.",
+     "enum": [
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+     ],
+     "hint": "How little the ground shines with the sun low ahead: 0.5 as X-Plane's own ground, 1.0 the most matte. A tile already built takes another value at its next build, which writes its terrain files again and nothing else.",
+     "level": "expert",
+     "ortho4xp": null,
+     "title": "Ground Roughness",
+     "type": "number",
+     "unit": ""
+    },
     "photo_brightness": {
      "default": 0.0,
      "description": "Brightness of the photo, used when the colours are 'my own values'. 0 leaves it as delivered, -0.1 takes a tenth of the light away.",

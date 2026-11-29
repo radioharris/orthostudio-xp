@@ -26,6 +26,7 @@ from orthostudio.install.library import tile_from_name
 from orthostudio.live import settings_file
 from orthostudio.live.filesystem import folder_identity
 from orthostudio.live.geo import tile_name
+from orthostudio.textures.ter import GROUND_ROUGHNESS, ROUGHNESS_STEPS
 
 TABLE = "stream"
 TEXTURES_SHARE = 0.5  # of Live's disk space: the textures built; the rest, the downloaded imagery
@@ -185,6 +186,12 @@ class LiveSettings(BaseModel):
     (:data:`orthostudio.decals.DECALS`): the fine ground detail drawn over the photo near the
     ground, written on the ``DECAL_LIB`` line of every land ``.ter`` file Live places
     (:mod:`orthostudio.live.names`); empty: none. The sea keeps none."""
+    ground_roughness: float = GROUND_ROUGHNESS
+    """How little the land of Live's squares shines with the sun low ahead, one of
+    :data:`orthostudio.textures.ter.ROUGHNESS_STEPS`: the ``SUPER_ROUGHNESS`` line of every land
+    ``.ter`` file Live places, 0.5 as X-Plane's own ground, 1.0 the most matte (discussion 56,
+    2026-11-29). A change takes effect at the next start with X-Plane not running, as the
+    decal's."""
 
     @model_validator(mode="before")
     @classmethod
@@ -263,6 +270,13 @@ class LiveSettings(BaseModel):
         if name and name not in DECALS:
             raise ValueError(f"unknown decal {name!r}")
         return name
+
+    @field_validator("ground_roughness")
+    @classmethod
+    def _a_roughness_step(cls, value: float) -> float:
+        if round(value, 1) not in ROUGHNESS_STEPS:
+            raise ValueError(f"ground_roughness {value} is not one of 0.5, 0.6 ... 1.0")
+        return round(value, 1)
 
     @field_validator("provider")
     @classmethod

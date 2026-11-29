@@ -40,6 +40,7 @@ from orthostudio.textures.ter import (
     ter_center,
     ter_kind,
     ter_text,
+    with_roughness,
 )
 from orthostudio.textures.ter import with_night as ter_with_night
 
@@ -549,6 +550,21 @@ def with_decal(ter: bytes, decal: str, *, on_water: bool = False) -> bytes:
     return b"\n".join(out)
 
 
+@dataclass(frozen=True)
+class TerLines:
+    """What Live's settings write on the terrain files it places: the land's decal
+    (:func:`with_decal`, on the photo laid on the water too; None: the region's own) and how matte
+    the land is against a low sun (``orthostudio.textures.ter.with_roughness``; None: the file's
+    own)."""
+
+    decal: str | None = None
+    roughness: float | None = None
+
+
+THEIR_LINES = TerLines()
+"""The terrain files as their region writes them: nothing of the settings."""
+
+
 def with_night(ter: bytes, lit: str | None) -> bytes:
     """A land ``.ter`` file naming its night texture ``lit`` (``LIT_TEX_NOWRAP``) right after its
     photo, or naming none when ``lit`` is None. X-Plane adds it to the photo at night."""
@@ -627,13 +643,23 @@ def photo_on_water(path: str, water: tuple | None) -> bool:
 
 
 def _ter_text(
-    text: bytes, decal: str | None, lit: str | None, night: bool, *, on_water: bool = False
+    text: bytes,
+    lines: TerLines,
+    lit: str | None,
+    night: bool,
+    *,
+    name: str,
+    on_water: bool = False,
 ) -> bytes:
-    """A ``.ter`` file as the pack has it: the decal Live's settings choose (on the photo laid on
-    the water too, ``on_water``: :func:`with_decal`), and its night texture when the night lights
-    are on (``lit``: the land's; None for the water's files)."""
-    if decal is not None:
-        text = with_decal(text, decal, on_water=on_water)
+    """The ``.ter`` file ``name`` as the pack has it: the lines Live's settings write
+    (:class:`TerLines`: the decal, on the photo laid on the water too, ``on_water``; the land's
+    roughness), and its night texture when the night lights are on (``lit``: the land's; None for
+    the water's files)."""
+    if lines.decal is not None:
+        text = with_decal(text, lines.decal, on_water=on_water)
+    if lines.roughness is not None:
+        text = with_roughness(text.decode("latin-1"), ter_kind(name), lines.roughness)
+        text = text.encode("latin-1")
     return with_night(text, lit) if night else text
 
 
@@ -758,9 +784,10 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     real start, several minutes behind a busy thread (the review of 2026-09-30).
 
     ``ops``: ("file", source, destination), a ``.ter`` or a water mask copied if not there;
-    ("ter", source, destination, decal), a ``.ter`` copied with its decal (:func:`with_decal`);
-    ("make", source, destination, decal), the same made from its name (a region naming its
-    terrain files); ("name", top, destination), a name of the neutral texture made if not there;
+    ("ter", source, destination, lines), a ``.ter`` copied with the lines Live's settings write
+    (:class:`TerLines`); ("make", source, destination, lines), the same made from its name (a
+    region naming its terrain files); ("name", top, destination), a name of the neutral texture
+    made if not there;
     ("fit", top, destination, level built or None), the same, and a texture there already set to
     the size ``top`` gives if it has another (a new zoom: orthostudio.live.region.set_zooms), its
     levels kept, nothing downloaded; ("check", top, destination), a texture being built: a name
@@ -825,7 +852,10 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
 
                             text = ter_text(text, water)
                     on_water = photo_on_water(op[2], water)
-                    _write_new(op[2], _ter_text(text, op[3], lit, night, on_water=on_water))
+                    name = os.path.basename(op[2])
+                    _write_new(
+                        op[2], _ter_text(text, op[3], lit, night, name=name, on_water=on_water)
+                    )
                     placed += 1
             elif kind == "water":  # a water photo, before the terrain files naming it
                 from . import waterphoto
@@ -1012,7 +1042,7 @@ class Names:
         building: Callable[[str], bool] = lambda name: False,
         level_of: Callable[[str], int | None] = lambda name: None,
         refit: Callable[[str, int], None] = lambda name, level: None,
-        decal: str | None = None,
+        lines: TerLines = THEIR_LINES,
         night: bool = False,
         water=None,
         watered: Callable[[str, int], None] = lambda name, level: None,
@@ -1026,7 +1056,7 @@ class Names:
         self.overlay = overlay
         self.water = water  # region.WaterRecord, or None: the water terrain files name the masks
         self.watered = watered
-        self.decal = decal  # the land's decal of its .ter files (:func:`with_decal`); None: theirs
+        self.lines = lines  # what the settings write on its .ter files (:class:`TerLines`)
         self.night = night  # the land's .ter files name a night texture (:func:`with_night`)
         self.by_tile = textures  # the streamer's index: textures by the square of their centre
         self.sources = list(sources)
@@ -1247,10 +1277,10 @@ class Names:
                 lit = night_name(entry.name) if file == land else None
                 if own[i] and file.endswith(".ter"):
                     water = self._water_ter(file, entry.name, entry.name in masks)
-                    ops.append(("make", src, dst, self.decal, lit, self.night, water))
+                    ops.append(("make", src, dst, self.lines, lit, self.night, water))
                     shared.add(i)
-                elif (self.decal is not None or self.night) and file.endswith(".ter"):
-                    ops.append(("ter", src, dst, self.decal, lit, self.night))
+                elif (self.lines != THEIR_LINES or self.night) and file.endswith(".ter"):
+                    ops.append(("ter", src, dst, self.lines, lit, self.night))
                 else:
                     ops.append(("file", src, dst))
         for i in sorted(shared):  # what every terrain file of Live's own mesh may name

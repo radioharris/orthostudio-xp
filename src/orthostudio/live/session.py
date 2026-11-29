@@ -137,6 +137,9 @@ class Options:
     season: str = "auto"  # the photos' season: "auto" (X-Plane's date), or spring... winter
     looks: dict | None = None  # each season's colours (orthostudio.live.look.Look); None: Live's
     decal: str | None = None  # the land's decal on Live's squares; "" none; None: as the region has
+    # how matte the land against a low sun (orthostudio.textures.ter.with_roughness); None: as the
+    # region has
+    ground_roughness: float | None = None
     own_tiles: str = "first"  # the pilot's own tiles first, or "under" Live's pack while it runs
     night: bool = False  # the towns' lights at night (orthostudio.live.night); the app: on
     night_light: str = "normal"  # their strength, a key of orthostudio.live.night.LIGHTS
@@ -330,8 +333,8 @@ def prepare(options: Options, log: Log) -> Prepared:
         relayout,
         remove_aside,
         remove_temps,
-        set_decal,
         set_night,
+        set_ter_lines,
         set_water,
         set_zooms,
         setup_region,
@@ -439,7 +442,13 @@ def prepare(options: Options, log: Log) -> Prepared:
             held=held,
         )
         clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
-        set_decal(pack_dir, options.decal, log=log, xplane_running=xplane_running)
+        set_ter_lines(
+            pack_dir,
+            options.decal,
+            options.ground_roughness,
+            log=log,
+            xplane_running=xplane_running,
+        )
         set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
         set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
         clock.done("terrain")
@@ -755,6 +764,7 @@ def follow(
                     looks=options.looks,
                     season=season,
                     decal=options.decal,
+                    ground_roughness=options.ground_roughness,
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
                     overlay_of=_overlay_of(prepared, options),
