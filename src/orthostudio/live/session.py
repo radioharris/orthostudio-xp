@@ -409,8 +409,7 @@ def prepare(options: Options, log: Log) -> Prepared:
             "by region)"
         )
     # the files the DSFs name come from the regions while Live streams, round the aircraft
-    # (orthostudio.live.names): a region taken away leaves nothing to make them from, where the
-    # pack once held every one of them (2026-09-30)
+    # (orthostudio.live.names): a region taken away leaves nothing to make them from
     own = set() if options.source else set(osxp_sources(live_root()))
     gone = [str(s) for s in sources if s not in own and not terrain_folder(s).is_dir()]
     if gone:
@@ -447,7 +446,7 @@ def prepare(options: Options, log: Log) -> Prepared:
             work=options.work,
         )
         options.work.over()
-        clock.done("pack")  # its set-up apart: where a slow start's seconds went (2026-11-26)
+        clock.done("pack")  # its set-up apart: where a slow start's seconds went
         lines = TerLines(options.decal, options.ground_roughness)
         set_ter_lines(pack_dir, lines, log=log, xplane_running=xplane_running)
         set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)

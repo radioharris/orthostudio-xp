@@ -3,9 +3,7 @@
 """What a start of Live does that takes long, said in the window while it goes: why the pack is
 set up (a released Live's regions converted once after the update, a region installed or updated
 since, the meshes otherwise changed), for which regions, and how far the step under way is, with a
-bar. A first start after the update took 17.6 s on a Windows computer in the cloud, 3.5 s on a Mac,
-under one line saying « it can take a while » (the user, 2026-11-29: say exactly what is done, and
-that it is done once)."""
+bar."""
 
 from __future__ import annotations
 

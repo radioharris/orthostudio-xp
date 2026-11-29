@@ -117,9 +117,9 @@ def test_the_squares_the_users_own_tiles_cover(tmp_path: Path) -> None:
 def test_a_mesh_without_its_photos_above_live(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A mesh in AutoOrtho's format in Custom Scenery, AutoOrtho not running: X-Plane stops when
-    it reads it. Live leaves its squares alone as it does any pack above it, and says to take it to
-    Other meshes, never that X-Plane shows it."""
+    """A mesh in AutoOrtho's format in Custom Scenery, AutoOrtho not running: Live leaves its
+    squares alone as it does any pack above it, and says to take it to Other meshes, never that
+    X-Plane shows it."""
     from orthostudio.live import control
 
     xp = tmp_path / "X-Plane 12"

@@ -189,9 +189,8 @@ class LiveSettings(BaseModel):
     ground_roughness: Literal[ROUGHNESS_STEPS] = GROUND_ROUGHNESS  # type: ignore[valid-type]
     """How little the land of Live's squares shines with the sun low ahead, one of
     :data:`orthostudio.textures.ter.ROUGHNESS_STEPS`: the ``SUPER_ROUGHNESS`` line of every land
-    ``.ter`` file Live places, 0.5 as X-Plane's own ground, 1.0 the most matte (discussion 56,
-    2026-11-29). A change takes effect at the next start with X-Plane not running, as the
-    decal's."""
+    ``.ter`` file Live places, 0.5 as X-Plane's own ground, 1.0 the most matte. A change takes
+    effect at the next start with X-Plane not running, as the decal's."""
 
     @model_validator(mode="before")
     @classmethod

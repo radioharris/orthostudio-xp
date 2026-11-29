@@ -67,13 +67,9 @@ def screen_scale(width_px: float | None, fov_deg: float | None) -> float:
 
 def shown_8192_m(zoom: int, lat: float, scale: float) -> float:
     """How far from the eye the screen can still show the 8192 px level of a texture of ``zoom``
-    at ``lat``, its photos one zoom above: until a pixel of the screen covers two of its pixels,
-    where the graphics card shows the 4096 px level alone, as mipmaps go. On the rings' image, and
-    ``scale`` times farther on X-Plane's (:func:`screen_scale`, never nearer). The pink test
-    (2026-11-28: the 8192 px level tinted, looked at straight down over the Po plain on the rings'
-    image, ZL17 photos of 0.84 m) found it whole up to 2.0 km from the eye, where a pixel of the
-    screen covers one of its pixels, half shown at 2.6 km and gone at 3.2 km, short of the 4.0 km
-    this gives there."""
+    at ``lat``, its photos one zoom above: until a pixel of the screen covers two of its pixels.
+    On the rings' image, and ``scale`` times farther on X-Plane's (:func:`screen_scale`, never
+    nearer)."""
     photo_m = EQUATOR_M * math.cos(math.radians(lat)) / (256 * 2 ** (zoom + 1))
     pixel_rad = math.radians(REFERENCE_FOV_DEG) / REFERENCE_WIDTH_PX
     return 2.0 * photo_m / pixel_rad * scale

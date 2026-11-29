@@ -721,10 +721,8 @@ _ACTIVITY: list[object] = []  # the token macOS hands back, held while the app r
 
 
 def _no_app_nap() -> None:
-    """On a Mac, the app tells macOS it does work the user asked for, latency critical: put
-    behind X-Plane, an app is napped, its timers fired late, and Live's downloader stood still up
-    to 4.9 s, 1,000 pieces awaited at 0 MB/s, where Live started from a terminal never did
-    (2026-11-27). The computer may still sleep when idle."""
+    """On a Mac, the app tells macOS it does user-initiated, latency-critical work, so that it is
+    not napped behind X-Plane. The computer may still sleep when idle."""
     if sys.platform != "darwin":
         return
     try:

@@ -139,8 +139,7 @@ class Provider(BaseModel):
 
     def built_level(self, zl: int) -> int:
         """The level a texture asked at ``zl`` is built at: ``zl``, or this source's finest when
-        it asks for more. The photos are the same, and a level saved before a source was found to
-        stop lower keeps building (USGS stops at ZL16, 2026-11-25)."""
+        it asks for more, so that a level saved above a source's finest still builds."""
         return min(zl, self.max_zl)
 
     def covers(self, lat: int, lon: int) -> bool:

@@ -3,17 +3,16 @@
 """Live's mesh by square: what the host offers, what the disk holds, and the one way a square's
 files come.
 
-The host (``tools/live/host/squares.py`` in the bake repo) offers one file a square and kind:
-``mesh`` (its DSF, the names of the terrain files its DSF names, the masks of its water and sea
-terrains, ``water_transition.png``, its night grid), ``rivers`` (its river masks, soft banks only)
-and ``overlay`` (its roads, forests and buildings). Its one entry, :data:`ENTRY`, named so for good,
-gives the world, the oldest Live that reads it and each region's list; each list gives every
-square's files with their path, size, SHA-256 and ``since``, the world since which the file is the
-very same bytes.
+The host offers one file a square and kind: ``mesh`` (its DSF, the names of the terrain files
+its DSF names, the masks of its water and sea terrains, ``water_transition.png``, its night grid),
+``rivers`` (its river masks, soft banks only) and ``overlay`` (its roads, forests and buildings).
+Its one entry, :data:`ENTRY`, named so for good, gives the world, the oldest Live that reads it and
+each region's list; each list gives every square's files with their path, size, SHA-256 and
+``since``, the world since which the file is the very same bytes.
 
-On the disk a region is ``regions/z_osxp_<id>``, laid out as before, its terrain lists one a square
+On the disk a region is ``regions/z_osxp_<id>``, its terrain lists one a square
 (``terrain-lists/<square>.txt``), and its marker (:data:`MARKER`) records the world each square's
-files came from: ``{"world": ..., "squares": {"+48+003": {"mesh": "2026-11-18", ...}}}``. A file
+files came from: ``{"world": ..., "squares": {"+48+003": {"mesh": "YYYY-MM-DD", ...}}}``. A file
 on the disk is current when the list's ``since`` is not later than that world (:func:`due`): one
 comparison for a region's Install and Update.
 
@@ -57,7 +56,7 @@ from .startwork import CONVERT, UNSEEN, UPDATE, StartWork
 
 ENTRY = "live.json"
 """Live's one entry on the host, named so for good: a new world or format changes its content,
-never its name, so that no app has a list's name written in it again."""
+never its name."""
 FORMAT = 3  # after manifest.json (1) and manifest-2.json (2), which released Lives read
 KINDS = ("mesh", "rivers", "overlay")
 LISTS = ".lists"  # in Live's regions folder: the entry and the regions' lists read, kept
@@ -67,9 +66,7 @@ OVERLAYS = "y_osxp_overlays"  # Live's overlay store in its regions folder
 SPARE_BYTES = 2 * 10**9  # left free on the disk after a square's files
 TERRAIN_LISTS = "terrain-lists"
 """Where a region of Live's own mesh names its ``.ter`` files instead of holding them, a text file a
-square: each is made from its name as a square is made (``names.made_ter``). 698,351 files of a few
-hundred bytes took 2.9 GB of Europe's disk, a block each, and as many to unpack at an install
-(2026-10-19)."""
+square: each is made from its name as a square is made (``names.made_ter``)."""
 SQUARE = re.compile(r"^[+-]\d{2}[+-]\d{3}$")
 RELEASE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 USER_AGENT = f"OrthoStudio-XP-Live/{__version__}"
@@ -507,12 +504,11 @@ RAMP_MOST = 64  # a guard for the memory and the host, never what the line takes
 
 
 class Ramp:
-    """How many of a region's squares download at once: as many as the line takes, whatever it
-    is. One square at a time, each file waiting for the host's answer, left the line idle most of
-    the time. From :data:`RAMP_START`, the number doubles after each :data:`RAMP_WINDOW_S` while
-    the pace grew by :data:`RAMP_GAIN`; the first time doubling did not pay, the line is full and
-    the number goes back to the last that paid, for good. Never all at once: each square under way
-    ends before a Stop, and holds its file in memory."""
+    """How many of a region's squares download at once: as many as the line takes. From
+    :data:`RAMP_START`, the number doubles after each :data:`RAMP_WINDOW_S` while the pace grew by
+    :data:`RAMP_GAIN`; the first time doubling did not pay, the number goes back to the last that
+    paid, for good. Never all at once: each square under way ends before a Stop, and holds its
+    file in memory."""
 
     def __init__(self, now: float) -> None:
         self.width, self.full = RAMP_START, False
@@ -827,7 +823,7 @@ def convert(folder: Path, log: Log = print, work: StartWork = UNSEEN) -> bool:
 
 def _zips_world(marker: Mapping) -> str:
     """The world of a region installed from zips: the dated folder of its zips' paths
-    (``eur/2026-11-18/zips/...``); :data:`OLDEST` when they have none."""
+    (``eur/YYYY-MM-DD/zips/...``); :data:`OLDEST` when they have none."""
     zips = marker.get("zips") or {}
     for path in zips:
         parts = str(path).split("/")

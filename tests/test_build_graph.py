@@ -304,9 +304,9 @@ def test_the_decals_reach_the_pack_alone(tmp_path: Path, env: BuildEnv) -> None:
 
 
 def test_the_ground_roughness_reaches_the_pack_alone(tmp_path: Path, env: BuildEnv) -> None:
-    """How matte the land against a low sun (discussion 56, 2026-11-29) is the pack's alone, as
-    the decal: X-Plane's own 0.5 unless set, another value changing the pack's key and nothing
-    upstream; a value not offered refused before anything is built."""
+    """How matte the land against a low sun is the pack's alone, as the decal: X-Plane's own 0.5
+    unless set, another value changing the pack's key and nothing upstream; a value not offered
+    refused before anything is built."""
 
     def keys(**config: object) -> dict[str, dict]:
         (g,) = _declare([_spec(tmp_path, config=config)], _sched(env), env)

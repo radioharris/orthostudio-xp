@@ -149,8 +149,8 @@ def test_the_notice_says_which_region_to_install(
         assert st.s.notice_at(40.0, -40.0) is None and st.s.notice_at(None, None) is None
     finally:
         st.close()
-    # one square of the region downloaded since the start: « installed » over it alone; over a
-    # square the region still lacks, install it, the half region no answer (session's rule)
+    # one square of the region downloaded since the start: installed over it alone; over a
+    # square the region still lacks, install it (session._installed_here)
     st = Stream(home, tmp_path / "since", host, installed_here=session._installed_here)
     try:
         download(home, host, WEST)  # while Live runs
@@ -173,10 +173,10 @@ def test_the_notice_says_which_region_to_install(
 def test_lives_mesh_holds_the_squares_on_its_disk_before_autoortho_s_and_the_folders(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """Live's mesh first (discussion 33, 2026-11-21) on the squares its region has on the disk,
-    over AutoOrtho's region and another tool's folder. A square its list offers and its disk lacks
-    takes AutoOrtho's DSF, then a folder's, as in 2.5.0, and so does a square its list lacks. A
-    square downloaded is taken at the next start: Live's DSF there, not the folder's."""
+    """Live's mesh first on the squares its region has on the disk, over AutoOrtho's region and
+    another tool's folder. A square its list offers and its disk lacks takes AutoOrtho's DSF, then
+    a folder's, and so does a square its list lacks. A square downloaded is taken at the next
+    start: Live's DSF there, not the folder's."""
     from orthostudio.live.region import held_now, owners
 
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
@@ -241,9 +241,9 @@ def test_a_pack_set_up_before_its_claims_were_recorded_held_its_disk_s_squares_a
     tmp_path: Path, home: Path, host: MeshHost, xplane_open: bool
 ) -> None:
     """A pack set up by a Live that recorded no claims: its regions of Live's own mesh hold the
-    squares on their disks alone, as today's rule does, AutoOrtho's DSF on a square Live's list
-    offers and its disk lacks, X-Plane open or closed; closed, the start records the claims, the
-    pack not set up again."""
+    squares on their disks alone, AutoOrtho's DSF on a square Live's list offers and its disk
+    lacks, X-Plane open or closed; closed, the start records the claims, the pack not set up
+    again."""
     from orthostudio.live.region import REGION_MARKER, pack_held
 
     ao = make_source(tmp_path / "ao", tile=WEST, textures=(LAND_W,))
@@ -270,7 +270,7 @@ def test_the_folders_compared_with_live_s_squares_read_the_pack_s_claims_with_x_
     """Another tool's folder on a square Live's region downloaded since the pack was set up: with
     X-Plane open, the folders' comparison reads the claims the pack was set up with, the folder's
     mesh kept as in the pack; with X-Plane closed, Live's region holds that square, the folder left
-    aside (« already »)."""
+    aside ("already")."""
     from tests.test_live_other_mesh import mesh
 
     from orthostudio.live import scenery
@@ -333,8 +333,7 @@ def test_a_start_after_the_update_says_it_converts_the_region_and_counts_each_st
     """Through a whole start (``session.prepare``) after the update, X-Plane closed: a region a
     released Live installed from zips is converted, the pack set up from it again. The window says
     the conversion alone, naming the region, never a region installed or updated for the set-up
-    that follows it, and counts each step to its end (the user, 2026-11-29: say exactly what is
-    done, once); then the start's next steps."""
+    that follows it, and counts each step to its end; then the start's next steps."""
     from live_helpers import under_x_plane
     from orthostudio.live import osxpregions, scenery
     from orthostudio.live.startwork import StartWork
@@ -492,7 +491,7 @@ def test_a_folder_s_square_is_behind_lives_mesh_once_its_region_has_it(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
     """The folders are compared with the squares Live's region has on the disk, never those its
-    list offers alone: a mesh whose squares Live has is left aside (« already »), unless one of
+    list offers alone: a mesh whose squares Live has is left aside ("already"), unless one of
     them is put in front."""
     from tests.test_live_other_mesh import mesh
 
@@ -607,10 +606,9 @@ def test_the_overlay_of_a_square_in_flight_follows_the_start_s_rule(
 def test_late_counts_the_textures_a_held_dsf_of_live_s_mesh_names(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """« Late » counts a texture of Live's own mesh only where a DSF X-Plane holds names it, by
-    that square's list: one on the square's edge named by the square beside it alone put 2 to 4
-    textures in « Late » a second at LFPG (2026-11-26); none on a square whose mesh is not on the
-    disk, X-Plane's own ground there."""
+    """Late counts a texture of Live's own mesh only where a DSF X-Plane holds names it, by that
+    square's list, never one named by the square beside it alone; none on a square whose mesh is
+    not on the disk."""
     from orthostudio.live.evict import tiles_of
     from orthostudio.live.geo import parse_texture_name
 
@@ -638,9 +636,8 @@ def test_a_square_of_live_s_mesh_loses_its_dsf_before_its_files(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
     """Taken away out of reach, a square of Live's own mesh has its DSF taken out first, alone:
-    never a DSF in the pack without the files it names, which X-Plane would read after a jump in
-    flight back there (2026-11-26); where that fails (Windows refusing a file held open), its
-    files stay, tried again later; made again, its DSF comes back last."""
+    never a DSF in the pack without the files it names; where that fails (a file held open on
+    Windows), its files stay, tried again later; made again, its DSF comes back last."""
     from orthostudio.live import names as names_module
 
     download(home, host, WEST)
@@ -675,9 +672,8 @@ def test_a_square_of_live_s_mesh_loses_its_dsf_before_its_files(
 def test_a_jump_x_plane_did_not_wait_for_says_where_it_shows_its_own_ground(
     tmp_path: Path, home: Path, host: MeshHost
 ) -> None:
-    """A jump in flight (X-Plane's map, a plugin placing the aircraft): no error in X-Plane,
-    but the log says on which squares of its window Live's mesh was not in the pack yet, where
-    X-Plane shows its own ground until it loads them again (2026-11-26); nothing at a start."""
+    """A jump in flight (X-Plane's map, a plugin placing the aircraft): the log says on which
+    squares of its window Live's mesh was not in the pack yet; nothing at a start."""
     download(home, host, WEST, EAST)
     st = Stream(home, tmp_path, host)
     try:

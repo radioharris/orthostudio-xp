@@ -89,7 +89,7 @@ def test_a_texture_on_the_edge_of_a_dsf_that_stays_keeps_its_files(tmp_path: Pat
     """A texture on the edge of a square whose DSF is in the pack keeps its files when the square
     beside it goes, though the first is no longer wanted (its own taking away refused, a file held
     open on Windows): that DSF names it; nor is a texture built there given back to the neutral one
-    (``Names.holds``, the one rule of both, the review of 2026-11-26)."""
+    (``Names.holds``, the one rule of both)."""
     pack = region(tmp_path)
     names = live_names(pack)
     for square in (HERE, EAST):
@@ -225,9 +225,7 @@ def until(test, timeout: float = 10.0) -> bool:
 def test_the_thread_makes_the_window_and_takes_away_behind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Flown away, a square loses its DSF at once and its other files FILES_AFTER_S later: frozen
-    in a jump's load, X-Plane read the DSFs of squares Live took away meanwhile, their files gone
-    under it (Alps, 2026-11-27)."""
+    """Flown away, a square loses its DSF at once and its other files FILES_AFTER_S later."""
     monkeypatch.setattr(names_module, "FILES_AFTER_S", 1.0)
     pack = region(tmp_path)
     names = live_names(pack)
@@ -564,7 +562,7 @@ def streamer(tmp_path: Path) -> Streamer:
 def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Path) -> None:
     """« Late » (the snapshot's urgent): the urgent textures, queued or being built, on a square
     X-Plane may hold, never a 256 px level urgent by its distance alone on a square beyond, its
-    mesh come after a start (2026-11-26); the queue itself unchanged."""
+    mesh come after a start; the queue itself unchanged."""
     s = streamer(tmp_path)
     # a mesh on every square, as over a region: the test's one source gives (46, 2) alone, and a
     # square no mesh gives shows X-Plane's own ground (Streamer.shows)
@@ -584,8 +582,7 @@ def test_late_counts_what_x_plane_may_show_on_the_squares_it_holds(tmp_path: Pat
     assert s.snapshot()["urgent"] == 0
     s._points["aircraft"] = (46.238, 6.109)  # X-Plane flying there: it may hold that row
     assert s.snapshot()["urgent"] == 1
-    # one on its way, its photos in and waiting for an encoder: late all the same (2,400 of them
-    # while « Late » said 0 to 13, AutoOrtho's Alps in front, 2026-11-27)
+    # one on its way, its photos in and waiting for an encoder: late all the same
     s.in_flight = {"23696_33776_BI16.dds": (-1.0, 3)}
     assert s.snapshot()["urgent"] == 2
 
@@ -617,8 +614,7 @@ def test_where_x_plane_says_it_loads_is_made_too(tmp_path: Path) -> None:
 
 def test_a_start_is_ready_once_its_squares_are_made(tmp_path: Path) -> None:
     """A start waits for the window X-Plane takes there, from the aircraft's position: 12 squares,
-    never the margin kept in flight for where X-Plane may have left it (a row more at Geneva,
-    2026-11-26)."""
+    never the margin kept in flight for where X-Plane may have left it."""
     s = streamer(tmp_path)
     s.plan(Fix(46.5, 2.5), x_plane_there=False, starting=True)
     window = squares_round([(46.5, 2.5)], 0, lag=0)
@@ -797,8 +793,7 @@ def test_a_square_s_terrain_files_are_written_with_the_decal(tmp_path: Path) -> 
 
 def test_a_terrain_file_that_cannot_be_written_is_said_and_its_dsf_waits(tmp_path: Path) -> None:
     """A ("ter", ...) operation whose file cannot be written (its folder gone) is said missing,
-    and the square's DSF after it is not placed: never a DSF without its terrain files (the review
-    of 2026-11-29 found the file's kind written over the operation's, which hid it)."""
+    and the square's DSF after it is not placed: never a DSF without its terrain files."""
     from orthostudio.live.names import run_ops
 
     src = tmp_path / "src"
@@ -1061,9 +1056,8 @@ def test_rare_terrain_files_come_from_every_owner(tmp_path: Path) -> None:
 
 def test_the_mesh_comes_for_the_squares_within_reach_of_the_textures() -> None:
     """The squares some part of which lies within PLACEHOLDER_KM: those whose textures the planner
-    builds, the circle a region installed shows. At LFPG 50 where two rings round X-Plane's window
-    took 72, its corner squares beyond reach left out, X-Plane's window inside; across the
-    antimeridian too (2026-11-26)."""
+    builds, the circle a region installed shows: at LFPG 50, X-Plane's window inside and the
+    corner squares beyond reach left out; across the antimeridian too."""
     from orthostudio.airports import tiles_within
     from orthostudio.live.streamer import PLACEHOLDER_KM
 

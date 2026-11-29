@@ -40,10 +40,8 @@ class ChunkCache:
         self.db.execute("CREATE INDEX IF NOT EXISTS chunks_fetched ON chunks (fetched)")
 
     def get_many(self, provider: str, keys: Iterable[Key]) -> dict[Key, tuple[int, bytes | None]]:
-        """{key: (status, body)} of the keys the cache holds, in one query for up to
-        :data:`KEYS_A_QUERY` of them: each query lets other threads run until it can go on, and a
-        query a piece kept Live's builder waiting more than half its time (AutoOrtho's Alps,
-        2026-11-27); the pieces the cache does not hold, most of them in flight, cost no row."""
+        """{key: (status, body)} of the keys the cache holds, read in one query for up to
+        :data:`KEYS_A_QUERY` of them; the keys the cache does not hold cost no row."""
         keys = list(dict.fromkeys(keys))
         out: dict[Key, tuple[int, bytes | None]] = {}
         for i in range(0, len(keys), KEYS_A_QUERY):
@@ -58,8 +56,7 @@ class ChunkCache:
         return out
 
     def put_many(self, provider: str, rows: Iterable[tuple[Key, int, bytes | None]]) -> None:
-        """The rows written in one statement for up to :data:`ROWS_A_STATEMENT` of them, for the
-        same reason as :meth:`get_many`: a statement a row let other threads in at each."""
+        """The rows written in one statement for up to :data:`ROWS_A_STATEMENT` of them."""
         now = int(time.time())
         flat = [(provider, z, x, y, status, data, now) for (z, x, y), status, data in rows]
         with self.db:

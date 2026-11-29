@@ -636,9 +636,8 @@ def test_a_start_builds_x_plane_s_4096_px_ring_at_the_default_zooms(tmp_path: Pa
 
 def test_the_levels_x_plane_reads_now_come_first(tmp_path: Path) -> None:
     """A texture built at 256 px that the aircraft flies over: its 4096 px in the end, not due
-    yet, but X-Plane reads its 1024 px at 27 km already, neutral while not built: built now up to
-    it, urgent. Urgent only once its 4096 px was due, it showed neutral and Late said 0 (Alps,
-    2026-11-28). Once the levels read now are there, the sharpest waits for its ring again."""
+    yet, but the level X-Plane reads now (its 1024 px) built first, urgent. Once the levels read
+    now are there, the sharpest waits for its ring again."""
     pack = region(tmp_path, Zooms(16, 18), textures=ROW)
     cache = ChunkCache(tmp_path / "c.sqlite")
     s = Streamer(
@@ -682,8 +681,7 @@ def test_in_flight_all_around_and_ahead(tmp_path: Path) -> None:
 def test_a_plan_keeps_its_clock_for_every_texture(tmp_path: Path) -> None:
     """A texture farther on, whose level read now is worked out in the plan, leaves the plan's
     clock to the textures after it: the time each was last needed (kept for the disk's budget),
-    and a texture built without some pieces made again once its wait is over. The level took the
-    clock's name, and those textures were never made again (the review of 2026-11-29)."""
+    and a texture built without some pieces made again once its wait is over."""
     import time as clock
 
     s = row_streamer(tmp_path)
@@ -722,9 +720,8 @@ def test_the_8192_px_in_three_dimensions(tmp_path: Path) -> None:
 def test_a_fast_descent_gets_its_8192_px_photos_where_it_will_be_low(tmp_path: Path) -> None:
     """Descending, a texture gets its 8192 px photos where the aircraft will be near enough its
     ground for the screen to show them as it passes it (4.0 km here), by its vertical speed over
-    the time it takes to get there;
-    the ground it flies over still higher keeps the copy (a fast descent over the Alps queued
-    some 800 textures at once with a switch for all, 2026-11-28). Their urgency is from now."""
+    the time it takes to get there; the ground it flies over still higher keeps the copy. Their
+    urgency is from now."""
     s = row_streamer(tmp_path)
     for name in ROW:
         s.built[f"{name}.dds"] = 0
@@ -740,10 +737,9 @@ def test_a_fast_descent_gets_its_8192_px_photos_where_it_will_be_low(tmp_path: P
 
 def test_no_8192_px_photos_where_the_screen_cannot_show_them(tmp_path: Path) -> None:
     """Where the aircraft passes higher from the ground than the screen shows an 8192 px level
-    from (4.0 km here) it gets no photos (the user's rule of 2026-10-01). Those X-Plane is about
-    to read get the copy of their 4096 px level, never the neutral colour; at a start, where
-    X-Plane gives no height, their photos; not for a camera down low, X-Plane taking the levels
-    for the aircraft."""
+    from (4.0 km here) it gets no photos. Those X-Plane is about to read get the copy of their
+    4096 px level, never the neutral colour; at a start, where X-Plane gives no height, their
+    photos; not for a camera down low, X-Plane taking the levels for the aircraft."""
     s = row_streamer(tmp_path)
     for k in (0, 1, 2):
         s.built[f"{ROW[k]}.dds"] = 0
@@ -764,8 +760,8 @@ def test_no_8192_px_photos_where_the_screen_cannot_show_them(tmp_path: Path) -> 
 
 def test_the_screen_shows_the_8192_px_level_this_near() -> None:
     """The 8192 px level shows until a pixel of the screen covers two of its pixels: 4.0 km from
-    the eye for ZL17 photos in the Alps on the image of the pink test (gone there by 3.2 km),
-    a quarter as far for ZL19 ones, nearer northwards, farther on a sharper image."""
+    the eye for ZL17 photos in the Alps on the reference image, a quarter as far for ZL19 ones,
+    nearer northwards, farther on a sharper image."""
     from orthostudio.live.rings import shown_8192_m
 
     alps = shown_8192_m(16, 45.3, 1.0)
@@ -1051,9 +1047,8 @@ def test_live_holds_back_while_x_plane_loads_scenery(tmp_path: Path) -> None:
 
 
 def test_no_square_goes_while_x_plane_says_nothing(tmp_path: Path) -> None:
-    """Frozen in a jump's load X-Plane sends nothing, Live's aircraft still the old one: no
-    square's files go until X-Plane flies again (Alps, 2026-11-27); building goes on, a start's
-    X-Plane waiting for it as silent."""
+    """While X-Plane sends nothing, Live's aircraft still the old one: no square's files go until
+    X-Plane flies again; building goes on, a start's X-Plane waiting for it as silent."""
     s = row_streamer(tmp_path)
     assert s.names.x_plane_may_load == s.x_plane_may_load  # what the squares' thread asks
     s.flying = True  # its position fresh, no start pending
@@ -1149,10 +1144,8 @@ def test_a_move_of_x_plane_s_window_pauses_live_again(tmp_path: Path) -> None:
 def test_only_what_x_plane_reads_is_encoded_while_it_loads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Live's work during X-Plane's loads delayed the third tile of a column by minutes over
-    Norway (2026-09-30): the rest waits for the whole load. What X-Plane reads already goes on:
-    paused too, with AutoOrtho's mesh the aircraft flew over sharp levels X-Plane read neutral
-    (Alps, 2026-11-27)."""
+    """While X-Plane loads scenery, what it reads already is encoded; the rest waits for the
+    whole load."""
     from orthostudio.live import streamer as st
 
     s = row_streamer(tmp_path)
@@ -1252,10 +1245,9 @@ def test_the_streamer_builds_to_the_file_size(
 
 
 def test_speed_and_track_from_positions_while_the_aircraft_moves() -> None:
-    """X-Plane's speed and track stay where they were when the position is set from outside: 0 kt
-    at 600 kt (a drone, 2026-09-29), the start's track all along a flight (the test pilot,
-    2026-11-28). While the aircraft moves, both come from its last two positions; X-Plane's stay
-    for an aircraft standing still between them, the first position and a jump."""
+    """While the aircraft moves, its speed and track come from its last two positions, whatever
+    X-Plane says; X-Plane's stay for an aircraft standing still between them, the first position
+    and a jump."""
     from orthostudio.live.streamer import motion_from_positions
 
     before = Fix(43.637, 2.40)
@@ -1285,9 +1277,8 @@ def test_speed_and_track_from_positions_while_the_aircraft_moves() -> None:
 
 
 def test_the_vertical_speed_comes_from_the_heights() -> None:
-    """X-Plane's vertical speed stays where it was when the position is set from outside: -3,826
-    ft a minute in a level cruise at 35,000 ft (2026-11-28). It is taken from the last two
-    heights, level, descending, and never from a jump."""
+    """The vertical speed is taken from the last two heights, whatever X-Plane says: level,
+    descending, and never from a jump."""
     from orthostudio.live.streamer import motion_from_positions
 
     before = Fix(44.4, 7.25, alt_m=10_668.0, gs_ms=252.0)
@@ -1367,8 +1358,7 @@ def test_a_neutral_name_made_neutral_again_and_a_stopped_live_s_files_leave_noth
 
 def test_a_zoom_no_texture_changes_size_for_takes_nothing_away(tmp_path: Path) -> None:
     """A new zoom no texture of the pack changes size for: nothing to make again, the terrain
-    files and the DSFs kept, X-Plane may be flying over them (the review of 2026-11-27: they went
-    in flight)."""
+    files and the DSFs kept, X-Plane may be flying over them."""
     from orthostudio.live.geo import dsf_rel_path
 
     pack = region(tmp_path)
@@ -1386,7 +1376,7 @@ def test_a_zoom_no_texture_changes_size_for_takes_nothing_away(tmp_path: Path) -
 
 def test_the_path_ahead_bends_with_the_turn() -> None:
     """Turning, the path ahead bends at the aircraft's turn, half a turn at most, then goes
-    straight on; flying straight or nearly, two points (17/19 over the Alps, 2026-11-28)."""
+    straight on; flying straight or nearly, two points."""
     from orthostudio.live.route import Route
     from orthostudio.live.streamer import path_ahead
 
@@ -1414,8 +1404,8 @@ def test_the_turn_is_read_from_the_track() -> None:
 
 
 def test_a_see_through_piece_kept_by_a_live_before_is_asked_again(tmp_path: Path) -> None:
-    """A piece a Live before the see-through rule kept as a photo (USGS's at sea, 2.5) is not
-    taken from the cache: asked again, Bing completes it; a photo and a source's no imagery stay."""
+    """A see-through piece the cache holds as a photo is not taken from it: asked again, Bing
+    completes it; a photo and a source's no imagery stay."""
     import io
 
     from PIL import Image

@@ -83,12 +83,9 @@ COPY_FROM = 3  # the levels whose copy goes above them in an 8192 px file: 512 p
 
 def worker_ignores_ctrl_c(lower: bool = True) -> None:
     """Initializer of the encoding pools: Ctrl-C is for the main process, which winds the pool
-    down. And ``lower``, a lower priority: X-Plane's threads go first, the encoders take the cores
-    left (a user saw stutters in flight while Live built, 2026-09-28). Windows has no nice(): its
-    class below normal there, as Windows' Task Manager names it. Not the encoders of what X-Plane
-    reads now (``Streamer``'s urgent pool): while X-Plane loaded AutoOrtho's Alps, its threads
-    left the twelve lower ones 1 to 7 % of a core each, 7 textures a second, and 146 it read
-    waited, some shown neutral (2026-11-28)."""
+    down. With ``lower``, a lower priority, so that X-Plane's threads go first: nice 10, or the
+    class below normal on Windows, which has no nice(). ``Streamer``'s urgent pool, which encodes
+    what X-Plane reads now, keeps the normal priority (``lower=False``)."""
     with contextlib.suppress(OSError, AttributeError):
         if lower and sys.platform == "win32":
             kernel32 = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]

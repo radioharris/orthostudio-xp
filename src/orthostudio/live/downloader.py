@@ -28,13 +28,8 @@ piece outside its bounds is asked of Bing only, and a piece it has no imagery fo
 next. A source whose server has a ceiling of its own (``server_req_per_s``, a country's service
 that many people share) is never asked more often than that.
 
-Live runs it in a process of its own (:class:`DownloadProcess`): its loop takes Python's lock at
-every piece of an answer, and in Live's process, where other threads run Python (the builder, the
-streamer's loop, the window's requests), it waited for the lock most of the time. With AutoOrtho's
-Alps in front, the loop was 4 to 14 s late, 1,000 pieces awaited at 0 MB/s while the servers
-answered in 0.1 s; a sample of 12 s had it wait for the lock 10.3 s (2026-11-27). A bench of 128
-transfers beside 3 threads running Python: 40 pieces a second instead of 46,455, the loop 2.6 s
-late; letting go of the lock every 0.5 ms instead of 5, still 182 beside 6.
+Live runs it in a process of its own (:class:`DownloadProcess`), away from the other threads of
+Live's process that run Python.
 """
 
 from __future__ import annotations
@@ -67,8 +62,7 @@ WATCH_S = 2.0  # how often that is looked at
 FAILING_S = 60.0  # a piece failed within this and none came: downloads fail (Downloader.failing)
 # test flights only (OSXP_LIVE_PROFILE, orthostudio.live.profiler): every MEASURE_S the loop's own
 # lateness at a nap of TICK_S, the requests on their way, and how long those answered took, in the
-# log: a stall with answers late is the servers', one with the loop late is Live's (2026-11-27:
-# a request timed out after 11 s with all its bytes in, 1,000 pieces awaited at 0 MB/s)
+# log: a stall with answers late is the servers', one with the loop late is Live's
 MEASURE = bool(os.environ.get(profiler.ENV))
 MEASURE_S = 10.0
 TICK_S = 0.1

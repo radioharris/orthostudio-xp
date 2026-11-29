@@ -1,7 +1,7 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """OrthoStudio XP's own regions on the disk: what Lives up to 2.5 left there, and a region's
-deletion. Live's own mesh is laid out by square now, a region downloaded whole before flying
+deletion. Live's own mesh is laid out by square, a region downloaded whole before flying
 (:mod:`orthostudio.live.meshstore`); the formats released Lives read stay untouched on the host
 (``manifest.json`` for 2.0 to 2.3, ``manifest-2.json`` for 2.4 and 2.5, zips of 28 squares).
 
@@ -10,16 +10,15 @@ the app is built, never committed (as the OSM library's, ``orthostudio.sources.l
 :func:`shipped_host`.
 
 OrthoStudio XP's Build takes the night lights' grids of a region from its night zips listed in
-``manifest-2.json`` (:func:`night_grids`, :func:`catalog`), as released Lives did.
+``manifest-2.json`` (:func:`night_grids`, :func:`catalog`).
 
 A region is ``regions/z_osxp_<id>`` in Live's folder (a link to a folder on another disk too), its
 overlays in the one overlay store, ``regions/y_osxp_overlays``. A released Live made an update
 whole beside the region, in ``.z_osxp_<id>.new`` (its stage), and put it in place with one rename;
-its river masks the same way, in ``.rivers.new``; and kept the mesh of before where the pilot said
-so, in ``.z_osxp_<id>.kept``. What a stop or a power cut left of that is made right, and a stage
-left waiting and a kept old mesh are deleted, freeing their room (Live's mesh is always the host's
-latest now, a region updated square by square), at Live's start with X-Plane not running
-(:func:`settle`), before :func:`meshstore.settle` reads each region by square.
+its river masks the same way, in ``.rivers.new``; and could keep the mesh of before, in
+``.z_osxp_<id>.kept``. What a stop or a power cut left of that is made right, and a stage left
+waiting and a kept old mesh are deleted, freeing their room, at Live's start with X-Plane not
+running (:func:`settle`), before :func:`meshstore.settle` reads each region by square.
 """
 
 from __future__ import annotations
@@ -393,8 +392,7 @@ def _aside(path: Path, beside: Path | None = None) -> Path | None:
 
 def _discard(path: Path, beside: Path | None = None) -> None:
     """A stage, or a region or river masks of before, deleted, the one way: set aside
-    (:func:`_aside`), then deleted in the background (hundreds of thousands of files take a
-    minute or more, which a start waits for nowhere)."""
+    (:func:`_aside`), then deleted in the background, which no start waits for."""
     aside = _aside(path, beside)
     if aside is not None:
         _delete_aside(aside)
@@ -486,9 +484,8 @@ def _region_ids(root: Path) -> set[str]:
 def _repair(real: Path, log: Log, what: str) -> bool:
     """What a stop or a power cut left beside ``real`` in a released Live's update made right: the
     one of before renamed aside whose successor never took its place put back; one left beside its
-    successor deleted (:func:`_discard`), kept or not as the pilot said then (Live streams onto
-    the host's latest mesh alone), the update's record dropped. False where it could not be put
-    back. The lock held."""
+    successor deleted (:func:`_discard`), the update's record dropped. False where it could not be
+    put back. The lock held."""
     old = _old_dir(real)
     if not real.exists() and old.exists():
         try:
@@ -509,10 +506,9 @@ def settle(root: Path, log: Log = print, *, swap: bool) -> None:
     """What a stop or a power cut left, made right (:func:`_repair`), for each region and for its
     river masks; with ``swap`` (Live stopped and X-Plane not running), what a released Live left
     beside a region deleted, freeing its room: an update staged (a region's Update brings the
-    squares that changed, ``meshstore``) and the mesh of before it kept
-    (:func:`_kept_of`), the Settings' « Mesh » gone with it: Live streams onto the host's latest
-    mesh alone. As Live's window opens (``swap`` False) and at Live's start, before anything reads
-    the regions."""
+    squares that changed, ``meshstore``) and the mesh of before it kept (:func:`_kept_of`): Live
+    streams onto the host's latest mesh alone. As Live's window opens (``swap`` False) and at
+    Live's start, before anything reads the regions."""
     for region in sorted(_region_ids(root)):
         real = _real(root, region)
         with _SWAP:
@@ -546,7 +542,7 @@ def _set_aside_whole(path: Path) -> Path:
 
 
 def remove(root: Path, region: str, squares: Sequence[tuple[int, int]], log: Log = print) -> None:
-    """The region deleted (the window's « Supprimer »): deleted from the disk (the folder a
+    """The region deleted (the window's Delete): deleted from the disk (the folder a
     link leads to too, a link or a junction), its overlays out of the overlay pack, and what a
     released Live left of it: its stage, the region of before, its kept old mesh, its downloads.
     Set aside first, in one rename (:func:`_set_aside_whole`, refused while a program holds it

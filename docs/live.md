@@ -223,11 +223,8 @@ shows; the zoom sets the sharpest version there is, the one seen up close.
   window says X-Plane may stutter and recommends the default. Live fetches those 8192 px photos
   only where the aircraft will pass near enough the ground for the screen to show them: about
   13,000 ft over the ground for ZL17 photos in the Alps, a quarter of that for ZL19 ones round
-  airports, lower northwards, higher towards the equator, on a wider image or with a narrower
-  field of view. Higher, the screen shows the 4096 px photos alone, as a test with the 8192 px
-  tinted measured. It reckons that height from the aircraft's altitude and how fast it climbs or
-  descends, over the highest ground round each place, from the relief its mesh carries. Elsewhere
-  X-Plane reads the 4096 px photos there.
+  airports, lower towards the poles, higher towards the equator, on a wider image or with a
+  narrower field of view. Higher, X-Plane shows the 4096 px photos.
 - **A new zoom** applies at the next start of Live, X-Plane closed, at once: each texture takes its
   new size only when X-Plane comes near it, round your departure or ahead of the aircraft, keeping
   what it built and downloading nothing. Textures where you never fly again are never touched, and
@@ -293,8 +290,7 @@ start after an update from a version whose water had no grain makes them again t
 With the sun low ahead, X-Plane makes the ground shine. *Ground shine with a low sun* says how
 little the land of Live's squares does, from 0.5, as X-Plane's own ground around it, to 1.0, the
 most matte: the higher the number, the less it shines. It is seen near the ground, looking toward
-the sun; from a few thousand feet up it hardly shows. Live writes it on the land's terrain files
-(their `SUPER_ROUGHNESS` line), never on the water's, which keeps X-Plane's shine. A new value takes
+the sun; from a few thousand feet up it hardly shows. The water keeps X-Plane's shine. A new value takes
 effect at the next start, as the decal's: the terrain files of the squares flown already are made
 again as X-Plane comes. The first start after the update that brought it makes them again once.
 
@@ -333,13 +329,10 @@ night.
   made take a part of it, those with lights only (none is made by day; those made stay on the
   disk), and X-Plane's roads kept for them 5 % of it, 1 GB at most. On a Mac and on Linux the
   night textures take about a tenth of what Live keeps at its usual zooms (ZL16 and above, a
-  seventh at most), up to a quarter at ZL15 and half at ZL14 (on a start at LSGG, every night
-  texture lit: 11 % on a Mac; the sea and the forests take nothing). On Windows the disk (NTFS)
-  gives a far texture's file 128 KB whatever it holds, a night one as a photo: Live keeps its
-  night textures in a folder Windows compresses, about eleven times less space, the start's wait
-  and X-Plane's frames alike (night starts over Paris, 2026-11-24); those made before are
-  compressed once, at a start whose state says so. Live counts them as on a Mac, never less than
-  they take. The photos are not compressed: X-Plane then had more stutters. With the same night textures on a tile of Nice, flown three times each way at
+  seventh at most), up to a quarter at ZL15 and half at ZL14; the sea and the forests take
+  nothing. On Windows Live keeps its night textures compressed, in more than ten times less
+  space; those made before are compressed once, at a start whose state says so. Live counts them
+  as on a Mac, never less than they take. With the same night textures on a tile of Nice, flown three times each way at
   2704 x 1756 on an M4 Pro, frame times did not change beyond their spread from one flight to the
   next. On a Windows PC (16 GB), two pairs of night flights at Nice with the lights on and off took
   0.6 to 0.9 ms more a frame with them (3 to 5 %), and Live about 0.6 of a core more in flight,
@@ -385,8 +378,7 @@ the update makes the water photos of the textures already built round the start,
 more, once.
 
 **Soft banks downloads the masks of rivers and lakes.** Each square keeps them apart, and only Soft
-banks downloads them: for Europe, about 3.2 GB more (an estimate from the bake of 17 November
-2026). Under « Soft banks », the Settings say how much they add to download for the squares you
+banks downloads them: for Europe, about 3.2 GB more. Under « Soft banks », the Settings say how much they add to download for the squares you
 have. Chosen, they come with a region's download. For the squares already on the disk, the
 region's **Install** downloads the masks alone; a square made before its masks came keeps X-Plane's
 water until Live's next start with X-Plane closed, which makes it again with them. Soft banks
@@ -469,20 +461,15 @@ below); nothing of the mesh is downloaded in flight. Each square of a region is 
 megabytes (its roads, forests and buildings another, its masks of rivers and lakes a third with
 Soft banks), checked as it comes. Live's mesh comes first on every square your regions have; a
 square none has shows what is under Live's scenery there. AutoOrtho's regions and other tools'
-meshes give the squares Live's mesh lacks. Whatever mesh gives a square, its ground goes into Live's scenery only
-with every file it needs, and out first, its roads, forests and buildings with it, its other
-files three minutes later in case X-Plane was reading it: X-Plane finds no file missing. Live takes
-squares away only while X-Plane flies and says where it is: loading a jump, X-Plane says nothing,
-and the aircraft may be just where Live would take them away. A jump X-Plane does not wait for (its
-map in flight) can land on squares not ready yet: X-Plane shows its own ground there until it
-loads them again, and Live's log names those squares. A region installed since the last start
+meshes give the squares Live's mesh lacks. A jump X-Plane does not wait for (its map in flight)
+can land on squares not ready yet: X-Plane shows its own ground there until it loads them again, and Live's log names those squares. A region installed since the last start
 comes in at Live's next start with X-Plane closed: where it takes a square another mesh gave, Live
 does not start while X-Plane is open, which may be reading that mesh; squares added to a region
 already there wait for that start too, a start with X-Plane open keeping the squares as they were.
 
 **When a square does not come.** When the server fails a moment for every file (no
-connection, a time out, a transfer cut, a busy server), the region's download tries again 10 s
-later, then 20, 40 and 80 s. A file missing on the server or arrived damaged, a disk full or
+connection, a time out, a transfer cut, a busy server), the region's download tries again by
+itself, a few times over two or three minutes. A file missing on the server or arrived damaged, a disk full or
 refusing the files (Live keeps 2 GB free), or Live's key refused stops the download at once, its
 row saying why: **Install** or **Update** again goes on from there, nothing downloaded twice. Where
 a square's mesh is missing, another mesh you have gives it, else X-Plane shows its own scenery.
@@ -498,8 +485,7 @@ region not there, or short of squares (a download stopped), says how much it sti
 800 MB », with **Update**, and
 the folded list says how many regions have one (« 2 updates ») and opens by itself; once the whole
 region is there and current, « Up to date », and no button. With two updates or more, **Update
-all** queues them all. Live downloads several squares at once, as many as your line takes: two
-at first, twice as many every 8 seconds while that makes it faster, then the most that did. The
+all** queues them all. Live downloads several squares at once, as many as your line takes. The
 bar shows the download, and the line under it what it has downloaded, the pace and the squares
 done. **Stop** stops it, keeping what came, and the same button again goes on from there.
 You may fly while it downloads: the squares already on the disk fly, and those it brings meanwhile
@@ -618,13 +604,13 @@ square).
 
 ## What happens while you fly
 
-Every two seconds Live reads where the aircraft is and, from where it was, where it is heading,
-how fast, and how fast it climbs or descends. It looks two minutes ahead along the track (along your SimBrief route while you follow it), bending with the
-aircraft's turn while it turns (half a turn at most, then straight on). For every
-texture within 300 km it works out how sharp X-Plane will want it when the aircraft passes
-closest, descending at the height it will have by then. The camera does not count: X-Plane takes the textures for the aircraft alone. What is missing is downloaded and built, the most urgent
-first, one size at a time: a size X-Plane reads now comes before the sharper one it will want
-closer. X-Plane picks the new file up by itself the next time it wants that texture sharper.
+Every two seconds Live reads where the aircraft is, where it is heading, how fast, and whether it
+climbs or descends. It looks two minutes ahead along the track (along your SimBrief route while
+you follow it), turning with the aircraft while it turns. For every texture within 300 km it
+works out how sharp X-Plane will want it when the aircraft passes closest, at the height it will
+have by then. The camera does not count: X-Plane takes the textures for the aircraft alone. What
+is missing is downloaded and built, the most urgent first. X-Plane picks the new file up by
+itself the next time it wants that texture sharper.
 
 X-Plane decides how sharp a texture must be from the distance between the aircraft and the
 texture's centre, in rings. For a normal texture (about 7 km across), as measured on a 2,704 px
@@ -674,10 +660,8 @@ there is built, or at once if Live stops. On Windows the plugin asks Windows not
 Live's notices in a small panel (no mesh under the aircraft), and measures X-Plane's frames: Live
 logs a frame of 100 ms or more as a stutter, with what it was doing then. While X-Plane flies, Live
 builds at most four textures at once, at a low priority: X-Plane's threads always go first. The
-textures X-Plane reads already are the exception: they take every encoder, at X-Plane's own
-priority, whatever the others hold, so that they are not left waiting while X-Plane loads scenery;
-none of the others starts while one of them waits.
-While X-Plane loads scenery, Live works only on what X-Plane reads now or within about a minute.
+textures X-Plane is already reading are the exception: they go first, so that X-Plane does not
+wait for them while it loads scenery.
 
 ## Why there are no zoom by flight level, prefetch or waiting settings
 

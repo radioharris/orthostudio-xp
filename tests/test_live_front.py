@@ -729,7 +729,7 @@ def test_a_mesh_checked_above_live_in_x_plane(tmp_path: Path) -> None:
 def test_what_the_window_says_and_draws(tmp_path: Path, monkeypatch) -> None:
     """A line under the setting for each folder: how many squares it gives, not those a folder
     above it has, those of them in front, whether they wait for Live's next start; its pack left
-    checked above Live in X-Plane, a mesh without its photos among the user's own tiles; the map:
+    checked above Live in X-Plane, a mesh without its photos among the pilot's own tiles; the map:
     every square of the folders, those in front told apart, each with the folder that gives it;
     under the list, how many squares in front no folder there gives."""
     monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))

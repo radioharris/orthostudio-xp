@@ -171,8 +171,8 @@ def test_install_or_update_takes_what_the_disk_lacks_or_has_older(tmp_path: Path
 def test_a_region_s_download_tries_its_list_again_where_the_host_fails_a_moment(
     tmp_path: Path, host: Host, monkeypatch
 ):
-    """The region's list answering 503 once, as a square's file may: « Tout télécharger » tries
-    it again after a moment, as its squares' files, then downloads the region."""
+    """The region's list answering 503 once, as a square's file may: the download tries it again
+    after a moment, as its squares' files, then downloads the region."""
     monkeypatch.setattr(meshstore, "RETRY_S", 0.01)
     with host.client() as c:
         meshstore.read_host(tmp_path, c, URL)
@@ -246,10 +246,8 @@ def zip_of(host: Host, square: str) -> str:
     ],
 )
 def test_the_squares_at_once_grow_until_the_line_is_full(line, widths) -> None:
-    """One square at a time left the line mostly idle, each file waiting for the host's answer.
-    The squares at once double while the pace grows, and go back to the last number that paid
-    once it no longer does: as many as the line takes, whatever it is, never more than the guard.
-    Each square here 2 MB/s."""
+    """The squares at once double while the pace grows, and go back to the last number that paid
+    once it no longer does, never more than the guard. Each square here 2 MB/s."""
     ramp, now, done, seen = meshstore.Ramp(0.0), 0.0, 0.0, []
     for _ in widths:
         pace = ramp.width * 2e6 if line is None else min(ramp.width * 2e6, line)

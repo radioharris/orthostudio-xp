@@ -203,12 +203,11 @@ def with_decal(text: str, decal: str) -> str:
 GROUND_ROUGHNESS = 0.5
 """How matte the land's terrain files make the photo where the sun is low ahead
 (``SUPER_ROUGHNESS``): X-Plane 12's own terrain files say 0.5, so the photo takes the shine of the
-ground X-Plane draws around it. Without the line the photo shone more: a pilot asked for it to
-shine less (discussion 56, 2026-11-29)."""
+ground X-Plane draws around it."""
 
 ROUGHNESS_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
 """The values offered, from X-Plane's own to the most matte; none under 0.5 (shinier than
-X-Plane's ground) nor above 1.0, whose effect was never seen."""
+X-Plane's ground) nor above 1.0."""
 
 
 def with_roughness(text: str, kind: TerKind, roughness: float | None) -> str:

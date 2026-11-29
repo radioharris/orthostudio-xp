@@ -227,12 +227,11 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   }
 
   /**
-   * The user's own tiles, framed as OrthoStudio XP's Plan frames the tiles in X-Plane (a user
-   * asked for the same, 2026-09-27): a line inside each square, green for a tile OrthoStudio XP
-   * built, violet for one imported from Ortho4XP, grey for another scenery's ground, the warning
-   * colour for a mesh without its photos (X-Plane stops on it), over a dark one that keeps it seen
-   * on any photo. X-Plane reads that pack there, never Live's textures, which the engine leaves
-   * out of the map (mapdata.built_in).
+   * Own tiles, framed as OrthoStudio XP's Plan frames the tiles in X-Plane: a line inside each
+   * square, green for a tile OrthoStudio XP built, violet for one imported from Ortho4XP, grey for
+   * another scenery's ground, the warning colour for a mesh without its photos, over a dark one
+   * that keeps it seen on any photo. X-Plane reads that pack there, never Live's textures, which
+   * the engine leaves out of the map (mapdata.built_in).
    */
   function insetBox(box, px) {
     const nw = map.latLngToLayerPoint([box[1][0], box[0][1]]);

@@ -1,20 +1,20 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """The author's messages to the app's users: the frame's bell (``live/ui/frame``), its red dot
-counting those not read yet, and their page, newest first (the user's design, 2026-11-28).
+counting those not read yet, and their page, newest first.
 
 The author writes :data:`HOST_FILE` beside Live's mesh on its host, which serves it as it serves
 the mesh, to Live's token (``live.osxpregions.shipped_host``); a host without it yet has no
 messages. The app reads it at most every :data:`CHECK_EVERY_S`, or :data:`RETRY_S` after a failed
 read, and keeps it in :data:`CACHE_NAME` in the OrthoStudio XP home with the messages already read,
-so that a start with no network still shows them and a message once read stays read. Nothing of the
-user is sent: a read of one file.
+so that a start with no network still shows them and a message once read stays read. No data of
+the app's users is sent: a read of one file.
 
 The host's file, every field but ``link``, ``until`` and ``versions`` required::
 
-    {"messages": [{"id": "2026-11-29-esri", "date": "2026-11-29",
+    {"messages": [{"id": "news-1", "date": "2026-01-15",
                    "title": {"en": "...", "fr": "..."}, "text": {"en": "...", "fr": "..."},
-                   "link": "https://...", "until": "2026-12-31", "versions": ["<2.6.2"]}]}
+                   "link": "https://...", "until": "2026-02-15", "versions": ["<2.6.2"]}]}
 
 Plain text only, shown as such; a link only to an https address, opened in the system's browser.
 ``until``: shown through that day. ``versions``: every condition must hold for this build's
@@ -42,8 +42,7 @@ from orthostudio.update import running_order, version_tuple
 HOST_FILE = "messages.json"
 CACHE_NAME = "messages.json"
 CHECK_EVERY_S = 6 * 3600
-"""Each app asks at most four times a day: a word on the host's state reaches the users the same
-day, for a few hundred reads a day of a small file."""
+"""Each app asks at most four times a day."""
 RETRY_S = 3600.0  # after a failed read: no network, the host out of reach
 MAX_MESSAGES = 50
 MAX_TEXT = 2000

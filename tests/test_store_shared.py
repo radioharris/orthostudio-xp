@@ -92,10 +92,8 @@ def test_a_tile_s_images_kept_by_the_store_count_once(tmp_path: Path) -> None:
 def test_a_measure_read_while_the_tile_changed_is_not_kept(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The Library's Night on three tiles left one row with its old size and no night until the
-    page was reloaded (a campaign, 2026-11-29): a measure begun before the tile changed, and
-    remembered after the measure that followed the change, wrote over it. One read while the tile
-    changed is not kept; read again, it is. Fails on the code before: the figure remembered."""
+    """A measure begun before the tile changed never writes over the one that followed the
+    change: one read while the tile changed is not kept; read again, it is."""
     pack = _pack(home / "tiles", _store(home / "store"))
     measure = appmod._pack_bytes
 

@@ -4,8 +4,7 @@
 the elevation raster X-Plane 12's DSFs carry, which Live's own DSFs carry too (1,201 x 1,201 posts
 a square, about 90 m apart), read once a square in the background (``dem.xplane``, the one reader
 of that raster) and kept as the highest post of each cell of 1/CELLS degree (about 5.5 km
-north-south), as a minimum safe altitude does. Read on Live's mesh in the Alps: the highest post of
-+45+007, 4,588 m, is Monte Rosa's (45.94 N, 7.87 E).
+north-south), as a minimum safe altitude does.
 """
 
 from __future__ import annotations
@@ -83,8 +82,8 @@ class Ground:
                 self._cells[square] = cells
 
     def read(self, square: Square) -> np.ndarray | None:
-        """``square``'s highest cells from its DSF, unpacked in memory (0.6 s in the Alps); None
-        without one. Raises where the DSF does not read."""
+        """``square``'s highest cells from its DSF, unpacked in memory; None without one. Raises
+        where the DSF does not read."""
         path = self._dsf_of(square)
         if path is None:
             return None

@@ -2,10 +2,8 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """The builder never keeps a texture X-Plane may be showing behind others: urgent textures are taken
 even when the builder holds all it may of textures that cannot be encoded yet (the computer very
-short of memory; until 2026-09-30, X-Plane loading scenery), and a texture taken far away is
-encoded as urgent once the planner says it is (the Norway flights of 2026-09-29, where urgent
-textures waited behind the others). While X-Plane loads scenery in flight it works only on what
-X-Plane reads (the Norway flights of 2026-09-30 for the rest, the Alps of 2026-11-27 for that)."""
+short of memory), and a texture taken far away is encoded as urgent once the planner says it is.
+While X-Plane loads scenery in flight it works only on what X-Plane reads."""
 
 from __future__ import annotations
 
@@ -117,8 +115,7 @@ def test_a_texture_become_urgent_is_encoded_as_urgent(tmp_path: Path, monkeypatc
 
 def test_only_what_x_plane_reads_is_built_while_it_loads(tmp_path: Path, monkeypatch) -> None:
     """X-Plane loading scenery: what it reads already is downloaded and built, the rest waits for
-    the load's end. Paused whole, with AutoOrtho's mesh the aircraft flew over sharp levels X-Plane
-    read neutral (Alps, 2026-11-27)."""
+    the load's end."""
     s = flying_short_of_memory(tmp_path, monkeypatch)
     s._memory_pressure = lambda: machine.NORMAL
     s.load_until = time.monotonic() + 3600  # X-Plane loads scenery all along
@@ -156,8 +153,7 @@ def test_pieces_asked_far_are_asked_again_once_x_plane_reads_their_texture(
 ) -> None:
     """Textures taken far, their pieces asked as such and filling the window, then one read by
     X-Plane during a load: its pieces are asked again at its urgency, and the window, counting only
-    the pieces that may come, takes the next texture X-Plane reads. Held by the urgency they were
-    asked with, they waited behind the pieces held ahead of them through the whole load."""
+    the pieces that may come, takes the next texture X-Plane reads."""
     monkeypatch.setattr(streamer_module, "WINDOW_PIECES", 128)  # two textures' pieces fill it
     pack = tmp_path / "pack"
     set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
@@ -193,8 +189,7 @@ def test_pieces_asked_far_are_asked_again_once_x_plane_reads_their_texture(
 
 def test_the_pause_lets_through_what_x_plane_reads_within_a_minute(tmp_path: Path) -> None:
     """While Live works only on what X-Plane reads (its load, its busy workers), a texture X-Plane
-    reads within PAUSE_AHEAD_KM goes on too, its pieces asked; one farther waits (AutoOrtho's
-    Alps, 2026-11-27: the pieces of what X-Plane read already alone came too late)."""
+    reads within PAUSE_AHEAD_KM goes on too, its pieces asked; one farther waits."""
     pack = tmp_path / "pack"
     set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
     s = Streamer(pack, ChunkCache(tmp_path / "c.sqlite"), FakeDownloader, log=lambda _: None)
@@ -215,8 +210,7 @@ def test_the_pause_lets_through_what_x_plane_reads_within_a_minute(tmp_path: Pat
 
 def test_what_x_plane_reads_now_takes_every_encoder(tmp_path: Path) -> None:
     """In flight four textures at once (here one), but those X-Plane reads now take every encoder
-    there is: four at once let 56 of them wait over AutoOrtho's Alps (2026-11-27); one at a time,
-    the computer short of memory."""
+    there is; one at a time, the computer short of memory."""
     from types import SimpleNamespace as Job
 
     pack = tmp_path / "pack"

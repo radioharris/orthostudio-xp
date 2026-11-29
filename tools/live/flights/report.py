@@ -968,7 +968,7 @@ XPLANE_ERROR = re.compile(r"\bE/[A-Z]{2,}|(?i:not found|could not|failed|unable|
 
 def live_errors(lines: Iterable[str]) -> list[str]:
     """X-Plane's errors that name Live (:data:`LIVE_MARKS`): a file of its packs X-Plane could not
-    find or read, its plugin failing. Live must never cause one (the user, 2026-11-26)."""
+    find or read, its plugin failing. Live must never cause one."""
     return [
         ln.strip() for ln in lines if XPLANE_ERROR.search(ln) and any(m in ln for m in LIVE_MARKS)
     ]

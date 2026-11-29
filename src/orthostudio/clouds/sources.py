@@ -111,9 +111,9 @@ def read_at(code: str, tops: Mapping[str, int]) -> int | None:
 
 def resolve(code: str, registry: Mapping[str, Provider]) -> Provider | None:
     """The source ``code`` names, read no finer than its level: the registry's source with that
-    level as its finest, the source itself at its finest or above (a code saved before the source
-    was found to stop lower, ``USGS:16`` when USGS went from 19 to 16). ``None`` when its source
-    is unknown or the level is below :data:`COARSEST`."""
+    level as its finest, the source itself at its finest or above (a code saved with a level finer
+    than the source now has). ``None`` when its source is unknown or the level is below
+    :data:`COARSEST`."""
     base, zl = level_of(code)
     provider = registry.get(base)
     if provider is None or zl is None:

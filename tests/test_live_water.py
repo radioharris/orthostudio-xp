@@ -149,8 +149,8 @@ def test_the_record_makes_the_terrain_files_again_but_not_under_x_plane(tmp_path
 
 
 def test_a_new_pack_takes_its_record_at_once_with_x_plane_running(tmp_path: Path) -> None:
-    """A pack set up with X-Plane open (a new pilot): no terrain file to take out, so its record is
-    written at once, soft banks or not."""
+    """A pack set up with X-Plane open (a first start): no terrain file to take out, so its record
+    is written at once, soft banks or not."""
     for rivers in (False, True):
         pack = live_pack(tmp_path / str(rivers))
         set_water(pack, rivers, log=quiet, xplane_running=lambda: True)
@@ -755,7 +755,7 @@ def test_river_masks_installed_after_a_square_was_made_set_the_pack_up_again(
 ) -> None:
     """A square of a region by square made with soft banks before its river masks came: the
     region's Install brings them, and the next start sets the pack up again, the square's rivers
-    then naming their masks, never X-Plane's water alone (the review of 2026-11-29)."""
+    then naming their masks, never X-Plane's water alone."""
     from orthostudio.live.aoregions import MARKER
 
     src = live_region(tmp_path, rivers=())  # no river masks yet

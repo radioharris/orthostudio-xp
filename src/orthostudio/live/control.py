@@ -329,9 +329,8 @@ def _other_meshes_said(xp: Path | None) -> dict[str, Any] | None:
 def our_regions(root: Path, lists: dict | None = None) -> list[dict[str, Any]]:
     """Live's own mesh as the page lists it: each region on the disk (``regions/z_osxp_<id>``, a
     folder or a link to one on another disk) with how many squares it holds and their size, as its
-    list gives it (``meshstore.size_of``: counting thousands of files at every status would take
-    minutes), else as its marker holds it (a region a released Live installed, its list not read
-    yet)."""
+    list gives it (``meshstore.size_of``), else as its marker holds it (a region a released Live
+    installed, its list not read yet)."""
     out = []
     for folder in osxp_regions(root):
         region = folder.name.removeprefix("z_osxp_")
@@ -1215,7 +1214,7 @@ class LiveControl:
                 self._give_place()  # a click meanwhile waited in the queue
 
     def remove_region(self, region_id: str) -> None:
-        """The window's « Supprimer » on a region of Live's own mesh, by the rule of a deletion
+        """The window's Delete on a region of Live's own mesh, by the rule of a deletion
         (:meth:`_deleting`): its squares deleted with their roads, forests and buildings
         (``osxpregions.remove``), and its files kept for the next start
         (``meshstore.forget_waiting``), freeing their room. X-Plane shows its own ground on its

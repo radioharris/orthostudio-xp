@@ -65,10 +65,8 @@ KINDS = (LAND, WATER, SEA, OTHER)  # each kind a texture's files may come from a
 MASK_RE = re.compile(r"^(\d+)_(\d+)_ZL(\d{2})\.png$")  # a water mask: a sea overlay's border
 RIVER_MASKS = Path("rivers") / "textures"  # where a region of Live's mesh has its rivers' masks
 RELEASE_BATCH = 4  # squares taken away at once, between the squares X-Plane will need
-# a square's files go this long after its DSF, which X-Plane may have opened a moment before: in a
-# jump's first seconds, before Live sees it silent (Streamer.x_plane_may_load); long beside those
-# seconds and a DSF's read (14 s seen). Without it and the silence, X-Plane read DSFs whose files
-# went while it loaded a jump (Alps, 2026-11-27)
+# a square's files go this long after its DSF, which X-Plane may have opened a moment before, as in
+# a jump's first seconds, before Live sees it silent (Streamer.x_plane_may_load)
 FILES_AFTER_S = 180.0
 FAIL_RETRY_S = 10.0  # a square whose files could not all be made is tried again after this...
 FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this
@@ -308,7 +306,7 @@ def square_list(source: Path, square: Square) -> Path:
 def named_by(source: Path, square: Square) -> frozenset[str]:
     """The textures the DSF of ``square`` of Live's own mesh names (:func:`square_list`), none
     where it has not come. Not every texture on a square: one on its edge may be named by the
-    square beside it alone (27 such round LFPG, 2026-11-26)."""
+    square beside it alone."""
     try:
         files = square_list(source, square).read_text(encoding="ascii").split()
     except OSError:
@@ -1328,9 +1326,7 @@ class Names:
 
         A file goes only once no DSF in the pack names it, which X-Plane would read: a square's
         DSF goes first (:meth:`take_ground`), and the square keeps its files where that fails. A
-        texture on the edge of a square whose DSF is in the pack stays (:meth:`holds`). Its DSF
-        left behind its files, a jump in flight back there had X-Plane read it without them
-        (found 2026-11-26)."""
+        texture on the edge of a square whose DSF is in the pack stays (:meth:`holds`)."""
         dropped = self.take_ground(square)
         from .waterphoto import water_name
 

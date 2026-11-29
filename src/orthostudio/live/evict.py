@@ -64,8 +64,7 @@ TARGET = 0.9  # evict down to 90 % of the budget, not just under it: no eviction
 def xplane_tiles(lat: float, lon: float, lag: float = HYSTERESIS_DEG) -> set[tuple[int, int]]:
     """The DSF tiles, (latitude, longitude) of their south-west corners, that X-Plane may hold
     with the aircraft at (``lat``, ``lon``): its window wherever its lag may have left it, ``lag``
-    degrees either way. 0 at a start, where X-Plane takes its window from the aircraft's position:
-    12 tiles, where the lag added a row at Geneva, 46.24 N (2026-11-26)."""
+    degrees either way (0 at a start, the window centred on the aircraft)."""
     columns: set[int] = set()
     for at in (lon - lag, lon + lag):
         middle = math.floor(at + 0.5)  # the tile boundary nearest
@@ -195,12 +194,8 @@ def usage(
     ``lit``: the level of each night texture that may hold lights, built or not (a stale
     texture's night is on the disk until put back black: orthostudio.live.nightwork);
     ``copied``: the 8192 px files that may hold the copy of their 4096 px level
-    (orthostudio.live.texture.copy_up). Counted for every texture, the night took half of
-    Windows' space by day before any was made, and an 8192 px copy, 33 MB, went uncounted; a
-    night counted with its built texture only, a season's change left them all out (the reviews
-    of 2026-11-11). ``water``: the level each water photo holds a photo from, as ``lit``, a stale
-    texture's too (orthostudio.live.waterphoto): 5.6 MB for a sharp one, with every water body
-    masked 6,111 in a ten-minute flight at Stockholm (2026-11-17). ``night_block``: the disk's
+    (orthostudio.live.texture.copy_up); ``water``: the level each water photo holds a photo from,
+    as ``lit``, a stale texture's too (orthostudio.live.waterphoto); ``night_block``: the disk's
     step for the night textures (orthostudio.live.region.night_block)."""
     lit, copied = lit or {}, frozenset(copied)  # looked up by name: in a list, 2.5 s a count
     nights = sum(night_bytes(level, night_block) for level in lit.values())

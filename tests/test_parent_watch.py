@@ -2,13 +2,10 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """The engine's worker processes, and Live's, leave when the process that started them is gone.
 
-Killed during a build, the engine left 11 workers behind, idle, holding about 7.3 GB of memory and
-files on the data disk (2026-10-15); Live's app killed at the end of test flights left 10 fork
-servers behind, with 202 idle encoders (2026-11-28). Here a real parent starts a pool the way the
-engine does (``spawn``), or the way Live does (its fork server, orthostudio.live.pools) with the
-downloads' process, is killed from outside, and what it started must be gone a few seconds later;
-the same pool without the watch, killed at the same time, keeps its processes, which proves the
-test sees the difference.
+Here a real parent starts a pool the way the engine does (``spawn``), or the way Live does (its
+fork server, orthostudio.live.pools) with the downloads' process, is killed from outside, and what
+it started must be gone a few seconds later; the same pool without the watch, killed at the same
+time, keeps its processes, which proves the test sees the difference.
 """
 
 from __future__ import annotations

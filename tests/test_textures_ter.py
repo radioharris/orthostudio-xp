@@ -187,9 +187,9 @@ def test_with_decal_replaces_the_line_and_keeps_every_byte_else() -> None:
 
 
 def test_the_roughness_goes_on_the_land_alone_beside_the_decal() -> None:
-    """``SUPER_ROUGHNESS`` (discussion 56, 2026-11-29) on the land's terrain files only, where the
-    decal's line goes, replaced rather than doubled, gone with None, every other byte kept; the
-    water keeps X-Plane's own shine."""
+    """``SUPER_ROUGHNESS`` on the land's terrain files only, where the decal's line goes, replaced
+    rather than doubled, gone with None, every other byte kept; the water keeps X-Plane's own
+    shine."""
     lat, lon = CENTER
     on = TerParams(use_decal_on_terrain=True)
     land = ter_text(T, TerKind.LAND, lat_med=lat, lon_med=lon, params=on)

@@ -117,13 +117,11 @@ folder's disk away; the tile's disk away; something else holding its folder, the
 of it: being built, waiting in the queue, being filed, being deleted, its night textures changing
 by the Library's Night (no task of it starts, ``tasks.Tasks.start``; a build, a filing and a
 deletion wait for those under way to end, ``Tasks.end``, and the night refuses a tile whose clouds
-are at work); not built (no folder
-of ours); not whole (a build cut short, files taken from it); no photo (no texture: the sea
-alone, opening its mode was an internal error, a review, 2026-11-07); the tool that finds the
-clouds not on this computer yet, which draws the tile too: all is allowed as ready, but the tile
-is not drawn, and a search asks for the tool first (``CLOUD_DETECTOR_ASK``; an installed app,
-which has no OpenCV until then, could not open the mode at all, a campaign, 2026-11-07); ready
-(``tile.unready``). Its folder is read in the last five only, and kept in the last two."""
+are at work); not built (no folder of ours); not whole (a build cut short, files taken from it);
+no photo (no texture: the sea alone); the tool that finds the clouds not on this computer yet,
+which draws the tile too: all is allowed as ready, but the tile is not drawn, and a search asks
+for the tool first (``CLOUD_DETECTOR_ASK``); ready (``tile.unready``). Its folder is read in the
+last five only, and kept in the last two."""
 
 
 def tile_state(

@@ -127,10 +127,8 @@ LOAD_KM = (
 # Five minutes made a turn sweep 38 km of path all around the aircraft: 233 textures at 8192 px
 # where X-Plane read 133, and the encoding cost frames (the mountain test pair of 2026-09-28).
 LOOKAHEAD_MIN = 2.0
-# The path ahead bends with the aircraft's turn (path_ahead): straight on, a turn swept the
-# textures of a path never flown and left those of the one flown for later. Followed this far at
-# most, then straight on: the turn's end is not known ahead, and each plan, two seconds on, takes
-# the turn again as it is then. Slower than TURN_MIN_DEG_S, straight on.
+# The path ahead bends with the aircraft's turn (path_ahead), followed this far at most, then
+# straight on; each plan takes the turn again as it is then. Slower than TURN_MIN_DEG_S, straight.
 TURN_MAX_DEG = 180.0
 TURN_MIN_DEG_S = 0.3
 PATH_STEP_S = 10.0  # a point of the path ahead this often where it bends
@@ -185,8 +183,7 @@ NOTICE_AGAIN_S = 30.0
 STUTTER_MS = 100  # a frame of X-Plane this long, as its plugin measures it, is logged as a stutter
 BETWEEN_S = 5.0  # how often the stream looks at what may change between two flights (own tiles)
 # textures made coarser per round, a round every EVICT_EVERY_S: small rounds, never while X-Plane
-# loads scenery (only_urgent), since a round of 500 files rewritten met a hitch of 387 ms
-# (2026-09-28)
+# loads scenery (only_urgent)
 EVICT_BATCH = 50
 ROADS_SHARE = 0.05
 """Live's disk space the roads kept for the night take at most, when it is on, and never more than
@@ -227,21 +224,11 @@ DATAREFS = [
     ("zulu_s", "sim/time/zulu_time_sec"),
 ]
 # X-Plane loading scenery in flight (its flag above), and this long after: Live works only on what
-# X-Plane reads (Streamer.only_urgent), the rest waits. Over Norway, Live's work during X-Plane's
-# loads delayed the third tile of a column by 1 to 7.5 minutes in each of five flights; paused, none
-# came more than 24 s after the first, near X-Plane alone's 19 s (2026-09-30). Until then Live held
-# back only its encoding, for 30 s, after the mountain test pair's hitches as X-Plane loaded DSFs
-# (Live 146 and 387 ms while it encoded and evicted, AutoOrtho none over 40 ms, 2026-09-28). At most
-# YIELD_MAX_S of each load, so that one X-Plane would not end for another reason holds Live no
-# longer; counted again from each move of X-Plane's window while its flag stays up: one flag of 519
-# s over three columns, Live back at work after 120 s, the second column's last tile came after 237
-# s (2026-09-30). The flight paused had followed three hours of rest, the others minutes: the Mac's
-# heat before a flight foretells X-Plane's overload as well, so the pause's own share is not known
-# yet (2026-10-01).
+# X-Plane reads (Streamer.only_urgent), the rest waits. At most YIELD_MAX_S of each load, counted
+# again from each move of X-Plane's window while its flag stays up.
 YIELD_AFTER_S = 5.0
 # ... and lets through what X-Plane will read within this many km of its distance, about a minute at
-# cruise (490 kt, 15 km a minute): what it read already alone, the others' pieces came too late,
-# and with AutoOrtho's Alps HD in front X-Plane read sharp levels neutral (2026-11-27)
+# cruise
 PAUSE_AHEAD_KM = 15.0
 YIELD_MAX_S = 120.0
 # A test flight's (fly.py --freeze-in-flight, 2026-10-01): Live builds nothing once the aircraft
@@ -297,16 +284,10 @@ MAX_MOVING_MS = 1000.0
 
 def motion_from_positions(before: Fix | None, before_at: float, fix: Fix, at: float) -> None:
     """``fix``'s vertical speed from its last two heights, and its ground speed and track from its
-    last two positions while it moves between them: X-Plane's own stay where they were when the
-    position is set from outside (a drone, a replay, the test pilot). X-Plane said 0 kt at 600 kt,
-    and the ZL17 photos came under the aircraft only (the user: "le vert devant l'avion arrive
-    tard", 2026-09-29); it said the start's track of 333 degrees and -3,826 ft a minute all along
-    an Alps flight, and the 8192 px photos were planned along a path the aircraft never flew, 20 to
-    40 km beside its own, and back from cruise height at once (2026-11-28). X-Plane's own speed and
-    track stay for an aircraft standing still between the two (parked, paused), and nothing comes
-    from a jump. No new packet since ``before``: its motion as it was worked out (X-Plane's frozen
-    values had the path turn 117 degrees in two seconds behind the aircraft, the review of
-    2026-11-29)."""
+    last two positions while it moves between them: X-Plane's own do not follow a position set
+    from outside (a drone, a replay). X-Plane's own speed and track stay for an aircraft standing
+    still between the two (parked, paused), and nothing comes from a jump. No new packet since
+    ``before``: its motion as it was worked out."""
     if before is None:
         return
     if at - before_at < 0.5:
@@ -653,9 +634,8 @@ class Streamer:
                 building=lambda name: name in self.in_flight,  # taken: being written soon
                 level_of=self.built.get,
                 refit=self._refit,
-                # as the pack's .ter files say, not as the settings: turned off while X-Plane ran,
-                # then on again, squares flown meanwhile stayed without night for good (the review
-                # of 2026-11-11); the same for the decal and the roughness (2026-11-29)
+                # as the pack's .ter files say, not as the settings, which may change while
+                # X-Plane runs; the same for the decal and the roughness
                 lines=ter_lines_on(pack_dir),
                 night=night_on(pack_dir),
                 # the same for the water: what the pack's record says its terrain files name
@@ -933,8 +913,7 @@ class Streamer:
 
     def cached_pieces(self, keys: Iterable[Key]) -> dict[Key, tuple[int, bytes | None]]:
         """The pieces the cache holds, {key: (status, body)}; never a see-through one kept as a
-        photo by a Live before that rule (USGS's at sea, 2.5): asked again, so that Bing completes
-        it (the review of 2026-11-29)."""
+        photo (``providers.see_through``): asked again, so that Bing completes it."""
         got = self.cache.get_many(self.provider, keys)
         return {k: v for k, v in got.items() if v[0] != IMAGE or not v[1] or not see_through(v[1])}
 
@@ -948,16 +927,13 @@ class Streamer:
         """The most urgent of the textures ``ready`` (all their photos in) to encode now, beside
         those ``running`` (their ``read_now`` and ``level``). Those X-Plane reads now (urgency
         <= 0) take every encoder there is, in the pool at X-Plane's own priority
-        (``texture.worker_ignores_ctrl_c``), whatever the rest holds: four at once in flight let 56
-        of them wait over AutoOrtho's Alps (2026-11-27), and counted with the rest they had eight
-        encoders of twelve while four farther ones, slow at the lower priority with X-Plane busy,
-        kept theirs (17/19 over the Alps, 2026-11-28). The rest, as many as the encoders may take
-        beside them (:meth:`encode_cap`), none while one read now waits for an encoder. One budget
-        for all while X-Plane waits on a start (every encoder) or the computer is short of memory
-        (one at a time). An 8192 px level in its own pool (:meth:`sharp_at_once`), chosen apart so
-        that those waiting for it never hold the others' places: read now in flight, beside what
-        X-Plane reads now; farther, counted with the rest too (the reviews of 2026-11-29). Never
-        one in ``skip`` (getting its copy up), being set to a new zoom's size or held
+        (``texture.worker_ignores_ctrl_c``), whatever the rest holds. The rest, as many as the
+        encoders may take beside them (:meth:`encode_cap`), none while one read now waits for an
+        encoder. One budget for all while X-Plane waits on a start (every encoder) or the computer
+        is short of memory (one at a time). An 8192 px level in its own pool
+        (:meth:`sharp_at_once`), chosen apart so that those waiting for it never hold the others'
+        places: read now in flight, beside what X-Plane reads now; farther, counted with the rest
+        too. Never one in ``skip`` (getting its copy up), being set to a new zoom's size or held
         (:meth:`may_encode`). Two partial sorts: thousands may wait."""
         cap = self.encode_cap()  # the memory's state read with it (self.pressure)
         shared = not self.flying or self.pressure >= machine.SHORT
@@ -1042,8 +1018,7 @@ class Streamer:
         """X-Plane's scenery load flag, in flight: Live works only on what X-Plane reads
         (:meth:`loading`, :meth:`only_urgent`) while it is up and YIELD_AFTER_S after, for at most
         YIELD_MAX_S from the flag going up or X-Plane's window moving (:meth:`follow_window`). The
-        log says how long X-Plane loaded and whether Live held back all of it: the load's length
-        alone read as Live's pause, 597 s where Live had held back 35 (Norway, 2026-09-30)."""
+        log says how long X-Plane loaded and whether Live held back all of it."""
         now = time.monotonic() if now is None else now
         if not (loading and self.flying):
             if self._load_since is not None:
@@ -1130,8 +1105,7 @@ class Streamer:
     def only_urgent(self) -> bool:
         """Whether Live works only on what X-Plane reads already: X-Plane loading scenery in flight
         (:meth:`loading`), or its background workers all busy (:meth:`x_plane_busy`); the rest
-        waits, as YIELD_AFTER_S's comment says. A load paused even that until 2026-11-27: with
-        AutoOrtho's mesh the aircraft flew over sharp levels X-Plane read neutral (Alps)."""
+        waits, as YIELD_AFTER_S's comment says."""
         return self.loading() or self.x_plane_busy()
 
     def loading(self) -> bool:
@@ -1147,9 +1121,7 @@ class Streamer:
         """Whether X-Plane may be loading scenery, so that no square's files go (orthostudio.live.
         names): a test flight's freeze, its load as Live follows it (:meth:`loading`, at most
         YIELD_MAX_S from each move of its window), or not flying, at a start or silent for
-        FRESH_S. Frozen in a jump's load, 28 to 116 s, X-Plane sends nothing, and Live,
-        its aircraft still the old one, took away the squares X-Plane was loading (Alps,
-        2026-11-27)."""
+        FRESH_S."""
         return self.frozen() or self.loading() or not self.flying
 
     def top_of(self, name: str) -> int:
@@ -1337,8 +1309,7 @@ class Streamer:
                 sharp = self._sharpest(zoom, s, s_now, starting)
                 if sharp is not None:
                     # higher, the copy alone: the screen cannot show that level from there
-                    # (rings.shown_8192_m; until 2026-11-28 a switch at the aircraft's height for
-                    # every texture, 18,500 ft, then 13,000)
+                    # (rings.shown_8192_m)
                     if starting or above < shown_8192_m(zoom, lat, self.scale):
                         level, urgency = MIN_LEVEL, sharp
                     if (  # photos late or not wanted, X-Plane about to read that level: the copy
@@ -1349,12 +1320,9 @@ class Streamer:
                     ):
                         late.append(name)
             if urgency > 0:
-                # the levels X-Plane reads now come first: X-Plane reads a file's levels in turn as
-                # it nears, and those above what is built are neutral. While the sharpest level is
-                # not due, one X-Plane reads at the aircraft's distance now and not built yet is
-                # built now, up to it. Urgent only once the sharpest was due, a ZL18 texture built
-                # at 256 px showed neutral from 20 km (its 512 px) to 4 km (its 4096 px) while
-                # Late said 0 (Alps, 2026-11-28)
+                # the levels X-Plane reads now come first: while the sharpest level is not due,
+                # the one X-Plane reads at the aircraft's distance now, if not built yet, is built
+                # now, up to it
                 read_now, now_km = self._level(
                     max(0.0, d_now - reach) / self.scale, zoom, top, finest
                 )
@@ -1404,8 +1372,7 @@ class Streamer:
     def _say_ground_at_jump(self, fix: Fix) -> None:
         """A jump in flight X-Plane did not wait for (its map, a plugin placing the aircraft): the
         squares of its window whose DSF was not in the pack yet (:meth:`_ground_missing`), in the
-        log, so that what X-Plane shows there is said: its own ground where it loaded them first,
-        until it loads them again. No error in X-Plane: a square's DSF, whatever mesh gives it,
+        log, so that what X-Plane shows there is said. A square's DSF, whatever mesh gives it,
         comes into the pack with its files and leaves first (``Names.make``,
         ``Names.take_ground``)."""
         window = squares_round([(fix.lat, fix.lon)], 0, lag=0)
@@ -1421,8 +1388,7 @@ class Streamer:
     def shows(self, name: str, held: Collection[tuple[int, int]]) -> bool:
         """Whether a DSF of the squares ``held`` names texture ``name``: a square of Live's own
         mesh by its list (``names.named_by``, kept until that list changes), never every texture
-        on it, one on its edge being named by the square beside it alone, which came after the
-        start and put 2 to 4 of them in « Late » a second (LFPG, 2026-11-26); a square of another
+        on it, one on its edge being named by the square beside it alone; a square of another
         region every texture on it, its region's files not saying which DSF names which; none on a
         square no mesh gives, where X-Plane shows its own ground."""
         texture = parse_texture_name(name)
@@ -1449,9 +1415,7 @@ class Streamer:
     def x_plane_holds(self) -> set[tuple[int, int]]:
         """The squares X-Plane may hold now: its window round the aircraft, wherever its lag may
         have left it, and round a start it loads, which it takes from the aircraft's position there
-        (``lag`` 0: the squares the start waits for, :meth:`squares_left`). With the lag round a
-        start too, a Prepare at Geneva counted a row more, its mesh come after it was ready, and
-        said « Late » (2026-11-26)."""
+        (``lag`` 0: the squares the start waits for, :meth:`squares_left`)."""
         points = dict(self._points)
         aircraft = [points.pop("aircraft")] if "aircraft" in points else []
         return squares_round(aircraft, 0) | squares_round(points.values(), 0, lag=0)
@@ -1503,8 +1467,7 @@ class Streamer:
         """Test flights' (the profiler on): the textures X-Plane reads sharper than they are built
         now, by the rings alone (the aircraft's distance on the ground, no margin, no reach), and
         of those the ones Late does not count, by why: the plan gives them another urgency or
-        another level, or none. Over AutoOrtho's Alps X-Plane showed neutral textures while Late
-        said 0 (2026-11-28)."""
+        another level, or none."""
         fix = self.last_fix
         if fix is None:
             return "  audit: no position yet"
@@ -1553,9 +1516,7 @@ class Streamer:
 
     def _where_late(self, jobs: dict, copying: Collection[str]) -> str:
         """Test flights' (the profiler on): where the textures X-Plane may show already wait, for
-        the log every WHERE_S. Over AutoOrtho's Alps 300 of them stayed 3 minutes with the
-        encoders idle and nothing to download, which a bench of the same pause did not repeat
-        (2026-11-28)."""
+        the log every WHERE_S."""
         with self.lock:
             late = self._urgent_locked()
             queued = {n for n, (u, _) in self.queue.items() if u <= 0}
@@ -1613,8 +1574,7 @@ class Streamer:
             return self.notice
         self._notice_square, self._notice_at = square, now
         region = None if self.covers(lat, lon) else region_of(lat, lon)
-        # its square on the disk since the start, not the region alone: a region half downloaded
-        # said « installed » over the squares it lacks (the review of 2026-11-29)
+        # its square on the disk since the start, not the region alone, which may lack it
         installed = region is not None and self.installed_here(region, square)
         if region is None:
             self.notice = None
@@ -2276,11 +2236,7 @@ class Streamer:
         status line's figures, and the Live window's. ``urgent``, what its « Late » says: the
         urgent textures not built yet (:meth:`_urgent_locked`, those a start waits for), queued or
         on their way (photos coming, waiting for an encoder or encoding), that a DSF X-Plane may
-        hold names (:meth:`shows`), those it may be showing now. Queued alone, it said 0 to 13 while
-        2,400 textures waited for an encoder and X-Plane showed some neutral (AutoOrtho's Alps in
-        front, 2026-11-27). Urgency alone takes in every 256 px level within LOAD_KM, squares
-        X-Plane holds not yet among them: their mesh coming after a start, the window said
-        « Late » for nothing X-Plane showed (2026-11-26)."""
+        hold names (:meth:`shows`), those it may be showing now."""
         held = self.x_plane_holds()
         with self.lock:  # counted here: the builder changes all of them meanwhile
             queued = Counter(level for _, level in self.queue.values())
@@ -2413,15 +2369,10 @@ class Arrival:
     def progress(self, left: int, night_left: int, night: bool, squares: int = 0) -> float:
         """The bar: the share done of the count the start shows, its textures and, while it waits
         for them, its night ones, each part's whole the most seen while it is wanted, never full
-        while ``squares`` round it have files not made yet. It never goes back: work added holds it
-        until the share done passes it. The night found at the HOLD is a new whole: the bar starts
-        again from it, never full or held while every night texture is to make. With
-        the photos 40 % of it by their image pieces and the night textures the rest once the
-        photos were built, it stood at 38 % while the count fell from 3,560 to 24, then went to
-        100 % at once (Toulouse, the campaign of 2026-11-11); with the night of a start found to be
-        day at the HOLD kept in the whole, at 90 % with every photo to build (the review of
-        2026-11-11). Never full with work left: 6 textures of 1,008 read 100 % (Nice,
-        2026-11-11)."""
+        with work left or while ``squares`` round it have files not made yet. It never goes back:
+        work added holds it until the share done passes it. The night found at the HOLD is a new
+        whole: the bar starts again from it, never full or held while every night texture is to
+        make."""
         if night and night_left and not self.most_night:
             self.bar = 0.0  # the night found: a new whole
         self.most = max(self.most, left)

@@ -109,8 +109,8 @@ def osxp_sources(root: Path) -> list[Path]:
     """Live's own mesh as a start streams onto it: each region on the disk (:func:`osxp_regions`),
     downloaded before flying, which holds the squares it has there and no other (``region.owners``):
     a region the host offers and the disk does not hold leaves its squares to AutoOrtho's regions,
-    to the folders of other meshes, or to X-Plane's own ground, as before 2.6. The one rule of
-    which regions of Live's own mesh a start takes."""
+    to the folders of other meshes, or to X-Plane's own ground. The one rule of which regions of
+    Live's own mesh a start takes."""
     from orthostudio.live import meshstore
 
     ids = {p.name.removeprefix("z_osxp_") for p in osxp_regions(root)}

@@ -6278,7 +6278,7 @@ export function libraryRow(e, showFolder = false) {
 
 /** A row's Night cell: a moon when the tile has its night textures, from its build or the Night
  * menu (``built.facts.night_textures``), said in its tooltip; nothing otherwise, an imported tile
- * included (2026-11-26). */
+ * included. */
 function nightCell(e) {
   if (!e.built?.facts?.night_textures) return h("td", { class: "library-night" });
   return h("td", { class: "library-night", title: t("library.night_has") }, icon("moon"));
@@ -6892,10 +6892,10 @@ async function forgetPickedClouds() {
 }
 
 /** Tiles whose night the Night group's buttons change at once: the engine's ``night.TILES_AT_ONCE``,
- * which lets in no more (measured, 2026-11-26). */
+ * which lets in no more. */
 const NIGHT_AT_ONCE = 2;
 
-/** "Add" and "Remove" of the Night group (2026-11-26): the night textures of the tiles picked and
+/** "Add" and "Remove" of the Night group: the night textures of the tiles picked and
  * shown that it takes (`bulkTargets`' ``night``, ``nightOff``) drawn in their folders as a build
  * draws them, or taken out, two tiles at a time (``POST /api/library/{name}/night``), between
  * builds. Nothing else of a tile changes. */

@@ -89,13 +89,10 @@ def no_imagery(p: Provider, headers: Mapping[str, str], body: bytes = b"") -> bo
 
 def see_through(body: bytes) -> bool:
     """Whether ``body`` is an image with a fully transparent pixel: a source's way of saying it has
-    no photo there, in the whole piece or in part of it. USGS answers so at sea and over Edwards Air
-    Force Base, which was taken for a photo and flown as black ground (2026-11-25); its pieces on
-    the edge of those areas are partly see-through. A JPEG has no transparency and is not opened;
-    an image that cannot be read is left to its own checks. Bing completes such a piece where it
-    completes the source (:func:`fallback_for`). Live only: OrthoStudio XP's own rule
-    (``is_placeholder``) is unchanged, since in a build a texture without any piece fails the tile.
-    """
+    no photo there, in the whole piece or in part of it. A JPEG has no transparency and is not
+    opened; an image that cannot be read is left to its own checks. Bing completes such a piece
+    where it completes the source (:func:`fallback_for`). Live only: OrthoStudio XP's own rule
+    (``is_placeholder``) is unchanged."""
     if body[:3] == b"\xff\xd8\xff":  # a JPEG
         return False
     from PIL import Image  # for a piece that is not a JPEG only, which most sources never send

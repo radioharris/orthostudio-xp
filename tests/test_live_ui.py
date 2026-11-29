@@ -1030,11 +1030,11 @@ def _streaming(**streamer: object) -> dict:
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_flight_and_the_textures_show_every_figure() -> None:
-    """The two cards show all the line of each showed before (2026-10-08): X-Plane's state, the
-    aircraft's three figures, how far X-Plane's image is sharp, the plan followed, the camera, the
-    start; a texture's steps (to download by size, downloading with the pieces awaited and what
-    was received, its hover the cache and the failures, to encode and being encoded, ready), those
-    built by size, the rate, the disk and its 8192 px textures."""
+    """The two cards show every figure: X-Plane's state, the aircraft's three figures, how far
+    X-Plane's image is sharp, the plan followed, the camera, the start; a texture's steps (to
+    download by size, downloading with the pieces awaited and what was received, its hover the
+    cache and the failures, to encode and being encoded, ready), those built by size, the rate,
+    the disk and its 8192 px textures."""
     views = _views([_streaming()])
     assert views["fr"][0] == {
         "flight": {
@@ -1055,7 +1055,7 @@ def test_the_flight_and_the_textures_show_every_figure() -> None:
             "state": ["En construction", "running"],
             "rate": ["Débit", "0,1 Mo/s"],
             "figures": [
-                {  # a texture's steps (the user, 2026-11-27)
+                {  # a texture's steps
                     "value": "7",
                     "label": "à télécharger",
                     "more": "1 \u00d7 4096 px · 6 \u00d7 256 px",  # the multiplication sign
@@ -1658,7 +1658,7 @@ def test_the_regions_the_page_lists(home: Path, tmp_path: Path, monkeypatch) -> 
         c.remove_region("eur")
     c.cancel_download()
     wait_for(lambda: c.regions()["progress"]["phase"] == "cancelled")
-    # on the disk, its mesh of an older world: « Tout télécharger » takes it again
+    # on the disk, its mesh of an older world: its download takes it again
     put_region("eur", SQ_EUR, {"mesh": "2026-10-01", "overlay": "2026-11-18"})
     row = listed(c)["eur"]
     assert row["installed"] and row["download"] == 10
@@ -1679,7 +1679,7 @@ def test_the_regions_the_page_lists(home: Path, tmp_path: Path, monkeypatch) -> 
 
 
 def test_a_region_on_the_disk_downloads_what_it_lacks(home: Path, tmp_path: Path) -> None:
-    """A region with squares on the disk: « Tout télécharger » takes every square it lacks, and
+    """A region with squares on the disk: its download takes every square it lacks, and
     those the list changed since, in one figure. A Live too old for the host is told so, and
     downloads nothing."""
     from orthostudio.live.meshstore import Host
@@ -1727,11 +1727,11 @@ def test_no_region_downloaded_into_a_folder_whose_disk_is_gone(
 def test_a_region_deleted_by_the_rule_of_a_deletion(
     home: Path, tmp_path: Path, monkeypatch
 ) -> None:
-    """« Supprimer » on a region of Live's own mesh: refused while Live streams and while X-Plane
+    """Delete on a region of Live's own mesh: refused while Live streams and while X-Plane
     runs, which reads its roads, in one wording each; then its squares, its overlays and its files
     kept for the next start deleted, the region listed with nothing on the disk, downloaded again
     at a click; a region not on the disk refused. Its download stopped, then the region deleted:
-    the line « Stopped. Click Install to go on from there. » goes with it."""
+    the line saying it stopped goes with it."""
     from orthostudio.live import osxpregions
     from orthostudio.live.pack import live_root
 
@@ -1849,7 +1849,7 @@ def queued(c: LiveControl) -> dict[str, int | None]:
 
 
 def test_a_click_while_a_download_runs_is_queued(home: Path, tmp_path: Path) -> None:
-    """« Tout télécharger » while another download runs queues the region. Each starts as the one
+    """A region's download clicked while another runs is queued. Each starts as the one
     before ends, done or failed, in the order clicked; one queued or under way is not queued twice;
     one that failed says why on its row, until it is clicked again."""
     c = queue_control(tmp_path / "X-Plane 12")
@@ -2093,7 +2093,7 @@ def test_a_region_whole_with_squares_made_again_is_an_update(home: Path) -> None
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> None:
     """A region's Delete, clicked once, says X-Plane shows its own scenery there until the region
-    is installed again; « Other meshes » says how to keep AutoOrtho's mesh where Live has its own:
+    is installed again; Other meshes says how to keep AutoOrtho's mesh where Live has its own:
     its folder added, all in front."""
     keys = ["regions.confirm_remove", "other_mesh.help", "other_mesh.all_front"]
     script = (
@@ -2279,7 +2279,7 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     whether it is open, folded in the page as it comes and named « show » until legend.js names
     it (applyStatic, in the page's language); the regions' body holds their list, the
     one of other meshes its folders, each folding on its own. One mesh of Live's, the host's
-    latest: no « Mesh: New / Old » nor « Update all » any more."""
+    latest: no mesh to choose."""
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     lists = (("regions", "regions", "regions-ours"), ("others", "other_mesh", "other-meshes"))
     for name, words, inside in lists:
@@ -2333,8 +2333,8 @@ def test_a_region_s_row() -> None:
     before any failure. Install or Update stays offered while another download runs, Delete greyed
     then; the running one's Stop says it empties the queue, and where no download shows one, the
     first queued row has it. A failure is the region's own word, never the download's. Sizes under
-    a gigabyte in megabytes (« 0.0 GB » before, 2026-11-29); newer files waiting for Live's next
-    start: « Update ready » alone on its line, no « Up to date » beside it."""
+    a gigabyte in megabytes; newer files waiting for Live's next start: « Update ready » alone on
+    its line, no « Up to date » beside it."""
     eur = {"region": "eur", "phase": "downloading"}
     na = {"id": "na", "download": 1e9}
     mine = {"id": "na", "squares": 3, "size": 1e9}

@@ -183,8 +183,7 @@ def _wait_line(
     textures to build » once only they are left); ``squares``: the squares round the start
     whose files are not made yet (the plugin says « Preparing the ground: 36 squares » once no
     texture is left). An older plugin reads past a word it does not know. Each sent always, 0
-    too: the plugin keeps the last value it read, and said
-    night textures after there were none (the review of 2026-11-11)."""
+    too: the plugin keeps the last value it read."""
     return (
         f"LIVE1 WAIT n={left} b={building} p={round(max(0.0, min(1.0, done)) * 1000)} "
         f"s={round(took)} "

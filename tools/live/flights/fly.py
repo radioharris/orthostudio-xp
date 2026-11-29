@@ -327,10 +327,9 @@ def cold_lists(home: Path) -> None:
 
 def cold_source(xp: Path, series: list[scenarios.Scenario]) -> Path | None:
     """The region a cold Live streams onto when X-Plane holds no AutoOrtho region of its own for
-    the scenarios: the one Live installed in the user's own folder (OrthoStudio XP's, else
-    AutoOrtho's), which the cold folder does not hold (a Shadow PC without AutoOrtho, 2026-10-01).
-    None where X-Plane holds AutoOrtho's, found there as always, or where the scenarios start over
-    no region's mesh."""
+    the scenarios: the one Live installed in the real home folder (OrthoStudio XP's, else
+    AutoOrtho's), which the cold folder does not hold. None where X-Plane holds AutoOrtho's, found
+    there as always, or where the scenarios start over no region's mesh."""
     from orthostudio.live import aoregions
     from orthostudio.live.pack import live_root
     from orthostudio.live.scenery import autoortho_regions
@@ -1302,8 +1301,7 @@ def size_of(path: Path) -> int:
 
 
 def crash_dumps(xp: Path) -> set[str]:
-    """X-Plane's crash reports (``Output/crash_reports``): one more after a series is a crash, which
-    Live must never cause (the user, 2026-11-26)."""
+    """X-Plane's crash reports (``Output/crash_reports``): one more after a series is a crash."""
     folder = xp / "Output" / "crash_reports"
     return (
         {str(p) for p in folder.rglob("*") if p.suffix in (".dmp", ".mdmp")}

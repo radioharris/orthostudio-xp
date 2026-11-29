@@ -339,9 +339,8 @@ async def test_a_saved_file_that_is_not_json_is_one_problem_and_refuses_builds_w
 
 def test_a_square_may_carry_its_own_detail_level(home: Path, xplane: Path) -> None:
     """A flight plan gives its departure and arrival one level and the squares along the route
-    another (a user, 2026-09-22): ``tiles_zl`` names the squares that differ, the others take
-    ``zoom_level``. A level above what the source gives is built at its finest, like
-    ``zoom_level``: a build saved before USGS was found to stop at ZL16 still runs."""
+    another: ``tiles_zl`` names the squares that differ, the others take ``zoom_level``. A level
+    above what the source gives is built at its finest, like ``zoom_level``."""
     settings = config.Settings()
     req = PlanRequest.model_validate(
         {

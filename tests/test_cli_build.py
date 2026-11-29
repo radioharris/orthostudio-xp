@@ -261,7 +261,7 @@ def test_the_memory_for_building_is_a_command_line_choice(home: Path, tmp_path: 
 
 def test_a_level_above_the_source_is_built_at_its_finest(home: Path, tmp_path: Path) -> None:
     """``--zl`` above what the source holds builds at its finest, as the page and the zones do:
-    USGS stops at ZL16, and ``--zl 18`` built its ZL16 photos at 16 times the size."""
+    USGS stops at ZL16."""
     from orthostudio.cli import _build_specs
 
     def level(provider: str, zl: int) -> int:

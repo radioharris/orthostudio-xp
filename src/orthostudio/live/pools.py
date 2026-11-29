@@ -17,10 +17,8 @@ system's list of processes says whether X-Plane runs, and posix_spawn, which doe
 launches it on a Mac (orthostudio.live.scenery).
 
 Every process started from here leaves as soon as the one that started it is gone, as the engine's
-workers do (orthostudio.parentwatch): an encoder waiting for its next texture holds both ends of
-its pool's queue, so Live killed or crashed tells it nothing, and each process the fork server
-forked holds the pipe the fork server waits on for its own end. Live's app killed at the end of
-test flights left 10 fork servers behind, with 202 idle encoders (2026-11-28).
+workers do (orthostudio.parentwatch): neither its pool's queue nor the fork server's pipe tells it
+that Live was killed.
 """
 
 from __future__ import annotations

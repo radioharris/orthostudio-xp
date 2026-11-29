@@ -195,8 +195,7 @@ terms_url = "https://maps.gsi.go.jp/development/ichiran.html"
 [providers.USGS]
 # Providers/United_States/USGS.lay (HTTP/2). Public domain, US coverage.
 url_template = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{zoom}/{y}/{x}"
-# Its finest is ZL16: ZL17 and ZL18 answer 404 everywhere tried and its service shows to 1:9,028
-# (2026-11-25). 19 was assumed: a ZL18 build got ZL16 photos, stretched to 16 times the size.
+# Its finest level is ZL16.
 max_zl = 16
 max_in_flight = 128  # 64, 128 gave 168, 280 req/s, no error
 server_req_per_s = 280

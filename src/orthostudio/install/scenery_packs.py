@@ -268,11 +268,9 @@ class SceneryPacks:
         """A base mesh, which tiles and Live's line go right above: AutoOrtho's or XPME's (by their
         names: mounts), Live's own (by its name: its DSFs come in as its squares are made, none at
         rest), or a pack named as meshes are (:attr:`SceneryPackEntry.named_as_mesh`) whose first
-        DSF is ground (no ``sim/overlay 1``). A library (no DSF) or overlays so named is not one: a
-        library named ``z...`` above simHeaven X-World took Live's line above every X-World pack,
-        whose buildings Live's photos then hid (issue 24), and a first tile there too. Its name
-        decides when that DSF cannot be read (a disk unplugged), or when the list was not read from
-        X-Plane's folder."""
+        DSF is ground (no ``sim/overlay 1``). A library (no DSF) or overlays so named is not one.
+        Its name decides when that DSF cannot be read (a disk unplugged), or when the list was not
+        read from X-Plane's folder."""
         from orthostudio.live.pack import LINK_NAME
 
         from .dsf_head import dsf_properties

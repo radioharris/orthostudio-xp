@@ -115,8 +115,8 @@ def _tile(lat: float, lon: float, zoom: int) -> tuple[int, int]:
 @unittest.skipIf(np is None, "needs numpy, Pillow and ispc_texcomp")
 class ImagingTest(unittest.TestCase):
     def test_a_see_through_piece_is_no_imagery(self):
-        """USGS answers a PNG with nothing in it at sea and over Edwards Air Force Base, and one
-        partly empty on the edge: both are "no imagery"."""
+        """A see-through PNG, wholly or partly empty (USGS's where it has no photo), is "no
+        imagery"; a photo is not."""
 
         def encoded(im, fmt="PNG"):
             out = io.BytesIO()

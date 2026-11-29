@@ -5,17 +5,13 @@
 The pack holds a square's DSF only with every file it names: whatever region gives it (Live's own
 mesh, an AutoOrtho region, a folder put in front of Live), it is put in after them as X-Plane comes
 (``names.Names.make``: a clone or a hard link on the same disk, from another disk a link, a copy on
-Windows) and taken out first (``names.Names.take_ground``); a set-up puts none in. X-Plane looks
-for a square's DSF when it loads that square, not as it starts: one put in place while it ran was
-loaded, a 10-degree folder made meanwhile too, on a Mac and on Windows (2026-11-25). A set-up that
-put every region's DSFs in at once left them without their files until the square was made: a jump
-in flight X-Plane did not wait for read them so (2026-11-26). The files those DSFs name, their
-``.ter`` files, water masks and textures, it holds only for the squares round the aircraft, made as
-X-Plane comes (:mod:`orthostudio.live.names`): a real texture where one was built, else a name of
-one neutral file, a dull uniform colour at every level. The streamer replaces textures with real
-ones as the aircraft comes, each written over the neutral texture (a clone, or a hole where the
-disk clones nothing): whatever level X-Plane reads, it finds imagery or the neutral colour, never
-black on APFS (``orthostudio.live.filesystem``).
+Windows) and taken out first (``names.Names.take_ground``); a set-up puts none in. The files those
+DSFs name, their ``.ter`` files, water masks and textures, it holds only for the squares round the
+aircraft, made as X-Plane comes (:mod:`orthostudio.live.names`): a real texture where one was built,
+else a name of one neutral file, a dull uniform colour at every level. The streamer replaces
+textures with real ones as the aircraft comes, each written over the neutral texture (a clone, or a
+hole where the disk clones nothing): whatever level X-Plane reads, it finds imagery or the neutral
+colour, never black on APFS (``orthostudio.live.filesystem``).
 
 Each texture's file is laid out for the zoom set (:class:`Zooms`, AutoOrtho's max_zoom and
 max_zoom_near_airports): 4096 px at the mesh's zoom, smaller below it, 8192 px one zoom above, with
@@ -185,13 +181,11 @@ def night_block(pack_dir: Path) -> int:
 
 
 def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
-    """Windows: the night textures' folder compressed by NTFS, the files in it once. A night
-    texture is black but for its lights, and NTFS gives a sparse file's data 64 KB at a time
-    (evict.ALLOC_BLOCK); compressed, it takes a few KB. Not the photos, which X-Plane would read
-    unpacked as it flies. The folder is marked last, once every file in it is: its mark says its
-    nights are counted in 4 KB steps (:func:`night_block`). A disk that does not compress a file of
-    its own is said once (:data:`NIGHT_UNCOMPRESSED`); a file refused (held open), the folder stays
-    as it was; both tried again at the next start."""
+    """Windows: the night textures' folder compressed by NTFS, the files in it once; not the photos.
+    The folder is marked last, once every file in it is: its mark says its nights are counted in
+    4 KB steps (:func:`night_block`). A disk that does not compress a file of its own is said once
+    (:data:`NIGHT_UNCOMPRESSED`); a file refused (held open), the folder stays as it was; both tried
+    again at the next start."""
     folder = _night_folder_unmarked(pack_dir)
     if folder is None:
         return
@@ -404,18 +398,14 @@ ASIDE_PREFIX = ".terrain-old-"  # terrain files set aside (_terrain_out), remove
 def set_zooms(pack_dir: Path, zooms: Zooms, log: Callable[[str], None] = print) -> None:
     """A new zoom, in an instant: no texture touched. Each one is set to its new size when its
     square's files are made (``orthostudio.live.names``), round a start or ahead of the aircraft,
-    before X-Plane can read it; one never flown near again is never touched. Laying every texture
-    out at the start took 41 to 67 s for the 44,305 of a pilot's flights, longer with each flight
-    (the user: « si j'ai 100000 textures ... il va appliquer aux 100000 », 2026-10-10).
+    before X-Plane can read it; one never flown near again is never touched.
 
-    So that X-Plane reads none at its old size, the squares made before lose their terrain files
-    at once, their DSFs first (:func:`_terrain_out`): they are made again as X-Plane comes. The
-    levels recorded as built stay those the files hold: a texture's are lowered only when its file
-    is set to the new size (``resize``, as its square is made).
-    Lowering them all here forgot 8192 px levels the files still held, and a zoom set back had
-    them downloaded and built again (29 textures at a start round Toulouse, 2026-10-10). A zoom
-    that resizes no texture takes nothing away, X-Plane running or not; one that resizes some is
-    refused while X-Plane runs (``session.prepare``), as :func:`relayout`."""
+    So that X-Plane reads none at its old size, the squares made before lose their terrain files at
+    once, their DSFs first (:func:`_terrain_out`): they are made again as X-Plane comes. The levels
+    recorded as built stay those the files hold: a texture's are lowered only when its file is set
+    to the new size (``resize``, as its square is made), so that a zoom set back keeps the levels
+    built. A zoom that resizes no texture takes nothing away, X-Plane running or not; one that
+    resizes some is refused while X-Plane runs (``session.prepare``), as :func:`relayout`."""
     marker = pack_dir / REGION_MARKER
     meta = json.loads(marker.read_text())
     if needs_relayout(pack_dir, zooms):  # else every terrain file names its texture's size still
@@ -524,10 +514,9 @@ def _to_squares(
     """A pack that had every square's files (versions 1 and 2), or set up again: the ``.ter``
     files, the water masks, the water photos and the neutral textures taken away, the textures
     built kept, made again per square as X-Plane comes (orthostudio.live.names), and the night
-    textures of no texture (:func:`_drop_orphan_nights`). With X-Plane not running: a minute or two
-    for the 684,000 ``.ter`` and 400,000 textures of Europe. ``forget``: built textures no square
-    names any more (:func:`_unnamed`), forgotten first, so that they go as the neutral ones do.
-    ``work`` counts the textures looked at."""
+    textures of no texture (:func:`_drop_orphan_nights`). With X-Plane not running. ``forget``:
+    built textures no square names any more (:func:`_unnamed`), forgotten first, so that they go as
+    the neutral ones do. ``work`` counts the textures looked at."""
     from .names import MASK_RE
     from .pack import load_built, save_built
 
@@ -702,10 +691,10 @@ def held_now(sources: Sequence[Path]) -> dict[str, frozenset[Square]]:
 
 def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]]:
     """What Live's own regions held as the pack was set up (:func:`setup_region` records it):
-    what a flight on it reads (``names.RegionTextures``). None recorded (a pack set
-    up before it was, or none set up): nothing held beyond the squares on their disks, the rule of
-    the Lives before, so that a start with X-Plane closed sets such a pack up again where a region
-    installed or updated since moves a square (:func:`_merges`)."""
+    what a flight on it reads (``names.RegionTextures``). None recorded (a pack set up before it
+    was, or none set up): nothing held beyond the squares on their disks, so that a start with
+    X-Plane closed sets such a pack up again where a region installed or updated since moves a
+    square (:func:`_merges`)."""
     held = _marker(pack_dir).get("held")
     if not isinstance(held, dict):
         return {}
@@ -816,7 +805,7 @@ def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
     folders' times. The pack takes
     the files its DSFs name from the regions while Live streams (orthostudio.live.names), so DSFs
     of before beside ``.ter`` files of now must not meet. Its river masks' folder too, where it has
-    one (2026-11-17): put in place or made again, it changes what the terrain files of its rivers
+    one: put in place or made again, it changes what the terrain files of its rivers
     name with soft banks, and squares made before must not keep X-Plane's water alone beside faded
     ones. Only where it has one, so that every pack of before keeps its fingerprints and is not set
     up again for nothing."""
@@ -844,14 +833,13 @@ def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
 def _changed(was, now) -> bool:
     """Whether a region changed since its fingerprint ``was`` (:func:`_fingerprints`): a region of
     squares where a square of before has a file of another world now, a file it lacked (its river
-    masks come with an Install after soft banks were chosen: squares made before kept X-Plane's
-    water, the review of 2026-11-29), or none (squares downloaded since only add), its overlay
-    left out (Live's overlay pack apart, placed at each start); any other where its folders' times
-    differ."""
+    masks, which come with an Install after soft banks are chosen), or none (squares downloaded
+    since only add), its overlay left out (Live's overlay pack apart, placed at each start); any
+    other where its folders' times differ."""
     if isinstance(was, dict) and isinstance(now, dict):
 
         def named(kinds) -> dict:  # the files the pack's DSFs and terrain files name: not the
-            # overlay, which goes into Live's overlay pack apart (the review of 2026-11-29)
+            # overlay, which goes into Live's overlay pack apart
             return {k: v for k, v in kinds.items() if k != "overlay"}
 
         return any(
@@ -963,8 +951,7 @@ def set_night(
     """The ``.ter`` files of the pack made again when Live's settings turn its night lights on or
     off and the files say otherwise (orthostudio.live.names.with_night), as :func:`set_ter_lines`
     does: not while X-Plane runs, at the next start then. Turned off, the night textures go with
-    them, and the roads kept for them: "No" said no night texture, and they stayed on the disk,
-    uncounted (the review of 2026-11-11)."""
+    them, and the roads kept for them."""
     record = pack_dir / NIGHT_RECORD
     was = night_on(pack_dir)
     if was == night:
@@ -1096,12 +1083,9 @@ def set_water(
 
 
 def drop_dsfs_of(pack_dir: Path, source: Path) -> int:
-    """The pack's DSFs that ``source`` gave deleted: a region of Live's own mesh deleted
-    (« Supprimer »), its squares fly on another mesh or X-Plane's own ground until it is
-    downloaded again. Its DSFs come into the pack square
-    by square, after the start that took its fingerprint (:func:`_fingerprints`): left there, a
-    start counted its squares' mesh as there and was ready at once, its textures all « Late »
-    (2026-11-26). A square in front of Live keeps its other mesh's. Returns how many."""
+    """The pack's DSFs that ``source`` gave deleted: a region of Live's own mesh deleted, its
+    squares fly on another mesh or X-Plane's own ground until it is downloaded again, its DSFs then
+    put in square by square. A square in front of Live keeps its other mesh's. Returns how many."""
     from .overlays import squares_of
 
     if region_version(pack_dir) < REGION_VERSION:  # its folders may be links into a region's own:
@@ -1303,9 +1287,8 @@ def setup_region(
     names_of = ", ".join(s.name for s in sources)
     # what the regions add merged in where that keeps the pack a set-up from them makes (_merges,
     # the one rule a start reads too: pack_to_redo); else set up again: a region that comes first
-    # must take the squares it has, which merged in kept the DSFs of before, read by X-Plane with
-    # that region's terrain files (2026-10-18); and a region of before changed would leave its
-    # DSFs of before beside its lists of now
+    # must take the squares it has, and a region of before changed would leave its DSFs of before
+    # beside its lists of now
     if old and not redo:
         new = [s.name for s in sources if str(s) not in had]
         log(f"adding {', '.join(new) or 'their new squares'} to the region in {pack_dir} (once)")

@@ -5,10 +5,9 @@ file, and a thread of its own looks at every thread's Python stack every SAMPLE_
 counts there every WRITE_S and at the end, by thread: the lines each one stood on most, with the
 calls above them, down to a request's handler.
 
-macOS's own sampler sees the threads waiting for Python's lock but not the Python lines behind it
-(the builder waited half its time, 2026-11-27): this sees the lines, not the lock. A line a thread
-stands on while it waits for the lock, or for a socket, a query or a queue, counts as its time
-there. The sampler takes the lock itself at each look, about one per cent of it at SAMPLE_S.
+It sees the Python lines, not Python's lock: a line a thread stands on while it waits for the
+lock, or for a socket, a query or a queue, counts as its time there. The sampler takes the lock
+itself at each look.
 """
 
 from __future__ import annotations

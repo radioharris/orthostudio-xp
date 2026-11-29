@@ -601,9 +601,7 @@ def _measure_pack(
     """Measure ``pack``, read its manifest and remember both, unless its stamp is still
     ``known_stamp``: then nothing is read but the stamp. ``None`` when unchanged or unreadable,
     or changed while it was read: then the measure that follows the change says it, or the next
-    list, its size missing meanwhile. One read
-    while the Library's Night changed the tile, and remembered after the measure that followed,
-    left its row with its old size and no night (a campaign, 2026-11-29)."""
+    list, its size missing meanwhile."""
     at = time.time()  # before the stamp: a pack registered meanwhile is measured again
     stamp = _pack_stamp(pack)
     if stamp is None or stamp == known_stamp:
@@ -2753,7 +2751,7 @@ def create_app(
                 count = await asyncio.to_thread(run)
             except OSError as exc:
                 # its folder gone meanwhile (its disk let go): said as before it began, not as an
-                # engine that does not answer (a campaign, 2026-11-29)
+                # engine that does not answer
                 if not await asyncio.to_thread(Path(entry.path).is_dir):
                     return tile_missing(entry)
                 raise wrap(exc) from exc

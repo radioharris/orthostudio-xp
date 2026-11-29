@@ -61,10 +61,8 @@ WORKER_MB = 300
 BUDGET_SHARE = 2
 """The night of a tile takes at most half of the RAM budget, as the masks do."""
 TILES_AT_ONCE = 2
-"""Tiles whose night the Library draws at once, each with its processes: four tiles of 306 to 108
-night textures took 20.8 s and 21.7 s one after the other, 14.6 s and 15.0 s two at a time, 13.5 s
-four at a time (M4 Pro, 14 cores, at rest, 2026-11-26). Two takes nearly all of it with half the
-processes; their two halves of the RAM budget fill it."""
+"""Tiles whose night the Library draws at once, each with its processes and half of the RAM
+budget."""
 
 _WORKERS: ContextVar[int] = ContextVar("night_workers", default=1)
 _FETCHING = threading.Lock()
@@ -237,7 +235,7 @@ def _name_night(pack_dir: Path, lum: int) -> bool:
 
 def _noted(pack_dir: Path, change: Callable[[PackManifest], None]) -> None:
     """``change`` made to the manifest of ``pack_dir``, written when it changed something, its date
-    kept: the Library's « built on », which neither the strength nor the night moves."""
+    kept: the Library's build date, which neither the strength nor the night moves."""
     path = Path(pack_dir) / MANIFEST_NAME
     manifest = read_manifest(pack_dir)
     before = manifest.to_toml()
@@ -337,8 +335,7 @@ def _sweep_aside(pack_dir: Path, *, ours: bool = True) -> None:
 def sweep_cut_short(pack_dirs: Iterable[Path] | None = None) -> None:
     """What nights cut short left in the tiles' folders (``pack_dirs``, the Library's by default)
     taken away, as the engine starts (:func:`_sweep_aside`), this program's left to the night
-    that may begin meanwhile: until the tile's next night they were counted in its size (a
-    campaign, 2026-11-29)."""
+    that may begin meanwhile."""
     for pack_dir in _library_dirs() if pack_dirs is None else pack_dirs:
         _sweep_aside(Path(pack_dir), ours=False)
 
@@ -367,8 +364,8 @@ def _held(pack_dir: Path, exc: PermissionError) -> OsxpError:
 
 
 def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> int:
-    """Night textures given to a tile already built, in its own folder (the Library's *Night*,
-    2026-11-26): drawn as a build draws them (:func:`draw_night`), from the photos its terrain
+    """Night textures given to a tile already built, in its own folder (the Library's *Night*):
+    drawn as a build draws them (:func:`draw_night`), from the photos its terrain
     files name, named at Live's strength, its manifest saying so (``built.night_textures``: built
     again from the Library, it keeps them). Nothing else of the tile changes: no photo, no mesh.
     Refused before anything is written when X-Plane's own scenery of the square is not there: its

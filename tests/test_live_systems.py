@@ -251,8 +251,7 @@ def test_an_encoder_started_anew_runs_live_s_code():
 
 @pytest.mark.skipif(not hasattr(os, "nice"), reason="nice() is not on this system")
 def test_the_encoders_of_what_x_plane_reads_now_keep_their_priority():
-    """The urgent pool's encoders run at X-Plane's priority: lowered, they had 1 to 7 % of a core
-    each while X-Plane loaded scenery (2026-11-28)."""
+    """The urgent pool's encoders run at X-Plane's priority, not lowered."""
     with ProcessPoolExecutor(
         max_workers=1,
         mp_context=pools.context(spawn=True),
@@ -329,8 +328,7 @@ def test_another_streamer_is_said_in_the_page_s_words_never_by_its_name():
 
 
 def test_the_newest_of_the_packets_waiting_is_read():
-    """Every packet waiting is read at once, the newest values over the older: one a call left
-    Live up to 25 km behind the aircraft when its loop slowed (2026-11-28)."""
+    """Every packet waiting is read at once, the newest values over the older."""
     xp = XPlaneUDP(["sim/flightmodel/position/latitude"], port=_closed_port())
     sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:

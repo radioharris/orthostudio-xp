@@ -1,7 +1,7 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""The Library's Night (2026-11-26): night textures given to a tile already built, drawn in its
-folder as a build draws them, or taken out, nothing else of it changing (``night.add_night``,
+"""The Library's Night: night textures given to a tile already built, drawn in its folder as a
+build draws them, or taken out, nothing else of it changing (``night.add_night``,
 ``night.remove_night``), and the route ``POST /api/library/{name}/night``. Temporary folders and
 fake X-Planes only."""
 
@@ -332,9 +332,9 @@ async def test_nothing_else_changes_a_tile_while_its_night_is_drawn(
 async def test_two_folders_at_a_time_and_never_one_folder_twice(
     app: Any, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two folders' night are drawn at once (``night.TILES_AT_ONCE``, measured), two folders of one
-    tile included; a third waits its turn, and a folder already under way is not drawn twice. Once
-    both are done, the tiles may change again."""
+    """Two folders' night are drawn at once (``night.TILES_AT_ONCE``), two folders of one tile
+    included; a third waits its turn, and a folder already under way is not drawn twice. Once both
+    are done, the tiles may change again."""
     application, _mgr = app
     rows = {}
     folders = (("a", "+43+005", "one"), ("b", "+43+005", "two"), ("c", "+43+007", "one"))
@@ -397,9 +397,8 @@ async def test_a_tile_whose_clouds_are_at_work_keeps_them(
 
 def test_what_a_night_cut_short_left_goes_when_the_engine_starts(tmp_path: Path) -> None:
     """The app killed while it drew a tile's night left its drawings aside in the tile's folder,
-    counted in its size until its next night (a campaign, 2026-11-29): the engine takes them away
-    as it starts, those of a program gone and those named before 2.6; those of a program under way
-    stay, this one's too."""
+    counted in its size until its next night: the engine takes them away as it starts, those of a
+    program gone and those named before 2.6; those of a program under way stay, this one's too."""
     pack = tmp_path / pack_dir_name(T)
     names = {
         "gone": f"{night.ASIDE}999-a1b2c3d4",
@@ -418,9 +417,8 @@ def test_what_a_night_cut_short_left_goes_when_the_engine_starts(tmp_path: Path)
 async def test_a_tile_whose_disk_goes_while_its_night_is_drawn_is_said_away(
     app: Any, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its disk let go while its night was drawn: the page said « The engine does not answer
-    (500) » (a campaign, 2026-11-29). Said as before it began, its folder not where the Library
-    says; a disk full said as such. Fails on the code before: 500."""
+    """Its disk let go while its night was drawn: said as before it began, its folder not where
+    the Library says; a disk full said as such; never a 500."""
     application, _mgr = app
     pack = _built(home)
 

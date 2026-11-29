@@ -415,7 +415,7 @@ def test_a_file_of_the_pack_held_open_refuses_the_start_in_one_sentence(
 ) -> None:
     """A file of Live's pack the system refuses to move (Windows, another program holding it
     open): the start refused in one sentence, never a trace, naming the folder that is there, not
-    the place it was being set aside to (the reviews of 2026-11-27)."""
+    the place it was being set aside to."""
     from orthostudio.live import region, winsearch
 
     monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
@@ -486,8 +486,7 @@ def test_a_region_put_before_the_others_takes_their_squares(tmp_path: Path) -> N
 def test_a_new_decal_or_roughness_makes_the_pack_s_terrain_files_again(tmp_path: Path) -> None:
     """The .ter files made with another decal, or another roughness of the land, go at a start,
     to be made again as X-Plane comes; the same lines keep them; X-Plane running keeps them until
-    the next start, the squares flown meanwhile made with the lines recorded, never the settings'
-    (a value changed then put back left some squares apart for good, the review of 2026-11-29);
+    the next start, the squares flown meanwhile made with the lines recorded, never the settings';
     the regions' own lines touch nothing."""
     from orthostudio.live.region import (
         TER_LINES_RECORD,
@@ -532,7 +531,7 @@ def test_a_new_decal_or_roughness_makes_the_pack_s_terrain_files_again(tmp_path:
 
 def test_the_squares_flown_take_the_lines_the_pack_s_record_says(tmp_path: Path) -> None:
     """A roughness changed while X-Plane ran: the streamer makes the squares flown with the lines
-    the pack's files were made with, never the settings' (the review of 2026-11-29)."""
+    the pack's files were made with, never the settings'."""
     from live_helpers import FakeDownloader, make_source, set_up
     from orthostudio.live.cache import ChunkCache
     from orthostudio.live.region import TerLines, set_ter_lines
@@ -553,7 +552,7 @@ def test_the_squares_flown_take_the_lines_the_pack_s_record_says(tmp_path: Path)
 
 
 def test_a_pack_of_before_makes_its_terrain_files_again_once(tmp_path: Path) -> None:
-    """A pack whose record said its decal alone (before the roughness, 2026-11-29) makes its .ter
+    """A pack whose record said its decal alone (before the roughness) makes its .ter
     files again once, at a start with X-Plane not running; meanwhile its squares are made with the
     decal it said and no roughness, as its files are."""
     from orthostudio.live.region import TER_LINES_RECORD, TerLines, set_ter_lines, ter_lines_on
@@ -772,9 +771,9 @@ def test_a_region_updated_and_one_added_before_a_start(tmp_path: Path) -> None:
 def test_autoortho_s_regions_put_in_front_through_other_meshes_are_counted_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AutoOrtho's own folder in X-Plane chosen in « Other meshes » to keep its mesh: behind Live
+    """AutoOrtho's own folder in X-Plane chosen in Other meshes to keep its mesh: behind Live
     its region stays at its place among the regions, Live's mesh first; its squares put in front of
-    Live (« All in front »), the region is taken once, at that place, the squares in front naming
+    Live (All in front), the region is taken once, at that place, the squares in front naming
     it, so that they are AutoOrtho's, never Live's, whatever way the folder was written (a link to
     it). A folder of its own (a copy elsewhere) stays a mesh of its own."""
     from tests.test_live_other_mesh import mesh
@@ -847,11 +846,10 @@ def test_no_start_on_a_mesh_changed_while_xplane_runs(
 
 
 def test_a_deleted_region_s_dsfs_leave_the_pack_never_another_mesh_s(tmp_path: Path) -> None:
-    """« Supprimer » on a region of Live's own mesh: the pack's DSFs that region gave go with it,
-    those of the squares it held as the pack was set up; left, the next start counted their mesh
-    as there and was ready at once, every texture « Late » (2026-11-26). A square in front of Live
-    keeps its other mesh's DSF, and a square the region downloaded since the pack was set up the
-    DSF AutoOrtho's region gave there."""
+    """Delete on a region of Live's own mesh: the pack's DSFs that region gave go with it, those
+    of the squares it held as the pack was set up. A square in front of Live keeps its other
+    mesh's DSF, and a square the region downloaded since the pack was set up the DSF AutoOrtho's
+    region gave there."""
     from orthostudio.live.region import REGION_MARKER, REGION_VERSION, drop_dsfs_of
 
     pack = tmp_path / "pack"

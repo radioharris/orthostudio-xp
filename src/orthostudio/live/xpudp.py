@@ -86,10 +86,7 @@ class XPlaneUDP:
 
     def receive(self, timeout: float) -> dict[int, float] | None:
         """The values of every RREF packet waiting, {index: value}, the newest over the older
-        (waiting ``timeout`` for the first), or None on timeout or no RREF packet. One packet a
-        call kept Live minutes behind when its loop slowed: X-Plane sends ``freq_hz`` a second,
-        and over AutoOrtho's Alps Live planned up to 25 km behind the aircraft for 90 s, then
-        jumped, while X-Plane showed neutral textures under it (2026-11-28)."""
+        (waiting ``timeout`` for the first), or None on timeout or no RREF packet."""
         self.sock.settimeout(timeout)
         try:
             data, _ = self.sock.recvfrom(8192)

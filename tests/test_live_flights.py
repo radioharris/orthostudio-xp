@@ -1501,9 +1501,9 @@ def test_the_flight_s_load_from_x_plane_s_own_log(tmp_path: Path) -> None:
 
 
 def test_a_flight_says_x_plane_s_errors_naming_live_and_its_crashes(tmp_path: Path) -> None:
-    """Live must never make X-Plane miss a file or crash (the user, 2026-11-26): each flight's
-    report lists X-Plane's errors naming Live's packs or plugin, never another scenery's, never a
-    line that only names Live; the series counts X-Plane's crash reports made meanwhile."""
+    """Live must never make X-Plane miss a file or crash: each flight's report lists X-Plane's
+    errors naming Live's packs or plugin, never another scenery's, never a line that only names
+    Live; the series counts X-Plane's crash reports made meanwhile."""
     lines = [
         "0:01:00.000 E/SCN: Failed to find resource 'terrain/1_2_BI16.ter', referenced from file "
         "'Custom Scenery/z_osxp_live/Earth nav data/+40+000/+46+002.dsf'",

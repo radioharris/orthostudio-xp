@@ -38,7 +38,7 @@ export const WORDS = {
   },
 };
 
-/** A message's date as its reader's language says one: "29 November 2026", « 29 novembre 2026 ». */
+/** A message's date (YYYY-MM-DD) in its reader's language, the month in words. */
 export function messageDate(day, lang = "en") {
   const [y, m, d] = String(day).split("-").map(Number);
   if (!y || !m || !d) return String(day);

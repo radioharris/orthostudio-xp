@@ -434,7 +434,7 @@ export function buildView(status) {
     state,
     rate: [t("build.rate"), `${number(stream.mbs, 1)} ${t("unit.mb")}/s`],
     figures: [
-      // a texture's steps (the user, 2026-11-27): not begun, its photos coming, all in and
+      // a texture's steps: not begun, its photos coming, all in and
       // waiting for an encoder or being encoded, ready; what was downloaded under its photos
       {
         value: number(queued),
@@ -528,7 +528,7 @@ function drawChecks(status) {
       t(c.mesh_found ? "checks.mesh" : noMesh("checks.mesh_missing", c), { path: names }), !c.mesh_found);
   }
   add(c.region_ready ? "done" : "info", t(c.region_ready ? "checks.region" : "checks.region_todo"));
-  // the user's own tiles: X-Plane shows them, and Live leaves their squares alone; a mesh without
+  // the pilot's own tiles: X-Plane shows them, and Live leaves their squares alone; a mesh without
   // its photos apart, which X-Plane stops on
   const owned = c.own_tiles || [];
   const own = owned.filter((x) => x[3] !== "mesh").map(([lat, lon]) => tileName(lat, lon));
@@ -1104,8 +1104,7 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
   // a world before; Install one not there or short of files (never downloaded whole, stopped)
   const verb = t(regionUpdating(mine, r) ? "regions.update" : "regions.install");
   const buttons = [];
-  // its Delete armed: a short « Sure? » on the button, what it deletes on a line under the row (the
-  // whole sentence on the button widened the buttons' column and moved every row, 2026-11-19)
+  // its Delete armed: a short « Sure? » on the button, what it deletes on a line under the row
   const armed = Boolean(mine) && removeArmed === id;
   const sure = armed ? t("regions.confirm_remove", { name }) : null;
   // each Delete greyed by the rule of a deletion (Live stopped, no download running, X-Plane
@@ -1377,9 +1376,8 @@ function drawSource() {
 /** The zooms offered, as AutoOrtho's: below the package's, the same, one above (8192 px). */
 const ZOOMS = { max_zoom: [16, [14, 15, 16, 17]], max_zoom_airports: [18, [16, 17, 18, 19]] };
 
-/** The combinations offered, in one list (the user, 2026-10-12): lighter, the package's, sharper
- * airports, sharper everywhere. 15/17 came back on 2026-11-25 (the user: « il faut rajouter 15/17
- * aussi »); 14 stays out, and 18 away from airports never came (16,384 px textures). */
+/** The combinations offered, in one list: lighter, the package's, sharper airports, sharper
+ * everywhere; none with 14, nor 18 away from airports (16,384 px textures). */
 const ZOOM_CHOICES = [
   [15, 17, "zoom.choice_light"],
   [16, 18, "zoom.choice_standard"],

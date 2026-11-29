@@ -471,8 +471,8 @@ def test_more_than_254_entries_for_one_tile_is_zone_too_many() -> None:
 
 
 def test_a_zone_sharper_than_its_source_is_built_at_the_source_finest() -> None:
-    """A source found to stop lower than thought (USGS: ZL16, 2026-11-25) leaves zones saved
-    sharper: they build at its finest, the same photos, rather than stopping the build."""
+    """A zone sharper than its source builds at the source's finest level, the same photos,
+    rather than stopping the build."""
     zone = _zone("z20", LSGG, zl=20)  # provider null: the tile's
     assert zones_for_tile([zone], GENEVA, "Lux")[0][1] == 20  # Lux serves ZL20
     assert zones_for_tile([zone], GENEVA, "BI")[0][1] == 19  # Bing stops at ZL19

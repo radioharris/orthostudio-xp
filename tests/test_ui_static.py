@@ -8711,7 +8711,7 @@ def test_the_night_s_buttons_take_the_tiles_built_here_by_what_their_build_says(
     """Add night textures takes the tiles OrthoStudio XP built here without them, Remove those with
     them (what their build or the Library's Night wrote, ``built.facts.night_textures``); never an
     imported tile, one whose files are gone or one a build holds, and none while a build runs or
-    waits (2026-11-26)."""
+    waits."""
     got = _step1(
         """(() => {
           const t = (tile, by, extra) =>
@@ -8735,7 +8735,7 @@ def test_the_night_s_buttons_take_the_tiles_built_here_by_what_their_build_says(
     )
     assert got["free"] == {"night": ["+40+000", "+45+000"], "nightOff": ["+41+000"]}
     assert got["building"] == {"night": [], "nightOff": []}
-    # two tiles at a time, as many as the engine lets in (``night.TILES_AT_ONCE``, measured)
+    # two tiles at a time, as many as the engine lets in (``night.TILES_AT_ONCE``)
     from orthostudio.pipeline.night import TILES_AT_ONCE
 
     app_js = (UI / "app.js").read_text(encoding="utf-8")
@@ -8941,10 +8941,9 @@ def test_a_zone_that_takes_no_square_adds_nothing_to_the_sizes() -> None:
 
 def test_the_bar_s_actions_stand_in_five_groups_with_their_counts() -> None:
     """The box and the count on a line, the actions on the next in five groups: X-Plane's two,
-    the tiles' own two, their clouds' three (a user, 2026-11-15), their night's two (2026-11-26),
-    and off the list and Delete… apart at the right end; no blue button in the bar. Each button
-    says how many tiles it takes and nothing when it takes none, and a group whose buttons are all
-    hidden goes with them (eight buttons on one line were too many to read, a user, 2026-10-16)."""
+    the tiles' own two, their clouds' three, their night's two, and off the list and Delete…
+    apart at the right end; no blue button in the bar. Each button says how many tiles it takes
+    and nothing when it takes none, and a group whose buttons are all hidden goes with them."""
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
     bar = html[html.index('id="library-pick"') : html.index('id="library-filing"')]
     assert bar.index('class="library-pick-line"') < bar.index('class="library-acts"')

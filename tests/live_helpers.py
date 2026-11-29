@@ -363,7 +363,7 @@ def zipped(members: dict[str, bytes]) -> bytes:
 
 
 class MeshHost:
-    """A stand-in for the Worker that serves Live's mesh (no network): files by path, the paths
+    """A stand-in for the host that serves Live's mesh (no network): files by path, the paths
     asked, a switch to go down, a status to answer every request with or some paths alone
     (``answers``), files to spoil."""
 
@@ -451,8 +451,8 @@ class MeshHost:
 def mesh_files(
     square: tuple[int, int], dsf: bytes = b"XPLNEDSF", rivers: bool = True, overlay: bool = True
 ) -> dict[str, bytes]:
-    """A square's files on the host as ``tools/live/host/squares.py`` packs them: its mesh (DSF,
-    terrain list, sea masks, ``water_transition.png``, night grid), its river masks, its overlay."""
+    """A square's files on the host, as the host packs them: its mesh (DSF, terrain list, sea
+    masks, ``water_transition.png``, night grid), its river masks, its overlay."""
     from orthostudio.live.geo import dsf_rel_path, tile_name
     from orthostudio.live.names import mask_name
 

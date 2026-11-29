@@ -387,7 +387,7 @@ def test_the_pack_writes_the_decals(tmp_path: Path) -> None:
     for kind in kinds:
         name = ter_filename(tex, kind)
         assert (pack / "terrain" / name).read_bytes() == (dsf_dir / "terrain" / name).read_bytes()
-    # the land's roughness against a low sun, the same way (discussion 56, 2026-11-29)
+    # the land's roughness against a low sun, the same way
     matte = write_pack(
         out, T, dsf_dir=dsf_dir, textures_dir=tex_dir, overlay_file=None, roughness=0.8
     )

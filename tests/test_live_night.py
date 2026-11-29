@@ -1100,12 +1100,9 @@ class LeanDrawingTest(unittest.TestCase):
 class StartBarTest(unittest.TestCase):
     def test_the_bar_follows_the_count_it_shows(self):
         """Photos 40 % of it by their image pieces, night textures the rest once the photos were
-        built: it stood at 38 % while the count fell from 3,560 to 24, then 100 % at once
-        (Toulouse, the campaign of 2026-11-11). It shows the share done of the count, each part's
-        most seen while wanted as the whole: never back, work added holding it (2026-11-26), but
-        for the night found, a new whole; never full with work left (stuck at 100 % once a first
-        count of 0 was kept), the night of a start found to be day at the HOLD out of it (90 %
-        with every photo to build; the reviews of 2026-11-11)."""
+        built. It shows the share done of the count, each part's most seen while wanted as the
+        whole: never back, work added holding it, but for the night found, a new whole; never full
+        with work left; the night of a start found to be day at the HOLD out of it."""
         from orthostudio.live.streamer import Arrival
 
         a = Arrival(43.63, 1.37, "LFBO", "plugin", 0.0)

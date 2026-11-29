@@ -375,9 +375,8 @@ export function createPlanMap(ctx) {
     return code ? providerByCode(code) : null;
   }
 
-  /** The highest level a zone of ``provider`` may take; a zone "as the tiles" takes the tiles'
-   * source's. It offered every level up to ZL19 over EOX tiles, which stop at ZL14: the build
-   * refused the zone then (2026-10-29), and builds it at ZL14 since 2026-11-25. */
+  /** The highest level a zone of ``provider`` may take, no finer than its source's finest; a zone
+   * "as the tiles" takes the tiles' source's. */
   function maxZlFor(provider) {
     const p = zoneSource(provider);
     return p && Number.isInteger(p.max_zl) ? Math.min(ZONE_ZL_OFFERED, p.max_zl) : ZONE_ZL_OFFERED;

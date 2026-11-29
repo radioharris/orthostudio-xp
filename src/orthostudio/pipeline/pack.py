@@ -170,9 +170,9 @@ class PackParams(RuleParams):
     decal_on_sea: bool = False
     roughness: float | None = None
     """How matte the land's terrain files make the photo against a low sun
-    (``expert.ground_roughness``, ``with_roughness``); None writes no line, as every pack before
-    2026-11-29, whose key it keeps. Written by the pack alone, as the decal: a change assembles the
-    pack again, nothing else."""
+    (``expert.ground_roughness``, ``with_roughness``); None writes no line and keeps the key of a
+    pack built without it. Written by the pack alone, as the decal: a change assembles the pack
+    again, nothing else."""
     night_lum: int = 0
     """The ``LUMINANCE`` of the night textures the terrain files name, Live's strength; 0 names
     none (no night textures, or Live's night lights off)."""

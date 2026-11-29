@@ -453,8 +453,8 @@ enlarges its images, so the airports of an EOX tile are not made sharper than ZL
 airports' level in Settings: at ZL18 each would cost minutes for not one more detail. The
 other sources are a country's (the Netherlands, Spain, Luxembourg, Japan, the United States): the
 list puts first those that cover the tiles you chose, and a source that misses a tile says so,
-since its server has no image there. The United States' USGS has nothing sharper than ZL16
-(measured 2026-11-25), so the Plan offers it up to ZL16. Whatever the source, a level or a zone
+since its server has no image there. The United States' USGS has nothing sharper than ZL16,
+so the Plan offers it up to ZL16. Whatever the source, a level or a zone
 sharper than it holds, kept in your settings or zones from before, a tile built again from the
 Library, or a zone drawn over another source's tiles, is built at the source's finest: the photos
 are the same, without the extra size. *My sources…* adds a source OrthoStudio XP does not ship,
@@ -744,23 +744,19 @@ their terrain files again and nothing else: no download, no texture encoded agai
 a tile. The decal goes on land only unless *Fine ground detail on the sea too* is on; lakes and
 rivers never have one.
 
-**The shine of the ground.** With the sun low ahead, X-Plane makes the ground shine, more on the
-photo than on its own ground around it. *Ground shine with a low sun*, in the same group, says how little
-it does, from 0.5 to 1.0 by tenths: 0.5, the default, is the value X-Plane's own terrain files
-carry; 1.0 is the most matte. It is the `SUPER_ROUGHNESS` line of the land's terrain files, written
-as the decal's line is: a new value reaches a tile already built at its next build, its terrain
-files alone written again. The water keeps X-Plane's shine. Live has the same choice in its own
-settings ([live.md](live.md#ground-shine-with-a-low-sun)).
+**The shine of the ground.** With the sun low ahead, X-Plane makes the ground shine. *Ground shine
+with a low sun*, in the same group, says how little it does, from 0.5 to 1.0 by tenths: 0.5, the
+default, as X-Plane's own ground; 1.0 is the most matte. A new value reaches a tile already built
+at its next build, its terrain files alone written again. The water keeps X-Plane's shine. Live
+has the same choice in its own settings ([live.md](live.md#ground-shine-with-a-low-sun)).
 
 **Towns at night.** *Night textures*, in step 1 of the Plan ([build.md](build.md) says what they
 show), gives the tile Live's night lights, in its `textures_night` folder, made while the photos
 download. They follow the strength of Live's *Night lights* as soon as it is saved, *No*
-included, without building the tile again. A tile already built gets them from the Library's
-*Night* menu, drawn the same way in its folder, from the photos its terrain files name, X-Plane's
-roads round it and NASA's map of the square; *Remove night textures* takes them out. Its file
-`orthostudio.toml` says whether it has them, and *Build again* keeps that choice. Two tiles at a
-time, between builds; the rest of the tile is not touched. A drawing cut short (the app quit, a
-crash) leaves the tile as it was, and what it drew aside goes when the app starts again.
+included, without building the tile again. A tile already built gets them, drawn the same way,
+from the Library's *Night* menu, and *Remove night textures* takes them out; the rest of the tile
+is not touched, and *Build again* keeps that choice. It waits while a build runs. Cut short (the
+app quit, a crash), it leaves the tile as it was.
 
 **What the map marks.** A square you already have in X-Plane is outlined in green, a square you
 chose in blue. A square built and kept in the Library but not in X-Plane (*Build only*, or taken
@@ -1092,15 +1088,12 @@ it stays there.
 At night Live lights the towns on its photos, street lamps and windows along X-Plane's roads: it
 makes these lights from two hours before sunset in X-Plane, and X-Plane shows them from dusk.
 Soft, Normal, Strong or No in its Settings (the guide's "Towns at night"). On Windows it keeps them
-in a folder Windows compresses, where they take more than ten times less space; its photos are
-not compressed, as Windows would then unpack them while X-Plane reads them.
+compressed, in more than ten times less space.
 
 Live lays its photos on its own mesh of the world, by region (Europe, North America...), downloaded
 before flying from its Settings tab (**Install**), a few megabytes a square, as many squares at
-once as the line takes: two at first, twice as many every 8 seconds while the pace grows by a
-tenth, then the most that made it grow.
-Live flies on the regions on the disk; where none has a square, another mesh you have gives it
-(AutoOrtho's regions, a folder of another tool's), else X-Plane shows its own scenery there, and
+once as your line takes. Live flies on the regions on the disk; where none has a square,
+another mesh you have gives it (AutoOrtho's regions, a folder of another tool's), else X-Plane shows its own scenery there, and
 Live says which region to install. A region downloaded while Live runs comes into
 Live's scenery at its next start with X-Plane closed. Live always takes the server's latest mesh: when squares are made
 again there, the region says « Update: 800 MB » and its **Update** downloads only those; a square
@@ -1113,14 +1106,8 @@ have; AutoOrtho's regions, then other tools' meshes in AutoOrtho's format,
 give the squares it lacks. Those come from folders listed in the same tab in an order (where two
 have a square, the higher one gives it), and on the squares clicked on its map, put in front of
 Live, that mesh instead of Live's own, with Live's photos (AutoOrtho's own folder added, its
-regions all in front: AutoOrtho's mesh kept). Whatever mesh
-gives a square, its ground file goes into Live's pack only with every file it names, as X-Plane
-comes, and leaves first, its overlay with it, its files three minutes later in case X-Plane opened
-it a moment before: X-Plane never reads a ground file whose files are missing. Live takes squares
-away only while X-Plane flies and says where it is: frozen in a jump's load (up to two minutes on a
-test flight) X-Plane says nothing, and Live, the aircraft still where it last saw it, had taken away
-the squares X-Plane was loading. Your own tiles come first: where you built one, X-Plane shows it, and Live builds nothing there. A mesh in
-AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no photos
+regions all in front: AutoOrtho's mesh kept). Your own tiles come first: where you built one,
+X-Plane shows it, and Live builds nothing there. A mesh in AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no photos
 there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
 instead.
 
