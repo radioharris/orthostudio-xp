@@ -518,7 +518,7 @@ class Ramp:
         self.pace, self.at, self.done = 0.0, now, 0
 
     def update(self, done_bytes: int, now: float) -> None:
-        """``width`` once ``done_bytes`` came by ``now``."""
+        """Sets ``width`` from the pace since the last window, ``done_bytes`` come by ``now``."""
         if self.full or now - self.at < RAMP_WINDOW_S:
             return
         pace = (done_bytes - self.done) / (now - self.at)
@@ -630,16 +630,23 @@ class Download:
             # as many at once as the ramp says, each square in a thread of its own that a quit
             # does not wait for (control.DOWNLOAD_STOP_S); a square failing, or the Stop: those
             # not started never start, those under way end theirs
-            ramp, left, running, error = Ramp(time.monotonic()), iter(squares.items()), 0, None
+            ramp, not_started = Ramp(time.monotonic()), iter(squares.items())
+            running, error = 0, None
             while True:
-                while not self.stop.is_set() and running < ramp.width and (sq := next(left, None)):
+                while (
+                    error is None
+                    and not self.stop.is_set()
+                    and running < ramp.width
+                    and (sq := next(not_started, None))
+                ):
                     name = f"live-{self.region_id}-{sq[0]}"
                     threading.Thread(target=get_square, args=sq, name=name, daemon=True).start()
                     running += 1
                 if not running:
                     break
                 came = ended.get()
-                error, running = error or came, running - 1
+                running -= 1
+                error = error or came
                 ramp.update(self.progress.done_bytes, time.monotonic())
             if error is not None:
                 raise error

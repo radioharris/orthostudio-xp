@@ -80,8 +80,7 @@ API = 3  # the page's /api/live answers, as the page reads them
 CHECKS_S = 3.0  # the checks are looked at again this often: pgrep and disks, not every second
 LISTS_S = 600.0  # the host's entry of Live's own mesh, and its regions' lists, read this often
 OWN_S = 30.0  # the user's own tiles looked for again this often, or when X-Plane's list changes
-DOWNLOAD_STOP_S = 30.0  # a download told to stop is waited for this long at most (its squares under
-# way, each in a thread a quit does not wait for: meshstore.Download)
+DOWNLOAD_STOP_S = 30.0  # a download told to stop is waited this long at most (squares under way)
 LOG_LINES = 2000
 IDLE, STARTING, STREAMING = "idle", "starting", "streaming"
 STOPPING, LEAVING, DELETING = "stopping", "leaving", "deleting"
