@@ -8,6 +8,8 @@ from __future__ import annotations
 import errno
 import json
 import os
+import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -196,6 +198,98 @@ def test_a_region_s_download_tries_its_list_again_where_the_host_fails_a_moment(
         progress = meshstore.Download(tmp_path, "eur", ("mesh",), url=URL, client=c).run()
     assert progress.phase == "done" and progress.squares == 1
     assert host.asked.count(f"/{listed}") == 2  # the 503, then the list
+
+
+def slow_client(host: Host, on_zip=lambda n: None):
+    """The host's client, each square's file taking 50 ms, with the most asked at once (``most``)
+    and ``on_zip`` told how many were asked before each."""
+    c, lock, state = host.client(), threading.Lock(), {"now": 0, "most": 0, "asked": 0}
+    sent = c.send
+
+    def send(request, **kwargs):
+        if not request.url.path.endswith(".zip"):
+            return sent(request, **kwargs)
+        with lock:
+            on_zip(state["asked"])
+            state["asked"] += 1
+            state["now"] += 1
+            state["most"] = max(state["most"], state["now"])
+        try:
+            time.sleep(0.05)
+            return sent(request, **kwargs)
+        finally:
+            with lock:
+                state["now"] -= 1
+
+    c.send = send
+    return c, state
+
+
+def some_squares(host: Host, n: int = 20) -> list[str]:
+    squares = [f"+{45 + i // 100}{i % 100:+04d}" for i in range(n)]
+    host.world({sq: {"mesh": zipped({f"{sq}.txt": b"x"})} for sq in squares})
+    return squares
+
+
+@pytest.mark.parametrize(
+    ("line", "widths"),
+    [
+        (10e6, [4, 8, 16, 16, 16]),  # full at 10 MB/s: 16 did not pay, it stays
+        (None, [4, 8, 16, 32, 64, 64]),  # a fibre: up to the guard
+    ],
+)
+def test_the_squares_at_once_grow_until_the_line_is_full(line, widths) -> None:
+    """One square at a time left the line mostly idle (a file waited about 0.25 s for the host's
+    answer: 0.7 to 6 MB/s where the line gives 10 to 23, 2026-11-29). The squares at once double
+    while the pace grows, and stay once it no longer does: as many as the line takes, whatever it
+    is, never more than the guard. Each square here 2 MB/s."""
+    ramp, now, done, seen = meshstore.Ramp(0.0), 0.0, 0.0, []
+    for _ in widths:
+        pace = ramp.width * 2e6 if line is None else min(ramp.width * 2e6, line)
+        now += meshstore.RAMP_WINDOW_S
+        done += pace * meshstore.RAMP_WINDOW_S
+        seen.append(ramp.update(int(done), now))
+    assert seen == widths
+
+
+def test_a_region_s_squares_come_several_at_once(tmp_path: Path, monkeypatch):
+    """A real download: from two squares at once, more as the pace grows, up to the guard, each
+    square recorded."""
+    monkeypatch.setattr(meshstore, "RAMP_WINDOW_S", 0.25)
+    monkeypatch.setattr(meshstore, "RAMP_MOST", 8)
+    host = Host()
+    squares = some_squares(host, 60)
+    c, state = slow_client(host)
+    with c:
+        progress = meshstore.Download(tmp_path, "eur", ("mesh",), url=URL, client=c).run()
+    assert progress.phase == "done" and progress.squares_done == 60
+    assert state["most"] == 8
+    assert sorted(meshstore.squares_of(meshstore.mesh_dir(tmp_path, "eur"))) == squares
+
+
+def test_a_square_failing_or_a_stop_starts_no_other_and_the_next_goes_on(tmp_path: Path):
+    """A square whose file is missing fails the download: the squares not started never start,
+    those under way end theirs. Its Stop the same: cancelled, and the next download takes only
+    what did not come."""
+    host = Host()
+    squares = some_squares(host)
+    first = next(p for p in host.files if squares[0] in p and p.endswith(".zip"))
+    host.answers[f"/{first}"] = 404
+    c, state = slow_client(host)
+    with c:
+        progress = meshstore.Download(tmp_path, "eur", ("mesh",), url=URL, client=c).run()
+    assert progress.phase == "failed" and state["asked"] < 20
+    del host.answers[f"/{first}"]
+    download = meshstore.Download(tmp_path, "eur", ("mesh",), url=URL, client=None)
+    c, state = slow_client(host, on_zip=lambda n: n == 6 and download.cancel())
+    download.client = c
+    with c:
+        progress = download.run()
+    assert progress.phase == "cancelled" and state["asked"] < 20
+    came = len(meshstore.squares_of(meshstore.mesh_dir(tmp_path, "eur")))
+    with host.client() as c:
+        progress = meshstore.Download(tmp_path, "eur", ("mesh",), url=URL, client=c).run()
+    assert progress.phase == "done" and progress.squares == 20 - came
 
 
 def test_a_file_put_in_place_whose_delete_was_refused_is_never_put_in_place_again(

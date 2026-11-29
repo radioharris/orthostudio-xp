@@ -42,6 +42,7 @@ import time
 import zipfile
 import zlib
 from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -438,7 +439,9 @@ def fetch(
     overlay store), adding only; a file it has from a world before is kept in :data:`NEXT` for the
     next start with X-Plane not running (:func:`settle`), the marker's ``waiting`` saying its
     world. The region's marker is written before the first file of a new region, and records each
-    file once it is in place."""
+    file once it is in place. Each file comes outside the region's lock and is written under it,
+    the marker read again then: other squares of the region download meanwhile
+    (:class:`Download`)."""
     folder = mesh_dir(root, region)
     with _lock(folder):
         marker = read_marker(folder)
@@ -448,12 +451,14 @@ def fetch(
             write_marker(folder, marker)
         elif unread(marker):  # never a square beside its pieces
             raise HostError(UNREAD)
-        on_disk = marker["squares"].get(square, {})
-        for kind in due(known(marker, square), listed, kinds):
-            f = listed[kind]
-            _room(folder, f.unpacked)
-            data = _get(c, f"{url}/{f.path}", f)
-            if kind in on_disk:
+        kinds_due = due(known(marker, square), listed, kinds)
+    for kind in kinds_due:
+        f = listed[kind]
+        _room(folder, f.unpacked)
+        data = _get(c, f"{url}/{f.path}", f)
+        with _lock(folder):
+            marker = read_marker(folder)
+            if kind in marker["squares"].get(square, {}):
                 _write_whole(next_file(root, region, square, kind), data)
                 marker.setdefault("waiting", {}).setdefault(square, {})[kind] = f.since
             else:
@@ -490,6 +495,35 @@ def todo(
 
 ATTEMPTS = 5  # a file's tries in a region's download where the host fails a moment (HOST)
 RETRY_S = 10.0  # the first wait between two of them, doubled each time
+RAMP_START = 2  # a region's squares downloaded at once as it starts (:class:`Ramp`)
+RAMP_WINDOW_S = 8.0  # the pace read over this long before the squares at once double
+RAMP_GAIN = 1.1  # doubled again only where doubling made the pace grow by a tenth at least
+RAMP_MOST = 64  # a guard for the memory and the host, never what the line takes
+
+
+class Ramp:
+    """How many of a region's squares download at once: as many as the line takes, whatever it
+    is. One square at a time, each file waited about 0.25 s for the host's answer, the line idle
+    meanwhile (0.7 to 6 MB/s where it gives 10 to 23, 2026-11-29). From :data:`RAMP_START`, the
+    number doubles after each :data:`RAMP_WINDOW_S` while the pace grew by :data:`RAMP_GAIN`;
+    the first time doubling did not pay, the line is full and the number stays. Never all at once:
+    each square under way ends before a Stop, and holds its file in memory."""
+
+    def __init__(self, now: float) -> None:
+        self.width, self.full = RAMP_START, False
+        self.pace, self.at, self.done = 0.0, now, 0
+
+    def update(self, done_bytes: int, now: float) -> int:
+        """The squares at once after ``done_bytes`` came by ``now``."""
+        if self.full or now - self.at < RAMP_WINDOW_S:
+            return self.width
+        pace = (done_bytes - self.done) / (now - self.at)
+        if pace >= self.pace * RAMP_GAIN and self.width < RAMP_MOST:
+            self.width = min(self.width * 2, RAMP_MOST)
+        else:
+            self.full = True
+        self.pace, self.at, self.done = pace, now, done_bytes
+        return self.width
 
 
 @dataclass
@@ -509,9 +543,10 @@ class Progress:
 
 class Download:
     """A region's Install or Update: its squares the disk lacks or has from a world before
-    (:func:`todo`) downloaded, one after the other, by the one way a square's files come
-    (:func:`fetch`). :meth:`run` blocks; :meth:`cancel` stops it after the square under way, a
-    later one going on from there; :meth:`snapshot` its progress (:class:`Progress`). Its squares
+    (:func:`todo`) downloaded as many at once as the line takes (:class:`Ramp`), by the one way a
+    square's files come (:func:`fetch`). :meth:`run` blocks; :meth:`cancel` stops it after the
+    squares under way, a later one going on from there (the marker says which came); a square
+    failing stops it the same way; :meth:`snapshot` its progress (:class:`Progress`). Its squares
     are used from Live's next start, which sets the pack up from the regions on the disk. New files
     of a square on the disk wait for the next start with X-Plane not running, or are put in place
     at the end where ``may_settle`` says Live is stopped and X-Plane not running; the phase is then
@@ -567,7 +602,8 @@ class Download:
             squares = todo(marker, listed, self.kinds)
             total = sum(listed[sq][k].size for sq, kinds in squares.items() for k in kinds)
             self._set(phase="downloading", total_bytes=total, squares=len(squares))
-            for square, kinds in squares.items():
+
+            def square_of(square: str, kinds: list[str]) -> None:
                 if self.stop.is_set():
                     raise HostError("stopped")
                 args = (self.root, host, self.region_id, square, listed[square], kinds, c, self.url)
@@ -577,6 +613,25 @@ class Download:
                     self.progress.squares_done += 1
                     elapsed = time.monotonic() - t0
                     self.progress.mbs = self.progress.done_bytes / 1e6 / elapsed if elapsed else 0.0
+
+            # as many at once as the ramp says; the first square failing, or the Stop, ends it:
+            # those not started never start, those under way end their square
+            ramp, queue, running = Ramp(time.monotonic()), iter(squares.items()), set()
+            with ThreadPoolExecutor(RAMP_MOST, thread_name_prefix=f"live-{self.region_id}") as pool:
+                try:
+                    while not self.stop.is_set():
+                        while len(running) < ramp.width and (sq := next(queue, None)):
+                            running.add(pool.submit(square_of, *sq))
+                        if not running:
+                            break
+                        done, running = wait(running, timeout=1.0, return_when=FIRST_COMPLETED)
+                        for future in done:
+                            future.result()
+                        ramp.update(self.snapshot()["done_bytes"], time.monotonic())
+                finally:
+                    wait(running)
+            if self.stop.is_set() and next(queue, None) is not None:
+                raise HostError("stopped")
             if waiting(self.root, self.region_id) and self.may_settle():
                 settle(self.root, self.log)
             left = waiting(self.root, self.region_id)
