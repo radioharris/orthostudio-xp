@@ -7,7 +7,8 @@ terminal; ``setup`` prepares the region's pack once; ``regions`` lists, installs
 AutoOrtho's regions, the mesh Live streams onto; ``reset`` forgets what was built and downloaded;
 ``status`` says what is built and installed; ``uninstall`` takes Live out of X-Plane for good
 (its lines, links and plugin); ``lists`` reads each region into its list, so that a start reads
-lists only. Every command refuses while Live is switched off (``enabled = false`` in
+lists only; ``xplane-mesh`` makes one square of X-Plane's own mesh under Live's photos, to try
+it. Every command refuses while Live is switched off (``enabled = false`` in
 ``~/.orthostudio/live.toml``, :func:`orthostudio.live.enabled`). ``stream`` takes the window's
 settings (:mod:`orthostudio.live.settings`) for the options it is not given.
 """
@@ -380,6 +381,68 @@ def lists(
     finally:
         if timer is not None:
             timer.cancel()
+
+
+@app.command("xplane-mesh")
+def xplane_mesh(
+    square: Annotated[str, typer.Argument(help="the square, as +47+011")],
+    out: Annotated[
+        Path,
+        typer.Option(help="the folder written into: its region/ and overlays/, never X-Plane's"),
+    ],
+    xplane: XPlaneOpt = None,
+    source: Annotated[
+        Path | None,
+        typer.Option(help="a Global Scenery DSF to read instead of X-Plane's for the square"),
+    ] = None,
+    overlays: Annotated[
+        bool, typer.Option(help="X-Plane's roads, forests and buildings of the square too")
+    ] = True,
+) -> None:
+    """Make one square of X-Plane's own mesh under Live's photos, to try it by hand: X-Plane's
+    ground cut along Live's textures (``orthostudio.live.xpmesh``), written into ``--out`` alone,
+    the airports' textures from X-Plane's airport list where the app has read it."""
+    from orthostudio.airports import AirportIndex, default_index_path
+    from orthostudio.dsf.xp12 import global_scenery_dsf
+    from orthostudio.dsf.zones import listed_airport_covers
+    from orthostudio.errors import OsxpError
+    from orthostudio.install.xplane import global_scenery_dir
+    from orthostudio.live.xpmesh import make_square
+    from orthostudio.model import TileRef
+    from orthostudio.overlays import find_dsftool
+
+    try:
+        tile = TileRef.parse(square)
+    except ValueError as exc:
+        raise typer.Exit(_fail(f"{square} is not a square: write it as +47+011")) from exc
+    xp = session.xplane_or_none() if source is not None and xplane is None else _xplane(xplane)
+    if xp is not None and out.resolve().is_relative_to(xp.resolve()):
+        raise typer.Exit(_fail(f"{out} is in X-Plane's folder: give a folder of your own"))
+    src = source if source is not None else global_scenery_dsf(global_scenery_dir(xp), tile)
+    index = default_index_path()
+    covers = listed_airport_covers(AirportIndex(index), tile)
+    if not index.is_file():
+        typer.echo(f"no airport list at {index}: no texture at the airports' zoom")
+    dsftool = find_dsftool() if overlays else None
+    if overlays and dsftool is None:
+        typer.echo("no DSFTool here: no overlay")
+    try:
+        made = make_square(
+            tile,
+            src,
+            out / "region",
+            out / "overlays" if overlays else None,
+            airports=covers,
+            dsftool=dsftool,
+            workdir=out / ".work",
+        )
+    except (OsxpError, ValueError) as exc:
+        raise typer.Exit(_fail(f"{tile.name}: {exc}")) from exc
+    for path in (made.dsf, made.terrain_list, made.overlay):
+        if path is not None:
+            typer.echo(f"written {path}")
+    for key, value in made.stats.items():
+        typer.echo(f"  {key}: {value:.2f}" if isinstance(value, float) else f"  {key}: {value}")
 
 
 regions_app = typer.Typer(
