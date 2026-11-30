@@ -25,7 +25,7 @@ Stream them as you fly, or build tiles to keep.
 <td width="50%"><img src="docs/images/plan.png" alt="The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps" width="100%"></td>
 </tr>
 <tr>
-<td width="50%">Real photos downloaded as you fly, ahead of the aircraft, with nothing to build first. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once from the app.</td>
+<td width="50%">Real photos ready ahead of your aircraft wherever you fly, with nothing to build first. X-Plane never waits in flight. It needs the internet for the photos, and the mesh of the regions you fly over, installed once from the app.</td>
 <td width="50%">Your scenery, your quality, yours to keep. Choose the regions you fly over and build them once, at the best quality: nothing to download in flight, your tiles stay on your disk. It takes computing time and disk space.</td>
 </tr>
 <tr>
@@ -42,8 +42,8 @@ Stream them as you fly, or build tiles to keep.
 </tr>
 </table>
 
-Both at once: build your tiles where you want them (your airport, your region), and Live takes
-care of the rest; X-Plane shows your tiles first.
+**Keep your favourite regions. Stream the rest.** Build your tiles where you want them, your
+airport or your region, and Live takes care of the rest; X-Plane shows your tiles first.
 
 ## Built for pilots
 
