@@ -15,7 +15,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from math import cos, pi
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -25,9 +25,18 @@ from orthostudio.errors import OsxpError
 from orthostudio.imagery.grid import EARTH_RADIUS, TextureId, texture_at, tile_to_wgs84
 from orthostudio.model import TileRef
 
+if TYPE_CHECKING:
+    from orthostudio.airports import AirportIndex
+
 log = logging.getLogger("orthostudio.dsf.zones")
 
-__all__ = ["AirportCover", "TextureMap", "airport_covers", "texture_map"]
+__all__ = [
+    "AirportCover",
+    "TextureMap",
+    "airport_covers",
+    "listed_airport_covers",
+    "texture_map",
+]
 
 IMAGE_SIDE = 4096
 _MAX_ZONES = 254  # "L" image: the base zone is 1, zones 2..255
@@ -78,6 +87,51 @@ def airport_covers(vectors_dir: Path) -> list[AirportCover]:
             message=f"The airport record in {directory} cannot be read: {exc}.",
             remedy="Rebuild the vector stage of the tile, or disable the airport upgrade.",
         ) from exc
+    return out
+
+
+RUNWAY_MARGIN_M = 250.0
+"""Around the runways of an airport in X-Plane's list, the ground its map data adds (aprons,
+terminals), for a tile whose map data is not read yet. On the 18 tiles of a data folder whose map
+data holds their airports, the ICAO airports' ZL18 textures came to 1 037 against the 1 150 the
+builds made, within a fifth on 15 tiles (2026-10-15); 500 m gave 1 199 but a third too many on a
+tile, and the reference point with 1 km around 1 036 with Schiphol at half."""
+AIRPORT_SEARCH_PAD_DEG = 0.1
+"""How far outside the tile an airport's reference point may lie and its runways still reach it."""
+
+
+def listed_airport_covers(
+    index: AirportIndex, tile: TileRef, *, icao_only: bool = False
+) -> list[AirportCover]:
+    """The airports of X-Plane's list (``orthostudio.airports``) that may reach ``tile``, as the
+    boundaries a tile's map data gives (:func:`airport_covers`): the box of each one's land
+    runways, its reference point without one, widened by :data:`RUNWAY_MARGIN_M`. What the Plan
+    counts before a tile's map data is read (``orthostudio.estimate``) and what Live's X-Plane
+    mesh, which reads no map data, makes sharper (``orthostudio.live.xpmesh``). Raises
+    ``OSError`` or ``sqlite3.Error`` where the list cannot be read."""
+    pad = AIRPORT_SEARCH_PAD_DEG
+    found = index.in_bounds(
+        tile.lon - pad,
+        tile.lat - pad,
+        tile.lon + 1 + pad,
+        tile.lat + 1 + pad,
+        limit=10_000,
+        kinds=["land"],
+        icao_only=icao_only,
+    )
+    dx, dy = RUNWAY_MARGIN_M * m_to_lon(tile.lat), RUNWAY_MARGIN_M * M_TO_LAT
+    out = []
+    for a in found:
+        south, west, north, east = a.runways or (a.lat, a.lon, a.lat, a.lon)
+        out.append(
+            AirportCover(
+                west - dx - tile.lon,
+                south - dy - tile.lat,
+                east + dx - tile.lon,
+                north + dy - tile.lat,
+                a.icao_explicit,
+            )
+        )
     return out
 
 
@@ -258,6 +312,10 @@ def _airport_array(
         xmax -= lon
         xmin, xmax = max(0, xmin), min(1, xmax)
         ymin, ymax = max(0, ymin), min(1, ymax)
+        if xmin > xmax or ymin > ymax:
+            # wholly outside the tile: its negative rows or columns would slice the image from
+            # the other side (X-Plane's airport list round a square, orthostudio.live.xpmesh)
+            continue
         colmin, colmax = round(xmin * 4095), round(xmax * 4095)
         rowmax, rowmin = round((1 - ymin) * 4095), round((1 - ymax) * 4095)
         arr[rowmin : rowmax + 1, colmin : colmax + 1] = True

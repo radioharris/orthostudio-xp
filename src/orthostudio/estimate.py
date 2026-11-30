@@ -12,6 +12,7 @@ the time from the learnt costs and, online, from a 20-request probe of the provi
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -30,7 +31,14 @@ from orthostudio.dem.sources import (
     elevation_path,
 )
 from orthostudio.dsf.params import DsfParams
-from orthostudio.dsf.zones import M_TO_LAT, airport_covers, m_to_lon
+from orthostudio.dsf.zones import (
+    M_TO_LAT,
+    RUNWAY_MARGIN_M,
+    AirportCover,
+    airport_covers,
+    listed_airport_covers,
+    m_to_lon,
+)
 from orthostudio.errors import OsxpError
 from orthostudio.graph.keys import artifact_key
 from orthostudio.imagery.chunks import ChunkStatus, ChunkStore, piece_sizes
@@ -103,14 +111,6 @@ LINKED_ROLES = frozenset({"textures", "pack", "install"})
 """Steps whose artefacts are links to others' files: the images (counted by ``dds_gb``) and the
 DSF, nothing written twice."""
 PROBE_REQUESTS = 20
-RUNWAY_MARGIN_M = 250.0
-"""Around the runways of an airport in X-Plane's list, the ground its map data adds (aprons,
-terminals), for a tile whose map data is not read yet. On the 18 tiles of a data folder whose map
-data holds their airports, the ICAO airports' ZL18 textures came to 1 037 against the 1 150 the
-builds made, within a fifth on 15 tiles (2026-10-15); 500 m gave 1 199 but a third too many on a
-tile, and the reference point with 1 km around 1 036 with Schiphol at half."""
-AIRPORT_SEARCH_PAD_DEG = 0.1
-"""How far outside the tile an airport's reference point may lie and its runways still reach it."""
 
 
 @dataclass(slots=True)
@@ -452,41 +452,24 @@ def _airport_zones(
     if mode not in ("True", "ICAO"):
         return [], ""
     tile = nodes.spec.tile
-    boxes: list[tuple[float, float, float, float]] = []  # west, south, east, north
+    covers: list[AirportCover] = []
     source = ""
     vectors = entries.get(nodes.vectors.id)
     if vectors is not None and vectors.status == "hit" and vectors.key is not None:
-        try:
-            covers = airport_covers(env.store.path(vectors.key))
-        except OsxpError:
-            covers = None
-        if covers is not None:
+        with contextlib.suppress(OsxpError):
+            covers = [
+                c
+                for c in airport_covers(env.store.path(vectors.key))
+                if mode == "True" or c.is_icao
+            ]
             source = "map"
-            for c in covers:
-                if mode == "True" or c.is_icao:
-                    boxes.append(
-                        (tile.lon + c.xmin, tile.lat + c.ymin, tile.lon + c.xmax, tile.lat + c.ymax)
-                    )
     if not source and airports is not None:
-        pad = AIRPORT_SEARCH_PAD_DEG
-        try:
-            found = airports.in_bounds(
-                tile.lon - pad,
-                tile.lat - pad,
-                tile.lon + 1 + pad,
-                tile.lat + 1 + pad,
-                limit=10_000,
-                kinds=["land"],
-                icao_only=mode == "ICAO",
-            )
-        except (OSError, sqlite3.Error):
-            found = None
-        if found is not None:
+        with contextlib.suppress(OSError, sqlite3.Error):
+            covers = listed_airport_covers(airports, tile, icao_only=mode == "ICAO")
             source = "list"
-            dx, dy = RUNWAY_MARGIN_M * m_to_lon(tile.lat), RUNWAY_MARGIN_M * M_TO_LAT
-            for a in found:
-                south, west, north, east = a.runways or (a.lat, a.lon, a.lat, a.lon)
-                boxes.append((west - dx, south - dy, east + dx, north + dy))
+    boxes = [  # west, south, east, north
+        (tile.lon + c.xmin, tile.lat + c.ymin, tile.lon + c.xmax, tile.lat + c.ymax) for c in covers
+    ]
     extent = 1000 * params.cover_extent
     dx, dy = extent * m_to_lon(tile.lat), extent * M_TO_LAT
     zones = []

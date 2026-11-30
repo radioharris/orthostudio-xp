@@ -140,6 +140,7 @@ class FakeAirport:
     lat: float
     lon: float
     runways: tuple[float, float, float, float] | None = None
+    icao_explicit: bool = True
 
 
 class FakeIndex:
