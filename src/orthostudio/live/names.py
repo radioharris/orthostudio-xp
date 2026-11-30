@@ -432,6 +432,25 @@ class RegionTextures:
             out.append(Entry(name, lat, lon, tex.zoom, masks, files))
         return out
 
+    def add(self, i: int, square: Square) -> set[Square]:
+        """``square``'s terrain list (:func:`square_list`) come into the region ``i`` of Live's own
+        mesh in flight (X-Plane's own mesh, its squares made as X-Plane comes:
+        ``orthostudio.live.xpsquares``): its textures added to the region's, under :attr:`lock`.
+        The squares their centres are in, whose entries are to be worked out again."""
+        try:
+            files = square_list(self.sources[i], square).read_text(encoding="ascii").split()
+        except OSError:
+            return set()
+        one = _by_square(*_kinds_of(files), listed=False)
+        for key, names in one.squares.items():
+            have = self._squares[i].setdefault(key, {})
+            for name, kinds in names.items():
+                have[name] = have.get(name, 0) | kinds
+        for name, files_of in one.others.items():
+            self.others[i][name] = sorted({*self.others[i].get(name, ()), *files_of})
+        self.zooms.update(one.zooms)
+        return {(int(lat), int(lon)) for lat, lon in (key.split(",") for key in one.squares)}
+
     def entries(self) -> Iterator[Entry]:
         """Every texture, square by square: what a start no longer does (the tests)."""
         keys = dict.fromkeys(key for squares in self._squares for key in squares)
@@ -448,6 +467,13 @@ class SquareTextures:
     def __init__(self, region: RegionTextures):
         self._region = region
         self._made: dict[Square, list[Entry]] = {}
+
+    def add(self, square: Square, i: int) -> None:
+        """A square's terrain list come into the region ``i`` in flight
+        (:meth:`RegionTextures.add`): the textures of the squares it names worked out again."""
+        with self._region.lock:
+            for key in self._region.add(i, square):
+                self._made.pop(key, None)
 
     def get(self, square: Square, default: Sequence[Entry] = ()) -> Sequence[Entry]:
         made = self._made.get(square)
@@ -526,7 +552,13 @@ class SquareError(Exception):
 
 class SquareWaitError(Exception):
     """A square whose files wait: a texture on it, being built, still has its old zoom's size
-    (orthostudio.live.region.set_zooms); made a moment later, once it is built at the new one."""
+    (orthostudio.live.region.set_zooms), or its ground is being made (X-Plane's own mesh,
+    orthostudio.live.xpsquares); made a moment later. ``why``: which, as the log says it of a start
+    that goes on without the square."""
+
+    def __init__(self, *args: object, why: str = "a texture being built"):
+        super().__init__(*args)
+        self.why = why
 
 
 def with_decal(ter: bytes, decal: str, *, on_water: bool = False) -> bytes:
@@ -1036,12 +1068,15 @@ class Names:
         watered: Callable[[str, int], None] = lambda name, level: None,
         ground: Callable[[Square], Path | None] = lambda square: None,
         overlay: Callable[[Square], tuple[Path, Path] | None] = lambda square: None,
+        come: Callable[[Square], None] = lambda square: None,
     ):
         self.pack_dir = pack_dir
         # a square's DSF (RegionTextures.dsf_of), its overlay (src, destination), whatever mesh
         # gives it
         self.ground = ground
         self.overlay = overlay
+        # its ground made first where it is X-Plane's own mesh (xpsquares.Maker.come)
+        self.come = come
         self.water = water  # region.WaterRecord, or None: the water terrain files name the masks
         self.watered = watered
         self.lines = lines  # what its .ter files say, as the pack's record (region.ter_lines_on)
@@ -1189,9 +1224,12 @@ class Names:
         a file not there, a night texture's included (:func:`_night_named`: a land whose night
         could not be named has no lights, said in the log). Raises :class:`SquareError` when some
         could not be made, :class:`SquareWaitError` while a texture being built has still its old
-        size."""
+        size. First its ground where it is X-Plane's own mesh, made then if it is not yet
+        (``come``): the square waits meanwhile (:class:`SquareWaitError`), its textures known once
+        it is."""
         from .waterphoto import water_name, water_top
 
+        self.come(square)
         entries = self.textures_on(square)
         names = [entry.name for entry in entries]
         own = self._own()
@@ -1550,11 +1588,11 @@ class Names:
             except SquareError as e:
                 self._failed(square, e, self.failing)
                 continue
-            except SquareWaitError:  # a texture on it being built at its old size: in a moment
+            except SquareWaitError as e:  # a texture being built at its old size, its ground
                 now = time.monotonic()
                 with self._cond:
                     first = self.failing.get(square, [now])[0]
-                    self.failing[square] = [first, now + WAIT_RETRY_S, 0, "a texture being built"]
+                    self.failing[square] = [first, now + WAIT_RETRY_S, 0, e.why]
                 continue
             placed, named, count = placed + files, named + names, count + 1
             with self._cond:

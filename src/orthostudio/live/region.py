@@ -682,11 +682,18 @@ Held = Mapping[str, Collection[Square]]
 
 def held_now(sources: Sequence[Path]) -> dict[str, frozenset[Square]]:
     """What each region of Live's own mesh among ``sources`` (``names.own_mesh``) holds now, by
-    region: the squares on its disk."""
+    region: the squares on its disk; X-Plane's own mesh made here, every square X-Plane has a DSF
+    of, made as X-Plane comes (``xpsquares.held``)."""
     from .names import own_mesh
     from .overlays import squares_of
+    from .xpsquares import held
 
-    return {str(s): frozenset(squares_of(s)) for s in sources if own_mesh(s)}
+    out: dict[str, frozenset[Square]] = {}
+    for source in sources:
+        if own_mesh(source):
+            xplane = held(source)
+            out[str(source)] = frozenset(squares_of(source)) if xplane is None else xplane
+    return out
 
 
 def pack_held(pack_dir: Path) -> dict[str, frozenset[Square]]:

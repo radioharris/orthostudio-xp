@@ -72,12 +72,12 @@ def test_the_test_of_the_8192_px_is_off_until_ticked(home: Path) -> None:
 
 def test_the_mesh_setting_of_before_is_left_aside(home: Path) -> None:
     """The Settings' Mesh New / Old of the Lives that kept an old mesh: left aside as it is read,
-    the rest kept, and gone from the file at the next save. Live streams onto the host's latest
-    mesh alone."""
+    a wrong value of the mesh setting of now (Live's own or X-Plane's), the rest kept, and gone
+    from the file at the next save. Live streams onto the host's latest mesh alone."""
     settings_file().write_text('[stream]\nmesh = "old"\nprovider = "Arc"\n')
-    assert load_settings().provider == "Arc" and not hasattr(load_settings(), "mesh")
+    assert load_settings().provider == "Arc" and load_settings().mesh == "live"
     save_settings(load_settings())
-    assert "mesh" not in tomllib.loads(settings_file().read_text())["stream"]
+    assert tomllib.loads(settings_file().read_text())["stream"]["mesh"] == "live"
 
 
 def test_the_night_lights_normal_until_chosen(home: Path) -> None:

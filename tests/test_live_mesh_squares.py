@@ -318,7 +318,9 @@ def test_a_start_with_x_plane_open_goes_on_the_pack_s_claims_when_a_download_mov
     download(root, host, WEST)  # since
     monkeypatch.setattr(osxpregions, "shipped_host", lambda: (MESH_URL, "token"))
     monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
-    monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: Meshes([live, ao], {}))
+    monkeypatch.setattr(
+        scenery, "default_meshes", lambda xp, other=None, mesh=None: Meshes([live, ao], {})
+    )
     session.prepare(options, log=quiet)  # X-Plane open: accepted
     assert ground_of(pack, WEST).read_bytes() == theirs  # as the pack was set up
     monkeypatch.setattr(session, "xplane_running", lambda: False)
@@ -376,7 +378,9 @@ def test_a_start_after_the_update_says_it_converts_the_region_and_counts_each_st
     set_up([live], pack, log=quiet)
     monkeypatch.setattr(osxpregions, "shipped_host", lambda: (MESH_URL, "token"))
     monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
-    monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: Meshes([live], {}))
+    monkeypatch.setattr(
+        scenery, "default_meshes", lambda xp, other=None, mesh=None: Meshes([live], {})
+    )
     monkeypatch.setattr(session, "xplane_running", lambda: False)
     monkeypatch.setattr(scenery, "xplane_running", lambda: False)
     options.work = work = Seen()
@@ -435,7 +439,9 @@ def test_the_command_line_sets_up_a_pack_from_a_region_or_from_the_meshes(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(scenery, "other_mesh_found", found)
-    monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: Meshes([ao], {}))
+    monkeypatch.setattr(
+        scenery, "default_meshes", lambda xp, other=None, mesh=None: Meshes([ao], {})
+    )
     other = tmp_path / "other pack"
     done = runner.invoke(cli.app, ["setup", "--xplane", str(xp), "--pack", str(other)])
     assert done.exit_code == 0, done.output

@@ -172,7 +172,7 @@ def test_a_start_refused_says_a_disk_only_for_a_mesh_gone(tmp_path: Path, monkey
     options = under_x_plane(tmp_path, monkeypatch, pack)
 
     def refused(meshes: Meshes) -> str:
-        monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: meshes)
+        monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None, mesh=None: meshes)
         with pytest.raises(session.RefusedError) as e:
             session.prepare(options, log=quiet)
         return str(e.value)
@@ -778,7 +778,7 @@ def test_no_start_on_a_new_front_while_x_plane_runs(tmp_path: Path, monkeypatch,
     options = under_x_plane(tmp_path, monkeypatch, pack)
     save_settings(LiveSettings(other_meshes=[str(alps.parent)], other_mesh_front=["+46+002"]))
     meshes = Meshes([live, alps], {COURCHEVEL: alps})
-    monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None: meshes)
+    monkeypatch.setattr(scenery, "default_meshes", lambda xp, other=None, mesh=None: meshes)
     before = sorted(p.name for p in pack.rglob("*.dsf"))
     aside = pack / ".terrain-old-1"  # what a start that stopped set aside
     aside.mkdir()

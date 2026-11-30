@@ -56,7 +56,7 @@ from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import dds, evict, machine, pools, profiler, writes
+from . import dds, evict, machine, pools, profiler, writes, xpsquares
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
 from .flightplan import MOVING_MS, FlightPlan, last_plan
@@ -618,6 +618,12 @@ class Streamer:
         self.crashed: BaseException | None = None
         self.last_progress = time.monotonic()  # a piece arrived, or none was awaited
         self._thread: threading.Thread | None = None
+        # X-Plane's own mesh where Live streams onto it: its squares made as their files go in
+        self.xplane_mesh = (
+            xpsquares.Maker.among(self.sources, region.owner, self.index.by_tile.add, log)
+            if region is not None
+            else None
+        )
         # the files of the squares round the aircraft, a start and the camera (_want_squares)
         self.names: Names | None = None
         if others is not None:
@@ -644,6 +650,7 @@ class Streamer:
                 # a square's DSF after its files, its overlay with them, whatever mesh gives it
                 ground=region.dsf_of if region is not None else (lambda square: None),
                 overlay=overlay_of or (lambda square: None),
+                come=self.xplane_mesh.come if self.xplane_mesh is not None else lambda square: None,
             )
             self.names.x_plane_may_load = self.x_plane_may_load
         self.night = night  # the night textures of Live's textures (live.nightwork)
@@ -1552,7 +1559,12 @@ class Streamer:
         return len(self._urgent())
 
     def covers(self, lat: float, lon: float) -> bool:
-        """Whether the region set up has textures near there (AutoOrtho's z_ao_eur: Europe)."""
+        """Whether the region set up has textures near there (AutoOrtho's z_ao_eur: Europe), or a
+        mesh of the pack gives the square there (X-Plane's own, its squares and their textures
+        made as X-Plane comes)."""
+        square = (math.floor(lat), math.floor(lon))
+        if self.region is not None and self.region.owner(square) is not None:
+            return True
         return any(
             haversine_m(lat, lon, tlat, tlon) < 100_000
             for _, tlat, tlon, *_ in self.index.around(lat, lon, 100.0)
@@ -2173,6 +2185,8 @@ class Streamer:
             self._thread.join()
         if self.names is not None:
             self.names.close()
+        if self.xplane_mesh is not None:  # once nothing asks for a square any more
+            self.xplane_mesh.close()
         if self.night is not None:
             self.night.close()
         if self.profiler is not None:

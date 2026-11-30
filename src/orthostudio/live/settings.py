@@ -163,6 +163,12 @@ class LiveSettings(BaseModel):
     everywhere: Live's line listed above them, moved once when the setting changes
     (:func:`orthostudio.live.scenery.move_live`), unchecked at Live's stop, when they are back.
     Another photo pack listed above Live's line shows with either."""
+    mesh: Literal["live", "xplane"] = "live"
+    """The ground under Live's photos: "live", Live's own mesh, downloaded by region; "xplane",
+    X-Plane's own, each square made on this computer from the scenery X-Plane has, nothing
+    downloaded for it (:mod:`orthostudio.live.xpsquares`), Live's regions on the disk giving the
+    squares X-Plane has none of. Taken at the next start with X-Plane not running, as every change
+    of the mesh."""
     night: bool = True
     """The towns' lights at night on Live's squares (:mod:`orthostudio.live.night`): a night
     texture beside each land texture, made from two hours before sunset in X-Plane to sunrise,

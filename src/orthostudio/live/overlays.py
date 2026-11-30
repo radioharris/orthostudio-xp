@@ -78,8 +78,10 @@ def squares_of(folder: Path) -> dict[Square, Path]:
 def overlay_folders(
     xplane: Path, sources: Sequence[Path], root: Path, others: Sequence[Path] = ()
 ) -> list[Path]:
-    """Where the overlays of Live's squares are, the first that has a square giving it: Live's own
-    first (``regions/y_osxp_overlays``, X-Plane's roads, forests and buildings of every square of
+    """Where the overlays of Live's squares are, the first that has a square giving it: X-Plane's
+    own mesh's first where Live streams onto it (``regions/y_xplane_overlays``, each square's cut
+    as its ground is made, :mod:`orthostudio.live.xpsquares`); then Live's own
+    (``regions/y_osxp_overlays``, X-Plane's roads, forests and buildings of every square of
     OrthoStudio XP's mesh), then AutoOrtho's where a pilot has
     them: Live's install of a region keeps them beside its mesh (``regions/y_ao_<id>``), in
     whichever Live folder (its marker); AutoOrtho's installer puts every region's in one pack,
@@ -93,8 +95,12 @@ def overlay_folders(
             out.append(source.with_name(f"y_ao_{region}"))
     out.append(custom_scenery_dir(xplane) / AUTOORTHO_OVERLAYS)
     out += others  # those of other tools' meshes, last
-    # Live's own first, there or not yet: a region's download brings its squares' overlays
-    return [aoregions.regions_dir(root) / OSXP_OVERLAYS] + [
+    # Live's own first, there or not yet: a square made, or a region's download, brings its
+    # squares' overlays
+    from .xpsquares import is_mesh, overlays_of
+
+    mine = [overlays_of(source) for source in sources if is_mesh(source)]
+    return [*mine, aoregions.regions_dir(root) / OSXP_OVERLAYS] + [
         f for f in out if (f / "Earth nav data").is_dir()
     ]
 
@@ -102,7 +108,8 @@ def overlay_folders(
 def overlay_source(square: Square, folders: Sequence[Path]) -> Path | None:
     """The overlay ``square`` takes: its DSF in the first of ``folders`` that has one
     (:func:`overlay_folders`), the one rule of a start (:func:`build`) and of a square made in
-    flight (``session._overlay_of``, ``names.Names.make``); None where none has it."""
+    flight (``session._overlay_of``, ``names.Names.make``), so one overlay a square, X-Plane's own
+    mesh's before Live's downloaded one; None where none has it."""
     for folder in folders:
         dsf = folder / dsf_rel_path(*square)
         if dsf.is_file():

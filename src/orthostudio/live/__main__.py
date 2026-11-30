@@ -252,6 +252,7 @@ def stream(
         decal=saved.decal,
         ground_roughness=saved.ground_roughness,
         own_tiles=saved.own_tiles,
+        mesh=saved.mesh,
         night=saved.night,
         night_light=saved.night_light,
         rivers_fade=saved.rivers_fade,
@@ -281,6 +282,8 @@ def setup(
     force: Annotated[bool, typer.Option(help="set it up again")] = False,
 ) -> None:
     """Make the pack hold a whole AutoOrtho region, once (stream does it too)."""
+    from orthostudio.live import xpsquares
+    from orthostudio.live.pack import live_root
     from orthostudio.live.region import Zooms, remove_aside, setup_region
     from orthostudio.live.scenery import start_meshes
     from orthostudio.live.settings import load_settings
@@ -288,7 +291,9 @@ def setup(
     saved = load_settings()
     xp_dir = _xplane(xplane)
     target = pack or default_pack_dir()
-    held, _, (sources, front) = start_meshes(xp_dir, target, source)
+    if saved.mesh == "xplane" and source is None:  # as a start readies it (session.prepare)
+        xpsquares.settle(live_root(), xp_dir, typer.echo, xplane_running())
+    held, _, (sources, front) = start_meshes(xp_dir, target, source, saved.mesh)
     if not sources:
         raise typer.Exit(
             _fail("no AutoOrtho region installed: install one first (Europe: z_ao_eur)")

@@ -2,7 +2,9 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """X-Plane's side for OrthoStudio XP Live: the mesh it streams onto, and its pack in Custom Scenery.
 
-The mesh is Live's own first, its regions downloaded before flying; then AutoOrtho's
+The mesh is Live's own first: X-Plane's own made on this computer where the pilot chose it
+(``LiveSettings.mesh``, :mod:`orthostudio.live.xpsquares`), then its regions downloaded before
+flying (:func:`own_sources`); then AutoOrtho's
 (``z_ao_eur``: DSFs, ``.ter`` files, water masks), read only: the regions AutoOrtho installed, and
 those Live installed itself the same way (:mod:`orthostudio.live.aoregions`); then other tools'
 from folders chosen in the Settings, in their order, on the squares the others lack, and on those
@@ -115,6 +117,22 @@ def osxp_sources(root: Path) -> list[Path]:
 
     ids = {p.name.removeprefix("z_osxp_") for p in osxp_regions(root)}
     return [meshstore.mesh_dir(root, region) for region in sorted(ids)]
+
+
+def own_sources(root: Path, mesh: str | None = None) -> list[Path]:
+    """Live's own meshes as a start streams onto them: with ``mesh`` "xplane" (the setting
+    ``LiveSettings.mesh``; None: as saved), X-Plane's own made on this computer first, which holds
+    every square X-Plane has a DSF of (:mod:`orthostudio.live.xpsquares`), there or not yet; then
+    Live's regions on the disk (:func:`osxp_sources`), which give the squares X-Plane has none of.
+    The one rule of which of Live's own meshes a start takes, and in which order."""
+    from orthostudio.live import xpsquares
+
+    if mesh is None:
+        from orthostudio.live.settings import load_settings
+
+        mesh = load_settings().mesh
+    xplane = [xpsquares.mesh_dir(root)] if mesh == "xplane" else []
+    return xplane + osxp_sources(root)
 
 
 @dataclass(frozen=True)
@@ -385,14 +403,14 @@ def read_folders(folders: Sequence[Path], given: Sequence[Path], held: dict) -> 
     return FoldersRead(packs, _regions_squares(given, packs, held))
 
 
-def live_held(root: Path, pack_dir: Path) -> dict:
-    """What Live's own regions (:func:`osxp_sources`) hold for a start on ``pack_dir``, with
-    X-Plane as it is now (``region.start_held``): decided once by a start and by the command
-    line's set-up, asked by the window's checks and the folders' comparison
+def live_held(root: Path, pack_dir: Path, mesh: str | None = None) -> dict:
+    """What Live's own meshes (:func:`own_sources`, ``mesh`` as there) hold for a start on
+    ``pack_dir``, with X-Plane as it is now (``region.start_held``): decided once by a start and by
+    the command line's set-up, asked by the window's checks and the folders' comparison
     (:func:`other_mesh_found`)."""
     from orthostudio.live.region import start_held
 
-    return start_held(osxp_sources(root), pack_dir, xplane_running())
+    return start_held(own_sources(root, mesh), pack_dir, xplane_running())
 
 
 def _given_by(folders: Sequence[Path], read: FoldersRead, front: Collection[Square]) -> OtherMeshes:
@@ -467,37 +485,43 @@ _found: tuple[float, tuple, FoldersRead] = (0.0, (), NOTHING_READ)
 
 
 def other_mesh_found(
-    xplane: Path | None, root: Path, *, pack: Path, held: dict | None = None
+    xplane: Path | None,
+    root: Path,
+    *,
+    pack: Path,
+    held: dict | None = None,
+    mesh: str | None = None,
 ) -> OtherMeshes:
     """The folders chosen in the Settings and what Live takes there after the regions before them
-    (:func:`base_sources`), with the squares put in front of Live as saved now (:func:`_given_by`).
-    ``held`` given, the value a start or the command line decided (:func:`start_meshes`): the
-    folders read now with it. None, the window's: the folders as last read for Live's pack
-    ``pack``, else read again, what Live's own regions hold asked of that pack (:func:`live_held`)
-    where a folder is there. A click on the map reads no folder again."""
+    (:func:`base_sources`, ``mesh`` as there), with the squares put in front of Live as saved now
+    (:func:`_given_by`). ``held`` given, the value a start or the command line decided
+    (:func:`start_meshes`): the folders read now with it. None, the window's: the folders as last
+    read for Live's pack ``pack``, else read again, what Live's own regions hold asked of that
+    pack (:func:`live_held`) where a folder is there. A click on the map reads no folder again."""
     from orthostudio.live.settings import load_settings
 
     global _found
     settings = load_settings()
+    mesh = settings.mesh if mesh is None else mesh
     folders = other_mesh_folders(settings)
     # a disk plugged in again, a folder added or moved: read at once
     there = tuple(other_mesh_there(folder) for folder in folders)
-    key = (tuple(folders), there, xplane, root, pack)
+    key = (tuple(folders), there, xplane, root, pack, mesh)
     at, was, read = _found
     if held is not None or was != key or time.monotonic() - at >= OTHER_MESH_S:
         # the regions before them listed only for a folder to look into
-        given = base_sources(xplane, root) if any(there) and xplane is not None else []
+        given = base_sources(xplane, root, mesh) if any(there) and xplane is not None else []
         if held is None:
-            held = live_held(root, pack) if given else {}
+            held = live_held(root, pack, mesh) if given else {}
         read = read_folders(folders, given, held)
         _found = (time.monotonic(), key, read)
     return _given_by(folders, read, other_mesh_front(settings))
 
 
-def base_sources(xplane: Path, root: Path) -> list[Path]:
-    """Live's own mesh first (:func:`osxp_sources`), so that a square it has on the disk is its,
-    then AutoOrtho's own, then those Live installed (in ``root``, Live's folder) that AutoOrtho has
-    not: a square one holds is its (``region.owners``)."""
+def base_sources(xplane: Path, root: Path, mesh: str | None = None) -> list[Path]:
+    """Live's own meshes first (:func:`own_sources`, ``mesh`` as there), so that a square one holds
+    is its, then AutoOrtho's own, then those Live installed (in ``root``, Live's folder) that
+    AutoOrtho has not: a square one holds is its (``region.owners``)."""
     from orthostudio.live import aoregions
 
     theirs = autoortho_regions(xplane)
@@ -507,7 +531,7 @@ def base_sources(xplane: Path, root: Path) -> list[Path]:
         for region in sorted(aoregions.installed(root))
         if f"z_ao_{region}" not in have
     ]
-    return osxp_sources(root) + theirs + mine  # the one line of whose mesh comes first
+    return own_sources(root, mesh) + theirs + mine  # the one line of whose mesh comes first
 
 
 class Meshes(NamedTuple):
@@ -522,23 +546,26 @@ class Meshes(NamedTuple):
 
 
 def default_meshes(
-    xplane: Path, root: Path | None = None, other: OtherMeshes | None = None
+    xplane: Path,
+    root: Path | None = None,
+    other: OtherMeshes | None = None,
+    mesh: str | None = None,
 ) -> Meshes:
-    """The meshes Live streams onto: :func:`base_sources`, then those of the folders of other
-    tools' meshes chosen in the Settings, in their order (``other``, as found at a start; else as
-    last looked at, :func:`other_mesh_found`), whose DSF wins on the squares put in front of Live
-    alone, the first folder's that has it (:func:`_given_by`). A folder's mesh that is one of the
-    regions before it on the disk (AutoOrtho's own folder chosen, to put its regions in front of
-    Live) is that region, once, at its place: the squares put in front name it. The one rule of
-    what a start sets the pack up from, which the window's checks, its map and the command line's
-    setup read too."""
+    """The meshes Live streams onto: :func:`base_sources` (``mesh``: the setting, None as saved),
+    then those of the folders of other tools' meshes chosen in the Settings, in their order
+    (``other``, as found at a start; else as last looked at, :func:`other_mesh_found`), whose DSF
+    wins on the squares put in front of Live alone, the first folder's that has it
+    (:func:`_given_by`). A folder's mesh that is one of the regions before it on the disk
+    (AutoOrtho's own folder chosen, to put its regions in front of Live) is that region, once, at
+    its place: the squares put in front name it. The one rule of what a start sets the pack up
+    from, which the window's checks, its map and the command line's setup read too."""
     from orthostudio.live.filesystem import folder_identity
     from orthostudio.live.pack import default_pack_dir, live_root
 
     root = live_root() if root is None else root
     if other is None:
-        other = other_mesh_found(xplane, root, pack=default_pack_dir())
-    base = base_sources(xplane, root)
+        other = other_mesh_found(xplane, root, pack=default_pack_dir(), mesh=mesh)
+    base = base_sources(xplane, root, mesh)
     known = {folder_identity(p): p for p in base}
     known.pop(None, None)
 
@@ -560,19 +587,21 @@ class StartMeshes(NamedTuple):
     """The meshes in their order (:func:`default_meshes`)."""
 
 
-def start_meshes(xplane: Path, pack: Path, source: Path | None = None) -> StartMeshes:
+def start_meshes(
+    xplane: Path, pack: Path, source: Path | None = None, mesh: str | None = None
+) -> StartMeshes:
     """What a start on Live's pack ``pack`` sets it up from, decided once, by a start
-    (``session.prepare``) and the command line's set-up alike: what Live's own regions hold for it
-    (:func:`live_held`), the folders of other tools' meshes read now with that
-    (:func:`other_mesh_found`), and the meshes in their order (:func:`default_meshes`); a test
-    flight's own region (``source``) alone, no folder read."""
+    (``session.prepare``) and the command line's set-up alike, with ``mesh`` (the setting, None
+    as saved): what Live's own meshes hold for it (:func:`live_held`), the folders of other tools'
+    meshes read now with that (:func:`other_mesh_found`), and the meshes in their order
+    (:func:`default_meshes`); a test flight's own region (``source``) alone, no folder read."""
     from orthostudio.live.pack import live_root
 
-    held = live_held(live_root(), pack)
+    held = live_held(live_root(), pack, mesh)
     if source is not None:
         return StartMeshes(held, NO_OTHER_MESHES, Meshes([source], {}))
-    other = other_mesh_found(xplane, live_root(), pack=pack, held=held)
-    return StartMeshes(held, other, default_meshes(xplane, other=other))
+    other = other_mesh_found(xplane, live_root(), pack=pack, held=held, mesh=mesh)
+    return StartMeshes(held, other, default_meshes(xplane, other=other, mesh=mesh))
 
 
 def xplane_pref(xplane: Path, key: str) -> str | None:
