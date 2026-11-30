@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import struct
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,12 +25,15 @@ from orthostudio.model import TileRef
 __all__ = [
     "DEMO_AREAS",
     "SEVENZIP_MAGIC",
+    "Raster",
     "Xp12Rasters",
     "clamp_bathymetry",
     "extract_xp12_rasters",
     "global_scenery_dsf",
+    "raster_height",
     "rasters_from_dsf",
     "read_global_scenery_dsf",
+    "read_rasters",
 ]
 
 SEVENZIP_MAGIC = b"7z\xbc\xaf\x27\x1c"
@@ -145,6 +149,8 @@ class _DemInfo:
     flags: int
     width: int
     height: int
+    scale: float = 1.0
+    offset: float = 0.0
 
     @property
     def post(self) -> bool:
@@ -167,9 +173,25 @@ def clamp_bathymetry(dems: bytes) -> bytes:
     the elevation at its own place (:func:`_clamped`), and the raster keeps its size.
     """
     out = bytearray()
-    pos, large, elev = 0, 0, b""
+    large, elev = 0, b""
     info: _DemInfo | None = None
     elev_info: _DemInfo | None = None
+    for header, body in _sub_atoms(dems):
+        if header[:4][::-1] == b"DEMI" and len(body) >= _DEM_INFO.size:
+            info = _dem_info(body)
+        if len(header) + len(body) > LARGE_SUBATOM:
+            large += 1
+            if large == 1:
+                elev, elev_info = body, info
+            elif large == 2:
+                body = _clamped(np.frombuffer(body, dtype="<i2"), elev, elev_info, info)
+        out += header + body
+    return bytes(out)
+
+
+def _sub_atoms(dems: bytes) -> Iterator[tuple[bytes, bytes]]:
+    """The sub-atoms of a ``DEMS`` payload: (header, body) each, a ``DEMI`` then its ``DEMD``."""
+    pos = 0
     while pos < len(dems):
         if pos + 8 > len(dems):
             raise DsfFormatError(f"dangling {len(dems) - pos} bytes in DEMS")
@@ -177,19 +199,82 @@ def clamp_bathymetry(dems: bytes) -> bytes:
         (size,) = struct.unpack_from("<I", header, 4)
         if size < 8 or pos + size > len(dems):
             raise DsfFormatError(f"DEMS sub-atom at {pos} has size {size}")
-        body = dems[pos + 8 : pos + size]
-        if header[:4][::-1] == b"DEMI" and len(body) >= _DEM_INFO.size:
-            _version, bpp, flags, width, height, _scale, _offset = _DEM_INFO.unpack_from(body)
-            info = _DemInfo(bpp, flags, width, height)
-        if size > LARGE_SUBATOM:
-            large += 1
-            if large == 1:
-                elev, elev_info = body, info
-            elif large == 2:
-                body = _clamped(np.frombuffer(body, dtype="<i2"), elev, elev_info, info)
-        out += header + body
+        yield header, dems[pos + 8 : pos + size]
         pos += size
-    return bytes(out)
+
+
+def _dem_info(body: bytes) -> _DemInfo:
+    _version, bpp, flags, width, height, scale, offset = _DEM_INFO.unpack_from(body)
+    return _DemInfo(bpp, flags, width, height, scale, offset)
+
+
+@dataclass(frozen=True)
+class Raster:
+    """One raster of a DSF (``DEMS``), as X-Plane reads it: its values (``offset + scale * raw``),
+    row 0 along the square's south edge, and whether they lie on the posts, the square's edges
+    included (post-centric), or at the centres of cells."""
+
+    values: np.ndarray
+    post: bool
+
+
+_DEM_TYPES = {0: "f", 1: "i", 2: "u"}  # a DEMI's flags & 3: float, signed, unsigned
+
+
+def read_rasters(dems: bytes) -> list[Raster]:
+    """The rasters of a ``DEMS`` payload, in the order ``DEMN`` names them (elevation first in
+    X-Plane 12's Global Scenery). Raises ``DsfFormatError`` for a raster that does not read."""
+    out: list[Raster] = []
+    info: _DemInfo | None = None
+    for header, body in _sub_atoms(dems):
+        name = header[:4][::-1]
+        if name == b"DEMI" and len(body) >= _DEM_INFO.size:
+            info = _dem_info(body)
+        elif name == b"DEMD":
+            if (
+                info is None
+                or info.flags & 3 not in _DEM_TYPES
+                or info.bpp not in (1, 2, 4)
+                or (info.flags & 3 == 0 and info.bpp == 1)
+            ):
+                raise DsfFormatError("a DEMS raster with no readable DEMI before it")
+            if len(body) != info.width * info.height * info.bpp:
+                raise DsfFormatError(f"a DEMS raster of {len(body)} bytes for {info}")
+            dtype = np.dtype(f"<{_DEM_TYPES[info.flags & 3]}{info.bpp}")
+            raw = np.frombuffer(body, dtype=dtype).reshape(info.height, info.width)
+            out.append(Raster(raw.astype(np.float64) * info.scale + info.offset, info.post))
+            info = None
+    return out
+
+
+def raster_height(raster: Raster, tile: TileRef, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
+    """The ground's height at (``lat``, ``lon``) in ``tile`` from its elevation raster, where a
+    DSF's point says « height from the raster » (-32768): bilinear between the four values round
+    it, each placed by the raster's centring.
+
+    Bilinear is assumed: X-Plane's own way of reading its raster under such a point is still to be
+    verified in X-Plane. Most of X-Plane's own such points lie on a post, where every way reads
+    the post's value; a point between posts (the cut's ends, ``orthostudio.live.xpmesh``) is where
+    it matters. The one place that reads it."""
+    h, w = raster.values.shape
+    cols = _index(np.asarray(lon, dtype=np.float64) - tile.lon, w, raster.post)
+    rows = _index(np.asarray(lat, dtype=np.float64) - tile.lat, h, raster.post)
+    c0 = np.minimum(np.floor(cols).astype(np.int64), max(w - 2, 0))
+    r0 = np.minimum(np.floor(rows).astype(np.int64), max(h - 2, 0))
+    c1, r1 = np.minimum(c0 + 1, w - 1), np.minimum(r0 + 1, h - 1)
+    fc, fr = cols - c0, rows - r0
+    v = raster.values
+    south = v[r0, c0] * (1 - fc) + v[r0, c1] * fc
+    north = v[r1, c0] * (1 - fc) + v[r1, c1] * fc
+    return south * (1 - fr) + north * fr
+
+
+def _index(where: np.ndarray, n: int, post: bool) -> np.ndarray:
+    """Where a place ``where`` across the square (0 to 1) falls among ``n`` values along one side,
+    as a fractional index, clipped to them: a post-centric raster lies on the square's edges, an
+    area-centric one at the centres of its cells."""
+    index = where * (n - 1) if post else where * n - 0.5
+    return np.clip(index, 0.0, n - 1.0)
 
 
 def _clamped(bathy: np.ndarray, elev: bytes, e: _DemInfo | None, b: _DemInfo | None) -> bytes:
@@ -235,8 +320,7 @@ def _place(n: int, post: bool, m: int, m_post: bool) -> np.ndarray:
     area-centric one at the centres of its cells."""
     k = np.arange(n, dtype=np.float64)
     where = k / (n - 1) if post and n > 1 else (k + 0.5) / n
-    index = where * (m - 1) if m_post else where * m - 0.5
-    return np.clip(index, 0.0, m - 1.0)
+    return _index(where, m, m_post)
 
 
 def rasters_from_dsf(data: bytes, *, tile: TileRef | None = None) -> Xp12Rasters:

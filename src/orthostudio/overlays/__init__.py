@@ -16,6 +16,7 @@ from orthostudio.overlays.build import (
     TileLike,
     build_overlay,
     build_overlay_detailed,
+    cut_overlay,
     overlay_dsf_path,
 )
 from orthostudio.overlays.dsftool import DsfToolRun, find_dsftool, run_dsftool
@@ -47,6 +48,7 @@ __all__ = [
     "TileRef",
     "build_overlay",
     "build_overlay_detailed",
+    "cut_overlay",
     "exclusions_by_name",
     "filter_dsf_bytes",
     "filter_dsf_text",

@@ -40,11 +40,14 @@ from orthostudio.textures.ter import TerKind, sea_kind, ter_center, ter_filename
 
 __all__ = [
     "BUILTIN_WATER",
+    "RASTER_HEIGHT",
     "DsfBuild",
+    "GridMesh",
     "MaskLookup",
     "Terrain",
     "TextureJob",
     "build_dsf",
+    "build_dsf_on_grid",
     "dsf_magic",
 ]
 
@@ -205,8 +208,15 @@ def _pool_scales(part: PoolPartition, z: np.ndarray) -> tuple[np.ndarray, np.nda
     order = np.argsort(part.node_bucket, kind="stable")
     zs = z[order]
     bounds = np.searchsorted(part.node_bucket[order], np.arange(part.n_pools))
-    altmin = np.floor(np.minimum.reduceat(zs, bounds)).astype(np.int64)
-    altmax = np.ceil(np.maximum.reduceat(zs, bounds)).astype(np.int64)
+    return _height_planes(np.minimum.reduceat(zs, bounds), np.maximum.reduceat(zs, bounds))
+
+
+def _height_planes(low: np.ndarray, high: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(altmin, scale_z, inv_stp)`` of pools whose heights run from ``low`` to ``high``: the
+    finest step their span allows, 1/85 m under 770 m (``O4_DSF_Utils.py:532-548``). A whole
+    metre is a whole number of steps: ``altmin`` is whole and ``inv_stp`` steps make a metre."""
+    altmin = np.floor(low).astype(np.int64)
+    altmax = np.ceil(high).astype(np.int64)
     span = altmax - altmin
     scale_z = np.select([span < 770, span < 1284, span < 4368], [771, 1285, 4369], default=13107)
     inv_stp = np.select([span < 770, span < 1284, span < 4368], [85, 51, 15], default=5)
@@ -389,7 +399,7 @@ def _terrain_entries(
     terrains: _Terrains,
     seq: np.ndarray,
     icoords: np.ndarray,
-    ratio: np.ndarray,
+    water: np.ndarray,
     params: DsfParams,
 ) -> _Entries:
     """Entries keyed by ``(bucket, ix, iy, terrain)`` (``:776-780``), corners ``(n1, n3, n2)``."""
@@ -426,7 +436,7 @@ def _terrain_entries(
     values[sea_ovl, 5], values[sea_ovl, 6] = su[sea_ovl], tu[sea_ovl]
     values[sea_ovl, 7], values[sea_ovl, 8] = su[sea_ovl], tu[sea_ovl]
     values[sea_xp12, 5] = RATIO_FETCH_U16
-    values[sea_xp12, 6] = ratio[e_node[sea_xp12]]
+    values[sea_xp12, 6] = water[e_node[sea_xp12], 3]
     values[sea_xp12, 7], values[sea_xp12, 8] = su[sea_xp12], tu[sea_xp12]
     values[inland, 3:5] = HALF_U16
     values[inland, 5], values[inland, 6] = su[inland], tu[inland]
@@ -441,9 +451,10 @@ def _water_entries(
     part: PoolPartition,
     seq: np.ndarray,
     icoords: np.ndarray,
-    ratio: np.ndarray,
+    water: np.ndarray,
 ) -> _Entries:
-    """``terrain_Water`` entries keyed by node (``:842, 1011``), pools ``[2P, 3P)``."""
+    """``terrain_Water`` entries keyed by node (``:842, 1011``), pools ``[2P, 3P)``: position and
+    height as a land entry, planes 3 to 6 from ``water``."""
     corners = rm.tris[seq][:, [0, 2, 1]]
     nodes = corners.ravel()
     _, first, inv = np.unique(nodes, return_index=True, return_inverse=True)
@@ -454,9 +465,7 @@ def _water_entries(
     _check_pool_sizes(pos, tile, e_pool, part)
     values = np.zeros((len(first), PLANES_MASKED), dtype=np.uint16)
     values[:, :3] = icoords[e_node, :3]
-    values[:, 3:5] = HALF_U16
-    values[:, 5] = RATIO_FETCH_U16
-    values[:, 6] = ratio[e_node]
+    values[:, 3:7] = water[e_node]
     return _Entries(e_pool, pos, order, values, e_pool[inv].reshape(-1, 3), pos[inv].reshape(-1, 3))
 
 
@@ -584,6 +593,21 @@ def _pool_atoms(
 # --------------------------------------------------------------------------- build_dsf
 
 
+@dataclass(frozen=True)
+class _Placed:
+    """A mesh's nodes placed in the DSF's pools, what :func:`_encode` writes: its triangles and
+    their types (``rm``), each node's pool and 16-bit place there (``part``), each pool's height
+    plane (``altmin``, ``scale_z``), each node's planes as a land entry has them (``icoords``:
+    position, height, normal), and planes 3 to 6 of its ``terrain_Water`` entry (``water``)."""
+
+    rm: RecutMesh
+    part: PoolPartition
+    altmin: np.ndarray
+    scale_z: np.ndarray
+    icoords: np.ndarray
+    water: np.ndarray
+
+
 def build_dsf(
     tile: TileRef,
     mesh: MeshLike,
@@ -639,7 +663,138 @@ def build_dsf(
     icoords[:, 4] = np.round((1 - strength * rm.coords[:, 4]) / 2 * 65535)
     stats["quadtree_s"] = time.perf_counter() - t1
     stats["pools"] = part.n_pools
+    water = np.empty((rm.n_nodes, 4), dtype=np.uint16)
+    water[:, :2] = HALF_U16  # flat water (``:857, 976, 1026``)
+    water[:, 2] = RATIO_FETCH_U16
+    water[:, 3] = ratio
+    placed = _Placed(rm, part, altmin, scale_z, icoords, water)
+    return _encode(
+        tile,
+        placed,
+        masks,
+        params,
+        rasters,
+        creation_agent=creation_agent,
+        airports=airports,
+        existing_textures=existing_textures,
+        stats=stats,
+        t0=t0,
+    )
 
+
+RASTER_HEIGHT = -32768
+"""A point's height that says « the elevation raster's, here » (X-Plane's Global Scenery: 88 % of
+its points), decoded so only from raw 0 in a pool whose height plane is ``(65535, -32768)``."""
+
+
+@dataclass(frozen=True)
+class GridMesh:
+    """A mesh whose points lie on the pool grid of another DSF (X-Plane's own Global Scenery,
+    ``orthostudio.live.xpmesh``): pools ``2 ** -level`` degrees wide, each point ``(gx, gy)``
+    steps of ``2 ** -level / 65535`` degrees from the tile's south-west corner, where that DSF has
+    it; its height in metres, NaN where that DSF takes it from the raster; planes 3 and 4 of its
+    entries (the normal) and planes 5 and 6 of its ``terrain_Water`` entry, raw; the triangles
+    counter-clockwise, ``water`` those of ``terrain_Water``, the others land."""
+
+    level: int
+    gx: np.ndarray
+    gy: np.ndarray
+    z: np.ndarray
+    normals: np.ndarray
+    water_planes: np.ndarray
+    tris: np.ndarray
+    water: np.ndarray
+
+
+def build_dsf_on_grid(
+    tile: TileRef,
+    mesh: GridMesh,
+    params: DsfParams,
+    rasters: Xp12Rasters | None,
+    *,
+    airports: Sequence[AirportCover] = (),
+    creation_agent: str = "osxp",
+) -> DsfBuild:
+    """The DSF of a mesh on another DSF's pool grid (:class:`GridMesh`), written as
+    :func:`build_dsf` writes its own: the same terrains, entries and commands, the land on the
+    textures of :func:`orthostudio.dsf.zones.texture_map` (``params``, ``airports``), the water on
+    ``terrain_Water``. A point keeps its pool cell and its 16-bit place there, never placed again.
+    A point whose height the raster gives is written as X-Plane writes it, raw 0 in a pool whose
+    height plane is ``(65535, -32768)`` (:data:`RASTER_HEIGHT`); the others, in pools of their own
+    over the same cells, take the finest height plane their heights allow
+    (:func:`_height_planes`): a whole metre stays whole, a point the cut made keeps its height to
+    a centimetre. A triangle with points of both is written across pools."""
+    t0 = time.perf_counter()
+    stats: dict[str, object] = {}
+    side = 1 << mesh.level
+    cells = side * side
+    gx, gy = np.asarray(mesh.gx, dtype=np.int64), np.asarray(mesh.gy, dtype=np.int64)
+    z = np.asarray(mesh.z, dtype=np.float64)
+    cx, cy = np.clip(gx // MAX_U16, 0, side - 1), np.clip(gy // MAX_U16, 0, side - 1)
+    given = ~np.isnan(z)
+    bucket = cx * side + cy + cells * given
+    every = np.arange(2 * cells)
+    part = PoolPartition(
+        node_bucket=bucket,
+        level=np.full(2 * cells, mesh.level, dtype=np.int64),
+        key_x=(every % cells) // side,
+        key_y=every % side,
+        ix=(gx - cx * MAX_U16).astype(np.uint16),
+        iy=(gy - cy * MAX_U16).astype(np.uint16),
+    )
+    altmin = np.full(2 * cells, RASTER_HEIGHT, dtype=np.int64)
+    scale_z = np.full(2 * cells, MAX_U16, dtype=np.int64)
+    inv_stp = np.ones(2 * cells, dtype=np.int64)
+    low, high = np.full(2 * cells, np.inf), np.full(2 * cells, -np.inf)
+    np.minimum.at(low, bucket[given], z[given])
+    np.maximum.at(high, bucket[given], z[given])
+    used = np.isfinite(low)
+    altmin[used], scale_z[used], inv_stp[used] = _height_planes(low[used], high[used])
+    icoords = np.zeros((len(gx), 5), dtype=np.uint16)
+    icoords[:, 0], icoords[:, 1] = part.ix, part.iy
+    b = bucket[given]
+    icoords[given, 2] = np.round((z[given] - altmin[b]) * inv_stp[b])
+    icoords[:, 3:5] = mesh.normals
+    water = np.empty((len(gx), 4), dtype=np.uint16)
+    water[:, :2], water[:, 2:] = mesh.normals, mesh.water_planes
+    step = 2.0**-mesh.level / MAX_U16
+    coords = np.zeros((len(gx), 5), dtype=np.float64)
+    coords[:, 0], coords[:, 1], coords[:, 2] = tile.lon + gx * step, tile.lat + gy * step, z
+    tris = np.asarray(mesh.tris, dtype=np.int64)
+    types = np.where(np.asarray(mesh.water, dtype=bool), SEA, LAND).astype(np.uint8)
+    rm = RecutMesh(coords, np.zeros(len(gx), np.uint8), np.zeros(len(gx), bool), tris, types)
+    stats["nodes"], stats["tris"] = rm.n_nodes, rm.n_tris
+    stats["pools"] = len(np.unique(bucket))
+    return _encode(
+        tile,
+        _Placed(rm, part, altmin, scale_z, icoords, water),
+        None,
+        params,
+        rasters,
+        creation_agent=creation_agent,
+        airports=airports,
+        existing_textures=(),
+        stats=stats,
+        t0=t0,
+    )
+
+
+def _encode(
+    tile: TileRef,
+    placed: _Placed,
+    masks: MaskLookup | None,
+    params: DsfParams,
+    rasters: Xp12Rasters | None,
+    *,
+    creation_agent: str,
+    airports: Sequence[AirportCover],
+    existing_textures: Iterable[TextureId],
+    stats: dict[str, object],
+    t0: float,
+) -> DsfBuild:
+    """The DSF of a mesh placed in its pools (:class:`_Placed`): its terrains, entries, commands
+    and atoms, the terrain files and textures it names."""
+    rm, part = placed.rm, placed.part
     t2 = time.perf_counter()
     terrains = _terrains(tile, rm, params, masks, airports, existing_textures)
     stats["terrains_s"] = time.perf_counter() - t2
@@ -649,7 +804,7 @@ def build_dsf(
     masked_sea = sea_idx[terrains.of_tri[sea_idx] != 0]
     nonsea = np.flatnonzero(rm.tri_types != SEA)
     seq = np.concatenate([masked_sea, nonsea])
-    te = _terrain_entries(tile, rm, part, terrains, seq, icoords, ratio, params)
+    te = _terrain_entries(tile, rm, part, terrains, seq, placed.icoords, placed.water, params)
     pp = te.corner_pool * (MAX_U16 + 1) + te.corner_pos
     snapped = (pp[:, 0] == pp[:, 1]) | (pp[:, 1] == pp[:, 2]) | (pp[:, 2] == pp[:, 0])
     flat = _flat_or_reversed(rm, part)
@@ -667,7 +822,7 @@ def build_dsf(
     inland = nonsea[rm.tri_types[nonsea] == INLAND]
     w2 = inland[kept_tri[inland]]
     wseq = np.concatenate([w1, w2])
-    we = _water_entries(tile, rm, part, wseq, icoords, ratio)
+    we = _water_entries(tile, rm, part, wseq, placed.icoords, placed.water)
     water_groups = _groups(np.zeros(len(wseq), dtype=np.int64), we.corner_pool, we.corner_pos)
     stats["entries_s"] = time.perf_counter() - t3
     stats["entries"] = int(len(te.pool) + len(we.pool))
@@ -679,7 +834,7 @@ def build_dsf(
     )
 
     t4 = time.perf_counter()
-    geod, new_pool, n_written = _pool_atoms(tile, part, altmin, scale_z, te, we)
+    geod, new_pool, n_written = _pool_atoms(tile, part, placed.altmin, placed.scale_z, te, we)
     cmds = _commands(water_groups + groups, terrains.overlay, new_pool, params.overlay_lod)
     stats["pools_written"] = n_written
 

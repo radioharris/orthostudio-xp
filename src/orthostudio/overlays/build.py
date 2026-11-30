@@ -33,6 +33,7 @@ __all__ = [
     "TileLike",
     "build_overlay",
     "build_overlay_detailed",
+    "cut_overlay",
     "overlay_dsf_path",
 ]
 
@@ -125,10 +126,34 @@ def build_overlay_detailed(
     ``DSF_SOURCE_DECOMPRESS_FAILED``, ``DSF_SOURCE_CORRUPTED``, ``DSF_OVERLAY_TOOL_FAILED``,
     ``DSF_ACTIVATION_FAILED``).
     """
+    return cut_overlay(
+        overlay_source_path(global_scenery_dir, tile.lat, tile.lon),
+        overlay_dsf_path(out_root, tile),
+        tile,
+        exclusions,
+        dsftool=dsftool,
+        workdir=workdir,
+        timeout_s=timeout_s,
+        keep_workdir=keep_workdir,
+    )
+
+
+def cut_overlay(
+    src: Path,
+    final: Path,
+    tile: TileLike,
+    exclusions: OverlayExclusions | None = None,
+    *,
+    dsftool: Path,
+    workdir: Path,
+    timeout_s: float = 600.0,
+    keep_workdir: bool = False,
+) -> OverlayResult:
+    """The overlay DSF of ``tile`` cut out of the scenery DSF ``src`` (a 7z archive or a plain DSF)
+    and put in place at ``final``: :func:`build_overlay_detailed`'s for Build's overlay pack, and
+    Live's for its squares on X-Plane's own mesh (``orthostudio.live.xpmesh``), one way."""
     exclusions = exclusions if exclusions is not None else OverlayExclusions()
     name = short_latlon(tile.lat, tile.lon)
-    src = overlay_source_path(global_scenery_dir, tile.lat, tile.lon)
-    final = overlay_dsf_path(out_root, tile)
     work = Path(workdir) / f"{name}-{os.getpid()}-{secrets.token_hex(4)}"
     work.mkdir(parents=True, exist_ok=False)
     t_start = time.perf_counter()
