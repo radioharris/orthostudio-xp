@@ -8,7 +8,7 @@ import struct
 
 import numpy as np
 
-from orthostudio.dsf.strips import FAN, STRIP, TRI, _triangles, read_pool
+from orthostudio.dsf.strips import FAN, STRIP, TRI, read_pool, triangles
 
 
 def test_a_raw_pool() -> None:
@@ -25,7 +25,13 @@ def test_a_pool_differenced_and_run_length_encoded() -> None:
 
 
 def test_triangles_of_each_kind_keep_their_winding() -> None:
-    points = [np.array([0, 1, 2, 3])]
-    assert _triangles(STRIP, points).tolist() == [[0, 1, 2], [2, 1, 3]]
-    assert _triangles(FAN, points).tolist() == [[0, 1, 2], [0, 2, 3]]
-    assert _triangles(TRI, [np.array([0, 1, 2, 3, 4, 5])]).tolist() == [[0, 1, 2], [3, 4, 5]]
+    points, one = np.array([0, 1, 2, 3]), np.array([4])
+    assert triangles(STRIP, points, one).tolist() == [[0, 1, 2], [2, 1, 3]]
+    assert triangles(FAN, points, one).tolist() == [[0, 1, 2], [0, 2, 3]]
+    assert triangles(TRI, np.array([0, 1, 2, 3, 4, 5]), np.array([6])).tolist() == [
+        [0, 1, 2],
+        [3, 4, 5],
+    ]
+    # two strips one after the other: each counts its triangles from its own start
+    two = triangles(STRIP, np.array([0, 1, 2, 3, 10, 11, 12]), np.array([4, 3]))
+    assert two.tolist() == [[0, 1, 2], [2, 1, 3], [10, 11, 12]]

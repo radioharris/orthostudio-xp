@@ -51,14 +51,13 @@ def read_pool(payload: bytes) -> tuple[np.ndarray, bool]:
     return table, raw
 
 
-def _triangles(kind: int, arrays: list[np.ndarray]) -> np.ndarray:
+def triangles(kind: int, flat: np.ndarray, lengths: np.ndarray) -> np.ndarray:
     """(n, 3) points of the triangles commands of one kind make, each in its winding (a strip's
-    or fan's triangles counted from its own command's start)."""
+    or fan's triangles counted from its own command's start): ``flat`` every command's points one
+    after the other, ``lengths`` how many each has."""
     if kind == TRI:
-        return np.concatenate(arrays).reshape(-1, 3)
-    lengths = np.array([len(a) for a in arrays])
+        return flat.reshape(-1, 3)
     counts = np.maximum(lengths - 2, 0)
-    flat = np.concatenate(arrays)
     starts = np.repeat(np.cumsum(lengths) - lengths, counts)  # each triangle's command start
     k = np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts, counts)  # its place in it
     at = starts + k
