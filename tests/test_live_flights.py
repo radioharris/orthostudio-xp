@@ -1136,6 +1136,56 @@ def test_a_cold_app_has_live_on_and_the_series_zooms(
     assert "radioharris" in mine.read_text()  # the user's own file, untouched
 
 
+def test_a_cold_live_on_x_plane_s_own_mesh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``--mesh xplane``: the cold home's Live on X-Plane's own mesh, the user's list of X-Plane's
+    airports copied in, no region given, every square made in flight; refused where Live would
+    take it from the user's own settings, or where no Live runs."""
+    import argparse
+    import tomllib
+
+    import orthostudio.airports as airports
+    import orthostudio.live as live
+
+    mine = tmp_path / "live.toml"
+    mine.write_text('enabled = true\n\n[stream]\nmax_zoom = 16\nfolder = "/Volumes/Disk/Live"\n')
+    monkeypatch.setattr(live, "settings_file", lambda: mine)
+    index = tmp_path / "users" / "airports.sqlite"
+    index.parent.mkdir()
+    index.write_bytes(b"the user's airports")
+    monkeypatch.setattr(airports, "default_index_path", lambda: index)
+    monkeypatch.setattr(fly, "XPLANE_MESH", True)
+    home = fly.cold_home(tmp_path / "home")
+    fly.app_settings(home, (17, 19))
+    stream = tomllib.loads((home / "live.toml").read_text())["stream"]
+    assert (stream["mesh"], stream["max_zoom"], stream["max_zoom_airports"]) == ("xplane", 17, 19)
+    assert stream["folder"] == ""  # a folder of its own: no square of X-Plane's made yet
+    assert (home / "airports.sqlite").read_bytes() == b"the user's airports"
+    assert "mesh" not in mine.read_text()  # the user's own file, untouched
+    toulouse = scenario.parse("start 43.63 1.37 3000 320 230\nleg 60 0 0\n", "toulouse")
+    xp = tmp_path / "X-Plane 12"
+    (xp / "Custom Scenery").mkdir(parents=True)
+    assert fly.given_source(xp, [toulouse], cold=True) is None  # no region installed asked for
+    monkeypatch.setattr(fly, "XPLANE_MESH", False)
+    plain = fly.cold_home(tmp_path / "plain")
+    assert "mesh" not in plain.joinpath("live.toml").read_text()
+    assert not (plain / "airports.sqlite").exists()
+    with pytest.raises(fly.RefusedError, match="the region eur is not installed"):
+        fly.given_source(xp, [toulouse], cold=True)
+
+    def ns(**kw: object) -> argparse.Namespace:
+        base = {"streamer": "app", "zooms": (17, 19), "cold": True, "mesh": "xplane"}
+        return argparse.Namespace(**{**base, **kw})
+
+    assert fly.label(ns()) == "Live in the app, alone in it, ZL17/19, X-Plane's mesh, cold"
+    assert fly.refused_options(ns()) is None
+    assert fly.refused_options(ns(streamer="live")) is None
+    assert "--mesh xplane is for Live" in fly.refused_options(ns(streamer="autoortho"))
+    assert "--mesh xplane needs --cold" in fly.refused_options(ns(cold=False, zooms=None))
+    args = ["--streamer", "app", "--cold", "--zooms", "17/19", "--mesh", "xplane", "alpes-virage"]
+    assert fly.parser().parse_args(args).mesh == "xplane"
+    assert fly.parser().parse_args(["alpes-virage"]).mesh == "live"
+
+
 def test_the_one_window_campaign_reads() -> None:
     camp = fly.read_campaign("fenetre-unique")
     assert camp.title.startswith("La fenêtre unique")

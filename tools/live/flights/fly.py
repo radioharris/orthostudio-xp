@@ -12,6 +12,7 @@ every time, and each leaves its files and a report in a folder of its own.
     uv run python tools/live/flights/fly.py --streamer app --with-osxp --cold <scenario>
     uv run python tools/live/flights/fly.py --campaign fenetre-unique
     uv run python tools/live/flights/fly.py --streamer xpme --cold <scenario>
+    uv run python tools/live/flights/fly.py --streamer app --cold --mesh xplane <scenario>
 
 Nobody at the controls. X-Plane starts once for the series, straight in the air at the first
 scenario's start (hidden options: no main menu, the preferences never saved); each scenario after
@@ -28,7 +29,9 @@ starts before X-Plane, as the user starts it, and stops once X-Plane has quit. `
 built and nothing downloaded, the streamer's files in its home under the results (Live's settings
 less its folder and SimBrief name; without AutoOrtho's region in X-Plane, Live given the one it
 installed in the user's folder: ``cold_source``). ``--zooms 17/19``: the streamer's max_zoom and
-max_zoom near airports for the series. The user's own files are only ever read.
+max_zoom near airports for the series. ``--mesh xplane`` (with ``--cold``, Live or the app): Live on
+X-Plane's own mesh, every square made in flight from an empty folder (``cold_xplane_mesh``). The
+user's own files are only ever read.
 
 ``--streamer xpme`` (2026-10-08): XPME (XPlane Map Enhancement), as the user runs it, started by
 hand before the series: its app opened and its service started in its window, with its own
@@ -287,6 +290,7 @@ def live_runs() -> bool:
 
 
 KEEP_SIMBRIEF = False  # --keep-simbrief: the cold home keeps the user's SimBrief name
+XPLANE_MESH = False  # --mesh xplane: the cold home's Live on X-Plane's own mesh
 
 
 def cold_home(home: Path) -> Path:
@@ -305,7 +309,27 @@ def cold_home(home: Path) -> Path:
         text = re.sub(r"(?m)^(simbrief(?:_user)?)\s*=.*$", r'\1 = ""', text)
     (home / "live.toml").write_text(text, encoding="utf-8")
     cold_lists(home)
+    if XPLANE_MESH:
+        cold_xplane_mesh(home)
     return home
+
+
+def cold_xplane_mesh(home: Path) -> None:
+    """A cold Live on X-Plane's own mesh (``--mesh xplane``): ``mesh = "xplane"`` in its settings,
+    its folder holding no square of it, each made in flight as X-Plane comes; the user's list of
+    X-Plane's airports copied in (``airports.sqlite``, read from X-Plane's own airports, nothing
+    built nor downloaded), which says where its squares' textures are at the airports' zoom."""
+    import tomllib
+
+    from orthostudio.airports import default_index_path
+    from orthostudio.config.store import toml_dumps
+
+    path = home / "live.toml"
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    data.setdefault("stream", {})["mesh"] = "xplane"
+    path.write_text(toml_dumps(data), encoding="utf-8")
+    with contextlib.suppress(OSError):
+        shutil.copy2(default_index_path(), home / "airports.sqlite")
 
 
 def cold_lists(home: Path) -> None:
@@ -355,6 +379,12 @@ def cold_source(xp: Path, series: list[scenarios.Scenario]) -> Path | None:
             f"the region {missing[0]} is not installed: install it in the Live window first"
         )
     return mine
+
+
+def given_source(xp: Path, series: list[scenarios.Scenario], cold: bool) -> Path | None:
+    """The region a run's Live is given (``stream --source``): a cold run's (:func:`cold_source`);
+    none on X-Plane's own mesh (``--mesh xplane``), every square of which Live makes in flight."""
+    return cold_source(xp, series) if cold and not XPLANE_MESH else None
 
 
 def start_live(
@@ -1349,8 +1379,9 @@ def run(a: argparse.Namespace) -> int:
     up = xplane_up()
     if up and READY not in log_text(xp):
         raise RefusedError("X-Plane runs without the test pilot: quit it, the series starts it")
-    global KEEP_SIMBRIEF, STOP_AFTER_LOADS
+    global KEEP_SIMBRIEF, STOP_AFTER_LOADS, XPLANE_MESH
     KEEP_SIMBRIEF = bool(getattr(a, "keep_simbrief", False))
+    XPLANE_MESH = getattr(a, "mesh", None) == "xplane"
     STOP_AFTER_LOADS = int(getattr(a, "stop_after_loads", 0) or 0)
     running = {"live": live_runs(), "autoortho": autoortho_runs(), "xpme": xpme_runs()}
     running["app"] = running["live"] or _port_open(LIVE_PORT) or _port_open(APP_PORT)
@@ -1376,13 +1407,13 @@ def run(a: argparse.Namespace) -> int:
                 "starts its own"
             )
         if a.streamer == "live":
-            source = cold_source(xp, series) if a.cold else None
+            source = given_source(xp, series, a.cold)
             proc = start_live(
                 xp, out, a.cold, a.zooms, a.freeze_in_flight, source, getattr(a, "imagery", None)
             )
             folder_of_streamer = live_folder(out, a.cold)
         elif a.streamer == "app":
-            source = cold_source(xp, series) if a.cold else None
+            source = given_source(xp, series, a.cold)
             proc = start_app(
                 xp,
                 out,
@@ -1538,6 +1569,8 @@ def label(a: argparse.Namespace) -> str:
         from orthostudio.live.providers import provider
 
         parts.append(provider(a.imagery).name)
+    if getattr(a, "mesh", None) == "xplane":
+        parts.append("X-Plane's mesh")
     if a.cold:
         parts.append("cold")
     if getattr(a, "freeze_in_flight", False):
@@ -1740,6 +1773,10 @@ def refused_options(a: argparse.Namespace) -> str | None:
         return "--imagery is for Live"
     if streamer == "app" and given("imagery") and not given("cold"):
         return "--imagery with the app needs --cold: it takes it from its settings, the run's own"
+    if given("mesh") == "xplane" and streamer not in ("live", "app"):
+        return "--mesh xplane is for Live"
+    if given("mesh") == "xplane" and not given("cold"):
+        return "--mesh xplane needs --cold: Live takes it from its settings, the run's own"
     if streamer == "xpme" and given("zooms"):
         return "--zooms is not for XPME: its resolution is chosen in its window (Normal: ZL16/18)"
     if given("record_camera") and given("camera") == "mine":
@@ -1812,6 +1849,12 @@ def parser() -> argparse.ArgumentParser:
         type=imagery_of,
         help="Live's imagery source for this series, a code of its window's list (Arc: Esri World "
         "Imagery, EOX...); Bing Maps (BI) otherwise",
+    )
+    p.add_argument(
+        "--mesh",
+        choices=("live", "xplane"),
+        default="live",
+        help="with --cold: Live's own mesh, or X-Plane's own, each square made in flight",
     )
     p.add_argument("--keep-open", action="store_true", help="X-Plane stays up after the series")
     p.add_argument(
