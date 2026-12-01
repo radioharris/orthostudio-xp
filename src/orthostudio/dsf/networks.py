@@ -23,6 +23,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from orthostudio.dsf.commands import (
+    CHAIN,
+    CHAIN32,
+    CHAIN_RANGE,
     DEFINITION,
     JUNCTION_OFFSET,
     POOL_SELECT,
@@ -77,12 +80,12 @@ def walk_networks(cmds: bytes, pools: list[np.ndarray]) -> list[Chain]:
             definition = int.from_bytes(cmds[at:nxt], "little")
         elif cmd == ROAD_SUBTYPE:
             subtype = cmds[at]
-        elif cmd == 9:  # a chain: its points listed
+        elif cmd == CHAIN:  # its points listed
             chain(np.frombuffer(cmds, "<u2", cmds[at], at + 1).astype(np.int64))
-        elif cmd == 10:  # a chain: a range of its pool
+        elif cmd == CHAIN_RANGE:  # a range of its pool
             first, last = struct.unpack_from("<HH", cmds, at)
             chain(np.arange(first, last, dtype=np.int64))
-        elif cmd == 11:  # a chain: its points listed in 32 bits
+        elif cmd == CHAIN32:  # its points listed in 32 bits
             chain(np.frombuffer(cmds, "<u4", cmds[at], at + 1).astype(np.int64))
         pos = nxt
     return chains

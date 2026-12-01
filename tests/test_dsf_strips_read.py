@@ -8,7 +8,8 @@ import struct
 
 import numpy as np
 
-from orthostudio.dsf.strips import FAN, STRIP, TRI, read_pool, triangles
+from orthostudio.dsf.commands import FAN, STRIP, TRI
+from orthostudio.dsf.strips import read_pool, triangles
 
 
 def test_a_raw_pool() -> None:

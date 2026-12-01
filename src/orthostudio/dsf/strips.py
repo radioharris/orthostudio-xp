@@ -10,9 +10,8 @@ import struct
 
 import numpy as np
 
+from orthostudio.dsf.commands import STRIP, TRI
 from orthostudio.dsf.container import DsfFormatError
-
-TRI, STRIP, FAN = 23, 26, 29
 
 
 def read_pool(payload: bytes) -> tuple[np.ndarray, bool]:

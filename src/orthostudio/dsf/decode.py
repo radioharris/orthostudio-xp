@@ -3,7 +3,7 @@
 """Decoder of a DSF's terrain: the patches of Ortho4XP's, OrthoStudio XP's and X-Plane's own.
 
 Pools and scales are read back, the command stream is walked (definition / pool selection /
-patch flags / triangle commands 23-31), and every patch comes back as ``(pool, index)``
+patch flags / triangle commands), and every patch comes back as ``(pool, index)``
 corners or as decoded plane values. Objects, polygons and roads among the patches are skipped
 (``orthostudio.live.xpmesh`` reads X-Plane's ground so).
 """
@@ -18,19 +18,24 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from orthostudio.dsf.commands import (
+    CROSS,
     DEFINITION,
+    FAN,
+    LISTED,
     PATCH_FLAGS,
     PATCH_FLAGS_LOD,
     POOL_SELECT,
+    RANGE,
+    STRIP,
+    TRI,
+    TRIANGLES,
     command_end,
 )
 from orthostudio.dsf.container import DsfFile, parse_dsf, properties, strings
 from orthostudio.dsf.encode import MAX_U16
-from orthostudio.dsf.strips import FAN, STRIP, TRI, read_pool, triangles
+from orthostudio.dsf.strips import read_pool, triangles
 
 __all__ = ["DecodedDsf", "Patch", "decode_dsf", "plane_values"]
-
-_LISTED, _CROSS, _RANGE = 0, 1, 2
 
 
 def plane_values(raw: np.ndarray, scale: np.ndarray) -> np.ndarray:
@@ -104,22 +109,6 @@ class _Pools(Sequence[np.ndarray]):
         return self._read[i]
 
 
-# The triangle commands (the DSF specification's numbers): their kind (each point listed, a strip,
-# a fan) and how their points are given: listed in the pool selected, listed with their pool each
-# (cross-pool), or a range of the pool selected
-_TRIANGLES = {
-    23: (TRI, _LISTED),
-    24: (TRI, _CROSS),
-    25: (TRI, _RANGE),
-    26: (STRIP, _LISTED),
-    27: (STRIP, _CROSS),
-    28: (STRIP, _RANGE),
-    29: (FAN, _LISTED),
-    30: (FAN, _CROSS),
-    31: (FAN, _RANGE),
-}
-
-
 def _walk_commands(cmds: bytes, decoded: DecodedDsf) -> None:
     """The patches of the command stream, in one pass that only notes where each triangle
     command's points are, then read all at once (:func:`_patches`). Objects, polygons and roads
@@ -134,16 +123,16 @@ def _walk_commands(cmds: bytes, decoded: DecodedDsf) -> None:
     while pos < end:
         cmd = cmds[pos]
         pos += 1
-        shape = _TRIANGLES.get(cmd)
+        shape = TRIANGLES.get(cmd)
         if shape is not None:
             kind, form = shape
-            if form == _RANGE:
+            if form == RANGE:
                 a, b = struct.unpack_from("<HH", cmds, pos)
                 pos += 4
             else:
                 a, b = pos + 1, cmds[pos]  # where its points start, how many
-                pos += 1 + b * (4 if form == _CROSS else 2)
-            cross = form == _CROSS
+                pos += 1 + b * (4 if form == CROSS else 2)
+            cross = form == CROSS
             if changed or cross != was_cross:
                 now = (terrain, pool, flag, near, far, cross)
                 if now != state:
@@ -182,33 +171,31 @@ def _u16(buf: np.ndarray, at: np.ndarray) -> np.ndarray:
 
 def _patches(cmds: bytes, noted: array, runs: list[tuple]) -> list[Patch]:
     """The patches of the triangle commands noted by :func:`_walk_commands`: every command's
-    points read at once as ``pool * 65536 + index``, their triangles made kind by kind
+    points read at once as ``pool << 16 | index``, their triangles made kind by kind
     (``strips.triangles``) and put back in the commands' order, one patch for each run of
     commands under the same definition, pool and flags."""
     if not noted:
         return []
     note = np.frombuffer(noted, dtype=np.int64).reshape(-1, 6)
     kind, form, a, b, pool, run = note.T
-    lengths = np.where(form == _RANGE, np.maximum(b - a, 0), b)
+    lengths = np.where(form == RANGE, np.maximum(b - a, 0), b)
     first = np.cumsum(lengths) - lengths  # each command's first point in ``flat``
     flat = np.zeros(int(lengths.sum()), dtype=np.int64)
     buf = np.frombuffer(cmds, dtype=np.uint8)
-    for f in (_LISTED, _CROSS, _RANGE):
+    for f in (LISTED, CROSS, RANGE):
         sel = np.flatnonzero(form == f)
         n = lengths[sel]
         if not n.sum():
             continue
         local = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
         dest = np.repeat(first[sel], n) + local
-        if f == _LISTED:
-            flat[dest] = np.repeat(pool[sel], n) * 65536 + _u16(
-                buf, np.repeat(a[sel], n) + 2 * local
-            )
-        elif f == _CROSS:
+        if f == LISTED:
+            flat[dest] = np.repeat(pool[sel] << 16, n) | _u16(buf, np.repeat(a[sel], n) + 2 * local)
+        elif f == CROSS:
             at = np.repeat(a[sel], n) + 4 * local
-            flat[dest] = _u16(buf, at) * 65536 + _u16(buf, at + 2)
+            flat[dest] = _u16(buf, at) << 16 | _u16(buf, at + 2)
         else:
-            flat[dest] = np.repeat(pool[sel] * 65536 + a[sel], n) + local
+            flat[dest] = np.repeat(pool[sel] << 16 | a[sel], n) + local
     of_point = np.repeat(np.arange(len(note)), lengths)
     counts = np.where(kind == TRI, lengths // 3, np.maximum(lengths - 2, 0))
     first_tri = np.cumsum(counts) - counts  # each command's first triangle, in their order

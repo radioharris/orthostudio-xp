@@ -8,38 +8,66 @@ from __future__ import annotations
 from orthostudio.dsf.container import DsfFormatError
 
 __all__ = [
+    "CHAIN",
+    "CHAIN32",
     "CHAINS",
+    "CHAIN_RANGE",
+    "CROSS",
     "DEFINITION",
+    "DEFINITION16",
+    "FAN",
     "JUNCTION_OFFSET",
+    "LISTED",
     "OBJECTS",
     "PATCHES",
     "PATCH_FLAGS",
     "PATCH_FLAGS_LOD",
     "POLYGONS",
     "POOL_SELECT",
+    "RANGE",
     "ROAD_SUBTYPE",
+    "STRIP",
+    "TRI",
+    "TRIANGLES",
     "command_end",
 ]
 
 POOL_SELECT = 1
 JUNCTION_OFFSET = 2
-DEFINITION = {3: 1, 4: 2, 5: 4}
+DEFINITION8, DEFINITION16, DEFINITION32 = 3, 4, 5
+DEFINITION = {DEFINITION8: 1, DEFINITION16: 2, DEFINITION32: 4}
 """The definition selections, each with its index's width in bytes."""
 ROAD_SUBTYPE = 6
 OBJECTS = frozenset({7, 8})
-CHAINS = frozenset({9, 10, 11})
-"""The road chains, their points in the 32-bit pools."""
+CHAIN, CHAIN_RANGE, CHAIN32 = 9, 10, 11
+"""The road chains, their points in the 32-bit pools: listed, a range of the pool, listed in 32
+bits."""
+CHAINS = frozenset({CHAIN, CHAIN_RANGE, CHAIN32})
 POLYGONS = frozenset({12, 13, 14, 15})
 PATCH_FLAGS = 17
 PATCH_FLAGS_LOD = 18
 """A patch begun with its flags, and with its flags and its LOD range."""
 PATCHES = frozenset({16, PATCH_FLAGS, PATCH_FLAGS_LOD})
+TRI, STRIP, FAN = 23, 26, 29
+"""The triangle commands of each kind (triangles, a strip, a fan), each the first of three: the
+kind's number plus how its points are given (:data:`LISTED`, :data:`CROSS`, :data:`RANGE`)."""
+LISTED, CROSS, RANGE = 0, 1, 2
+"""How a triangle command gives its points: listed in the pool selected, listed with their pool
+each (cross-pool), or a range of the pool selected."""
+TRIANGLES = {
+    kind + form: (kind, form) for kind in (TRI, STRIP, FAN) for form in (LISTED, CROSS, RANGE)
+}
+"""Each triangle command's number: its kind and how it gives its points."""
 
 # The bytes after a command's number where they are fixed
-_FIXED = {1: 2, 2: 4, 3: 1, 4: 2, 5: 4, 6: 1, 7: 2, 8: 4, 10: 4, 13: 6, 16: 0, 17: 1, 18: 9}
-_FIXED.update({25: 4, 28: 4, 31: 4})  # the triangles, strip and fan of a range
+_FIXED = {POOL_SELECT: 2, JUNCTION_OFFSET: 4, **DEFINITION, ROAD_SUBTYPE: 1, 7: 2, 8: 4}
+_FIXED.update({CHAIN_RANGE: 4, 13: 6, 16: 0, PATCH_FLAGS: 1, PATCH_FLAGS_LOD: 9})
+_FIXED.update({n: 4 for n, (_, form) in TRIANGLES.items() if form == RANGE})
 # A count, then that many points of 2 or 4 bytes: a chain, the triangles, strips and fans
-_COUNTED = {9: 2, 11: 4, 23: 2, 24: 4, 26: 2, 27: 4, 29: 2, 30: 4}
+_COUNTED = {CHAIN: 2, CHAIN32: 4}
+_COUNTED.update(
+    {n: 4 if form == CROSS else 2 for n, (_, form) in TRIANGLES.items() if form != RANGE}
+)
 
 
 def command_end(cmds: bytes, pos: int) -> int:

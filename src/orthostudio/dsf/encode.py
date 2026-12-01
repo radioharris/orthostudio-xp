@@ -27,7 +27,7 @@ from orthostudio.dsf.bathy import (
     orthogrid,
     st_coord_arrays,
 )
-from orthostudio.dsf.commands import PATCH_FLAGS_LOD, POOL_SELECT
+from orthostudio.dsf.commands import CROSS, DEFINITION16, PATCH_FLAGS_LOD, POOL_SELECT, TRI
 from orthostudio.dsf.params import DsfParams
 from orthostudio.dsf.quadtree import PoolPartition, partition, quantize24
 from orthostudio.dsf.recut import INLAND, LAND, SEA, RecutMesh, recut_water_tris, remap_tri_types
@@ -60,12 +60,6 @@ BUILTIN_WATER = "terrain_Water"
 DSF_MAGIC = b"XPLNEDSF"
 DSF_VERSION = 1
 MAX_U16 = 65535
-
-# Commands written by Ortho4XP (X-Plane DSF specification numbers), with POOL_SELECT and
-# PATCH_FLAGS_LOD.
-CMD_SET_DEFINITION16 = 4
-CMD_PATCH_TRIANGLE = 23
-CMD_PATCH_TRIANGLE_CROSS = 24
 
 FLAG_PHYSICAL = 1
 FLAG_OVERLAY = 2
@@ -530,20 +524,20 @@ def _commands(
     current = -1
     for g in groups:
         if g.terrain != current:
-            out += struct.pack("<BH", CMD_SET_DEFINITION16, g.terrain)
+            out += struct.pack("<BH", DEFINITION16, g.terrain)
             current = g.terrain
         flag = FLAG_OVERLAY if overlay[g.terrain] else FLAG_PHYSICAL
         lod = overlay_lod if flag == FLAG_OVERLAY else PHYSICAL_FAR_LOD
         if g.pool != _CROSS:
             out += struct.pack("<BH", POOL_SELECT, int(new_pool[g.pool]))
             out += struct.pack("<BBff", PATCH_FLAGS_LOD, flag, NEAR_LOD, lod)
-            out += _blocks(g.corner_pos.ravel(), CMD_PATCH_TRIANGLE, 255, 1)
+            out += _blocks(g.corner_pos.ravel(), TRI, 255, 1)
         else:
             first_pool = int(new_pool[g.corner_pool[0, 0]])
             out += struct.pack("<BH", POOL_SELECT, first_pool)
             out += struct.pack("<BBff", PATCH_FLAGS_LOD, flag, NEAR_LOD, lod)
             pairs = np.stack([new_pool[g.corner_pool], g.corner_pos], axis=2).reshape(-1)
-            out += _blocks(pairs, CMD_PATCH_TRIANGLE_CROSS, 510, 2)
+            out += _blocks(pairs, TRI + CROSS, 510, 2)
     return bytes(out)
 
 
