@@ -19,7 +19,6 @@ from orthostudio.overlays.build import (
     overlay_dsf_path,
 )
 from orthostudio.overlays.dsfcut import OverlayDsf, overlay_dsf
-from orthostudio.overlays.dsftool import find_dsftool
 from orthostudio.overlays.exclusions import (
     DEFAULT_EXCLUDED_POLYGONS,
     OverlayExclusions,
@@ -41,7 +40,6 @@ __all__ = [
     "build_overlay",
     "build_overlay_detailed",
     "exclusions_by_name",
-    "find_dsftool",
     "overlay_dsf",
     "overlay_dsf_path",
     "overlay_source_path",

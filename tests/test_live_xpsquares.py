@@ -20,7 +20,7 @@ from orthostudio.live import meshstore, overlays, scenery, session, xpsquares
 from orthostudio.live.aoregions import lists_dir, regions_dir
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.geo import dsf_rel_path
-from orthostudio.live.names import named_by
+from orthostudio.live.names import holds_square, named_by
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import changed_regions, owners
 from orthostudio.live.settings import LiveSettings, load_settings
@@ -636,7 +636,7 @@ def test_the_squares_made_count_in_live_s_disk_and_go_once_out_of_reach(
         with names._cond:
             names.done.discard(SQ)
             names.present.discard(SQ)
-        assert not names.holds_square(SQ)
+        assert not holds_square(names.pack_dir, SQ, names.held())
         st._points["aircraft"] = (SQ[0] + 0.5, SQ[1] - 0.5)  # X-Plane's window reaches it
         st.evict()
         assert all(f.is_file() for f in files)

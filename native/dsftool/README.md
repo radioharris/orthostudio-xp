@@ -1,10 +1,7 @@
 # DSFTool
 
-DSFTool converts X-Plane DSF files to text and back. OrthoStudio XP runs it to extract the overlays
-(roads, railways, power lines, forests, buildings) of a tile from X-Plane 12's Global Scenery into
-the shared `yOrthoStudio_Overlays` pack (`src/orthostudio/overlays/`).
-`src/orthostudio/overlays/dsftool.py` (`find_dsftool`) takes the binary of this folder for the
-running platform.
+DSFTool converts X-Plane DSF files to text and back. The installers ship it for the 8K test kit
+(`tools/8k-test`), which runs it; the app cuts the overlays in binary without it.
 
 | Platform | File | SHA-256 |
 |---|---|---|

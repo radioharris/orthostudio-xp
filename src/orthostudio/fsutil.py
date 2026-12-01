@@ -42,10 +42,8 @@ __all__ = [
 
 NO_CONSOLE_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 """``creationflags`` of every program OrthoStudio XP runs (Triangle4XP, tasklist, mklink,
-nvcompress, the file manager and the folder dialog). The Windows app runs in ``pythonw``, which has
-no console: each console program it started opened a console window of its own, which flashed on
-the screen, and DSFTool ended with 0xC000013A (``STATUS_CONTROL_C_EXIT``) when that window closed
-under it, failing the overlays of every tile (user report, 2026-09-15). 0 on other systems."""
+nvcompress, the file manager and the folder dialog): the Windows app runs in ``pythonw``, without
+a console, and none of them opens one of its own. 0 on other systems."""
 
 PROCESS_REDIRECTION_TRUST_POLICY = 16
 """``ProcessRedirectionTrustPolicy`` (Windows' RedirectionGuard) for ``GetProcessMitigationPolicy``.

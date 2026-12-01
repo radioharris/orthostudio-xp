@@ -160,7 +160,8 @@ def test_the_window_and_the_streamer_count_them_so(tmp_path, ntfs):
     save_built(pack, {"textures": {}, "lit": {"a.dds": 0}})
     assert control._textures_bytes(pack) == evict.night_bytes(0, evict.COMPRESSED_BLOCK)
     s = SimpleNamespace(built={}, top_of=lambda n: 0, copied_up=set(), night_block=4096)
-    s._lit, s._water_now, s._made_squares = (lambda: {"a.dds": 0}), dict, dict
+    s._lit, s._water_now = (lambda: {"a.dds": 0}), dict
+    s._made_squares = lambda: ({}, {}, {})
     assert Streamer.disk_used(s) == evict.night_bytes(0, 4096)
 
 

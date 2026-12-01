@@ -73,6 +73,7 @@ from .names import (
     RegionTextures,
     SquareTextures,
     built_files,
+    holds_square,
     named_by,
     own_mesh,
     square_list,
@@ -2110,11 +2111,15 @@ class Streamer:
         turn = (bearing_deg(fix.lat, fix.lon, lat, lon) - fix.trk_deg + 180.0) % 360.0 - 180.0
         return abs(turn) > 90.0
 
-    def _made_squares(self) -> dict[str, tuple[tuple[int, int], int, float]]:
-        """The squares of X-Plane's mesh made here on the disk, by name: the square, its bytes and
-        its last use (``xpsquares.Maker.kept``), whatever the mesh Live streams onto."""
+    def _made_squares(
+        self,
+    ) -> tuple[dict[str, tuple[int, int]], dict[str, int], dict[str, float]]:
+        """The squares of X-Plane's mesh made here on the disk, whatever the mesh Live streams
+        onto (``xpsquares.Maker.kept``), by name: each square, its bytes, its last use."""
         kept = self.xplane_mesh.kept()
-        return {tile_name(*sq): (sq, size, used) for sq, (size, used) in kept.items()}
+        where = {tile_name(*sq): sq for sq in kept}
+        sizes = {name: kept[sq][0] for name, sq in where.items()}
+        return where, sizes, {name: kept[sq][1] for name, sq in where.items()}
 
     def texture_budget(self) -> int:
         """The textures' share of Live's disk space, with the room the imagery cache leaves in its
@@ -2134,20 +2139,21 @@ class Streamer:
         with self.lock:
             busy = set(self.in_flight) | set(self.queue)
         self._cache_size = self.cache.size_bytes()
-        made = self._made_squares()
+        made, sizes, used = self._made_squares()
         held = self.x_plane_holds() if made else set()
         names = self.names
 
         def may_go(square: tuple[int, int]) -> bool:
             """A square made here is never taken off the disk while X-Plane may hold it or the
             pack holds it, or is to."""
-            return square not in held and (names is None or not names.holds_square(square))
+            if square in held:
+                return False
+            return names is None or not holds_square(names.pack_dir, square, names.held())
 
-        squares = {name: size for name, (_, size, _) in made.items()}
         dropped = 0
         picks = pick(
             self.built,
-            ChainMap({name: used for name, (_, _, used) in made.items()}, self.seen),
+            ChainMap(used, self.seen),
             lambda n: n not in busy and self.may_coarsen(n),
             self.texture_budget(),
             self.top_of,
@@ -2157,12 +2163,12 @@ class Streamer:
             copied=self.copied_up,
             water=self._water_now(),
             night_block=self.night_block,
-            squares=squares,
-            drop=lambda n: may_go(made[n][0]),
+            squares=sizes,
+            drop=lambda n: may_go(made[n]),
         )
         for name, level in picks[:EVICT_BATCH]:
             if name in made:
-                if self.xplane_mesh.drop(made[name][0], may_go):
+                if self.xplane_mesh.drop(made[name], may_go):
                     dropped += 1
                     self.evicted += 1
                 continue
@@ -2270,7 +2276,7 @@ class Streamer:
             self.copied_up,
             self._water_now(),
             self.night_block,
-            {name: size for name, (_, size, _) in self._made_squares().items()},
+            self._made_squares()[1],
         )
 
     def save(self) -> None:

@@ -17,8 +17,15 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from orthostudio.dsf.commands import DEFINITION, POOL_SELECT, command_end
-from orthostudio.dsf.container import DsfFile, parse_dsf, properties
+from orthostudio.dsf.commands import (
+    DEFINITION,
+    PATCH_FLAGS,
+    PATCH_FLAGS_LOD,
+    POOL_SELECT,
+    command_end,
+)
+from orthostudio.dsf.container import DsfFile, parse_dsf, properties, strings
+from orthostudio.dsf.encode import MAX_U16
 from orthostudio.dsf.strips import FAN, STRIP, TRI, read_pool, triangles
 
 __all__ = ["DecodedDsf", "Patch", "decode_dsf", "plane_values"]
@@ -30,7 +37,7 @@ def plane_values(raw: np.ndarray, scale: np.ndarray) -> np.ndarray:
     """Raw 16-bit plane values decoded as X-Plane decodes them, ``offset + raw * scale / 65535``
     (float64); ``scale``: their planes' ``(scale, offset)``, along the last axis."""
     scale = np.asarray(scale, dtype=np.float64)
-    return scale[..., 1] + np.asarray(raw, dtype=np.float64) * scale[..., 0] / 65535
+    return scale[..., 1] + np.asarray(raw, dtype=np.float64) * scale[..., 0] / MAX_U16
 
 
 @dataclass
@@ -76,13 +83,6 @@ class DecodedDsf:
 
     def triangle_count(self, terrain: int | None = None) -> int:
         return sum(len(p.corners) for p in self.patches if terrain is None or p.terrain == terrain)
-
-
-def _strings(payload: bytes) -> list[str]:
-    parts = payload.split(b"\0")
-    if parts and parts[-1] == b"":
-        parts.pop()
-    return [p.decode("ascii", "replace") for p in parts]
 
 
 class _Pools(Sequence[np.ndarray]):
@@ -161,11 +161,11 @@ def _walk_commands(cmds: bytes, decoded: DecodedDsf) -> None:
             terrain = int.from_bytes(cmds[pos : pos + size], "little")
             pos += size
             changed = True
-        elif cmd == 17:
+        elif cmd == PATCH_FLAGS:
             flag = cmds[pos]
             pos += 1
             changed = True
-        elif cmd == 18:
+        elif cmd == PATCH_FLAGS_LOD:
             flag, near, far = struct.unpack_from("<Bff", cmds, pos)
             pos += 9
             changed = True
@@ -255,10 +255,10 @@ def decode_dsf(data: bytes, dsf: DsfFile | None = None) -> DecodedDsf:
         raise ValueError(f"{len(pools)} POOL atoms but {len(scales)} SCAL atoms")
     decoded = DecodedDsf(
         properties=properties(data, dsf),
-        terrains=_strings(tert.payload(data)),
+        terrains=strings(tert.payload(data)),
         pools=_Pools(pools),
         scales=scales,
-        raster_names=_strings(demn.payload(data)) if demn else [],
+        raster_names=strings(demn.payload(data)) if demn else [],
         md5_ok=dsf.md5_ok,
     )
     _walk_commands(cmds.payload(data), decoded)

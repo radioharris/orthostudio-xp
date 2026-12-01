@@ -22,8 +22,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from orthostudio.dsf.commands import command_end
-from orthostudio.dsf.container import parse_dsf
+from orthostudio.dsf.commands import (
+    DEFINITION,
+    JUNCTION_OFFSET,
+    POOL_SELECT,
+    ROAD_SUBTYPE,
+    command_end,
+)
+from orthostudio.dsf.container import parse_dsf, strings
 from orthostudio.dsf.strips import read_planes
 
 __all__ = ["Chain", "chains_of", "read_pool32", "road_class", "walk_networks"]
@@ -62,35 +68,23 @@ def walk_networks(cmds: bytes, pools: list[np.ndarray]) -> list[Chain]:
             chains.append(Chain(definition, subtype, pools[pool][index + offset, :2]))
 
     while pos < end:
-        cmd = cmds[pos]
-        pos += 1
-        if cmd == 1:  # pool select
-            (pool,) = struct.unpack_from("<H", cmds, pos)
-            pos += 2
-        elif cmd == 2:  # junction offset
-            (offset,) = struct.unpack_from("<I", cmds, pos)
-            pos += 4
-        elif cmd in (3, 4, 5):  # definition select
-            fmt, size = {3: ("<B", 1), 4: ("<H", 2), 5: ("<I", 4)}[cmd]
-            (definition,) = struct.unpack_from(fmt, cmds, pos)
-            pos += size
-        elif cmd == 6:  # road subtype
-            subtype = cmds[pos]
-            pos += 1
-        elif cmd == 9:  # network chain
-            n = cmds[pos]
-            chain(np.frombuffer(cmds, "<u2", n, pos + 1).astype(np.int64))
-            pos += 1 + 2 * n
-        elif cmd == 10:  # network chain range
-            first, last = struct.unpack_from("<HH", cmds, pos)
-            pos += 4
+        cmd, at, nxt = cmds[pos], pos + 1, command_end(cmds, pos)
+        if cmd == POOL_SELECT:
+            (pool,) = struct.unpack_from("<H", cmds, at)
+        elif cmd == JUNCTION_OFFSET:
+            (offset,) = struct.unpack_from("<I", cmds, at)
+        elif cmd in DEFINITION:
+            definition = int.from_bytes(cmds[at:nxt], "little")
+        elif cmd == ROAD_SUBTYPE:
+            subtype = cmds[at]
+        elif cmd == 9:  # a chain: its points listed
+            chain(np.frombuffer(cmds, "<u2", cmds[at], at + 1).astype(np.int64))
+        elif cmd == 10:  # a chain: a range of its pool
+            first, last = struct.unpack_from("<HH", cmds, at)
             chain(np.arange(first, last, dtype=np.int64))
-        elif cmd == 11:  # network chain, 32-bit indices
-            n = cmds[pos]
-            chain(np.frombuffer(cmds, "<u4", n, pos + 1).astype(np.int64))
-            pos += 1 + 4 * n
-        else:
-            pos = command_end(cmds, pos - 1)
+        elif cmd == 11:  # a chain: its points listed in 32 bits
+            chain(np.frombuffer(cmds, "<u4", cmds[at], at + 1).astype(np.int64))
+        pos = nxt
     return chains
 
 
@@ -99,9 +93,7 @@ def chains_of(data: bytes) -> tuple[list[str], list[Chain]]:
     degrees."""
     dsf = parse_dsf(data)
     netw = dsf.find("DEFN/NETW")
-    names = (
-        [t.decode("ascii", "replace") for t in netw.payload(data).split(b"\0") if t] if netw else []
-    )
+    names = strings(netw.payload(data)) if netw else []
     geod = dsf.find("GEOD")
     cmds = dsf.find("CMDS")
     if geod is None or cmds is None:

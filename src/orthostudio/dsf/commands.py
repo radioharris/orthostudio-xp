@@ -13,6 +13,8 @@ __all__ = [
     "JUNCTION_OFFSET",
     "OBJECTS",
     "PATCHES",
+    "PATCH_FLAGS",
+    "PATCH_FLAGS_LOD",
     "POLYGONS",
     "POOL_SELECT",
     "ROAD_SUBTYPE",
@@ -28,7 +30,10 @@ OBJECTS = frozenset({7, 8})
 CHAINS = frozenset({9, 10, 11})
 """The road chains, their points in the 32-bit pools."""
 POLYGONS = frozenset({12, 13, 14, 15})
-PATCHES = frozenset({16, 17, 18})
+PATCH_FLAGS = 17
+PATCH_FLAGS_LOD = 18
+"""A patch begun with its flags, and with its flags and its LOD range."""
+PATCHES = frozenset({16, PATCH_FLAGS, PATCH_FLAGS_LOD})
 
 # The bytes after a command's number where they are fixed
 _FIXED = {1: 2, 2: 4, 3: 1, 4: 2, 5: 4, 6: 1, 7: 2, 8: 4, 10: 4, 13: 6, 16: 0, 17: 1, 18: 9}

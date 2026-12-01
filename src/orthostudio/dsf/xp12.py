@@ -129,7 +129,7 @@ def read_global_scenery_dsf(path: Path, tile: TileRef) -> bytes:
             context={"tile": tile.name, "path": str(path), "reason": str(exc)},
         ) from exc
     members = [f for f in factory.files.values() if f.size() > 0]
-    if len(members) != 1:  # X-Plane's archive holds its DSF alone
+    if len(members) != 1:  # the archive's one file is the DSF: any other count is refused
         why = f"{len(members)} files in the archive, expected 1" if members else "empty archive"
         raise OsxpError(
             "DSF_SOURCE_DECOMPRESS_FAILED",

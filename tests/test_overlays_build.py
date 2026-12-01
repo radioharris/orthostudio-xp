@@ -2,7 +2,7 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Build's overlay of a tile: its Global Scenery DSF read in memory, a 7z or a plain DSF, its
 roads, forests and buildings cut out in binary as Live cuts them (``overlays.overlay_dsf``),
-errors coded, the output put in place atomically; the paths, and where DSFTool is."""
+errors coded, the output put in place atomically; the paths."""
 
 from __future__ import annotations
 
@@ -22,13 +22,11 @@ from orthostudio.overlays import (
     TileRef,
     build_overlay,
     build_overlay_detailed,
-    find_dsftool,
     overlay_dsf,
     overlay_dsf_path,
     overlay_source_path,
     resolve_global_scenery_dir,
 )
-from orthostudio.overlays.dsftool import dsftool_platform_dir
 from test_live_xpmesh import TILE, xplane_square
 
 SQUARE = xplane_square().data  # +47+011 as X-Plane writes its Global Scenery
@@ -73,25 +71,6 @@ def test_resolve_global_scenery_dir_accepts_the_xplane_root(tmp_path: Path, scen
     assert overlay_source_path(tmp_path, 43, 5) == overlay_source_path(scenery, 43, 5)
     other = tmp_path / "nothing"
     assert resolve_global_scenery_dir(other) == other
-
-
-def test_find_dsftool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """OrthoStudio XP's own binary (native/dsftool), and no other."""
-    sub = dsftool_platform_dir()
-    exe = "DSFTool.exe" if sub == "win" else "DSFTool"
-
-    def tool_at(path: Path) -> Path:
-        path.parent.mkdir(parents=True)
-        path.write_text("#!/bin/sh\n")
-        path.chmod(path.stat().st_mode | stat.S_IXUSR)
-        return path
-
-    own = tool_at(tmp_path / "native" / sub / exe)
-    assert find_dsftool(own_dir=tmp_path / "native") == own
-    assert find_dsftool(own_dir=tmp_path / "empty") is None
-    # the repository's own copy, for this platform, runs
-    shipped = find_dsftool()
-    assert shipped is not None and shipped.parts[-4:-1] == ("native", "dsftool", sub)
 
 
 # -------------------------------------------------------------------------------- build

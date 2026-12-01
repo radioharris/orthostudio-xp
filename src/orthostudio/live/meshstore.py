@@ -355,10 +355,16 @@ def unread(marker: Mapping) -> bool:
     return bool(marker) and not isinstance(marker.get("squares"), dict)
 
 
+def recorded(marker: Mapping) -> dict[str, dict[str, str]]:
+    """The squares a region's marker records and the world each of their files came from, none
+    where it records none."""
+    squares = marker.get("squares")
+    return dict(squares) if isinstance(squares, dict) else {}
+
+
 def squares_of(folder: Path) -> dict[str, dict[str, str]]:
-    """A region's squares and the world each of their files came from."""
-    squares = read_marker(folder).get("squares")
-    return squares if isinstance(squares, dict) else {}
+    """A region's squares and the world each of their files came from (:func:`recorded`)."""
+    return recorded(read_marker(folder))
 
 
 def known(marker: Mapping, square: str) -> dict[str, str]:

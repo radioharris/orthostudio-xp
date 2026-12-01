@@ -13,7 +13,6 @@ import pytest
 import orthostudio.programs as programs
 from orthostudio import doctor
 from orthostudio.mesh.rule import triangle_binary
-from orthostudio.overlays import find_dsftool
 from orthostudio.programs import executable_name, installed_program
 
 
@@ -58,9 +57,3 @@ def test_the_installed_triangle4xp_comes_after_the_environment_only(
     assert candidates[0] == installed and on_path in candidates
     monkeypatch.setenv("OSXP_TRIANGLE4XP", str(on_path))
     assert triangle_binary() == on_path
-
-
-def test_the_installed_dsftool_comes_first(package_bin: Path, tmp_path: Path) -> None:
-    assert find_dsftool() == package_bin / executable_name("DSFTool")
-    # a folder given explicitly (tests) is still the one read
-    assert find_dsftool(own_dir=tmp_path / "empty") is None

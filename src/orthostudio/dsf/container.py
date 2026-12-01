@@ -126,17 +126,21 @@ def read_dsf(path: str | Path) -> tuple[bytes, DsfFile]:
     return data, parse_dsf(data)
 
 
-def parse_properties(payload: bytes) -> list[tuple[str, str]]:
-    """Decode a PROP payload: NUL-terminated key/value string pairs, in file order."""
+def strings(payload: bytes) -> list[str]:
+    """The NUL-terminated strings of an atom's payload, in file order: the names of a DEFN atom,
+    the keys and values of HEAD/PROP."""
     parts = payload.split(b"\0")
     if parts and parts[-1] == b"":
         parts.pop()
+    return [p.decode("utf-8", "replace") for p in parts]
+
+
+def parse_properties(payload: bytes) -> list[tuple[str, str]]:
+    """Decode a PROP payload: NUL-terminated key/value string pairs, in file order."""
+    parts = strings(payload)
     if len(parts) % 2:
         raise DsfFormatError("PROP atom holds an odd number of strings")
-    return [
-        (parts[i].decode("utf-8", "replace"), parts[i + 1].decode("utf-8", "replace"))
-        for i in range(0, len(parts), 2)
-    ]
+    return list(zip(parts[::2], parts[1::2], strict=True))
 
 
 def properties(data: bytes, dsf: DsfFile) -> list[tuple[str, str]]:

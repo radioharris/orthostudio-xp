@@ -50,7 +50,7 @@ from orthostudio.model import TileRef
 
 from .aoregions import regions_dir
 from .geo import dsf_rel_path, tile_name
-from .meshstore import TERRAIN_LISTS, read_marker, write_marker
+from .meshstore import TERRAIN_LISTS, read_marker, recorded, squares_of, write_marker
 from .names import SquareError, SquareWaitError, square_list
 
 if TYPE_CHECKING:
@@ -198,7 +198,7 @@ def _settle(mesh: Path, xplane: Path, log: Log, running: bool) -> None:
     (mesh / TERRAIN_LISTS).mkdir(parents=True, exist_ok=True)
     scenery = global_scenery_dir(xplane)
     marker = read_marker(mesh)
-    squares = dict(marker["squares"]) if isinstance(marker.get("squares"), dict) else {}
+    squares = recorded(marker)
     stale = (
         []
         if running
@@ -363,8 +363,8 @@ def _make(
 ) -> tuple[str, SquareMade]:
     """A square made in a process of the maker's pool (:func:`make`), with what it was made from
     (:func:`made_from`, read first)."""
-    made = made_from(source)
-    return made, make(TileRef(*square), source, mesh, overlays, airports)
+    fingerprint = made_from(source)
+    return fingerprint, make(TileRef(*square), source, mesh, overlays, airports)
 
 
 class Maker:
@@ -401,12 +401,11 @@ class Maker:
         self.airports = airports
         self._pool = pool
         self._own: RenewingPool | None = None  # the processes started for the squares being made
-        squares = read_marker(mesh).get("squares")
-        self.made: set[Square] = set()
-        if isinstance(squares, dict):
-            from orthostudio.install.library import tile_from_name
+        from orthostudio.install.library import tile_from_name
 
-            self.made = {sq for name in squares if (sq := tile_from_name(name)) is not None}
+        self.made: set[Square] = {
+            sq for name in squares_of(mesh) if (sq := tile_from_name(name)) is not None
+        }
         self.making: dict[Square, Future] = {}
         self.failed: dict[Square, str] = {}
         # made, their textures known: each with the plans begun by then, waiting for a later one
@@ -553,12 +552,11 @@ class Maker:
         """A square made: in the folder's marker, what it was made from, then its terrain list into
         the regions' textures (``added``), then the plans begun by then noted: a later one sees
         its textures (:meth:`come`)."""
-        source, made = result
+        fingerprint, made = result
         name = tile_name(*square)
         marker = read_marker(self.mesh)
-        squares = marker.get("squares")
-        squares = squares if isinstance(squares, dict) else {}
-        write_marker(self.mesh, {**marker, "squares": {**squares, name: {"mesh": source}}})
+        squares = {**recorded(marker), name: {"mesh": fingerprint}}
+        write_marker(self.mesh, {**marker, "squares": squares})
         self.made.add(square)
         self._kept[square] = (_size(self.mesh, square), time.time())
         self.added(square)

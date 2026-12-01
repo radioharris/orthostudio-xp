@@ -5,7 +5,7 @@ DSFTool, which the 8K test kit runs (``tools/8k-test``).
 
 An installer puts both in ``orthostudio/bin``, next to this module.
 A checkout of the repository builds Triangle4XP into ``native/triangle4xp/build`` and ships DSFTool
-in ``native/dsftool/<os>``; the modules that find them fall back on those.
+in ``native/dsftool/<os>``; Triangle4XP's finder and the kit fall back on those.
 """
 
 from __future__ import annotations

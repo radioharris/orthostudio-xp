@@ -27,7 +27,7 @@ import re
 import shutil
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -308,6 +308,15 @@ def squares_in_pack(pack_dir: Path) -> set[Square]:
             if tex is not None:
                 out |= tiles_of(tex)
     return out
+
+
+def holds_square(pack_dir: Path, square: Square, held: Container[Square]) -> bool:
+    """Whether the pack ``pack_dir`` holds ``square``'s files, or is to: ``held`` has it (a
+    stream's squares wanted, made or leaving, :meth:`Names.held`; with no stream, those whose
+    ``.ter`` files are in the pack, :func:`squares_in_pack`), or its DSF is in the pack. What keeps
+    a square of X-Plane's mesh made here on the disk (``Streamer.evict``,
+    ``session.forget_textures``)."""
+    return square in held or os.path.lexists(pack_dir / dsf_rel_path(*square))
 
 
 def square_list(source: Path, square: Square) -> Path:
@@ -1439,15 +1448,11 @@ class Names:
                 return True
         return any(os.path.lexists(self.pack_dir / dsf_rel_path(*sq)) for sq in squares)
 
-    def holds_square(self, square: Square) -> bool:
-        """Whether the pack holds ``square``'s files, or is to: wanted, made, leaving, or its DSF
-        in the pack. What keeps a square of X-Plane's mesh made here on the disk
-        (``Streamer.evict``)."""
+    def held(self) -> set[Square]:
+        """The squares whose files the stream wants, has made or takes away, a copy
+        (:func:`holds_square`)."""
         with self._cond:
-            sets = (self.done, self.present, self.target, self.keep, self.leaving)
-            if any(square in held for held in sets):
-                return True
-        return os.path.lexists(self.pack_dir / dsf_rel_path(*square))
+            return set().union(self.done, self.present, self.target, self.keep, self.leaving)
 
     def leads_to_neutral(self, name: str) -> bool:
         """Whether a texture's name leads to the neutral texture or one of its copies: nothing

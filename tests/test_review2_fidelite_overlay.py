@@ -2,12 +2,14 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Adversarial fidelity review (P2a): the overlay's binary cut against a statement-by-statement
 transcription of Ortho4XP ``build_overlay`` (``O4_Overlay_Utils.py:101-172``) run on the same
-DSF's text, and the wiring of the Ortho4XP ``ovl_exclude_pol`` / ``ovl_exclude_net`` settings
-into ``osxp build``.
+DSF's text, DSFTool's own where it runs here, and the wiring of the Ortho4XP ``ovl_exclude_pol``
+/ ``ovl_exclude_net`` settings into ``osxp build``.
 """
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,8 +17,13 @@ import pytest
 from orthostudio.dsf.container import parse_dsf, properties
 from orthostudio.errors import OsxpError
 from orthostudio.overlays import overlay_dsf
-from orthostudio.overlays.exclusions import ALWAYS_EXCLUDED_POLYGONS, OverlayExclusions
+from orthostudio.overlays.exclusions import (
+    ALWAYS_EXCLUDED_POLYGONS,
+    OverlayExclusions,
+    resolve_polygon_exclusions,
+)
 from orthostudio.pipeline.build import BuildSpec, OverlayParams
+from orthostudio.programs import executable_name
 from test_live_xpmesh import POLYGON_DEFS, _names, _placed, xplane_square
 
 # --------------------------------------------------------------------- transcription of Ortho4XP
@@ -140,6 +147,50 @@ def test_the_cut_equals_the_ortho4xp_loop_when_objects_are_dropped(pol: list, ne
     ours = _osxp(SOURCE, ovl_exclude_pol=pol, ovl_exclude_net=net, keep_objects=False)
     assert ours == reference
     assert "BEGIN_POLYGON" in as_text(SOURCE) and "BEGIN_SEGMENT" in as_text(SOURCE)
+
+
+def _dsftool() -> Path:
+    """The checkout's DSFTool for this platform (``native/dsftool``), the test skipped where it
+    does not run."""
+    sub = {"darwin": "mac", "win32": "win"}.get(sys.platform, "lin")
+    tool = Path(__file__).resolve().parents[1] / "native" / "dsftool" / sub
+    tool /= executable_name("DSFTool")
+    try:
+        subprocess.run([str(tool), "--version"], capture_output=True, timeout=30, check=False)
+    except OSError:
+        pytest.skip("DSFTool does not run here")
+    return tool
+
+
+def test_dsftool_reads_the_cut_as_the_ortho4xp_loop_keeps_dsftool_s_text(tmp_path: Path) -> None:
+    """DSFTool's text of the overlay, line for line, is what the Ortho4XP loop keeps of DSFTool's
+    text of the square with Build's default exclusions, the airport borders with them; the objects
+    Build keeps besides (D3) are the square's, DSFTool reading them back too."""
+    tool = _dsftool()
+    texts = {}
+    for name, data in (("square", SOURCE), ("overlay", overlay_dsf(SOURCE).data)):
+        (tmp_path / f"{name}.dsf").write_bytes(data)
+        subprocess.run(
+            [str(tool), "--dsf2text", f"{name}.dsf", f"{name}.txt"],
+            cwd=tmp_path,
+            capture_output=True,
+            check=True,
+        )
+        texts[name] = (tmp_path / f"{name}.txt").read_text()
+    square = texts["square"].splitlines()
+    header = ("#", "800", "DIVISIONS")
+    overlay = [
+        ln
+        for ln in texts["overlay"].splitlines()
+        if ln not in ("", "A", "DSF2TEXT") and not ln.startswith(header)
+    ]
+    defs = [ln.split(" ", 1)[1] for ln in square if ln.startswith("POLYGON_DEF ")]
+    out = sorted(resolve_polygon_exclusions(defs, OverlayExclusions().ovl_exclude_pol))
+    reference = reference_select_overlays(texts["square"], out, []).splitlines()
+    assert [ln for ln in overlay if not ln.startswith("OBJECT")] == reference
+    objects = [ln for ln in square if ln.startswith("OBJECT")]
+    assert [ln for ln in overlay if ln.startswith("OBJECT")] == objects
+    assert {ln.split()[0] for ln in overlay} >= {"OBJECT", "BEGIN_POLYGON", "BEGIN_SEGMENT"}
 
 
 def test_the_airport_borders_go_whatever_the_settings_say() -> None:

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import itertools
 import struct
-import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,18 +26,15 @@ from orthostudio.dsf.xp12 import Raster, raster_height, read_global_scenery_dsf
 from orthostudio.dsf.zones import AirportCover, texture_map
 from orthostudio.imagery.grid import parse_texture_name, wgs84_to_tile
 from orthostudio.live.xpmesh import (
+    cut_ground,
     live_params,
     make_square,
     read_ground,
     square_dsf,
+    texture_borders,
 )
 from orthostudio.model import TileRef
-from orthostudio.overlays import (
-    OverlayExclusions,
-    find_dsftool,
-    overlay_dsf,
-    resolve_polygon_exclusions,
-)
+from orthostudio.overlays import OverlayExclusions, overlay_dsf
 
 TILE = TileRef(47, 11)
 CELLS = 8  # X-Plane 12's pools: 1/8 degree
@@ -217,11 +213,17 @@ def source() -> Source:
 AIRPORT = AirportCover(0.40, 0.42, 0.43, 0.45, True)  # a runway's box, square-relative
 
 
+def _cut(ground, airports: list[AirportCover]):
+    """The ground's cut as :func:`square_dsf` makes it, along the borders of Live's textures."""
+    tmap = texture_map(TILE, live_params(), airports=airports)
+    return cut_ground(TILE, ground, texture_borders(TILE, tmap))
+
+
 @pytest.fixture(scope="module")
 def made(source: Source):
     ground = read_ground(source.data, TILE)
-    build, mesh, _times = square_dsf(TILE, ground, airports=[AIRPORT])
-    return ground, build, mesh
+    build, _times = square_dsf(TILE, ground, airports=[AIRPORT])
+    return ground, build, _cut(ground, [AIRPORT])
 
 
 def _area(xy: np.ndarray, tris: np.ndarray) -> np.ndarray:
@@ -597,69 +599,6 @@ def test_a_dsf_whose_commands_are_not_the_format_s_is_said(source: Source) -> No
             overlay_dsf(dsf_file(atoms))
 
 
-def _dsftool() -> Path:
-    tool = find_dsftool()
-    if tool is None:
-        pytest.skip("no DSFTool for this platform")
-    try:
-        subprocess.run([str(tool), "--version"], capture_output=True, timeout=30, check=False)
-    except OSError:
-        pytest.skip("DSFTool does not run here")
-    return tool
-
-
-def _text(text: str) -> list[str]:
-    """DSFTool's text but its header and comments."""
-    header = ("#", "800", "DIVISIONS")
-    return [
-        ln
-        for ln in text.splitlines()
-        if ln not in ("", "A", "DSF2TEXT") and not ln.startswith(header)
-    ]
-
-
-def _step4(lines: list[str]) -> list[str]:
-    """What Ortho4XP's step 4 keeps of DSFTool's text of a DSF, its objects too, with Build's
-    default exclusions: ``sim/overlay 1`` first, the other properties, the definitions of objects,
-    polygons and roads, the polygons but those excluded, the road segments, the objects."""
-    defs = [ln.split(" ", 1)[1] for ln in lines if ln.startswith("POLYGON_DEF ")]
-    out = resolve_polygon_exclusions(defs, OverlayExclusions().ovl_exclude_pol)
-    kept, block = ["PROPERTY sim/overlay 1"], None
-    for ln in lines:
-        word = ln.split()[0]
-        if word in ("BEGIN_POLYGON", "BEGIN_SEGMENT"):
-            block = word == "BEGIN_SEGMENT" or int(ln.split()[1]) not in out
-        if block is not None:
-            if block:
-                kept.append(ln)
-            if word in ("END_POLYGON", "END_SEGMENT"):
-                block = None
-        elif word.startswith("OBJECT") or word in ("POLYGON_DEF", "NETWORK_DEF", "PROPERTY"):
-            if not ln.startswith("PROPERTY sim/overlay"):
-                kept.append(ln)
-    return kept
-
-
-def test_dsftool_reads_the_overlay_as_ortho4xp_s_step_4_keeps_its_text(
-    source: Source, tmp_path: Path
-) -> None:
-    """DSFTool reads the overlay back line for line as Ortho4XP's step 4 keeps DSFTool's text of
-    the square, with Build's exclusions and the objects (:func:`_step4`)."""
-    tool = _dsftool()
-    (tmp_path / "square.dsf").write_bytes(source.data)
-    (tmp_path / "overlay.dsf").write_bytes(overlay_dsf(source.data).data)
-    for name in ("square", "overlay"):
-        subprocess.run(
-            [str(tool), "--dsf2text", f"{name}.dsf", f"{name}.txt"],
-            cwd=tmp_path,
-            capture_output=True,
-            check=True,
-        )
-    text = _text((tmp_path / "overlay.txt").read_text())
-    assert text == _step4(_text((tmp_path / "square.txt").read_text()))
-    assert {ln.split()[0] for ln in text} >= {"OBJECT", "BEGIN_POLYGON", "BEGIN_SEGMENT"}
-
-
 def test_make_square_writes_its_overlay_from_the_same_file(source: Source, tmp_path: Path) -> None:
     dsf = tmp_path / "+47+011.dsf"
     dsf.write_bytes(source.data)
@@ -727,7 +666,8 @@ def test_a_real_square_of_x_plane() -> None:
     data = read_global_scenery_dsf(XPLANE_SQUARE, TILE)
     ground = read_ground(data, TILE)
     lowi = AirportCover(0.3276, 0.2565, 0.3603, 0.2640, True)
-    build, mesh, _times = square_dsf(TILE, ground, airports=[lowi])
+    build, _times = square_dsf(TILE, ground, airports=[lowi])
+    mesh = _cut(ground, [lowi])
     xy = np.stack([TILE.lon + ground.gx * ground.step, TILE.lat + ground.gy * ground.step], 1)
     before = np.abs(_area(xy, ground.tris))
     after = np.abs(_area(mesh.xy, mesh.tris))

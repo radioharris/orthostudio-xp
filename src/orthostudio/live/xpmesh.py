@@ -142,10 +142,9 @@ def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Groun
     if demn is None or dems is None:
         raise ValueError(f"{tile.name}: X-Plane's DSF has no rasters")
     rasters = Xp12Rasters(demn.payload(data), dems.payload(data))
-    names = [n.decode("ascii", "replace") for n in rasters.demn.split(b"\0")]
-    if "elevation" not in names:
+    if "elevation" not in dec.raster_names:
         raise ValueError(f"{tile.name}: X-Plane's DSF has no elevation raster")
-    elevation = read_rasters(rasters.dems)[names.index("elevation")]
+    elevation = read_rasters(rasters.dems)[dec.raster_names.index("elevation")]
 
     physical = [p for p in dec.patches if p.flag & 1]
     corners = np.concatenate([p.corners for p in physical]).reshape(-1, 2)
@@ -315,23 +314,30 @@ def _line(axis: int, at: float, starts: np.ndarray, ends: np.ndarray, corner: in
     )
 
 
-def square_dsf(
-    tile: TileRef, ground: Ground, *, airports: Sequence[AirportCover] = ()
-) -> tuple[DsfBuild, CutMesh, dict[str, float]]:
-    """The DSF of ``tile`` on X-Plane's ``ground`` (the module's docstring), with the cut mesh
-    (points in X-Plane's order first, then those the cut made) and the time of each step."""
-    times: dict[str, float] = {}
-    t0 = time.perf_counter()
-    params = live_params()
-    tmap = texture_map(tile, params, airports=airports)
-    lines = texture_borders(tile, tmap)
+def cut_ground(tile: TileRef, ground: Ground, lines: Sequence[Line]) -> CutMesh:
+    """X-Plane's ``ground`` of ``tile`` cut flat along ``lines``, the borders of Live's textures
+    (:func:`texture_borders`): its points in X-Plane's order first, then those the cut made, each
+    with its height, normal and water planes."""
     xy = np.stack([tile.lon + ground.gx * ground.step, tile.lat + ground.gy * ground.step], axis=1)
     values = np.column_stack(
         [ground.raster_heights(tile), ground.normals, ground.water_planes]
     ).astype(np.float64)
     mesh = CutMesh(xy, values, ground.tris, ~ground.water)
     # a point within half a step of a line is on it: no piece thinner than the grid's step
-    done = cut(mesh, lines, eps=ground.step / 2)
+    return cut(mesh, lines, eps=ground.step / 2)
+
+
+def square_dsf(
+    tile: TileRef, ground: Ground, *, airports: Sequence[AirportCover] = ()
+) -> tuple[DsfBuild, dict[str, float]]:
+    """The DSF of ``tile`` on X-Plane's ``ground`` (the module's docstring), its ground cut
+    (:func:`cut_ground`), and the time of each step."""
+    times: dict[str, float] = {}
+    t0 = time.perf_counter()
+    params = live_params()
+    tmap = texture_map(tile, params, airports=airports)
+    lines = texture_borders(tile, tmap)
+    done = cut_ground(tile, ground, lines)
     t1 = time.perf_counter()
     times["cut_s"] = t1 - t0
     n = len(ground.gx)
@@ -358,7 +364,7 @@ def square_dsf(
         water_triangles=int((~done.cuttable).sum()),
         points_made=len(done.xy) - n,
     )
-    return build, done, times
+    return build, times
 
 
 # --------------------------------------------------------------------------- the files
@@ -421,7 +427,7 @@ def make_square(
     atoms = parse_dsf(data)
     ground = read_ground(data, tile, atoms)
     t2 = time.perf_counter()
-    build, _mesh, times = square_dsf(tile, ground, airports=airports)
+    build, times = square_dsf(tile, ground, airports=airports)
     t3 = time.perf_counter()
     dsf, terrain_list = write_square(tile, build, region)
     t4 = time.perf_counter()

@@ -31,7 +31,7 @@ from orthostudio.dsf.commands import (
     ROAD_SUBTYPE,
     command_end,
 )
-from orthostudio.dsf.container import Atom, DsfFile, DsfFormatError, parse_dsf, properties
+from orthostudio.dsf.container import Atom, DsfFile, DsfFormatError, parse_dsf, properties, strings
 from orthostudio.dsf.encode import atom, dsf_file
 from orthostudio.overlays.exclusions import (
     OverlayExclusions,
@@ -51,13 +51,6 @@ class OverlayDsf:
 
     data: bytes
     stats: dict[str, int] = field(default_factory=dict)
-
-
-def _names(payload: bytes) -> list[str]:
-    parts = payload.split(b"\0")
-    if parts and parts[-1] == b"":
-        parts.pop()
-    return [p.decode("utf-8", "replace") for p in parts]
 
 
 def _definition(index: int) -> bytes:
@@ -182,7 +175,7 @@ def overlay_dsf(
             cmds.payload(data),
             len(held["POOL"]),
             len(held["PO32"]),
-            resolve_polygon_exclusions(_names(names("POLY")), exclusions.ovl_exclude_pol),
+            resolve_polygon_exclusions(strings(names("POLY")), exclusions.ovl_exclude_pol),
             None if networks_all_excluded(net) else resolve_network_exclusions(net),
             exclusions.keep_objects,
         )

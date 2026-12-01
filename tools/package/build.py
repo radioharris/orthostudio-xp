@@ -234,7 +234,7 @@ def macos_info_plist(version: str, minimum_macos: str, machine: str = "arm64") -
         "CFBundleVersion": version,
         "LSMinimumSystemVersion": minimum_macos,
         # the launcher is a script: without the priority, macOS starts it under Rosetta, and every
-        # universal program the engine runs (DSFTool, Triangle4XP) inherits the Intel preference
+        # universal program the engine runs (Triangle4XP) inherits the Intel preference
         "LSArchitecturePriority": [machine],
         "LSApplicationCategoryType": "public.app-category.utilities",
         "NSHighResolutionCapable": True,
@@ -869,7 +869,7 @@ def check(python: Path) -> None:
             triangle["details"]["path"]
         ).resolve().is_relative_to(root):
             raise SystemExit(f"the packed Triangle4XP is not the one found: {triangle}")
-        code = "from orthostudio.overlays import find_dsftool; print(find_dsftool())"
+        code = "from orthostudio.programs import installed_program as p; print(p('DSFTool'))"
         dsftool = Path(run([python, "-c", code], env=env)).resolve()
         if not dsftool.is_relative_to(root):
             raise SystemExit(f"the packed DSFTool is not the one found: {dsftool}")
