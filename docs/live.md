@@ -634,7 +634,7 @@ switch, Live does not start while X-Plane is open.
 
 **Which continents X-Plane has.** Under the choice, a line says which continents X-Plane's scenery
 has on your computer, and which it lacks: « X-Plane's scenery on this computer: Europe, North
-America. Not installed: Asia, Africa, South America, Australia and the Pacific: add them with
+America. Not installed: South America, Africa, Asia, Australia and the Pacific: add them with
 X-Plane's installer (Add or remove scenery), or install Live's regions. » A continent counts once
 X-Plane has most of its land. To add one, run X-Plane's installer, choose **Add or remove
 scenery** and tick it; or install Live's region of that continent: on X-Plane's mesh, a region of

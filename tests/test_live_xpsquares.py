@@ -249,33 +249,46 @@ def test_the_map_shades_x_plane_s_scenery_and_where_no_mesh_is(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """On X-Plane's own mesh, the map shades the squares X-Plane's scenery covers, and those of
-    Live's land neither it nor a region of Live's on the disk has; nothing on Live's own mesh."""
+    Live's land no mesh Live streams onto gives: neither X-Plane, nor a region of Live's, nor
+    AutoOrtho's; nothing on Live's own mesh. While Live streams, the mesh its start took, whatever
+    the setting says since."""
     import anyio
 
     import test_api_fakes as fakes
     from orthostudio.live import meshmap
-    from orthostudio.live.control import LiveControl
-    from orthostudio.live.mapdata import xplane_mesh_squares
+    from orthostudio.live.control import STREAMING, LiveControl
     from orthostudio.live.web import create_live_app
 
     xp = xplane_with(tmp_path, {SQ: b"XPLNEDSF", BESIDE: b"XPLNEDSF"})
-    got = xplane_mesh_squares(xp, {"eur": [[45, 11]]})
-    assert got["covered"] == [[46, 11], [47, 11]]
-    land = sum(len(squares) for squares in meshmap.squares_of(set(meshmap.REGION_NAMES)).values())
-    assert [44, 11] in got["missing"] and len(got["missing"]) == land - 3
+    ao = xp / "Custom Scenery" / "z_autoortho" / "scenery" / "z_ao_eur"
+    (ao / "terrain").mkdir(parents=True)
+    put(ao, (44, 11))  # AutoOrtho's region gives it: not missing
+    control = LiveControl(lists=lambda root: (None, {}))
 
     async def asked() -> dict:
-        control = LiveControl(lists=lambda root: (None, {}))
         async with fakes.client_for(create_live_app(control)) as client:
             return (await client.get("/api/live/map/xplane")).json()
 
     monkeypatch.setattr(session, "xplane_or_none", lambda: xp)
     assert anyio.run(asked) == {"covered": [], "missing": []}  # Live's own mesh
-    (home.parent / "live.toml").write_text('enabled = true\n[stream]\nmesh = "xplane"\n')
+    choose(home)
     live_region(home, SEA)  # Live's region gives it: not missing
     shaded = anyio.run(asked)
     assert shaded["covered"] == [[46, 11], [47, 11]]
-    assert [44, 11] in shaded["missing"] and [45, 11] not in shaded["missing"]
+    land = sum(len(squares) for squares in meshmap.squares_of(set(meshmap.REGION_NAMES)).values())
+    assert [43, 11] in shaded["missing"] and len(shaded["missing"]) == land - 4
+    assert [45, 11] not in shaded["missing"] and [44, 11] not in shaded["missing"]
+
+    class Streaming:  # a stream started on Live's own mesh
+        on_xplane_mesh = False
+
+    control.streamer, control._state = Streaming(), STREAMING
+    assert control.mesh() == "live" and anyio.run(asked) == {"covered": [], "missing": []}
+    Streaming.on_xplane_mesh = True
+    choose(home, "live")  # saved since: taken at the next start
+    assert control.mesh() == "xplane" and anyio.run(asked)["covered"] == [[46, 11], [47, 11]]
+    control._state = "idle"
+    assert control.mesh() == "live"
 
 
 # --------------------------------------------------------------------------- a square made
@@ -518,8 +531,8 @@ def test_where_no_mesh_is_the_notice_names_x_plane_s_installer_and_live_s_region
     tmp_path: Path, home: Path, square: bytes
 ) -> None:
     """On X-Plane's own mesh, a square neither X-Plane's scenery nor a region of Live's has: the
-    notice says X-Plane's scenery is missing there and names both ways to a mesh, the log's in
-    full, the plugin's in one short line its box holds; none over a square X-Plane has."""
+    notice says X-Plane's scenery is missing there and names both ways to a mesh, the log and the
+    plugin in the same short line its box holds; none over a square X-Plane has."""
     from orthostudio.live.meshmap import REGION_NAMES
     from orthostudio.live.streamer import notice_text, plugin_note
 
@@ -536,12 +549,9 @@ def test_where_no_mesh_is_the_notice_names_x_plane_s_installer_and_live_s_region
     assert notice is not None and (notice["region"], notice["installed"]) == ("eur", False)
     assert notice["xplane"] is True
     assert notice_text(notice) == (
-        "no mesh here: X-Plane's scenery is not installed here: add it with X-Plane's installer "
-        "(Add or remove scenery), or install Europe in the Live window"
+        "no mesh here: add X-Plane's scenery (Add or remove scenery) or install Europe"
     )
-    assert plugin_note(notice, "en") == (
-        "Live: no mesh here: add X-Plane's scenery (Add or remove scenery) or install Europe"
-    )
+    assert plugin_note(notice, "en") == f"Live: {notice_text(notice)}"  # one text
     assert plugin_note(notice, "fr") == (
         "Live : pas de mesh ici : ajoutez la scène d'X-Plane (Add or remove scenery) "
         "ou installez Europe"

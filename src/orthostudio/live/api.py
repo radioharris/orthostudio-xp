@@ -413,15 +413,15 @@ def live_router(
 
     @router.get("/map/xplane")
     def map_xplane() -> dict[str, Any]:
-        """On X-Plane's own mesh (the setting), the squares X-Plane's scenery covers on this
-        computer and those with no mesh at all; nothing on Live's own mesh."""
-        from orthostudio.live.mapdata import regions_installed, xplane_mesh_squares
+        """On X-Plane's own mesh (the running stream's, else the setting,
+        :meth:`~orthostudio.live.control.LiveControl.mesh`), the squares X-Plane's scenery covers
+        on this computer and those with no mesh at all; nothing on Live's own mesh."""
+        from orthostudio.live.mapdata import xplane_mesh_squares
 
         xp = session.xplane_or_none()
-        if load_settings().mesh != "xplane" or xp is None:
+        if control.mesh() != "xplane" or xp is None:
             return {"covered": [], "missing": []}
-        installed = {r["id"] for r in control.regions()["ours"]}
-        return xplane_mesh_squares(xp, regions_installed(live_root(), installed))
+        return xplane_mesh_squares(xp)
 
     @router.post("/map/route")
     def map_route() -> dict[str, Any]:

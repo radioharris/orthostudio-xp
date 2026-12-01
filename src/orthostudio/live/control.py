@@ -551,10 +551,20 @@ class LiveControl:
             # what keeps Start back, a download of a region too (:meth:`start`)
             "checks": {**self.checks(), "downloading": self.downloading()},
             "settings": self._settings().model_dump(),
+            "mesh": self.mesh(),
             "decals": list(DECALS),
             "roughness_steps": list(ROUGHNESS_STEPS),
             "regions": self.regions(),
         }
+
+    def mesh(self) -> str:
+        """The ground under Live's photos as the window and its map show it, "live" or "xplane":
+        while Live streams, the mesh its start took (a change of the setting waits for the next
+        start); else as saved."""
+        streamer = self.streamer
+        if self._state == STREAMING and streamer is not None:
+            return "xplane" if streamer.on_xplane_mesh else "live"
+        return self._settings().mesh
 
     def _starting(self, due: Callable[[session.Options], bool]) -> bool:
         """Whether the start under way does the work ``due`` reads from the pack each time asked

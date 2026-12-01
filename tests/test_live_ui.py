@@ -924,8 +924,8 @@ def test_the_settings_read_the_most_needed_first() -> None:
 def test_the_mesh_live_s_or_x_plane_s_with_the_continents_x_plane_has() -> None:
     """In « The mesh, by region », above its folded list: Live's mesh or X-Plane's, Live's by
     default, a note under each, taken at Live's next start; under them, the continents X-Plane's
-    scenery has on this computer and how to add the others; in the regions, on X-Plane's mesh as
-    saved, that it needs none downloaded."""
+    scenery has on this computer and how to add the others; in the regions, on X-Plane's mesh (the
+    running stream's, else as saved), that it needs none downloaded."""
     from test_live_front import _said_in_both_languages
 
     html = (UI_DIR / "index.html").read_text()
@@ -944,7 +944,7 @@ def test_the_mesh_live_s_or_x_plane_s_with_the_continents_x_plane_has() -> None:
     )  # formSettings: saved with the rest, at Save
     draw = js[js.index("function drawMesh(") :]
     draw = draw[: draw.index("\n}")]
-    assert '$("regions-xplane").hidden = status.settings?.mesh !== "xplane";' in draw
+    assert '$("regions-xplane").hidden = status.mesh !== "xplane";' in draw  # control.mesh
     assert "sceneryText(status.checks?.xplane_scenery)" in draw
     cases = [
         {"installed": ["eur", "na"], "missing": ["asi", "afr", "sa", "aus_pac"]},

@@ -1306,12 +1306,13 @@ export function sceneryText(scenery) {
 }
 
 /** Under the mesh's choice, the continents X-Plane's scenery has here; in the regions, on
- * X-Plane's mesh as saved, that it needs none downloaded. */
+ * X-Plane's mesh (the running stream's, else as saved: orthostudio/live/control.py mesh), that it
+ * needs none downloaded. */
 function drawMesh(status) {
   const text = sceneryText(status.checks?.xplane_scenery);
   if ($("mesh-scenery").textContent !== text) $("mesh-scenery").textContent = text;
   $("mesh-scenery").hidden = !text;
-  $("regions-xplane").hidden = status.settings?.mesh !== "xplane";
+  $("regions-xplane").hidden = status.mesh !== "xplane";
 }
 
 /** The « Soft banks » answer, with what it downloads for the regions installed: their river masks

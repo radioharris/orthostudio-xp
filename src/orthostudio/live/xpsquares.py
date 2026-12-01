@@ -119,27 +119,40 @@ CONTINENTS_S = 30.0  # the window's checks read X-Plane's scenery again this oft
 _continents: tuple[float, str, dict[str, list[str]]] = (0.0, "", {})
 
 
-def continents(xplane: Path) -> dict[str, list[str]]:
-    """Which of Live's regions, the continents (:mod:`orthostudio.live.meshmap`), X-Plane's
-    scenery has on this computer, from the squares a start takes from it (:func:`scenery_squares`):
-    ``{"installed": [...], "missing": [...]}``, each in the regions' order. Read again after
-    :data:`CONTINENTS_S`."""
-    global _continents
+def land_lacking(xplane: Path) -> tuple[frozenset[Square], dict[str, tuple[int, list[Square]]]]:
+    """X-Plane's scenery on this computer against Live's regions, the continents
+    (:mod:`orthostudio.live.meshmap`): the squares a start takes from X-Plane
+    (:func:`scenery_squares` of its Global Scenery) and, for each region in their order, how many
+    land squares Live's mesh has there and those of them X-Plane has no DSF of. What the window's
+    continents (:func:`continents`) and the map's squares with no mesh
+    (``mapdata.xplane_mesh_squares``) read."""
     from orthostudio.install.xplane import global_scenery_dir
 
     from .meshmap import REGION_NAMES
     from .meshmap import squares_of as region_squares
 
-    scenery = global_scenery_dir(xplane)
+    have = scenery_squares(global_scenery_dir(xplane))
+    land = region_squares(set(REGION_NAMES))
+    lacking = {
+        region: (len(squares), [(lat, lon) for lat, lon in squares if (lat, lon) not in have])
+        for region, squares in land.items()
+    }
+    return have, lacking
+
+
+def continents(xplane: Path) -> dict[str, list[str]]:
+    """Which of Live's regions, the continents, X-Plane's scenery has on this computer
+    (:func:`land_lacking`): ``{"installed": [...], "missing": [...]}``, each in the regions' order.
+    Read again after :data:`CONTINENTS_S`."""
+    global _continents
     at, was, got = _continents
-    if was == str(scenery) and time.monotonic() - at < CONTINENTS_S:
+    if was == str(xplane) and time.monotonic() - at < CONTINENTS_S:
         return got
-    have = scenery_squares(scenery)
     got = {"installed": [], "missing": []}
-    for region, squares in region_squares(set(REGION_NAMES)).items():
-        share = sum(1 for lat, lon in squares if (lat, lon) in have) / max(1, len(squares))
+    for region, (count, lacks) in land_lacking(xplane)[1].items():
+        share = 1 - len(lacks) / max(1, count)
         got["installed" if share > CONTINENT_SHARE else "missing"].append(region)
-    _continents = (time.monotonic(), str(scenery), got)
+    _continents = (time.monotonic(), str(xplane), got)
     return got
 
 

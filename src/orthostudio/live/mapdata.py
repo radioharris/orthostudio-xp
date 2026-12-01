@@ -237,26 +237,25 @@ def regions_installed(root: Path, installed: Collection[str]) -> dict[str, Any]:
     return {**out, **squares_of(whole)}
 
 
-def xplane_mesh_squares(xplane: Path, live: dict[str, Any]) -> dict[str, list[list[int]]]:
+def xplane_mesh_squares(xplane: Path) -> dict[str, list[list[int]]]:
     """On X-Plane's own mesh, for the map to shade: the squares X-Plane's scenery covers on this
-    computer (``xpsquares.scenery_squares``), and those of Live's regions neither it nor one of
-    them on the disk has (``live``, :func:`regions_installed`), where there is no mesh:
-    ``{"covered": [[lat, lon], ...], "missing": [[lat, lon], ...]}``."""
-    from orthostudio.install.xplane import global_scenery_dir
-    from orthostudio.live.meshmap import REGION_NAMES
-    from orthostudio.live.meshmap import squares_of as region_squares
-    from orthostudio.live.xpsquares import scenery_squares
+    computer, and those of Live's regions it lacks (``xpsquares.land_lacking``) that no other mesh
+    Live streams onto gives (``scenery.default_meshes``: Live's regions, AutoOrtho's, the folders
+    of other tools' meshes), where there is no mesh: ``{"covered": [[lat, lon], ...], "missing":
+    [[lat, lon], ...]}``."""
+    from orthostudio.live.overlays import squares_of
+    from orthostudio.live.scenery import default_meshes
+    from orthostudio.live.xpsquares import land_lacking
 
-    covered = scenery_squares(global_scenery_dir(xplane))
-    given = {(lat, lon) for squares in live.values() for lat, lon in squares}
-    land = region_squares(set(REGION_NAMES)).values()
+    covered, lacking = land_lacking(xplane)
+    given = {square for source in default_meshes(xplane).sources for square in squares_of(source)}
     return {
         "covered": [list(square) for square in sorted(covered)],
         "missing": sorted(
             [lat, lon]
-            for squares in land
-            for lat, lon in squares
-            if (lat, lon) not in covered and (lat, lon) not in given
+            for _, lacks in lacking.values()
+            for lat, lon in lacks
+            if (lat, lon) not in given
         ),
     }
 

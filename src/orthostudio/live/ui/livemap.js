@@ -139,7 +139,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   const regions = L.layerGroup().addTo(map);
   const xplane = L.layerGroup().addTo(map);
   const missing = L.layerGroup().addTo(map);
-  let xplaneKey = null; // the mesh chosen and the regions on the disk, as last drawn
+  let xplaneKey = null; // the mesh, the regions on the disk and the other meshes, as last drawn
   let xplaneHas = { covered: false, missing: false }; // what the legend lists of them
   const built = L.layerGroup().addTo(map);
   const own = L.layerGroup().addTo(map);
@@ -577,8 +577,10 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
         regionsKey = regionsNow;
         drawRegions();
       }
-      // X-Plane's scenery, on its own mesh as saved: drawn again as the choice or the regions change
-      const xplaneNow = `${status.settings?.mesh}|${regionsNow}`;
+      // X-Plane's scenery, on its own mesh (the running stream's, else as saved): drawn again as
+      // the mesh, the regions or the folders of other meshes change
+      const others = (status.settings?.other_meshes || []).join("|");
+      const xplaneNow = `${status.mesh}|${regionsNow}|${others}`;
       if (xplaneNow !== xplaneKey) {
         xplaneKey = xplaneNow;
         drawXplane();

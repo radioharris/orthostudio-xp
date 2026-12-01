@@ -2574,31 +2574,22 @@ def may_have_read_early(arrival: Arrival, xplane_started: float | None) -> bool:
 
 
 def notice_text(notice: dict) -> str:
-    """The notice as the log says it (the window and the plugin have their own words)."""
+    """The notice as the log says it, and the plugin in English (:func:`plugin_note`); the
+    window has its own words."""
     name = REGION_NAMES.get(notice["region"], notice["region"])
     if notice.get("installed"):
         return f"{name} is installed: used from Live's next start with X-Plane closed"
-    if notice.get("xplane"):
-        return (
-            "no mesh here: X-Plane's scenery is not installed here: add it with X-Plane's "
-            f"installer (Add or remove scenery), or install {name} in the Live window"
-        )
+    if notice.get("xplane"):  # short: the plugin's box holds one line (plugin_note)
+        return f"no mesh here: add X-Plane's scenery (Add or remove scenery) or install {name}"
     return f"no mesh here: install {name} in the Live window"
 
 
 def plugin_note(notice: dict, language: str) -> str:
     """The notice as the plugin shows it in X-Plane, in the Live window's language: one short
     line, the plugin's box holding no more."""
-    name = (REGION_NAMES_FR if language == "fr" else REGION_NAMES).get(
-        notice["region"], notice["region"]
-    )
     if language != "fr":
-        if notice.get("xplane") and not notice.get("installed"):
-            return (
-                "Live: no mesh here: add X-Plane's scenery (Add or remove scenery) "
-                f"or install {name}"
-            )
         return f"Live: {notice_text(notice)}"
+    name = REGION_NAMES_FR.get(notice["region"], notice["region"])
     if notice.get("installed"):
         return f"Live : {name} installée, servira au prochain démarrage de Live, X-Plane fermé"
     if notice.get("xplane"):
@@ -2799,10 +2790,7 @@ def run(
         else:
             notice = streamer.notice_at(lat, lon)
             what = notice_text(notice) if notice else "no region has a mesh there"
-            if notice and notice.get("xplane") and not notice.get("installed"):
-                log(f"{name}: {what}")
-            else:
-                log(f"{name}: no mesh there, X-Plane shows its own scenery ({what})")
+            log(f"{name}: {what}")
 
     from .cameralog import CameraLog
 
