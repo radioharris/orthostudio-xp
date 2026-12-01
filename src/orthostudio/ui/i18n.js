@@ -3079,7 +3079,7 @@ const CODES = {
     TEX_ENCODE_FAILED: ["L'encodage DDS de {texture} a échoué avec {encoder} ({reason}).", "Cette texture n'est pas construite. Lancez osxp doctor, qui dit quels encodeurs cette machine possède, et installez-en un qu'il nomme."],
     TEX_ENCODER_UNAVAILABLE: ["Aucun encodeur DDS n'est disponible ({reason}).", "Lancez osxp doctor, qui dit quels encodeurs cette machine possède, et installez-en un qu'il nomme."],
     TEX_GEOTIFF_TOOL_MISSING: ["L'export GeoTIFF demande GDAL, qui n'est pas installé.", "Installez GDAL pour l'export GeoTIFF ; les fichiers DDS ne sont pas concernés."],
-    DSF_GLOBAL_SCENERY_COPY_FAILED: ["Le DSF Global Scenery de {tile} n'a pas pu être copié ({reason}).", "Libérez de l'espace disque ou corrigez les droits du magasin d'OrthoStudio XP."],
+    DSF_GLOBAL_SCENERY_COPY_FAILED: ["Le décor d'X-Plane 12 de {tile} n'a pas pu être lu ({reason}).", "Vérifiez que le disque du dossier X-Plane est branché et qu'OrthoStudio XP peut le lire ; si le fichier est abîmé, réinstallez cette partie du monde avec l'installeur d'X-Plane (ajouter ou retirer des scènes)."],
     DSF_SOURCE_DECOMPRESS_FAILED: ["Le DSF Global Scenery de {tile} n'a pas pu être décompressé ({reason}).", "Réinstallez la Global Scenery de cette tuile dans X-Plane."],
     DSF_POOL_OVERFLOW: ["Un groupe de sommets de la tuile {tile} dépasse 65535 entrées.", "Envoyez serve.log avec un rapport de ce que vous construisiez ; le README dit où il se trouve sur chaque système."],
     DSF_OVERLAY_SOURCE_MISSING: ["Le DSF source des overlays de {tile} est introuvable à {path}.", "Indiquez le dossier d'X-Plane ou le décor source des overlays."],

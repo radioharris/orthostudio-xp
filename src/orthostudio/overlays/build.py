@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from orthostudio.dsf.container import DsfFormatError
-from orthostudio.dsf.xp12 import SEVENZIP_MAGIC, read_global_scenery_dsf
+from orthostudio.dsf.xp12 import read_global_scenery_dsf
 from orthostudio.errors import OsxpError
 from orthostudio.fsutil import atomic_write_bytes
 from orthostudio.meter import written
@@ -54,8 +54,8 @@ class OverlayStats:
     tile: str
     source: str
     source_size: int
-    compressed: bool
-    extracted_size: int | None
+    extracted_size: int
+    """The DSF's size once read: decompressed where the source is a 7z archive."""
     output_size: int
     seconds_extract: float
     seconds_cut: float
@@ -70,7 +70,6 @@ class OverlayStats:
             "tile": self.tile,
             "source": self.source,
             "source_size": self.source_size,
-            "compressed": self.compressed,
             "extracted_size": self.extracted_size,
             "output_size": self.output_size,
             "seconds": {
@@ -120,8 +119,6 @@ def build_overlay_detailed(
     t_start = time.perf_counter()
     if not src.is_file():
         raise OsxpError("DSF_OVERLAY_SOURCE_MISSING", context={"tile": name, "path": str(src)})
-    with open(src, "rb") as f:
-        compressed = f.read(len(SEVENZIP_MAGIC)) == SEVENZIP_MAGIC
     data = read_global_scenery_dsf(src, TileRef(tile.lat, tile.lon))
     t_extract = time.perf_counter() - t_start
 
@@ -144,8 +141,7 @@ def build_overlay_detailed(
         tile=name,
         source=str(src),
         source_size=src.stat().st_size,
-        compressed=compressed,
-        extracted_size=len(data) if compressed else None,
+        extracted_size=len(data),
         output_size=len(cut.data),
         seconds_extract=t_extract,
         seconds_cut=t_cut,

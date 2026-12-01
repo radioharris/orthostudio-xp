@@ -703,8 +703,10 @@ _SPECS: tuple[ErrorSpec, ...] = (
         "DSF_GLOBAL_SCENERY_COPY_FAILED",
         _B,
         _S,
-        "Global Scenery DSF for {tile} could not be copied ({reason}).",
-        "Free disk space or fix permissions on the OrthoStudio XP store.",
+        "X-Plane 12's own scenery for {tile} could not be read ({reason}).",
+        "Check that the disk of the X-Plane folder is connected and that OrthoStudio XP may read "
+        "it; if the file is damaged, reinstall the region with {tile} with X-Plane's installer "
+        "(Add or Remove Scenery).",
     ),
     _spec(
         "DSF_SOURCE_DECOMPRESS_FAILED",

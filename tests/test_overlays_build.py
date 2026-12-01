@@ -6,6 +6,7 @@ errors coded, the output put in place atomically; the paths, and where DSFTool i
 
 from __future__ import annotations
 
+import os
 import stat
 from pathlib import Path
 
@@ -103,9 +104,9 @@ def test_build_overlay_end_to_end(tmp_path: Path, scenery: Path) -> None:
     final = out_root / "yOrthoStudio_Overlays" / "Earth nav data" / "+40+010" / "+47+011.dsf"
     assert result.path == final and final.read_bytes() == overlay_dsf(SQUARE).data
     s = result.stats
-    assert s.tile == "+47+011" and s.compressed and s.extracted_size == len(SQUARE)
+    assert s.tile == "+47+011" and s.extracted_size == len(SQUARE)
     assert s.source == str(overlay_source_path(scenery, 47, 11))
-    assert s.source_size == Path(s.source).stat().st_size
+    assert s.source_size == Path(s.source).stat().st_size < s.extracted_size  # read out of a 7z
     assert s.output_size == final.stat().st_size == s.cut["size"]
     # the beach and the airport's border left out, the forests, facade, objects and roads kept
     assert (s.cut["polygons"], s.cut["polygons_dropped"]) == (3, 2)
@@ -133,7 +134,7 @@ def test_build_overlay_accepts_xplane_root_and_plain_dsf(tmp_path: Path) -> None
     make_source(tmp_path / "Global Scenery" / "X-Plane 12 Global Scenery", compress=False)
     r = build_overlay_detailed(tmp_path, TILE, out_root=tmp_path / "o")
     assert r.path.read_bytes() == overlay_dsf(SQUARE).data
-    assert not r.stats.compressed and r.stats.extracted_size is None
+    assert r.stats.extracted_size == r.stats.source_size == len(SQUARE)
 
 
 def test_build_overlay_missing_source(tmp_path: Path) -> None:
@@ -183,6 +184,23 @@ def test_a_source_build_cannot_read_is_said_and_nothing_written(tmp_path: Path) 
             build_overlay(root, TILE, out_root=tmp_path / "o")
         assert info.value.code == code, i
         assert info.value.context["tile"] == "+47+011"
+    assert not (tmp_path / "o").exists()
+
+
+def test_a_source_that_cannot_be_read_is_said_as_such(tmp_path: Path, scenery: Path) -> None:
+    """X-Plane's DSF there but refused: DSF_GLOBAL_SCENERY_COPY_FAILED, said as a read of
+    X-Plane's file; nothing written."""
+    src = overlay_source_path(scenery, TILE.lat, TILE.lon)
+    src.chmod(0)
+    try:
+        if os.access(src, os.R_OK):
+            pytest.skip("this account reads every file")
+        with pytest.raises(OsxpError) as info:
+            build_overlay(scenery, TILE, out_root=tmp_path / "o")
+    finally:
+        src.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert info.value.code == "DSF_GLOBAL_SCENERY_COPY_FAILED"
+    assert "could not be read" in info.value.message and "X-Plane" in info.value.remedy
     assert not (tmp_path / "o").exists()
 
 
