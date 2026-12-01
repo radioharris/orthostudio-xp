@@ -31,7 +31,7 @@ from orthostudio.dsf.commands import (
     ROAD_SUBTYPE,
     command_end,
 )
-from orthostudio.dsf.container import Atom, DsfFormatError, parse_dsf, properties
+from orthostudio.dsf.container import Atom, DsfFile, DsfFormatError, parse_dsf, properties
 from orthostudio.dsf.encode import atom, dsf_file
 from orthostudio.overlays.exclusions import (
     OverlayExclusions,
@@ -153,11 +153,14 @@ def _cut(
     return cut
 
 
-def overlay_dsf(data: bytes, exclusions: OverlayExclusions | None = None) -> OverlayDsf:
-    """The overlay DSF of the scenery DSF ``data`` (decompressed), as the module's docstring says.
-    Raises ``DsfFormatError`` on a DSF whose atoms or commands are not the format's."""
+def overlay_dsf(
+    data: bytes, exclusions: OverlayExclusions | None = None, dsf: DsfFile | None = None
+) -> OverlayDsf:
+    """The overlay DSF of the scenery DSF ``data`` (decompressed; ``dsf``: its atoms, parsed
+    already), as the module's docstring says. Raises ``DsfFormatError`` on a DSF whose atoms or
+    commands are not the format's."""
     exclusions = exclusions if exclusions is not None else OverlayExclusions()
-    dsf = parse_dsf(data)
+    dsf = parse_dsf(data) if dsf is None else dsf
     geod, cmds = dsf.find("GEOD"), dsf.find("CMDS")
     if dsf.find("DEFN") is None or geod is None or cmds is None:
         raise DsfFormatError("not a scenery DSF (no DEFN, GEOD or CMDS atom)")

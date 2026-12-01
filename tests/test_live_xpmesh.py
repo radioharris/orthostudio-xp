@@ -638,7 +638,7 @@ def test_an_overlay_that_fails_leaves_the_ground_said(
 ) -> None:
     import orthostudio.overlays as overlays
 
-    def broken(data: bytes, exclusions: object = None) -> None:
+    def broken(data: bytes, exclusions: object = None, dsf: object = None) -> None:
         raise DsfFormatError("cut short")
 
     monkeypatch.setattr(overlays, "overlay_dsf", broken)

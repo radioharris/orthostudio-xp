@@ -24,6 +24,7 @@ import numpy as np
 
 from orthostudio.dsf.commands import command_end
 from orthostudio.dsf.container import parse_dsf
+from orthostudio.dsf.strips import read_planes
 
 __all__ = ["Chain", "chains_of", "read_pool32", "road_class", "walk_networks"]
 
@@ -41,33 +42,11 @@ def read_pool32(payload: bytes) -> np.ndarray:
     """A ``PO32`` atom's table (n x planes, uint32): planes raw, differenced, run-length encoded or
     both, as :func:`orthostudio.dsf.strips.read_pool` reads the 16-bit ones."""
     n, planes = struct.unpack_from("<IB", payload, 0)
-    pos = 5
-    table = np.empty((n, planes), dtype=np.uint32)
-    for j in range(planes):
-        encoding = payload[pos]
-        pos += 1
-        if encoding & 2:
-            col = np.empty(n, dtype=np.uint32)
-            got = 0
-            while got < n:
-                run = payload[pos]
-                pos += 1
-                count = run & 0x7F
-                if run & 0x80:
-                    (value,) = struct.unpack_from("<I", payload, pos)
-                    pos += 4
-                    col[got : got + count] = value
-                else:
-                    col[got : got + count] = np.frombuffer(payload, "<u4", count, pos)
-                    pos += 4 * count
-                got += count
-        else:
-            col = np.frombuffer(payload, "<u4", n, pos).copy()
-            pos += 4 * n
-        if encoding & 1:
-            col = np.cumsum(col, dtype=np.uint64).astype(np.uint32)  # wraps as the file's sums do
-        table[:, j] = col
-    return table
+    columns, encodings, _end = read_planes(payload, 5, n, planes, np.dtype("<u4"))
+    for j, encoding in enumerate(encodings):
+        if encoding & 1:  # wraps as the file's sums do
+            columns[j] = np.cumsum(columns[j], dtype=np.uint64).astype(np.uint32)
+    return np.ascontiguousarray(columns.T)
 
 
 def walk_networks(cmds: bytes, pools: list[np.ndarray]) -> list[Chain]:

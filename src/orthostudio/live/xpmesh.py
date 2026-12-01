@@ -37,9 +37,9 @@ from pathlib import Path
 
 import numpy as np
 
-from orthostudio.dsf.container import parse_dsf
+from orthostudio.dsf.container import DsfFile, parse_dsf
 from orthostudio.dsf.cut import CutMesh, Line, cut
-from orthostudio.dsf.decode import decode_dsf
+from orthostudio.dsf.decode import DecodedDsf, decode_dsf
 from orthostudio.dsf.encode import (
     BUILTIN_WATER,
     RASTER_HEIGHT,
@@ -136,13 +136,14 @@ class Ground:
         return z
 
 
-def read_ground(data: bytes, tile: TileRef) -> Ground:
-    """X-Plane's ground of ``tile`` from its Global Scenery DSF (decompressed): its physical
-    patches, land and water, its blends' overlay patches left out. Raises ``ValueError`` for a DSF
-    whose ground is not on one grid of pools (every one of X-Plane 12's: 1/8 degree, 65535 steps),
-    or with no elevation raster."""
-    dec = decode_dsf(data)
-    dsf = parse_dsf(data)
+def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Ground:
+    """X-Plane's ground of ``tile`` from its Global Scenery DSF (decompressed; ``dsf``: its atoms,
+    parsed already): its physical patches, land and water, its blends' overlay patches left out,
+    the pools they use the only ones read. Raises ``ValueError`` for a DSF whose ground is not on
+    one grid of pools (every one of X-Plane 12's: 1/8 degree, 65535 steps), or with no elevation
+    raster."""
+    dsf = parse_dsf(data) if dsf is None else dsf
+    dec = decode_dsf(data, dsf)
     demn, dems = dsf.find("DEFN/DEMN"), dsf.find("DEMS")
     if demn is None or dems is None:
         raise ValueError(f"{tile.name}: X-Plane's DSF has no rasters")
@@ -155,27 +156,19 @@ def read_ground(data: bytes, tile: TileRef) -> Ground:
     physical = [p for p in dec.patches if p.flag & 1]
     blends = sum(len(p.corners) for p in dec.patches if not p.flag & 1)
     corners = np.concatenate([p.corners for p in physical]).reshape(-1, 2)
-    on_water = np.concatenate(
-        [np.full(len(p.corners), dec.terrains[p.terrain] == BUILTIN_WATER) for p in physical]
+    on_water = np.repeat(
+        [dec.terrains[p.terrain] == BUILTIN_WATER for p in physical],
+        [len(p.corners) for p in physical],
     )
-    pairs, at = np.unique(corners[:, 0] * 65536 + corners[:, 1], return_inverse=True)
-    pool, index = pairs >> 16, pairs & 0xFFFF
-    level, gx, gy = _on_grid(dec.pools, dec.scales, pool, index, tile)
-
-    def plane(j: int, missing: float = np.nan) -> np.ndarray:
-        """Plane ``j`` of each entry, decoded (``offset + raw * scale / 65535``)."""
-        out = np.full(len(pairs), missing)
-        for p in np.unique(pool):
-            sel = pool == p
-            table, scale = dec.pools[p], dec.scales[p].astype(np.float64)
-            if table.shape[1] > j:
-                out[sel] = scale[j, 1] + table[index[sel], j] * scale[j, 0] / STEPS
-        return out
-
-    z = plane(2)
+    entries = _Entries(dec, corners[:, 0], corners[:, 1], tile)
+    at = entries.at
+    level, gx, gy = _on_grid(dec.scales, entries, tile)
+    z = entries.plane(2)
     z[z == RASTER_HEIGHT] = np.nan
-    normals = np.stack([_raw(plane(3, 0.0), 2.0, -1.0), _raw(plane(4, 0.0), 2.0, -1.0)], axis=1)
-    water_planes = np.stack([_raw(plane(5, 0.0)), _raw(plane(6, 0.0))], axis=1)
+    normals = np.stack(
+        [_raw(entries.plane(3, 0.0), 2.0, -1.0), _raw(entries.plane(4, 0.0), 2.0, -1.0)], axis=1
+    )
+    water_planes = np.stack([_raw(entries.plane(5, 0.0)), _raw(entries.plane(6, 0.0))], axis=1)
 
     # each point once: X-Plane gives a point on its land and on its water the same planes
     # (14,476 such points on +47+011, none differing); the first entry of a point gives them
@@ -183,7 +176,7 @@ def read_ground(data: bytes, tile: TileRef) -> Ground:
         gx * ((STEPS << level) + 1) + gy, return_index=True, return_inverse=True
     )
     two_heights = int((~np.isclose(z, z[first][node], equal_nan=True)).sum())
-    water_entry = np.zeros(len(pairs), dtype=bool)
+    water_entry = np.zeros(len(entries.pool), dtype=bool)
     water_entry[at.reshape(-1, 3)[on_water]] = True
     wp = water_planes[first].copy()
     wp[node[water_entry]] = water_planes[water_entry]
@@ -211,23 +204,64 @@ def read_ground(data: bytes, tile: TileRef) -> Ground:
     )
 
 
+class _Entries:
+    """The pool entries the triangles' corners name (``pool``, ``index`` each), each once, in the
+    order of their pools and of their places in them: each one's ``pool`` and ``index``, its raw
+    planes (``raw``, zero past its pool's), and each corner's entry (``at``). The pools are read
+    and laid one after the other, a corner's entry found by its row there, without sorting."""
+
+    def __init__(self, dec: DecodedDsf, pool: np.ndarray, index: np.ndarray, tile: TileRef):
+        used = np.flatnonzero(np.bincount(pool, minlength=len(dec.pools)))
+        tables = [dec.pools[p] for p in used]
+        rows = np.array([len(t) for t in tables], dtype=np.int64)
+        start = np.zeros(len(dec.pools), dtype=np.int64)
+        start[used] = np.cumsum(rows) - rows
+        size = np.zeros(len(dec.pools), dtype=np.int64)
+        size[used] = rows
+        if (index >= size[pool]).any():
+            raise ValueError(f"{tile.name}: X-Plane's DSF names a point beyond its pool")
+        row = start[pool] + index
+        taken = np.zeros(int(rows.sum()), dtype=bool)
+        taken[row] = True
+        self.at = (np.cumsum(taken) - 1)[row]
+        taken_rows = np.flatnonzero(taken)
+        self.pool = np.repeat(used, rows)[taken_rows]
+        self.index = taken_rows - start[self.pool]
+        self.planes = np.zeros(len(dec.pools), dtype=np.int64)
+        self.planes[used] = [t.shape[1] for t in tables]
+        self.raw = np.zeros((len(taken_rows), int(self.planes.max())), dtype=np.uint16)
+        bounds = np.searchsorted(self.pool, np.r_[used, len(dec.pools)]).tolist()
+        for table, lo, hi in zip(tables, bounds[:-1], bounds[1:], strict=True):
+            self.raw[lo:hi, : table.shape[1]] = table[self.index[lo:hi]]
+        self.scales = np.zeros((len(dec.pools), self.raw.shape[1], 2))
+        for p in used.tolist():
+            sc = dec.scales[p][: self.raw.shape[1]]
+            self.scales[p, : len(sc)] = sc
+
+    def plane(self, j: int, missing: float = np.nan) -> np.ndarray:
+        """Plane ``j`` of each entry, decoded (``offset + raw * scale / 65535``), ``missing``
+        where its pool has none."""
+        if j >= self.raw.shape[1]:
+            return np.full(len(self.pool), missing)
+        sc = self.scales[self.pool, j]
+        out = sc[:, 1] + self.raw[:, j] * sc[:, 0] / STEPS
+        out[self.planes[self.pool] <= j] = missing
+        return out
+
+
 def _raw(value: np.ndarray, scale: float = 1.0, offset: float = 0.0) -> np.ndarray:
     """A plane's value back to its 16-bit raw on the plane ``(scale, offset)``."""
     return np.clip(np.round((value - offset) / scale * STEPS), 0, STEPS).astype(np.uint16)
 
 
 def _on_grid(
-    pools: list[np.ndarray],
-    scales: list[np.ndarray],
-    pool: np.ndarray,
-    index: np.ndarray,
-    tile: TileRef,
+    scales: list[np.ndarray], entries: _Entries, tile: TileRef
 ) -> tuple[int, np.ndarray, np.ndarray]:
     """``(level, gx, gy)`` of each entry: the grid its pools lie on, ``2 ** -level`` degrees
     wide, the same for every pool used, and each entry's place on it."""
-    gx, gy = np.empty(len(pool), np.int64), np.empty(len(pool), np.int64)
+    cells = np.zeros((len(scales), 2), dtype=np.int64)
     levels = set()
-    for p in np.unique(pool):
+    for p in np.unique(entries.pool).tolist():
         sc = scales[p].astype(np.float64)
         width = sc[0, 0]
         level = round(-math.log2(width)) if width > 0 else -1
@@ -241,11 +275,11 @@ def _on_grid(
         ):
             raise ValueError(f"{tile.name}: pool {p} of X-Plane's DSF is on no grid ({sc[:2]})")
         levels.add(level)
-        sel = pool == p
-        gx[sel] = round(cell_x) * STEPS + pools[p][index[sel], 0].astype(np.int64)
-        gy[sel] = round(cell_y) * STEPS + pools[p][index[sel], 1].astype(np.int64)
+        cells[p] = round(cell_x), round(cell_y)
     if len(levels) != 1:
         raise ValueError(f"{tile.name}: X-Plane's DSF has pools of several sizes ({levels})")
+    gx = cells[entries.pool, 0] * STEPS + entries.raw[:, 0].astype(np.int64)
+    gy = cells[entries.pool, 1] * STEPS + entries.raw[:, 1].astype(np.int64)
     return levels.pop(), gx, gy
 
 
@@ -383,13 +417,14 @@ def write_square(tile: TileRef, build: DsfBuild, region: Path) -> tuple[Path, Pa
     return dsf, terrain_list
 
 
-def write_overlay(tile: TileRef, data: bytes, overlays: Path) -> Path:
+def write_overlay(tile: TileRef, data: bytes, overlays: Path, dsf: DsfFile | None = None) -> Path:
     """X-Plane's roads, forests and buildings of ``tile``, cut out of its DSF ``data``
-    (decompressed) with Build's exclusions, at ``<overlays>/Earth nav data/...``."""
+    (decompressed; ``dsf``: its atoms, parsed already) with Build's exclusions, at
+    ``<overlays>/Earth nav data/...``."""
     from orthostudio.overlays import OverlayExclusions, overlay_dsf
 
     path = overlays / tile.dsf_relpath
-    atomic_write_bytes(path, overlay_dsf(data, OverlayExclusions()).data)
+    atomic_write_bytes(path, overlay_dsf(data, OverlayExclusions(), dsf).data)
     return path
 
 
@@ -411,7 +446,8 @@ def make_square(
     t0 = time.perf_counter()
     data = read_global_scenery_dsf(source, tile)
     t1 = time.perf_counter()
-    ground = read_ground(data, tile)
+    atoms = parse_dsf(data)
+    ground = read_ground(data, tile, atoms)
     t2 = time.perf_counter()
     build, _mesh, times = square_dsf(
         tile, ground, airports=airports, zoom=zoom, airport_zoom=airport_zoom, provider=provider
@@ -422,7 +458,7 @@ def make_square(
     overlay = overlay_error = None
     if overlays is not None:
         try:
-            overlay = write_overlay(tile, data, overlays)
+            overlay = write_overlay(tile, data, overlays, atoms)
         except (ValueError, OSError) as e:
             overlay_error = f"{type(e).__name__}: {e}"
     t5 = time.perf_counter()

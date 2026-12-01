@@ -10,6 +10,8 @@ import struct
 
 import numpy as np
 
+from orthostudio.dsf.container import DsfFormatError
+
 TRI, STRIP, FAN = 23, 26, 29
 
 
@@ -17,38 +19,59 @@ def read_pool(payload: bytes) -> tuple[np.ndarray, bool]:
     """A ``POOL`` atom's table (n x planes, uint16), and whether its planes were all raw. Plane
     encodings: bit 0 differenced, bit 1 run-length (``0`` raw ... ``3`` both)."""
     n, planes = struct.unpack_from("<IB", payload, 0)
-    pos = 5
-    table = np.empty((n, planes), dtype=np.uint16)
-    raw = True
+    columns, encodings, _end = read_planes(payload, 5, n, planes, np.dtype("<u2"))
+    for j, encoding in enumerate(encodings):
+        if encoding & 1:
+            columns[j] = np.cumsum(columns[j], dtype=np.uint16)
+    return np.ascontiguousarray(columns.T), not any(encodings)
+
+
+_STEP = {w: [1 + w if b & 0x80 else 1 + w * b for b in range(256)] for w in (2, 4)}
+_COUNT = [b & 0x7F for b in range(256)]
+
+
+def read_planes(
+    payload: bytes, pos: int, n: int, planes: int, dtype: np.dtype
+) -> tuple[np.ndarray, list[int], int]:
+    """The ``planes`` planes of a pool from ``pos``, each its encoding (bit 0 differenced, bit 1
+    run-length) then its ``n`` values of ``dtype``, raw or in runs (a byte, its top bit a run of
+    one value, its other bits how many): ``(planes, n)`` values as written (differenced still
+    where they are), the encodings, and where the pool's planes end. The runs are found one by
+    one, their values read all at once."""
+    width = dtype.itemsize
+    step, count = _STEP[width], _COUNT
+    out = np.empty((planes, n), dtype)
+    encodings: list[int] = []
+    heads: list[int] = []
+    in_runs: list[int] = []
     for j in range(planes):
         encoding = payload[pos]
+        encodings.append(encoding)
         pos += 1
-        raw = raw and encoding == 0
-        if encoding & 2:
-            out = np.empty(n, dtype=np.uint16)
-            got = 0
-            while got < n:
-                run = payload[pos]
-                pos += 1
-                if run & 0x80:
-                    (v,) = struct.unpack_from("<H", payload, pos)
-                    pos += 2
-                    out[got : got + (run & 0x7F)] = v
-                    got += run & 0x7F
-                else:
-                    out[got : got + run] = np.frombuffer(
-                        payload, dtype="<u2", count=run, offset=pos
-                    )
-                    pos += 2 * run
-                    got += run
-            col = out
-        else:
-            col = np.frombuffer(payload, dtype="<u2", count=n, offset=pos).copy()
-            pos += 2 * n
-        if encoding & 1:
-            col = np.cumsum(col, dtype=np.uint16)
-        table[:, j] = col
-    return table, raw
+        if not encoding & 2:
+            out[j] = np.frombuffer(payload, dtype, n, pos)
+            pos += width * n
+            continue
+        in_runs.append(j)
+        got = 0
+        while got < n:
+            run = payload[pos]
+            heads.append(pos)
+            got += count[run]
+            pos += step[run]
+        if got != n:
+            raise DsfFormatError(f"a pool's plane holds {got} values, not {n}")
+    if in_runs:
+        data = np.frombuffer(payload, np.uint8)
+        head = np.array(heads, dtype=np.int64)
+        run = data[head].astype(np.int64)
+        many, listed = run & 0x7F, run < 0x80
+        # a value's first byte: its run's first after the head, plus its place in a listed run
+        at = np.repeat(head + 1 - np.where(listed, width * (np.cumsum(many) - many), 0), many)
+        at += np.where(np.repeat(listed, many), width * np.arange(len(at)), 0)
+        values = data[at[:, None] + np.arange(width)].view(dtype)
+        out[in_runs] = values.reshape(len(in_runs), n)
+    return out, encodings, pos
 
 
 def triangles(kind: int, flat: np.ndarray, lengths: np.ndarray) -> np.ndarray:

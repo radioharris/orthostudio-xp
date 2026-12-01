@@ -11,6 +11,7 @@ among their patches, are skipped (``orthostudio.live.xpmesh`` reads X-Plane's gr
 from __future__ import annotations
 
 import struct
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -43,8 +44,8 @@ class DecodedDsf:
 
     properties: list[tuple[str, str]]
     terrains: list[str]
-    pools: list[np.ndarray]
-    """Raw ``uint16`` tables ``(n, planes)``, in file order."""
+    pools: Sequence[np.ndarray]
+    """Raw ``uint16`` tables ``(n, planes)``, in file order, each read when first asked for."""
     scales: list[np.ndarray]
     """``(planes, 2)`` float32 ``(scale, offset)`` per pool."""
     patches: list[Patch] = field(default_factory=list)
@@ -78,10 +79,24 @@ def _strings(payload: bytes) -> list[str]:
     return [p.decode("ascii", "replace") for p in parts]
 
 
-def _read_pool(payload: bytes) -> np.ndarray:
-    """A pool's table, its planes raw, differenced, run-length encoded or both
-    (:func:`orthostudio.dsf.strips.read_pool`)."""
-    return read_pool(payload)[0]
+class _Pools(Sequence[np.ndarray]):
+    """A DSF's pools, each read the first time it is asked for: X-Plane's own files hold those of
+    their objects, polygons and roads too, which a reader of the terrain never needs."""
+
+    def __init__(self, payloads: list[memoryview]) -> None:
+        self._payloads = payloads
+        self._read: dict[int, np.ndarray] = {}
+
+    def __len__(self) -> int:
+        return len(self._payloads)
+
+    def __getitem__(self, i):  # type: ignore[override]
+        if isinstance(i, slice):
+            return [self[k] for k in range(*i.indices(len(self)))]
+        i = range(len(self))[i]
+        if i not in self._read:
+            self._read[i] = read_pool(self._payloads[i])[0]
+        return self._read[i]
 
 
 # The triangle commands (the DSF specification's numbers): their kind (each point listed, a strip,
@@ -182,41 +197,44 @@ def _patches(cmds: bytes, noted: list[tuple], runs: list[tuple]) -> list[Patch]:
         else:
             flat[dest] = np.repeat(pool[sel] * 65536 + a[sel], n) + local
     of_point = np.repeat(np.arange(len(note)), lengths)
-    tris, tri_cmd = [], []
+    counts = np.where(kind == TRI, lengths // 3, np.maximum(lengths - 2, 0))
+    first_tri = np.cumsum(counts) - counts  # each command's first triangle, in their order
+    keys = np.empty((int(counts.sum()), 3), dtype=np.int64)
     for k in (TRI, STRIP, FAN):
         sel = np.flatnonzero(kind == k)
         if not len(sel):
             continue
-        tris.append(triangles(k, flat[kind[of_point] == k], lengths[sel]))
-        counts = lengths[sel] // 3 if k == TRI else np.maximum(lengths[sel] - 2, 0)
-        tri_cmd.append(np.repeat(sel, counts))
-    order = np.argsort(np.concatenate(tri_cmd), kind="stable")
-    keys = np.concatenate(tris)[order]
-    tri_run = run[np.concatenate(tri_cmd)[order]]
-    cuts = np.flatnonzero(np.diff(tri_run)) + 1
-    out = []
-    for lo, hi in zip(np.r_[0, cuts], np.r_[cuts, len(keys)], strict=True):
-        if hi <= lo:
-            continue
-        terrain, pool_now, flag, near, far, _cross = runs[int(tri_run[lo])]
-        corners = np.stack([keys[lo:hi] >> 16, keys[lo:hi] & 0xFFFF], axis=2)
-        out.append(Patch(terrain, pool_now, flag, near, far, corners))
-    return out
+        n = counts[sel]
+        dest = np.repeat(first_tri[sel] - np.cumsum(n) + n, n) + np.arange(n.sum())
+        keys[dest] = triangles(k, flat[kind[of_point] == k], lengths[sel])
+    tri_run = np.repeat(run, counts)
+    if not len(keys):
+        return []
+    corners = np.stack([keys >> 16, keys & 0xFFFF], axis=2)
+    starts = np.r_[0, np.flatnonzero(np.diff(tri_run)) + 1]
+    ends = np.r_[starts[1:], len(keys)]
+    return [
+        Patch(*runs[r][:5], corners[lo:hi])
+        for r, lo, hi in zip(tri_run[starts].tolist(), starts.tolist(), ends.tolist(), strict=True)
+    ]
 
 
-def decode_dsf(data: bytes) -> DecodedDsf:
-    """Decode the pools, scales, terrain names and patches of a DSF."""
-    dsf: DsfFile = parse_dsf(data)
+def decode_dsf(data: bytes, dsf: DsfFile | None = None) -> DecodedDsf:
+    """Decode the pools, scales, terrain names and patches of a DSF (``dsf``: its atoms, parsed
+    already); a pool is read when first asked for (:attr:`DecodedDsf.pools`)."""
+    dsf = parse_dsf(data) if dsf is None else dsf
     tert = dsf.find("DEFN/TERT")
     demn = dsf.find("DEFN/DEMN")
     geod = dsf.find("GEOD")
     cmds = dsf.find("CMDS")
     if tert is None or geod is None or cmds is None:
         raise ValueError("not a mesh DSF (missing TERT, GEOD or CMDS)")
-    pools = [_read_pool(a.payload(data)) for a in (geod.children or []) if a.name == "POOL"]
+    view = memoryview(data)
+    atoms = geod.children or []
+    pools = [view[a.payload_offset : a.offset + a.size] for a in atoms if a.name == "POOL"]
     scales = [
         np.frombuffer(a.payload(data), dtype="<f4").reshape(-1, 2)
-        for a in (geod.children or [])
+        for a in atoms
         if a.name == "SCAL"
     ]
     if len(pools) != len(scales):
@@ -224,7 +242,7 @@ def decode_dsf(data: bytes) -> DecodedDsf:
     decoded = DecodedDsf(
         properties=properties(data, dsf),
         terrains=_strings(tert.payload(data)),
-        pools=pools,
+        pools=_Pools(pools),
         scales=scales,
         raster_names=_strings(demn.payload(data)) if demn else [],
         md5_ok=dsf.md5_ok,
