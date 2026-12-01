@@ -76,7 +76,7 @@ def live_region(root: Path, *squares) -> Path:
 
 def stream(pack: Path, tmp: Path, said: list[str]) -> Streamer:
     """A stream on the pack as a start leaves it, its squares made by the test one at a time,
-    X-Plane's in a thread of the test's process, without their overlay."""
+    X-Plane's in a thread of the test's process."""
     st = Streamer(
         pack,
         ChunkCache(tmp / "cache.sqlite"),
@@ -85,7 +85,7 @@ def stream(pack: Path, tmp: Path, said: list[str]) -> Streamer:
         region_lists=lists_dir(live_root()),
     )
     assert st.xplane_mesh is not None
-    st.xplane_mesh._pool, st.xplane_mesh.dsftool = ThreadPoolExecutor(1), None
+    st.xplane_mesh._pool = ThreadPoolExecutor(1)
     st.names.want({SQ}, {SQ}, (SQ[0] + 0.5, SQ[1] + 0.5))
     return st
 
@@ -180,6 +180,7 @@ def test_a_square_is_made_as_its_files_go_in_kept_then_made_again_once_x_plane_c
         names._make_batch([SQ])  # made: its textures planned before its files count as made
         assert names.waiting({SQ}) == {SQ} and names.failing[SQ][3] == "its textures being planned"
         assert not placed.exists() and made_dsf.is_file()
+        assert (xpsquares.overlays_of(mesh) / dsf_rel_path(*SQ)).is_file()  # its roads, cut too
         names._make_batch([SQ])
         assert names.waiting({SQ}) == set() and placed.is_file()
         textures = named_by(mesh, SQ)

@@ -16,9 +16,9 @@ from orthostudio.overlays.build import (
     TileLike,
     build_overlay,
     build_overlay_detailed,
-    cut_overlay,
     overlay_dsf_path,
 )
+from orthostudio.overlays.dsfcut import OverlayDsf, overlay_dsf
 from orthostudio.overlays.dsftool import DsfToolRun, find_dsftool, run_dsftool
 from orthostudio.overlays.exclusions import (
     DEFAULT_EXCLUDED_POLYGONS,
@@ -40,6 +40,7 @@ __all__ = [
     "OVERLAY_PACK",
     "DsfToolRun",
     "FilterStats",
+    "OverlayDsf",
     "OverlayExclusions",
     "OverlayResult",
     "OverlayStats",
@@ -48,12 +49,12 @@ __all__ = [
     "TileRef",
     "build_overlay",
     "build_overlay_detailed",
-    "cut_overlay",
     "exclusions_by_name",
     "filter_dsf_bytes",
     "filter_dsf_text",
     "find_dsftool",
     "materialize_source",
+    "overlay_dsf",
     "overlay_dsf_path",
     "overlay_source_path",
     "resolve_global_scenery_dir",

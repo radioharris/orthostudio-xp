@@ -10,7 +10,7 @@ marker (``aoregions.MARKER``) names the Global Scenery it is made from and, for 
 what it was made from (:func:`made_from`): ``{"global_scenery": ..., "squares": {"+47+011":
 {"mesh": ...}}}``, which a start's fingerprints read as a region's squares
 (``region._fingerprints``): a square made adds, never sets the pack up again. Each square's roads,
-forests and buildings, X-Plane's own cut out by Build's overlay cut, go to
+forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions, go to
 ``regions/y_xplane_overlays`` (:func:`overlays_of`).
 
 - *Which squares.* The folder holds every square X-Plane has a DSF of, made or not (:func:`held`):
@@ -27,16 +27,12 @@ forests and buildings, X-Plane's own cut out by Build's overlay cut, go to
   was made (an update of X-Plane's scenery), or made by another version of the engine
   (:data:`ENGINE`), is taken away (:func:`settle`): the pack set up again then, as for a region
   updated, it is made again as X-Plane comes.
-- *DSFTool's text* of a square, about 170 MB, goes into ``regions/.xplane-work`` while its overlay
-  is cut, deleted once it is (``overlays.cut_overlay``); what a stopped Live left there, at the
-  next start.
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
-import shutil
 import time
 from collections.abc import Callable
 from concurrent.futures import Executor, Future
@@ -52,17 +48,13 @@ Log = Callable[[str], None]
 
 MESH = "z_xplane_mesh"  # in Live's regions folder, beside its own regions (z_osxp_<id>)
 OVERLAYS = "y_xplane_overlays"  # their roads, forests and buildings, as y_osxp_overlays
-WORK = ".xplane-work"  # DSFTool's text of the squares being cut
 ENGINE = 1
 """The engine's version a square is made with: another makes every square again at the next start
 with X-Plane not running (:func:`settle`)."""
 MAKERS = 2
-"""Squares made at once, each in a process of its own, below X-Plane's priority: one took 0.78 GB at
-most beside DSFTool's 0.26 GB, and 3.3 to 4.0 s (+45+006, +46+006, +47+011, the three in 7.1 s
-with two, the Mac, 2026-12-01). In flight they run beside X-Plane, at a start beside the encoders,
-which build nothing of a square before its textures are known. Two should make the 12 squares of
-a start's window in about 21 s (estimated: six rounds of 3.5 s), within ``names.GIVE_UP_S``, and a
-flight's next column of squares in seconds, minutes before X-Plane loads it, for 2 GB at most."""
+"""Squares made at once, each in a process of its own, below X-Plane's priority: in flight beside
+X-Plane, at a start beside the encoders, which build nothing of a square before its textures are
+known."""
 
 
 def mesh_dir(root: Path) -> Path:
@@ -122,16 +114,15 @@ def source_of(scenery: Path, square: Square) -> Path:
 
 def settle(root: Path, xplane: Path, log: Log, running: bool) -> None:
     """X-Plane's mesh ready for a start on ``xplane`` (``session.prepare``): its folder there,
-    naming X-Plane's Global Scenery, what a stopped Live left in its work folder deleted; with
-    X-Plane not running (``running`` False), each square whose DSF in X-Plane changed since it was
-    made (:func:`made_from`) taken away, its record first: made again as X-Plane comes, the pack
-    set up again from it (``region.changed_regions``)."""
+    naming X-Plane's Global Scenery; with X-Plane not running (``running`` False), each square
+    whose DSF in X-Plane changed since it was made (:func:`made_from`) taken away, its record
+    first: made again as X-Plane comes, the pack set up again from it
+    (``region.changed_regions``)."""
     from orthostudio.install.library import tile_from_name
     from orthostudio.install.xplane import global_scenery_dir
 
     mesh = mesh_dir(root)
     (mesh / TERRAIN_LISTS).mkdir(parents=True, exist_ok=True)
-    shutil.rmtree(mesh.with_name(WORK), ignore_errors=True)
     scenery = global_scenery_dir(xplane)
     marker = read_marker(mesh)
     squares = dict(marker["squares"]) if isinstance(marker.get("squares"), dict) else {}
@@ -168,28 +159,19 @@ def settle(root: Path, xplane: Path, log: Log, running: bool) -> None:
         )
 
 
-def _make(
-    square: Square,
-    source: Path,
-    mesh: Path,
-    overlays: Path,
-    dsftool: Path | None,
-    work: Path,
-    airports: Path | None,
-) -> dict:
+def _make(square: Square, source: Path, mesh: Path, overlays: Path, airports: Path | None) -> dict:
     """A square of X-Plane's mesh made, in a process of the maker's pool: its ground into
-    ``mesh`` (``xpmesh.make_square``), the airports' textures from X-Plane's list where the app
-    keeps it (``airports``), then its roads, forests and buildings into ``overlays`` where DSFTool
-    is there, DSFTool's text in ``work``; an overlay that fails leaves the ground as made, said.
-    What it was made from (:func:`made_from`, read first), and how long it took."""
+    ``mesh`` and its roads, forests and buildings into ``overlays`` (``xpmesh.make_square``: an
+    overlay that fails leaves the ground as made, said), the airports' textures from X-Plane's list
+    where the app keeps it (``airports``). What it was made from (:func:`made_from`, read first),
+    and how long it took."""
     import sqlite3
 
     from orthostudio.airports import AirportIndex
     from orthostudio.dsf.zones import listed_airport_covers
-    from orthostudio.errors import OsxpError
     from orthostudio.model import TileRef
 
-    from .xpmesh import make_square, write_overlay
+    from .xpmesh import make_square
 
     t0 = time.perf_counter()
     tile = TileRef(*square)
@@ -198,18 +180,12 @@ def _make(
     if airports is not None:
         with contextlib.suppress(OSError, sqlite3.Error):
             covers = listed_airport_covers(AirportIndex(airports), tile)
-    ground = make_square(tile, source, mesh, airports=covers)
-    overlay_error = None
-    if dsftool is not None:
-        try:
-            write_overlay(tile, source, overlays, dsftool=dsftool, workdir=work)
-        except (OsxpError, OSError, ValueError) as e:
-            overlay_error = f"{type(e).__name__}: {e}"
+    square_made = make_square(tile, source, mesh, overlays, airports=covers)
     return {
         "from": made,
         "seconds": time.perf_counter() - t0,
-        "textures": ground.stats["textures"],
-        "overlay_error": overlay_error,
+        "textures": square_made.stats["textures"],
+        "overlay_error": square_made.overlay_error,
     }
 
 
@@ -229,7 +205,6 @@ class Maker:
         added: Callable[[Square], None],
         log: Log,
         *,
-        dsftool: Path | None = None,
         airports: Path | None = None,
         pool: Executor | None = None,
     ):
@@ -239,7 +214,6 @@ class Maker:
         self.added = added
         self.log = log
         self.scenery = global_scenery_of(mesh)
-        self.dsftool = dsftool
         self.airports = airports
         self._pool = pool
         squares = read_marker(mesh).get("squares")
@@ -262,18 +236,14 @@ class Maker:
         log: Log,
     ) -> Maker | None:
         """The maker of X-Plane's mesh where it is one of the pack's ``sources``, None otherwise;
-        ``added_to(square, index)``: a square's terrain list into the regions' textures. DSFTool
-        and X-Plane's airport list where they are, their absence said once."""
+        ``added_to(square, index)``: a square's terrain list into the regions' textures. X-Plane's
+        airport list where it is, its absence said once."""
         index = next((i for i, source in enumerate(sources) if is_mesh(source)), None)
         if index is None:
             return None
         from orthostudio.airports import default_index_path
-        from orthostudio.overlays import find_dsftool
 
-        dsftool = find_dsftool()
         airports = default_index_path()
-        if dsftool is None:
-            log("X-Plane's mesh: no DSFTool here, no roads, forests or buildings on its squares")
         if not airports.is_file():
             log(
                 f"X-Plane's mesh: no airport list ({airports}), its squares have no texture at the "
@@ -285,7 +255,6 @@ class Maker:
             owner,
             lambda square: added_to(square, index),
             log,
-            dsftool=dsftool,
             airports=airports if airports.is_file() else None,
         )
 
@@ -338,8 +307,6 @@ class Maker:
             source_of(self.scenery, square),
             self.mesh,
             overlays_of(self.mesh),
-            self.dsftool,
-            self.mesh.with_name(WORK),
             self.airports,
         )
 

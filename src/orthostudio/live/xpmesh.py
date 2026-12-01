@@ -22,15 +22,14 @@ its overlay:
   exactly its own (``dsf.encode.build_dsf_on_grid``). A point the cut makes takes its height
   along the edge it lies on, from the edge's two ends, an end « from the raster » read there
   (``dsf.xp12.raster_height``).
-- **Roads, forests and buildings** (:func:`write_overlay`): X-Plane's own of the square, cut out by
-  Build's overlay cut with Build's exclusions (``overlays.cut_overlay``), in a folder laid out as
-  Live's overlays (``<overlays>/Earth nav data/<10 degrees>/<square>.dsf``).
+- **Roads, forests and buildings** (:func:`write_overlay`): X-Plane's own of the square, cut out of
+  the same DSF with Build's exclusions (``overlays.overlay_dsf``), in a folder laid out as Live's
+  overlays (``<overlays>/Earth nav data/<10 degrees>/<square>.dsf``).
 """
 
 from __future__ import annotations
 
 import math
-import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -358,12 +357,14 @@ def square_dsf(
 
 @dataclass
 class SquareMade:
-    """What :func:`make_square` wrote, and how long each step took."""
+    """What :func:`make_square` wrote, how long each step took, and why its overlay failed where
+    one was asked for and did."""
 
     dsf: Path
     terrain_list: Path
     overlay: Path | None
     stats: dict[str, object]
+    overlay_error: str | None = None
 
 
 def write_square(tile: TileRef, build: DsfBuild, region: Path) -> tuple[Path, Path]:
@@ -382,21 +383,14 @@ def write_square(tile: TileRef, build: DsfBuild, region: Path) -> tuple[Path, Pa
     return dsf, terrain_list
 
 
-def write_overlay(
-    tile: TileRef, source: Path, overlays: Path, *, dsftool: Path, workdir: Path
-) -> Path:
-    """X-Plane's roads, forests and buildings of ``tile``, cut out of its DSF ``source`` by
-    Build's overlay cut with Build's exclusions, at ``<overlays>/Earth nav data/...``."""
-    from orthostudio.overlays import OverlayExclusions, cut_overlay
+def write_overlay(tile: TileRef, data: bytes, overlays: Path) -> Path:
+    """X-Plane's roads, forests and buildings of ``tile``, cut out of its DSF ``data``
+    (decompressed) with Build's exclusions, at ``<overlays>/Earth nav data/...``."""
+    from orthostudio.overlays import OverlayExclusions, overlay_dsf
 
-    return cut_overlay(
-        source,
-        overlays / tile.dsf_relpath,
-        tile,
-        OverlayExclusions(),
-        dsftool=dsftool,
-        workdir=workdir,
-    ).path
+    path = overlays / tile.dsf_relpath
+    atomic_write_bytes(path, overlay_dsf(data, OverlayExclusions()).data)
+    return path
 
 
 def make_square(
@@ -409,14 +403,11 @@ def make_square(
     zoom: int = MESH_ZOOM,
     airport_zoom: int = AIRPORT_ZOOM,
     provider: str = "BI",
-    dsftool: Path | None = None,
-    workdir: Path | None = None,
 ) -> SquareMade:
     """The square ``tile`` of X-Plane's mesh under Live's photos, from X-Plane's Global Scenery
     DSF ``source`` (a 7z archive or a plain DSF, only read): its DSF and terrain list in
-    ``region``, its overlay in ``overlays`` (none without ``overlays`` or ``dsftool``), DSFTool's
-    text of the square, about 170 MB, in ``workdir`` (else the system's temporary folder) while it
-    is cut."""
+    ``region``, then its overlay in ``overlays`` (none without), from the same bytes. An overlay
+    that fails leaves the ground written, its error kept (``SquareMade.overlay_error``)."""
     t0 = time.perf_counter()
     data = read_global_scenery_dsf(source, tile)
     t1 = time.perf_counter()
@@ -428,12 +419,12 @@ def make_square(
     t3 = time.perf_counter()
     dsf, terrain_list = write_square(tile, build, region)
     t4 = time.perf_counter()
-    overlay = None
-    if overlays is not None and dsftool is not None:
-        with tempfile.TemporaryDirectory(prefix="xpmesh-") as temp:
-            overlay = write_overlay(
-                tile, source, overlays, dsftool=dsftool, workdir=workdir or Path(temp)
-            )
+    overlay = overlay_error = None
+    if overlays is not None:
+        try:
+            overlay = write_overlay(tile, data, overlays)
+        except (ValueError, OSError) as e:
+            overlay_error = f"{type(e).__name__}: {e}"
     t5 = time.perf_counter()
     stats: dict[str, object] = {
         **ground.stats,
@@ -447,4 +438,4 @@ def make_square(
         "overlay_s": t5 - t4,
         "total_s": t5 - t0,
     }
-    return SquareMade(dsf, terrain_list, overlay, stats)
+    return SquareMade(dsf, terrain_list, overlay, stats, overlay_error)

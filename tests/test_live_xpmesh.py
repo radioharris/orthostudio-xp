@@ -7,6 +7,7 @@ on a real one where X-Plane is installed."""
 from __future__ import annotations
 
 import hashlib
+import itertools
 import struct
 import subprocess
 from dataclasses import dataclass
@@ -16,9 +17,12 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from orthostudio.dsf.container import parse_dsf
+from orthostudio.dsf.commands import command_end
+from orthostudio.dsf.container import DsfFormatError, parse_dsf, properties
 from orthostudio.dsf.decode import decode_dsf
 from orthostudio.dsf.encode import RASTER_HEIGHT
+from orthostudio.dsf.networks import read_pool32
+from orthostudio.dsf.strips import read_pool
 from orthostudio.dsf.xp12 import Raster, raster_height, read_global_scenery_dsf
 from orthostudio.dsf.zones import AirportCover, texture_map
 from orthostudio.imagery.grid import parse_texture_name, wgs84_to_tile
@@ -27,10 +31,9 @@ from orthostudio.live.xpmesh import (
     make_square,
     read_ground,
     square_dsf,
-    write_overlay,
 )
 from orthostudio.model import TileRef
-from orthostudio.overlays import find_dsftool
+from orthostudio.overlays import OverlayExclusions, filter_dsf_bytes, find_dsftool, overlay_dsf
 
 TILE = TileRef(47, 11)
 CELLS = 8  # X-Plane 12's pools: 1/8 degree
@@ -45,12 +48,12 @@ def _atom(name: str, payload: bytes) -> bytes:
     return name.encode("ascii")[::-1] + struct.pack("<I", 8 + len(payload)) + payload
 
 
-def _pool(table: np.ndarray) -> bytes:
+def _pool(table: np.ndarray, name: str = "POOL", dtype: str = "<u2") -> bytes:
     n, planes = table.shape
     body = struct.pack("<IB", n, planes)
     for j in range(planes):
-        body += b"\x00" + np.ascontiguousarray(table[:, j], dtype="<u2").tobytes()
-    return _atom("POOL", body)
+        body += b"\x00" + np.ascontiguousarray(table[:, j], dtype=dtype).tobytes()
+    return _atom(name, body)
 
 
 def _raster(values: np.ndarray) -> bytes:
@@ -73,10 +76,21 @@ class Source:
     blends: int
 
 
+POLYGON_DEFS = (
+    "lib/g12/beaches.bch",
+    "lib/g8/fake_tmp_wet.for",
+    "lib/g10/autogen/fake_building.fac",
+    "lib/g10/terrain10/apt_border_tmp_wet.lin",
+)
+BEACH, FOREST, FACADE, AIRPORT_BORDER = range(4)
+
+
 def xplane_square(seed: int = 3, k: int = 9) -> Source:
     """A ``k`` x ``k`` jittered grid over the square, two triangles a cell, a lake in four cells,
-    the land's blends over a third of its triangles; polygons, an object and roads among the
-    commands; an elevation raster (row 0 south) and a sea-level one."""
+    the land's blends over a third of its triangles; among the commands, as X-Plane's: a beach,
+    forests, a facade and an airport's border (:data:`POLYGON_DEFS`), objects, roads in a 32-bit
+    pool, some selected before the patches and laid after them, a comment; an elevation raster
+    (row 0 south) and a sea-level one."""
     rng = np.random.default_rng(seed)
     u = np.linspace(0, CELLS * STEPS, k)
     jitter = np.zeros((k, k, 2))
@@ -117,9 +131,20 @@ def xplane_square(seed: int = 3, k: int = 9) -> Source:
             sc = [0.125, TILE.lon + (c // CELLS) * 0.125, 0.125, TILE.lat + (c % CELLS) * 0.125]
             sc += [65535.0, -32768.0, 2.0, -1.0, 2.0, -1.0] + [1.0, 0.0, 1.0, 0.0] * family
             scals.append(_atom("SCAL", struct.pack(f"<{len(sc)}f", *sc)))
-    pools.append(_pool(np.array([[0, 0], [100, 100], [200, 50], [50, 300]], dtype=np.uint16)))
+    shape = [[0, 0], [100, 100], [200, 50], [50, 300], [400, 400], [500, 420]]
+    pools.append(_pool(np.array(shape, dtype=np.uint16)))
     scals.append(_atom("SCAL", struct.pack("<4f", 0.125, TILE.lon, 0.125, TILE.lat)))
     shapes = len(pools) - 1
+    pools.append(_pool(np.array([[1000, 2000, 0], [3000, 4000, 16384], [5000, 6000, 32768]])))
+    sc = (0.125, TILE.lon + 0.5, 0.125, TILE.lat + 0.5, 360.0, 0.0)  # an object's heading third
+    scals.append(_atom("SCAL", struct.pack("<6f", *sc)))
+    things = len(pools) - 1
+    road = np.array([[10, 20, 0, 1], [30, 40, 0, 0], [50, 60, 0, 2], [70, 80, 0, 3]], np.uint32)
+    road[:, :2] *= 1000
+    road[:, 2] = 2**31
+    sc32 = (1.0, TILE.lon, 1.0, TILE.lat, 65535.0, -32768.0, 0.0, 0.0)
+    pools32 = _pool(np.zeros((0, 0), np.uint32), "PO32", "<u4") + _atom("SC32", b"")  # unused
+    pools32 += _pool(road, "PO32", "<u4") + _atom("SC32", struct.pack("<8f", *sc32))
 
     def triangles(sel: np.ndarray, family: int) -> bytes:
         """Each triangle in its pool where its three corners share one (23), else across pools
@@ -137,12 +162,16 @@ def xplane_square(seed: int = 3, k: int = 9) -> Source:
 
     land = ~water_a
     blends = land & (np.arange(len(tris_a)) % 3 == 0)
-    cmds = struct.pack("<BH", 4, 0) + struct.pack("<BH", 1, shapes)  # polygons, an object, roads
-    cmds += struct.pack("<BHHH", 13, 255, 0, 3)  # polygon range
-    cmds += struct.pack("<BHB2H", 15, 65535, 1, 0, 3)  # nested polygons by range
-    cmds += struct.pack("<BHB3H", 12, 255, 3, 0, 1, 2)  # polygon
-    cmds += struct.pack("<BH", 7, 1) + struct.pack("<BI", 2, 0) + struct.pack("<BB", 6, 3)
-    cmds += struct.pack("<BHH", 10, 0, 2) + struct.pack("<BB2H", 9, 2, 1, 2)
+    cmds = struct.pack("<BB", 3, BEACH) + struct.pack("<BH", 1, shapes)
+    cmds += struct.pack("<BHHH", 13, 0, 0, 3)  # a beach: a polygon range
+    cmds += struct.pack("<BB", 3, FOREST) + struct.pack("<BHB2H", 15, 255, 1, 0, 3)  # by range
+    cmds += struct.pack("<BHB3H", 12, 128, 3, 0, 1, 2)  # a forest: a polygon
+    cmds += struct.pack("<BB", 32, 4) + b"note"  # a comment
+    cmds += struct.pack("<BH", 4, FACADE) + struct.pack("<BHBB4H", 14, 12, 1, 4, 1, 2, 5, 4)
+    cmds += struct.pack("<BB", 3, AIRPORT_BORDER) + struct.pack("<BHHH", 13, 0, 3, 6)
+    cmds += struct.pack("<BH", 1, things) + struct.pack("<BB", 3, 0)  # objects
+    cmds += struct.pack("<BH", 7, 1) + struct.pack("<BHH", 8, 0, 3)
+    cmds += struct.pack("<BI", 2, 0) + struct.pack("<BB", 6, 30)  # a road's, before the patches
     for terrain in (1, 2):  # two land classes, as X-Plane's
         cmds += struct.pack("<BH", 4, terrain) + struct.pack("<BBff", 18, 1, 0.0, -1.0)
         cmds += triangles(land & (np.arange(len(tris_a)) % 2 == terrain - 1), 0)
@@ -150,6 +179,9 @@ def xplane_square(seed: int = 3, k: int = 9) -> Source:
     cmds += triangles(blends, 1)  # a land class blended into the next: an overlay
     cmds += struct.pack("<BH", 4, 0) + struct.pack("<BBff", 18, 1, 0.0, -1.0)
     cmds += triangles(water_a, 1)
+    cmds += struct.pack("<BH", 1, 1) + struct.pack("<BB", 3, 0)  # roads, after the patches
+    cmds += struct.pack("<BHH", 10, 0, 3) + struct.pack("<BB2H", 9, 2, 2, 3)
+    cmds += struct.pack("<BB", 6, 220) + struct.pack("<BB2I", 11, 2, 0, 3)  # a power line
 
     prop = f"sim/west\0{TILE.lon}\0sim/east\0{TILE.lon + 1}\0sim/south\0{TILE.lat}\0"
     prop += f"sim/north\0{TILE.lat + 1}\0sim/creation_agent\0test\0"
@@ -157,14 +189,14 @@ def xplane_square(seed: int = 3, k: int = 9) -> Source:
     defn = (
         _atom("TERT", tert.encode())
         + _atom("OBJT", b"lib/fake/thing.obj\0")
-        + _atom("POLY", b"lib/g8/fake_tmp_wet.for\0")
+        + _atom("POLY", "".join(f"{name}\0" for name in POLYGON_DEFS).encode())
         + _atom("NETW", b"lib/g10/roads_EU.net\0")
         + _atom("DEMN", b"elevation\0sea_level\0")
     )
     body = b"XPLNEDSF" + struct.pack("<I", 1)
     body += _atom("HEAD", _atom("PROP", prop.encode()))
     body += _atom("DEFN", defn)
-    body += _atom("GEOD", b"".join(pools) + b"".join(scals))
+    body += _atom("GEOD", b"".join(pools) + b"".join(scals) + pools32)
     body += _atom("CMDS", cmds)
     body += _atom("DEMS", _raster(elevation) + _raster(elevation - 5))
     body += hashlib.md5(body).digest()
@@ -423,48 +455,131 @@ def test_an_airport_outside_the_square_raises_none_of_its_textures() -> None:
 # --------------------------------------------------------------------------- the overlay
 
 
-OVERLAY_TEXT = """A
-800
-DSF2TEXT
+def _placed(data: bytes) -> list[tuple]:
+    """Every object, polygon and road chain of a DSF as its reader takes it: its kind, its
+    definition's name, its parameter or road subtype, and its points' planes, decoded."""
+    dsf = parse_dsf(data)
+    geod = dsf.find("GEOD").children or []
 
-PROPERTY sim/west 11
-PROPERTY sim/east 12
-PROPERTY sim/north 48
-PROPERTY sim/south 47
-PROPERTY sim/planet earth
-PROPERTY sim/creation_agent test
-TERRAIN_DEF terrain_Water
-TERRAIN_DEF lib/g10/terrain10/fake_a.ter
-OBJECT_DEF lib/fake/thing.obj
-POLYGON_DEF lib/g12/beaches.bch
-POLYGON_DEF lib/g8/broad_tmp_wet.for
-NETWORK_DEF lib/g10/roads_EU.net
-BEGIN_PATCH 1 0.000000 -1.000000 1 5
-BEGIN_PRIMITIVE 0
-PATCH_VERTEX 11.0 47.0 700 0.0 0.0
-PATCH_VERTEX 11.0 48.0 700 0.0 0.0
-PATCH_VERTEX 12.0 47.0 700 0.0 0.0
-END_PRIMITIVE
-END_PATCH
-OBJECT 0 11.1 47.1 90.0
-BEGIN_POLYGON 0 255 2
-BEGIN_WINDING
-POLYGON_POINT 11.1 47.1
-POLYGON_POINT 11.2 47.1
-POLYGON_POINT 11.2 47.15
-END_WINDING
-END_POLYGON
-BEGIN_POLYGON 1 255 2
-BEGIN_WINDING
-POLYGON_POINT 11.3 47.3
-POLYGON_POINT 11.4 47.3
-POLYGON_POINT 11.4 47.35
-END_WINDING
-END_POLYGON
-BEGIN_SEGMENT 0 10 1 11.05 47.05 0.0
-SHAPE_POINT 11.06 47.06 0.0
-END_SEGMENT 2 11.1 47.1 0.0
-"""
+    def tables(pool: str, scale: str, read, full: float) -> list[np.ndarray]:
+        scales = [
+            np.frombuffer(a.payload(data), "<f4").reshape(-1, 2) for a in geod if a.name == scale
+        ]
+        raw = [read(a.payload(data)) for a in geod if a.name == pool]
+        return [
+            np.round(sc[:, 1] + t.astype(np.float64) * sc[:, 0] / full, 9)
+            for t, sc in zip(raw, scales, strict=True)
+        ]
+
+    pools = tables("POOL", "SCAL", lambda p: read_pool(p)[0], 65535)
+    pools32 = tables("PO32", "SC32", read_pool32, 4294967295)
+    names = {k: _names(dsf.find(f"DEFN/{k}").payload(data)) for k in ("OBJT", "POLY", "NETW")}
+    cmds = dsf.find("CMDS").payload(data)
+
+    def u16(at: int, n: int) -> list[int]:
+        return list(struct.unpack_from(f"<{n}H", cmds, at))
+
+    def points(table: np.ndarray, index: list[int]) -> tuple:
+        return tuple(map(tuple, table[index].tolist()))
+
+    out: list[tuple] = []
+    pos = pool = definition = subtype = junction = 0
+    while pos < len(cmds):
+        cmd, end = cmds[pos], command_end(cmds, pos)
+        if cmd == 1:
+            (pool,) = u16(pos + 1, 1)
+        elif cmd == 2:
+            (junction,) = struct.unpack_from("<I", cmds, pos + 1)
+        elif cmd in (3, 4, 5):
+            definition = int.from_bytes(cmds[pos + 1 : end], "little")
+        elif cmd == 6:
+            subtype = cmds[pos + 1]
+        elif cmd in (7, 8):
+            index = u16(pos + 1, 1) if cmd == 7 else list(range(*u16(pos + 1, 2)))
+            out += [
+                ("object", names["OBJT"][definition], 0, points(pools[pool], [i])) for i in index
+            ]
+        elif cmd in (9, 10, 11):
+            if cmd == 9:
+                index = u16(pos + 2, cmds[pos + 1])
+            elif cmd == 10:
+                index = list(range(*u16(pos + 1, 2)))
+            else:
+                index = list(struct.unpack_from(f"<{cmds[pos + 1]}I", cmds, pos + 2))
+            index = [i + junction for i in index]
+            out.append(("chain", names["NETW"][definition], subtype, points(pools32[pool], index)))
+        elif cmd in (12, 13, 14, 15):
+            if cmd == 12:
+                windings = [u16(pos + 4, cmds[pos + 3])]
+            elif cmd == 13:
+                windings = [list(range(*u16(pos + 3, 2)))]
+            elif cmd == 14:
+                windings, at = [], pos + 4
+                for _ in range(cmds[pos + 3]):
+                    windings.append(u16(at + 1, cmds[at]))
+                    at += 1 + 2 * cmds[at]
+            else:
+                ends = u16(pos + 4, cmds[pos + 3] + 1)
+                windings = [list(range(a, b)) for a, b in itertools.pairwise(ends)]
+            shape = tuple(points(pools[pool], w) for w in windings)
+            out.append(("polygon", names["POLY"][definition], u16(pos + 1, 1)[0], shape))
+        pos = end
+    return out
+
+
+def _names(payload: bytes) -> list[str]:
+    return [n.decode() for n in payload.split(b"\0")[:-1]]
+
+
+def test_the_overlay_keeps_x_planes_roads_forests_buildings_and_objects_not_its_beaches(
+    source: Source,
+) -> None:
+    """Every object, polygon and road of X-Plane's square, its definition and points as they
+    were, but its beaches and its airports' borders (Build's exclusions); no ground, no raster."""
+    made = overlay_dsf(source.data)
+    src, out = parse_dsf(source.data), parse_dsf(made.data)
+    assert out.md5_ok
+    before, after = _placed(source.data), _placed(made.data)
+    gone = {POLYGON_DEFS[BEACH], POLYGON_DEFS[AIRPORT_BORDER]}
+    assert {p[1] for p in before} >= gone
+    assert after == [p for p in before if p[1] not in gone]
+    kinds = {(p[0], p[1]) for p in after}
+    assert kinds == {
+        ("object", "lib/fake/thing.obj"),
+        ("polygon", POLYGON_DEFS[FOREST]),
+        ("polygon", POLYGON_DEFS[FACADE]),
+        ("chain", "lib/g10/roads_EU.net"),
+    }
+    assert [p[2] for p in after if p[0] == "chain"] == [30, 30, 220]  # selected before the patches
+    dec = decode_dsf(made.data)
+    assert dec.terrains == [] and dec.patches == [] and out.find("DEMS") is None
+    assert out.find("DEFN/DEMN").payload_size == 0
+    for kind in ("OBJT", "POLY", "NETW"):
+        assert out.find(f"DEFN/{kind}").payload(made.data) == src.find(f"DEFN/{kind}").payload(
+            source.data
+        )
+    assert properties(made.data, out) == [("sim/overlay", "1"), *properties(source.data, src)]
+    assert made.stats["pools"] == 3  # the polygons', the objects', the roads': none of the ground
+
+
+def test_the_overlay_leaves_out_what_build_s_exclusions_name(source: Source) -> None:
+    made = overlay_dsf(source.data, OverlayExclusions(ovl_exclude_net=[220], keep_objects=False))
+    after = _placed(made.data)
+    assert [p[2] for p in after if p[0] == "chain"] == [30, 30]
+    assert not [p for p in after if p[0] == "object"]
+    assert parse_dsf(made.data).find("DEFN/OBJT").payload_size == 0
+    roadless = overlay_dsf(source.data, OverlayExclusions(ovl_exclude_net=["*"]))
+    assert {p[0] for p in _placed(roadless.data)} == {"object", "polygon"}
+
+
+def test_a_dsf_whose_commands_are_not_the_format_s_is_said(source: Source) -> None:
+    cmds = parse_dsf(source.data).find("CMDS")
+    payload = cmds.payload(source.data)
+    for broken in (payload[:-3], payload + bytes([99])):  # cut short, a command that is none
+        body = source.data[: cmds.offset] + _atom("CMDS", broken)
+        body += source.data[cmds.offset + cmds.size : -16]
+        with pytest.raises(DsfFormatError):
+            overlay_dsf(body + hashlib.md5(body).digest())
 
 
 def _dsftool() -> Path:
@@ -478,36 +593,60 @@ def _dsftool() -> Path:
     return tool
 
 
-def test_the_overlay_holds_x_planes_roads_forests_and_objects_not_its_beaches(
-    tmp_path: Path,
+def _text(text: str) -> list[str]:
+    """DSFTool's text but its header and comments."""
+    header = ("#", "800", "DIVISIONS")
+    return [
+        ln
+        for ln in text.splitlines()
+        if ln not in ("", "A", "DSF2TEXT") and not ln.startswith(header)
+    ]
+
+
+def test_dsftool_reads_the_overlay_as_build_s_cut_of_its_text(
+    source: Source, tmp_path: Path
 ) -> None:
+    """DSFTool reads the overlay back line for line as Build's cut keeps DSFTool's text of the
+    square (``overlays.filter_dsf_bytes``)."""
     tool = _dsftool()
-    (tmp_path / "src.txt").write_text(OVERLAY_TEXT)
-    subprocess.run(
-        [str(tool), "--text2dsf", "src.txt", "src.dsf"],
-        cwd=tmp_path,
-        capture_output=True,
-        check=True,
-    )
-    overlays = tmp_path / "overlays"
-    path = write_overlay(TILE, tmp_path / "src.dsf", overlays, dsftool=tool, workdir=tmp_path / "w")
-    assert path == overlays / "Earth nav data" / "+40+010" / "+47+011.dsf"
-    subprocess.run(
-        [str(tool), "--dsf2text", str(path), "out.txt"],
-        cwd=tmp_path,
-        capture_output=True,
-        check=True,
-    )
-    text = (tmp_path / "out.txt").read_text()
-    assert "BEGIN_SEGMENT" in text and "SHAPE_POINT" in text  # the road
-    assert "OBJECT 0 " in text  # the object
-    forests = [ln for ln in text.splitlines() if ln.startswith("POLYGON_DEF")]
-    assert text.count("BEGIN_POLYGON") == 1 and forests[int(_polygon_def(text))].endswith(".for")
-    assert "BEGIN_PATCH" not in text  # no ground
+    (tmp_path / "square.dsf").write_bytes(source.data)
+    (tmp_path / "overlay.dsf").write_bytes(overlay_dsf(source.data).data)
+    for name in ("square", "overlay"):
+        subprocess.run(
+            [str(tool), "--dsf2text", f"{name}.dsf", f"{name}.txt"],
+            cwd=tmp_path,
+            capture_output=True,
+            check=True,
+        )
+    pieces, _stats = filter_dsf_bytes((tmp_path / "square.txt").read_bytes(), OverlayExclusions())
+    text = _text((tmp_path / "overlay.txt").read_text())
+    assert text == _text(b"".join(pieces).decode())
+    assert {ln.split()[0] for ln in text} >= {"OBJECT", "BEGIN_POLYGON", "BEGIN_SEGMENT"}
 
 
-def _polygon_def(text: str) -> str:
-    return next(ln for ln in text.splitlines() if ln.startswith("BEGIN_POLYGON")).split()[1]
+def test_make_square_writes_its_overlay_from_the_same_file(source: Source, tmp_path: Path) -> None:
+    dsf = tmp_path / "+47+011.dsf"
+    dsf.write_bytes(source.data)
+    made = make_square(TILE, dsf, tmp_path / "region", tmp_path / "overlays")
+    assert made.overlay == tmp_path / "overlays" / "Earth nav data" / "+40+010" / "+47+011.dsf"
+    assert made.overlay.read_bytes() == overlay_dsf(source.data).data
+    assert made.overlay_error is None and made.dsf.is_file()
+
+
+def test_an_overlay_that_fails_leaves_the_ground_said(
+    source: Source, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import orthostudio.overlays as overlays
+
+    def broken(data: bytes, exclusions: object = None) -> None:
+        raise DsfFormatError("cut short")
+
+    monkeypatch.setattr(overlays, "overlay_dsf", broken)
+    dsf = tmp_path / "+47+011.dsf"
+    dsf.write_bytes(source.data)
+    made = make_square(TILE, dsf, tmp_path / "region", tmp_path / "overlays")
+    assert made.dsf.is_file() and made.overlay is None
+    assert made.overlay_error == "DsfFormatError: cut short"
 
 
 # --------------------------------------------------------------------------- by hand, and for real
@@ -569,3 +708,17 @@ def test_a_real_square_of_x_plane() -> None:
     key = gx * (STEPS * CELLS + 1) + gy
     assert len(np.unique(key[planes[..., 2] == RASTER_HEIGHT])) == raster_points
     assert len(dec.terrains) - 1 == len(build.terrains)
+
+
+@pytest.mark.skipif(not XPLANE_SQUARE.is_file(), reason="X-Plane 12's +47+011 is not here")
+def test_a_real_square_s_overlay() -> None:
+    """Innsbruck's square of X-Plane 12: every road, forest, facade and autogen block of it in its
+    overlay, in its order, its points as X-Plane's; no beach, no airport border, no ground."""
+    data = read_global_scenery_dsf(XPLANE_SQUARE, TILE)
+    made = overlay_dsf(data)
+    assert parse_dsf(made.data).md5_ok and decode_dsf(made.data).patches == []
+    before, after = _placed(data), _placed(made.data)
+    gone = {name for _k, name, *_ in before if "beaches" in name or "apt_border" in name}
+    assert gone and after == [p for p in before if p[1] not in gone]
+    assert made.stats["chains"] == sum(p[0] == "chain" for p in before)
+    assert len(made.data) < len(data) / 3

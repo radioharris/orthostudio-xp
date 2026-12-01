@@ -414,7 +414,6 @@ def xplane_mesh(
     from orthostudio.install.xplane import global_scenery_dir
     from orthostudio.live.xpmesh import make_square
     from orthostudio.model import TileRef
-    from orthostudio.overlays import find_dsftool
 
     try:
         tile = TileRef.parse(square)
@@ -428,24 +427,17 @@ def xplane_mesh(
     covers = listed_airport_covers(AirportIndex(index), tile)
     if not index.is_file():
         typer.echo(f"no airport list at {index}: no texture at the airports' zoom")
-    dsftool = find_dsftool() if overlays else None
-    if overlays and dsftool is None:
-        typer.echo("no DSFTool here: no overlay")
     try:
         made = make_square(
-            tile,
-            src,
-            out / "region",
-            out / "overlays" if overlays else None,
-            airports=covers,
-            dsftool=dsftool,
-            workdir=out / ".work",
+            tile, src, out / "region", out / "overlays" if overlays else None, airports=covers
         )
     except (OsxpError, ValueError) as exc:
         raise typer.Exit(_fail(f"{tile.name}: {exc}")) from exc
     for path in (made.dsf, made.terrain_list, made.overlay):
         if path is not None:
             typer.echo(f"written {path}")
+    if made.overlay_error:
+        typer.echo(f"no overlay: {made.overlay_error}")
     for key, value in made.stats.items():
         typer.echo(f"  {key}: {value:.2f}" if isinstance(value, float) else f"  {key}: {value}")
 
