@@ -135,7 +135,7 @@ def _osxp(data: bytes, **kw: object) -> str:
 def test_the_cut_equals_the_ortho4xp_loop_when_objects_are_dropped(pol: list, net: list) -> None:
     """With ``keep_objects=False`` and a source without ``sim/overlay``, OrthoStudio XP's binary
     cut keeps what Ortho4XP keeps of the same DSF's text for every exclusion grammar form (index,
-    substring, ``!``, ``""``, ``"*"``, road type), the airport borders apart (D8)."""
+    substring, ``!``, ``""``, ``"*"``, road type), the airport borders apart."""
     reference = reference_select_overlays(as_text(SOURCE), [*pol, *ALWAYS], net)
     ours = _osxp(SOURCE, ovl_exclude_pol=pol, ovl_exclude_net=net, keep_objects=False)
     assert ours == reference
@@ -143,7 +143,7 @@ def test_the_cut_equals_the_ortho4xp_loop_when_objects_are_dropped(pol: list, ne
 
 
 def test_the_airport_borders_go_whatever_the_settings_say() -> None:
-    """D8: ``apt_border_<climate>.lin`` feathers the edge of X-Plane's airport grass into the
+    """``apt_border_<climate>.lin`` feathers the edge of X-Plane's airport grass into the
     terrain; copied over a photograph it is a painted outline round every airfield, which no user
     could guess to exclude. Ortho4XP kept it; it goes even when the exclusion list is empty."""
     for asked in ([], [0], ["lib/g12/beaches.bch"], [2]):

@@ -749,13 +749,6 @@ _SPECS: tuple[ErrorSpec, ...] = (
         "Overlay source DSF for {tile} was not found at {path}.",
         "Set the X-Plane directory or the overlay source scenery.",
     ),
-    _spec(
-        "DSF_OVERLAY_TOOL_FAILED",
-        _B,
-        _S,
-        "DSFTool failed on {path} (exit code {returncode}).",
-        "Check the DSFTool binary with osxp doctor; report the source DSF if it persists.",
-    ),
     # ---------------------------------------------------------------- XP
     _spec(
         "XP_RUNNING",
