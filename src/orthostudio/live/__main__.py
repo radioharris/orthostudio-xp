@@ -401,13 +401,10 @@ def xplane_mesh(
 ) -> None:
     """Make one square of X-Plane's own mesh under Live's photos, to try it by hand: X-Plane's
     ground cut along Live's textures (``orthostudio.live.xpmesh``), written into ``--out`` alone,
-    the airports' textures from X-Plane's airport list where the app has read it."""
-    from orthostudio.airports import AirportIndex, default_index_path
-    from orthostudio.dsf.xp12 import global_scenery_dsf
-    from orthostudio.dsf.zones import listed_airport_covers
+    as Live makes it in flight (``xpsquares.make``)."""
     from orthostudio.errors import OsxpError
     from orthostudio.install.xplane import global_scenery_dir
-    from orthostudio.live.xpmesh import make_square
+    from orthostudio.live import xpsquares
     from orthostudio.model import TileRef
 
     try:
@@ -417,14 +414,14 @@ def xplane_mesh(
     xp = session.xplane_or_none() if source is not None and xplane is None else _xplane(xplane)
     if xp is not None and out.resolve().is_relative_to(xp.resolve()):
         raise typer.Exit(_fail(f"{out} is in X-Plane's folder: give a folder of your own"))
-    src = source if source is not None else global_scenery_dsf(global_scenery_dir(xp), tile)
-    index = default_index_path()
-    covers = listed_airport_covers(AirportIndex(index), tile)
-    if not index.is_file():
-        typer.echo(f"no airport list at {index}: no texture at the airports' zoom")
+    src = source or xpsquares.source_of(global_scenery_dir(xp), (tile.lat, tile.lon))
     try:
-        made = make_square(
-            tile, src, out / "region", out / "overlays" if overlays else None, airports=covers
+        made = xpsquares.make(
+            tile,
+            src,
+            out / "region",
+            out / "overlays" if overlays else None,
+            xpsquares.airport_list(typer.echo),
         )
     except (OsxpError, ValueError) as exc:
         raise typer.Exit(_fail(f"{tile.name}: {exc}")) from exc

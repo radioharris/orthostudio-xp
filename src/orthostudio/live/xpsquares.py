@@ -21,17 +21,18 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   (``names.Names.make``, :meth:`Maker.come`): X-Plane's window and a ring round it, nearest the
   aircraft first, those of a start before the plugin lets X-Plane load them. The square waits
   while :data:`MAKERS` processes make it in the background, tried again a second later; made, its
-  terrain list joins the regions' textures (``names.SquareTextures.add``), and its files go in a
-  second later, its textures planned by then (:meth:`Maker.come`). Made once, kept.
+  terrain list joins the regions' textures (``names.SquareTextures.add``), and its files go in
+  once a plan of the stream begun after that is done, its textures queued by it
+  (:meth:`Maker.come`). Made once, kept.
 - *Made again.* At a start with X-Plane not running, a square whose X-Plane DSF changed since it
   was made (an update of X-Plane's scenery), or made by another version of the engine
   (:data:`ENGINE`), is taken away (:func:`settle`): the pack set up again then, as for a region
   updated, it is made again as X-Plane comes.
-- *Room.* The squares made are a cache counted in Live's disk space with its textures
-  (``evict.pick``, :meth:`Maker.drop`): the least recently used go first when room is needed,
-  never one X-Plane may hold or the pack holds, their records kept, so that one taken off the disk
-  is made again as X-Plane comes and the pack is not set up again for it. Their last use is their
-  terrain list's time (:meth:`Maker.come`).
+- *Room.* The squares made are a cache counted in Live's disk space with its textures, whatever
+  the mesh Live streams onto (``evict.pick``, :meth:`Maker.drop`): the least recently used go
+  first when room is needed, never one X-Plane may hold or the pack holds, their records kept, so
+  that one taken off the disk is made again as X-Plane comes and the pack is not set up again for
+  it. Their last use is their terrain list's time (:meth:`Maker.come`).
 """
 
 from __future__ import annotations
@@ -45,6 +46,8 @@ from concurrent.futures import Executor, Future
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from orthostudio.model import TileRef
+
 from .aoregions import regions_dir
 from .geo import dsf_rel_path, tile_name
 from .meshstore import TERRAIN_LISTS, read_marker, write_marker
@@ -52,6 +55,7 @@ from .names import SquareError, SquareWaitError, square_list
 
 if TYPE_CHECKING:
     from .pools import RenewingPool
+    from .xpmesh import SquareMade
 
 Square = tuple[int, int]
 Log = Callable[[str], None]
@@ -152,7 +156,6 @@ def made_from(source: Path) -> str:
 def source_of(scenery: Path, square: Square) -> Path:
     """X-Plane's DSF of ``square``: in its Global Scenery ``scenery``, else its demo areas."""
     from orthostudio.dsf.xp12 import global_scenery_dsf
-    from orthostudio.model import TileRef
 
     return global_scenery_dsf(scenery, TileRef(*square))
 
@@ -305,54 +308,73 @@ def forget(root: Path, holds: Callable[[Square], bool]) -> int:
     return freed
 
 
-def _make(square: Square, source: Path, mesh: Path, overlays: Path, airports: Path | None) -> dict:
-    """A square of X-Plane's mesh made, in a process of the maker's pool: its ground into
-    ``mesh`` and its roads, forests and buildings into ``overlays`` (``xpmesh.make_square``: an
-    overlay that fails leaves the ground as made, said), the airports' textures from X-Plane's list
-    where the app keeps it (``airports``). What it was made from (:func:`made_from`, read first),
-    and how long it took."""
+def airport_list(log: Log) -> Path | None:
+    """X-Plane's airport list where the app keeps it (``airports.default_index_path``), which the
+    airports' textures of a square need (:func:`make`); its absence said."""
+    from orthostudio.airports import default_index_path
+
+    airports = default_index_path()
+    if airports.is_file():
+        return airports
+    log(
+        f"X-Plane's mesh: no airport list ({airports}), its squares have no texture at the "
+        "airports' zoom"
+    )
+    return None
+
+
+def make(
+    tile: TileRef, source: Path, mesh: Path, overlays: Path | None, airports: Path | None
+) -> SquareMade:
+    """A square of X-Plane's mesh made from X-Plane's DSF ``source``: its ground into ``mesh`` and
+    its roads, forests and buildings into ``overlays`` (none without; ``xpmesh.make_square``: an
+    overlay that fails leaves the ground as made, said), the airports' textures from X-Plane's
+    list ``airports`` (:func:`airport_list`) where given. What :class:`Maker` and the command
+    line's ``xplane-mesh`` make."""
     import sqlite3
 
     from orthostudio.airports import AirportIndex
     from orthostudio.dsf.zones import listed_airport_covers
-    from orthostudio.model import TileRef
 
     from .xpmesh import make_square
 
-    t0 = time.perf_counter()
-    tile = TileRef(*square)
-    made = made_from(source)
     covers = []
     if airports is not None:
         with contextlib.suppress(OSError, sqlite3.Error):
             covers = listed_airport_covers(AirportIndex(airports), tile)
-    square_made = make_square(tile, source, mesh, overlays, airports=covers)
-    return {
-        "from": made,
-        "seconds": time.perf_counter() - t0,
-        "textures": square_made.stats["textures"],
-        "overlay_error": square_made.overlay_error,
-    }
+    return make_square(tile, source, mesh, overlays, airports=covers)
+
+
+def _make(
+    square: Square, source: Path, mesh: Path, overlays: Path, airports: Path | None
+) -> tuple[str, SquareMade]:
+    """A square made in a process of the maker's pool (:func:`make`), with what it was made from
+    (:func:`made_from`, read first)."""
+    made = made_from(source)
+    return made, make(TileRef(*square), source, mesh, overlays, airports)
 
 
 class Maker:
-    """The squares of X-Plane's mesh ``mesh`` (the ``index``-th of the pack's meshes) made as
-    Live puts their files into the pack (:meth:`come`), :data:`MAKERS` at once in processes of
-    their own, started for them and ended once none is left to make (``pool``: another executor,
-    the tests', kept), in the background: Live's thread of the squares' files goes on with the
-    others meanwhile. ``owner``: each square's mesh
-    (``names.RegionTextures.owner``); ``added(square)``: its terrain list made, into the regions'
-    textures (``names.SquareTextures.add``). Used from that one thread, and by the disk budget
-    (:meth:`kept`, :meth:`drop`), under :attr:`lock`."""
+    """The squares of X-Plane's mesh ``mesh`` made on this computer, kept in Live's disk space
+    whatever the mesh Live streams onto (:meth:`kept`, :meth:`drop`). Where it is the ``index``-th
+    of the pack's meshes (None where it is not), they are made as Live puts their files into the
+    pack (:meth:`come`), :data:`MAKERS` at once in processes of their own, started for them and
+    ended once none is left to make (``pool``: another executor, the tests', kept), in the
+    background: Live's thread of the squares' files goes on with the others meanwhile.
+    ``owner``: each square's mesh (``names.RegionTextures.owner``); ``added(square)``: its terrain
+    list made, into the regions' textures (``names.SquareTextures.add``); ``plans()``: how many of
+    the stream's plans have begun, and the number of the last one done (``Streamer.plans``). Used
+    from that one thread, and by the disk budget, under :attr:`lock`."""
 
     def __init__(
         self,
         mesh: Path,
-        index: int,
+        index: int | None,
         owner: Callable[[Square], int | None],
         added: Callable[[Square], None],
         log: Log,
         *,
+        plans: Callable[[], tuple[int, int]],
         airports: Path | None = None,
         pool: Executor | None = None,
     ):
@@ -361,6 +383,7 @@ class Maker:
         self.owner = owner
         self.added = added
         self.log = log
+        self.plans = plans
         self.scenery = global_scenery_of(mesh)
         self.airports = airports
         self._pool = pool
@@ -373,7 +396,8 @@ class Maker:
             self.made = {sq for name in squares if (sq := tile_from_name(name)) is not None}
         self.making: dict[Square, Future] = {}
         self.failed: dict[Square, str] = {}
-        self.just_made: set[Square] = set()  # their textures known, not planned yet
+        # made, their textures known: each with the plans begun by then, waiting for a later one
+        self.just_made: dict[Square, int] = {}
         self._said: set[str] = set()
         self.lock = threading.Lock()
         self._kept = on_disk(mesh)  # the squares on the disk: their bytes, their last use
@@ -382,31 +406,26 @@ class Maker:
     def among(
         cls,
         sources: list[Path],
+        root: Path,
         owner: Callable[[Square], int | None],
         added_to: Callable[[Square, int], None],
         log: Log,
-    ) -> Maker | None:
-        """The maker of X-Plane's mesh where it is one of the pack's ``sources``, None otherwise;
-        ``added_to(square, index)``: a square's terrain list into the regions' textures. X-Plane's
-        airport list where it is, its absence said once."""
+        plans: Callable[[], tuple[int, int]],
+    ) -> Maker:
+        """The maker of X-Plane's mesh in Live's folder ``root``, making its squares where it is
+        one of the pack's ``sources``; ``added_to(square, index)``: a square's terrain list into
+        the regions' textures. X-Plane's airport list where it is, its absence said once."""
         index = next((i for i, source in enumerate(sources) if is_mesh(source)), None)
         if index is None:
-            return None
-        from orthostudio.airports import default_index_path
-
-        airports = default_index_path()
-        if not airports.is_file():
-            log(
-                f"X-Plane's mesh: no airport list ({airports}), its squares have no texture at the "
-                "airports' zoom"
-            )
+            return cls(mesh_dir(root), None, owner, lambda square: None, log, plans=plans)
         return cls(
             sources[index],
             index,
             owner,
             lambda square: added_to(square, index),
             log,
-            airports=airports if airports.is_file() else None,
+            plans=plans,
+            airports=airport_list(log),
         )
 
     def come(self, square: Square) -> None:
@@ -414,16 +433,19 @@ class Maker:
         ground is not X-Plane's mesh's, or is made; else made in the background, the square
         waiting (``names.SquareWaitError``, tried again a second later) until it is; raises
         ``names.SquareError`` where its making failed, tried again later as a square's files.
-        Made just now, it waits once more: the stream plans its textures, known now, before its
-        files count as made, which may end a start's wait (``streamer.start_count``)."""
-        if self.owner(square) != self.index or self.scenery is None:
+        Made just now, it waits until a plan begun after it is done: the stream plans its
+        textures, known now, before its files count as made, which may end a start's wait
+        (``streamer.start_count``)."""
+        if self.index is None or self.owner(square) != self.index or self.scenery is None:
             return
         with self.lock:
             self._collect()
             if square in self.made and (self.mesh / dsf_rel_path(*square)).is_file():
-                if square in self.just_made:
-                    self.just_made.discard(square)
-                    raise SquareWaitError(why="its textures being planned")
+                begun = self.just_made.get(square)
+                if begun is not None:
+                    if self.plans()[1] <= begun:
+                        raise SquareWaitError(why="its textures being planned")
+                    del self.just_made[square]
                 self._used(square)
                 return
             why = self.failed.pop(square, None)
@@ -462,7 +484,7 @@ class Maker:
                 return 0
             del self._kept[square]
             self.made.discard(square)
-            self.just_made.discard(square)
+            self.just_made.pop(square, None)
             return freed
 
     def _submit(self, square: Square) -> Future:
@@ -514,23 +536,24 @@ class Maker:
             self._own.shutdown(wait=False)
             self._own = None
 
-    def _record(self, square: Square, result: dict) -> None:
+    def _record(self, square: Square, result: tuple[str, SquareMade]) -> None:
         """A square made: in the folder's marker, what it was made from, then its terrain list into
-        the regions' textures (``added``)."""
+        the regions' textures (``added``), the plans begun by then noted (:meth:`come`)."""
+        source, made = result
         name = tile_name(*square)
         marker = read_marker(self.mesh)
         squares = marker.get("squares")
         squares = squares if isinstance(squares, dict) else {}
-        write_marker(self.mesh, {**marker, "squares": {**squares, name: {"mesh": result["from"]}}})
+        write_marker(self.mesh, {**marker, "squares": {**squares, name: {"mesh": source}}})
         self.made.add(square)
-        self.just_made.add(square)
+        self.just_made[square] = self.plans()[0]
         self._kept[square] = (_size(self.mesh, square), time.time())
         self.added(square)
         self.log(
-            f"  X-Plane's mesh: square {name} made in {result['seconds']:.1f} s, "
-            f"{result['textures']} textures"
+            f"  X-Plane's mesh: square {name} made in {made.stats['total_s']:.1f} s, "
+            f"{made.stats['textures']} textures"
         )
-        why = result.get("overlay_error")
+        why = made.overlay_error
         if why and why not in self._said:
             self._said.add(why)
             self.log(f"  X-Plane's mesh: no roads, forests or buildings on {name} ({why})")

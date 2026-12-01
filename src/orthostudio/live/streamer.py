@@ -79,7 +79,7 @@ from .names import (
     squares_round,
 )
 from .nightwork import ROADS_KEPT_MB, NightWork
-from .pack import copies_in, load_built, save_built
+from .pack import copies_in, live_root, load_built, save_built
 from .providers import see_through
 from .region import (
     NEUTRAL_LEVEL,
@@ -618,11 +618,17 @@ class Streamer:
         self.crashed: BaseException | None = None
         self.last_progress = time.monotonic()  # a piece arrived, or none was awaited
         self._thread: threading.Thread | None = None
-        # X-Plane's own mesh where Live streams onto it: its squares made as their files go in
-        self.xplane_mesh = (
-            xpsquares.Maker.among(self.sources, region.owner, self.index.by_tile.add, log)
-            if region is not None
-            else None
+        # the plans begun, and the number of the last one done (plans)
+        self._plans_begun = self._plans_done = 0
+        # the squares of X-Plane's own mesh made on this computer, in Live's disk space whatever
+        # the mesh; where Live streams onto it, made as their files go in
+        self.xplane_mesh = xpsquares.Maker.among(
+            self.sources,
+            live_root(),
+            region.owner if region is not None else (lambda square: None),
+            self.index.by_tile.add if region is not None else (lambda square, i: None),
+            log,
+            self.plans,
         )
         # the files of the squares round the aircraft, a start and the camera (_want_squares)
         self.names: Names | None = None
@@ -650,7 +656,7 @@ class Streamer:
                 # a square's DSF after its files, its overlay with them, whatever mesh gives it
                 ground=region.dsf_of if region is not None else (lambda square: None),
                 overlay=overlay_of or (lambda square: None),
-                come=self.xplane_mesh.come if self.xplane_mesh is not None else lambda square: None,
+                come=self.xplane_mesh.come,
             )
             self.names.x_plane_may_load = self.x_plane_may_load
         self.night = night  # the night textures of Live's textures (live.nightwork)
@@ -1257,6 +1263,9 @@ class Streamer:
         start X-Plane has read nothing of yet: it waits for every 8192 px level around
         (:meth:`_sharpest`).
         """
+        with self.lock:
+            self._plans_begun += 1
+            number = self._plans_begun
         came_from = self.last_fix
         jumped = x_plane_there and (
             self.last_fix is None
@@ -1364,10 +1373,21 @@ class Streamer:
                 self.read_early = True
                 self.refresh_flight_plan()  # X-Plane flying somewhere new: its plan may be new
             self.last_fix = fix
+            self._plans_done = max(self._plans_done, number)
         if jumped and came_from is not None:
             self._say_ground_at_jump(fix)
         self._want_squares(fix, starting)
         return jobs
+
+    def plans(self) -> tuple[int, int]:
+        """How many plans have begun, and the number of the last one done (:meth:`plan`): a square
+        of X-Plane's mesh made waits for a plan begun after it (``xpsquares.Maker.come``)."""
+        return self._plans_begun, self._plans_done
+
+    @property
+    def on_xplane_mesh(self) -> bool:
+        """Whether Live streams onto X-Plane's own mesh, as its start set the pack up."""
+        return self.xplane_mesh.index is not None
 
     def _ground_missing(self, square: tuple[int, int]) -> bool:
         """Whether the pack lacks the DSF a region on the disk gives ``square``, its files not made
@@ -1600,7 +1620,7 @@ class Streamer:
                 "region": region,
                 "installed": installed,
                 # on X-Plane's own mesh: X-Plane's scenery missing there too
-                "xplane": self.xplane_mesh is not None,
+                "xplane": self.on_xplane_mesh,
             }
         return self.notice
 
@@ -2092,11 +2112,9 @@ class Streamer:
 
     def _made_squares(self) -> dict[str, tuple[tuple[int, int], int, float]]:
         """The squares of X-Plane's mesh made here on the disk, by name: the square, its bytes and
-        its last use (``xpsquares.Maker.kept``); none on Live's own mesh."""
-        maker = self.xplane_mesh
-        if maker is None:
-            return {}
-        return {tile_name(*sq): (sq, size, used) for sq, (size, used) in maker.kept().items()}
+        its last use (``xpsquares.Maker.kept``), whatever the mesh Live streams onto."""
+        kept = self.xplane_mesh.kept()
+        return {tile_name(*sq): (sq, size, used) for sq, (size, used) in kept.items()}
 
     def texture_budget(self) -> int:
         """The textures' share of Live's disk space, with the room the imagery cache leaves in its
@@ -2144,7 +2162,7 @@ class Streamer:
         )
         for name, level in picks[:EVICT_BATCH]:
             if name in made:
-                if self.xplane_mesh is not None and self.xplane_mesh.drop(made[name][0], may_go):
+                if self.xplane_mesh.drop(made[name][0], may_go):
                     dropped += 1
                     self.evicted += 1
                 continue
@@ -2225,8 +2243,7 @@ class Streamer:
             self._thread.join()
         if self.names is not None:
             self.names.close()
-        if self.xplane_mesh is not None:  # once nothing asks for a square any more
-            self.xplane_mesh.close()
+        self.xplane_mesh.close()  # once nothing asks for a square any more
         if self.night is not None:
             self.night.close()
         if self.profiler is not None:
