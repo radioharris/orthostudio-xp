@@ -18,6 +18,7 @@ let last = null; // the last status
 let logSeq = 0;
 let providers = []; // GET /api/live/providers
 let saved = null; // the settings as saved: what "Undo my changes" goes back to
+let settingsSent = 0; // counts the settings' saves the page sent and their answers (putSettings)
 let namedXplane = ""; // the X-Plane folder named, in OrthoStudio XP's settings: the same for Build
 let otherXplanes = []; // the other X-Planes of this computer
 let liveMap = null; // the map (livemap.js), when Leaflet has loaded
@@ -1343,20 +1344,24 @@ function draw(status) {
   liveMap?.update({ ...status, providers });
   if (status.decals) decalList = status.decals;
   if (status.roughness_steps) roughnessSteps = status.roughness_steps;
-  if (saved === null) {
-    saved = status.settings;
-    fillSettings(saved);
-  } else if (status.settings && JSON.stringify(status.settings) !== JSON.stringify(saved)) {
-    follow(status.settings);
-  }
 }
 
 /** Settings saved outside the form (Live's screen, the mesh Live decided, another window): the
- * form shows them, unless one of its answers is changed without Save. */
+ * form shows them, its answers changed without Save kept over them. */
 function follow(settings) {
-  const untouched = !settingsChanged();
+  const edits = changedAnswers();
   saved = settings;
-  if (untouched) fillSettings(saved);
+  fillSettings({ ...settings, ...edits });
+}
+
+/** The page's save of ``body`` into Live's settings: the settings as Live saved them. */
+async function putSettings(body) {
+  settingsSent += 1;
+  try {
+    return await api("settings", { method: "PUT", body });
+  } finally {
+    settingsSent += 1;
+  }
 }
 
 // --- the imagery source ------------------------------------------------------------------------
@@ -1397,7 +1402,7 @@ async function chooseProvider() {
   drawSource();
   $("source-error").hidden = true;
   try {
-    follow(await api("settings", { method: "PUT", body: { provider: $("set-provider").value } }));
+    follow(await putSettings({ provider: $("set-provider").value }));
   } catch (error) {
     $("source-error").textContent = error.message;
     $("source-error").hidden = false;
@@ -1507,16 +1512,9 @@ async function chooseZoom() {
   $("zoom-disk").hidden = true;
   const disk = saved?.disk_gb;
   try {
-    follow(await api("settings", {
-      method: "PUT",
-      body: {
-        max_zoom: zoomsChosen()[0],
-        max_zoom_airports: zoomsChosen()[1],
-      },
-    }));
+    follow(await putSettings({ max_zoom: zoomsChosen()[0], max_zoom_airports: zoomsChosen()[1] }));
     // a space under the floor of these zooms, raised by Live as it saved them: said here
     if (disk !== undefined && saved.disk_gb > disk) {
-      $("set-disk").value = String(saved.disk_gb);
       $("zoom-disk").textContent = t("zoom.disk", { gb: number(saved.disk_gb) });
       $("zoom-disk").hidden = false;
     }
@@ -1806,14 +1804,20 @@ function formSettings() {
   };
 }
 
+/** The form's answers changed without Save: those that differ from the settings saved. */
+function changedAnswers() {
+  if (!saved) return {};
+  // the seasons' sliders are an object: compared as written
+  const text = (value) => (typeof value === "object" ? JSON.stringify(value) : String(value ?? ""));
+  return Object.fromEntries(
+    Object.entries(formSettings()).filter(([key, value]) => text(value) !== text(saved[key])),
+  );
+}
+
 /** Whether an answer was changed without Save. */
 function settingsChanged() {
   if (!saved) return false;
-  if ($("set-xplane").value.trim() !== namedXplane) return true;
-  const now = formSettings();
-  // the seasons' sliders are an object: compared as written
-  const text = (value) => (typeof value === "object" ? JSON.stringify(value) : String(value ?? ""));
-  return Object.keys(now).some((key) => text(now[key]) !== text(saved[key]));
+  return $("set-xplane").value.trim() !== namedXplane || Object.keys(changedAnswers()).length > 0;
 }
 
 async function saveSettings(event) {
@@ -1824,7 +1828,7 @@ async function saveSettings(event) {
   try {
     const before = saved?.simbrief_user;
     await saveXplaneFolder();
-    saved = await api("settings", { method: "PUT", body });
+    saved = await putSettings(body);
     fillSettings(saved);
     $("settings-status").textContent = t("settings.saved");
     // under the floor of the zooms chosen: Live raised it, and says so beside the field
@@ -1904,9 +1908,14 @@ export function isTitleClick(target) {
 
 async function poll() {
   try {
+    const sent = settingsSent;
     const status = await api("status");
     if (status.api !== API_LEVEL) throw new Error(`API ${status.api}, the page reads ${API_LEVEL}`);
     draw(status);
+    // the settings as saved now, unless a save of the page's went out meanwhile: its answer is newer
+    if (sent === settingsSent && JSON.stringify(status.settings) !== JSON.stringify(saved)) {
+      follow(status.settings);
+    }
     if (status.log_seq > logSeq) await readLog();
   } catch (error) {
     $("state-error").hidden = false;

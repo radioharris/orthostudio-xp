@@ -921,6 +921,21 @@ def test_the_settings_read_the_most_needed_first() -> None:
     ]
 
 
+def test_the_settings_form_follows_the_settings_saved_outside_it() -> None:
+    """Settings saved outside the form (Live's screen, the mesh Live decided, another window) show
+    in it, its answers changed without Save kept over them; a status asked before one of the
+    page's saves answered is older than that answer, not followed."""
+    js = (UI_DIR / "live.js").read_text()
+    follow = js[js.index("function follow(") : js.index("async function putSettings(")]
+    assert "const edits = changedAnswers();" in follow
+    assert "fillSettings({ ...settings, ...edits });" in follow
+    assert js.count("follow(await putSettings(") == 2  # Live's screen: the source, the zooms
+    assert js.count('api("settings", { method: "PUT"') == 1  # putSettings, the one save
+    poll = js[js.index("async function poll(") : js.index("function ask(")]
+    assert poll.index("const sent = settingsSent;") < poll.index('await api("status")')
+    assert "sent === settingsSent" in poll and "follow(status.settings)" in poll
+
+
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_has() -> None:
     """In « The mesh, by region », above its folded list: X-Plane's mesh first, recommended, then
@@ -950,9 +965,6 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_ha
     assert body.index('data-i18n="regions.xplane"') < body.index('data-i18n="regions.help"')
     js = (UI_DIR / "live.js").read_text()
     assert 'input.value === (settings.mesh || "live")' in js  # fillSettings
-    # the mesh Live decided after the form was filled shows there, the pilot's answers kept
-    assert js.count('follow(await api("settings"') == 2  # Live's screen: source, zooms
-    assert "follow(status.settings)" in js and "if (untouched) fillSettings(saved)" in js
     assert (
         "mesh: document.querySelector('input[name=\"mesh\"]:checked')?.value || saved?.mesh "
         '|| "live",' in js
