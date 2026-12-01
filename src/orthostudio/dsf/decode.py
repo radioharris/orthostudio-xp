@@ -11,6 +11,7 @@ among their patches, are skipped (``orthostudio.live.xpmesh`` reads X-Plane's gr
 from __future__ import annotations
 
 import struct
+from array import array
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -118,43 +119,51 @@ _TRIANGLES = {
 def _walk_commands(cmds: bytes, decoded: DecodedDsf) -> None:
     """The patches of the command stream, in one pass that only notes where each triangle
     command's points are, then read all at once (:func:`_patches`). Objects, polygons and roads
-    are skipped: X-Plane's own files hold them among their patches (+47+011: 260,000 commands,
-    read in 0.2 s, where a triangle at a time took 5 s on a file of Live's own mesh)."""
+    are skipped: X-Plane's own files hold them among their patches."""
     pos, end = 0, len(cmds)
     pool = terrain = flag = 0
     near = far = 0.0
     state: tuple = ()
+    changed, was_cross = True, False  # a selection since the last triangle command
     runs: list[tuple] = []  # (terrain, pool, flag, near, far, cross) of each run of commands
-    noted: list[tuple[int, int, int, int, int, int]] = []  # kind, form, a, b, pool, run
+    noted = array("q")  # kind, form, a, b, pool, run of each triangle command, one after the other
     while pos < end:
         cmd = cmds[pos]
         pos += 1
-        if cmd in _TRIANGLES:
-            kind, form = _TRIANGLES[cmd]
+        shape = _TRIANGLES.get(cmd)
+        if shape is not None:
+            kind, form = shape
             if form == _RANGE:
                 a, b = struct.unpack_from("<HH", cmds, pos)
                 pos += 4
             else:
                 a, b = pos + 1, cmds[pos]  # where its points start, how many
                 pos += 1 + b * (4 if form == _CROSS else 2)
-            now = (terrain, pool, flag, near, far, form == _CROSS)
-            if now != state:
-                state = now
-                runs.append(now)
-            noted.append((kind, form, a, b, pool, len(runs) - 1))
+            cross = form == _CROSS
+            if changed or cross != was_cross:
+                now = (terrain, pool, flag, near, far, cross)
+                if now != state:
+                    state = now
+                    runs.append(now)
+                changed, was_cross = False, cross
+            noted.extend((kind, form, a, b, pool, len(runs) - 1))
         elif cmd == 1:
             (pool,) = struct.unpack_from("<H", cmds, pos)
             pos += 2
+            changed = True
         elif cmd in (3, 4, 5):
             fmt, size = {3: ("<B", 1), 4: ("<H", 2), 5: ("<I", 4)}[cmd]
             (terrain,) = struct.unpack_from(fmt, cmds, pos)
             pos += size
+            changed = True
         elif cmd == 17:
             flag = cmds[pos]
             pos += 1
+            changed = True
         elif cmd == 18:
             flag, near, far = struct.unpack_from("<Bff", cmds, pos)
             pos += 9
+            changed = True
         else:  # objects, polygons, roads, a patch of the same flags, comments: stepped over
             pos = command_end(cmds, pos - 1)
     if pos != end:
@@ -167,14 +176,14 @@ def _u16(buf: np.ndarray, at: np.ndarray) -> np.ndarray:
     return buf[at].astype(np.int64) | (buf[at + 1].astype(np.int64) << 8)
 
 
-def _patches(cmds: bytes, noted: list[tuple], runs: list[tuple]) -> list[Patch]:
+def _patches(cmds: bytes, noted: array, runs: list[tuple]) -> list[Patch]:
     """The patches of the triangle commands noted by :func:`_walk_commands`: every command's
     points read at once as ``pool * 65536 + index``, their triangles made kind by kind
     (``strips.triangles``) and put back in the commands' order, one patch for each run of
     commands under the same definition, pool and flags."""
     if not noted:
         return []
-    note = np.asarray(noted, dtype=np.int64)
+    note = np.frombuffer(noted, dtype=np.int64).reshape(-1, 6)
     kind, form, a, b, pool, run = note.T
     lengths = np.where(form == _RANGE, np.maximum(b - a, 0), b)
     first = np.cumsum(lengths) - lengths  # each command's first point in ``flat``

@@ -170,8 +170,8 @@ def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Groun
     )
     water_planes = np.stack([_raw(entries.plane(5, 0.0)), _raw(entries.plane(6, 0.0))], axis=1)
 
-    # each point once: X-Plane gives a point on its land and on its water the same planes
-    # (14,476 such points on +47+011, none differing); the first entry of a point gives them
+    # each point once: X-Plane gives a point on its land and on its water the same planes, the
+    # first entry of a point gives them
     keys, first, node = np.unique(
         gx * ((STEPS << level) + 1) + gy, return_index=True, return_inverse=True
     )
@@ -375,7 +375,7 @@ def square_dsf(
         tris=done.tris[:, [0, 2, 1]],  # X-Plane winds clockwise, the encoder counter-clockwise
         water=~done.cuttable,
     )
-    build = build_dsf_on_grid(tile, grid, params, ground.rasters, airports=airports)
+    build = build_dsf_on_grid(tile, grid, params, ground.rasters, tmap)
     times["encode_s"] = time.perf_counter() - t1
     build.stats.update(
         lines=len(lines),

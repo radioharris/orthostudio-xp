@@ -31,7 +31,7 @@ from orthostudio.dsf.params import DsfParams
 from orthostudio.dsf.quadtree import PoolPartition, partition, quantize24
 from orthostudio.dsf.recut import INLAND, LAND, SEA, RecutMesh, recut_water_tris, remap_tri_types
 from orthostudio.dsf.xp12 import Xp12Rasters
-from orthostudio.dsf.zones import AirportCover, texture_map
+from orthostudio.dsf.zones import AirportCover, TextureMap, texture_map
 from orthostudio.errors import OsxpError
 from orthostudio.imagery.grid import TextureId
 from orthostudio.model import TileRef
@@ -326,10 +326,8 @@ def _terrains(
     rm: RecutMesh,
     params: DsfParams,
     masks: MaskLookup | None,
-    airports: Sequence[AirportCover],
-    existing_textures: Iterable[TextureId],
+    tmap: TextureMap,
 ) -> _Terrains:
-    tmap = texture_map(tile, params, airports=airports, existing_textures=existing_textures)
     lon, lat = rm.coords[:, 0], rm.coords[:, 1]
     t = rm.tris
     bary_lon = (lon[t[:, 0]] + lon[t[:, 1]] + lon[t[:, 2]]) / 3
@@ -696,8 +694,7 @@ def build_dsf(
         params,
         rasters,
         creation_agent=creation_agent,
-        airports=airports,
-        existing_textures=existing_textures,
+        tmap=texture_map(tile, params, airports=airports, existing_textures=existing_textures),
         stats=stats,
         t0=t0,
     )
@@ -732,13 +729,13 @@ def build_dsf_on_grid(
     mesh: GridMesh,
     params: DsfParams,
     rasters: Xp12Rasters | None,
+    tmap: TextureMap,
     *,
-    airports: Sequence[AirportCover] = (),
     creation_agent: str = "osxp",
 ) -> DsfBuild:
     """The DSF of a mesh on another DSF's pool grid (:class:`GridMesh`), written as
     :func:`build_dsf` writes its own: the same terrains, entries and commands, the land on the
-    textures of :func:`orthostudio.dsf.zones.texture_map` (``params``, ``airports``), the water on
+    textures of ``tmap`` (:func:`orthostudio.dsf.zones.texture_map` of ``params``), the water on
     ``terrain_Water``. A point keeps its pool cell and its 16-bit place there, never placed again.
     A point whose height the raster gives is written as X-Plane writes it, raw 0 in a pool whose
     height plane is ``(65535, -32768)`` (:data:`RASTER_HEIGHT`); the others, in pools of their own
@@ -793,8 +790,7 @@ def build_dsf_on_grid(
         params,
         rasters,
         creation_agent=creation_agent,
-        airports=airports,
-        existing_textures=(),
+        tmap=tmap,
         stats=stats,
         t0=t0,
     )
@@ -808,16 +804,15 @@ def _encode(
     rasters: Xp12Rasters | None,
     *,
     creation_agent: str,
-    airports: Sequence[AirportCover],
-    existing_textures: Iterable[TextureId],
+    tmap: TextureMap,
     stats: dict[str, object],
     t0: float,
 ) -> DsfBuild:
     """The DSF of a mesh placed in its pools (:class:`_Placed`): its terrains, entries, commands
-    and atoms, the terrain files and textures it names."""
+    and atoms, the terrain files and textures it names, its land on the textures of ``tmap``."""
     rm, part = placed.rm, placed.part
     t2 = time.perf_counter()
-    terrains = _terrains(tile, rm, params, masks, airports, existing_textures)
+    terrains = _terrains(tile, rm, params, masks, tmap)
     stats["terrains_s"] = time.perf_counter() - t2
 
     t3 = time.perf_counter()
