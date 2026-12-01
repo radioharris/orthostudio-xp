@@ -289,6 +289,29 @@ def test_error_is_an_exception_usable_with_raise_from() -> None:
         assert isinstance(err, Exception)
 
 
+def test_an_error_survives_pickling_whole() -> None:
+    """As a process pool's worker sends it back: its code, words, severity and class kept, a
+    subclass's own ``__init__`` arguments not needed."""
+    import pickle
+
+    from orthostudio.sources.library import LibraryError
+
+    plain = OsxpError("DSF_GLOBAL_SCENERY_MISSING", context={"tile": "+47+011", "path": "/x"})
+    told = OsxpError(
+        "DSF_SOURCE_CORRUPTED",
+        context={"tile": "+47+011", "reason": "cut short"},
+        message="said otherwise",
+        remedy="done otherwise",
+        severity=Severity.DEGRADED,
+        action=Action.CONTINUE,
+    )
+    library = LibraryError("gone", tile="+47+011", layer="roads")
+    for err in (plain, told, library):
+        back = pickle.loads(pickle.dumps(err))
+        assert type(back) is type(err) and str(back) == str(err)
+        assert back.to_dict() == err.to_dict() and back.args == err.args
+
+
 # ------------------------------------------------------------------- JSON
 
 

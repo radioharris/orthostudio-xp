@@ -4,7 +4,7 @@
 
 Both paths build a :class:`NodeContext`, call the node's ``run`` (or the P0 rule through
 ``run_p0_rule``) and return an :class:`Outcome` that never raises: an ``OsxpError`` travels
-as its ``to_dict()`` (the class is not picklable) and is rebuilt on the parent side.
+as its ``to_dict()``, its cause as text, and is rebuilt on the parent side.
 """
 
 from __future__ import annotations

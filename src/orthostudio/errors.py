@@ -1460,6 +1460,12 @@ class OsxpError(Exception):
             f"OsxpError({self.code!r}, severity={self.severity.value!r}, context={self.context!r})"
         )
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickled as its fields and rebuilt from them (:func:`_rebuilt`): an error raised in a
+        process pool's worker reaches its caller whole, its code, words and class kept."""
+        fields = (self.code, self.context, self.message, self.remedy, self.severity, self.action)
+        return _rebuilt, (type(self), *fields)
+
     def to_dict(self) -> dict[str, Any]:
         """Stable, JSON-compatible representation (schema version ``SCHEMA_VERSION``)."""
         cause = self.__cause__
@@ -1478,6 +1484,30 @@ class OsxpError(Exception):
     def to_json(self) -> str:
         """Compact JSON, keys sorted, UTF-8 kept as is."""
         return json.dumps(self.to_dict(), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _rebuilt(
+    cls: type[OsxpError],
+    code: str,
+    context: Mapping[str, Any],
+    message: str,
+    remedy: str,
+    severity: Severity,
+    action: Action,
+) -> OsxpError:
+    """An error of class ``cls`` from the fields :meth:`OsxpError.__reduce__` pickled, a
+    subclass's own ``__init__`` left out."""
+    error = cls.__new__(cls)
+    OsxpError.__init__(
+        error,
+        code,
+        context=context,
+        message=message,
+        remedy=remedy,
+        severity=severity,
+        action=action,
+    )
+    return error
 
 
 _DISK_FULL_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT})

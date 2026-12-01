@@ -404,6 +404,37 @@ def test_a_square_that_cannot_be_made_is_tried_again_later(tmp_path: Path, home:
         close(st)
 
 
+def test_a_square_failing_in_the_maker_s_processes_fails_alone(
+    tmp_path: Path, square: bytes
+) -> None:
+    """The maker's own processes, a real pool: X-Plane's archive of one square unreadable, its
+    coded error comes back from its process, that square alone failing with it; the other square,
+    made beside it meanwhile, is made."""
+    from orthostudio.dsf.xp12 import SEVENZIP_MAGIC
+    from orthostudio.live.names import SquareError, SquareWaitError
+
+    xp = xplane_with(tmp_path, {SQ: square, BESIDE: SEVENZIP_MAGIC + b"cut short"})
+    mesh = tmp_path / xpsquares.MESH
+    scenery = xp / "Global Scenery" / "X-Plane 12 Global Scenery"
+    meshstore.write_marker(mesh, {"global_scenery": str(scenery), "squares": {}})
+    maker = xpsquares.Maker(
+        mesh, 0, lambda square: 0, lambda square: None, quiet, plans=lambda: (0, 0)
+    )
+    try:
+        for each in (BESIDE, SQ):
+            with pytest.raises(SquareWaitError):
+                maker.come(each)
+        wait(list(maker.making.values()), timeout=120)
+        with pytest.raises(SquareError, match=r"OsxpError: \[DSF_SOURCE_DECOMPRESS_FAILED\]"):
+            maker.come(BESIDE)
+        with pytest.raises(SquareWaitError) as waits:  # made: its textures planned next
+            maker.come(SQ)
+        assert "planned" in waits.value.why
+        assert maker.made == {SQ}
+    finally:
+        maker.close()
+
+
 def test_the_processes_making_squares_end_once_none_is_left(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
