@@ -940,8 +940,8 @@ def test_the_settings_form_follows_the_settings_saved_outside_it() -> None:
 def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_has() -> None:
     """In « The mesh, by region », above its folded list: X-Plane's mesh first, recommended, then
     Live's, side by side each in its box, a note under each; under them, the continents X-Plane's
-    scenery has on this computer and how to add the others; in the regions, on X-Plane's mesh (the
-    running stream's, else as saved), that it needs none downloaded."""
+    scenery has on this computer and how to add the others; in the regions, with X-Plane's mesh
+    checked, that it needs none downloaded."""
     from test_live_front import _said_in_both_languages
 
     html = (UI_DIR / "index.html").read_text()
@@ -971,7 +971,10 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_ha
     )  # formSettings: saved with the rest, at Save
     draw = js[js.index("function drawMesh(") :]
     draw = draw[: draw.index("\n}")]
-    assert '$("regions-xplane").hidden = status.mesh !== "xplane";' in draw  # control.mesh
+    # the note under the regions follows the mesh checked, else control.mesh before the form is
+    # filled
+    assert """querySelector('input[name="mesh"]:checked')?.value || status.mesh;""" in draw
+    assert '$("regions-xplane").hidden = checked !== "xplane";' in draw
     assert "sceneryText(status.checks?.xplane_scenery)" in draw
     cases = [
         {"installed": ["eur", "na"], "missing": ["asi", "afr", "sa", "aus_pac"]},
@@ -2433,6 +2436,24 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     assert ".fold-body.is-folded { display: none; }" in css  # hidden, still searched (shownText)
     # under the floated title whatever follows the folded body
     assert ".question > .fold-body.is-folded ~ * { clear: both; }" in css
+
+
+def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
+    """Live's mesh chosen opens the list of regions at once, which it needs; X-Plane's folds it,
+    its note on X-Plane's mesh following: kept as the pilot's own click on the title is (one
+    ``choose`` of the fold)."""
+    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
+    start = js.index("function foldSection(")
+    fold = js[start : js.index("\n}\n", start)]
+    assert "    choose(!isOpen());" in fold  # the title's click
+    assert "    choose," in fold  # and the page's
+    made = js.index('folds.regions = foldSection("regions"')
+    radios = js.index(
+        """for (const input of document.querySelectorAll('input[name="mesh"]')) {""", made
+    )
+    wiring = js[radios : js.index("\n  }\n", radios)]
+    assert 'folds.regions.choose(input.value === "live");' in wiring
+    assert "if (last) drawMesh(last);" in wiring  # its note with it
 
 
 def _page(call: str, cases: list) -> list:

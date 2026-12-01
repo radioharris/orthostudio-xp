@@ -939,16 +939,20 @@ function foldSection(name, words) {
     $(`${name}-body`).classList.toggle("is-folded", !open);
     legendTools?.setChevron(button, open, words());
   };
-  $(`${name}-head`).addEventListener("click", (ev) => {
-    if (!button.contains(ev.target) && (ev.detail > 1 || String(window.getSelection?.() || ""))) return;
-    const open = !isOpen();
+  // the pilot's choice, kept: a click on the title, or another answer of theirs that decides it
+  const choose = (open) => {
     lent = false;
     keep({ open, seen: needs });
     show();
+  };
+  $(`${name}-head`).addEventListener("click", (ev) => {
+    if (!button.contains(ev.target) && (ev.detail > 1 || String(window.getSelection?.() || ""))) return;
+    choose(!isOpen());
   });
   show();
   return {
     show,
+    choose,
     open() {
       lent = true;
       show();
@@ -1306,14 +1310,15 @@ export function sceneryText(scenery) {
   return t(key, { installed: names(scenery.installed), missing: names(scenery.missing) });
 }
 
-/** Under the mesh's choice, the continents X-Plane's scenery has here; in the regions, on
- * X-Plane's mesh (the running stream's, else as saved: orthostudio/live/control.py mesh), that it
- * needs none downloaded. */
+/** Under the mesh's choice, the continents X-Plane's scenery has here; in the regions, with
+ * X-Plane's mesh checked above (saved or not; before the form is filled, the running stream's,
+ * else as saved: orthostudio/live/control.py mesh), that it needs none downloaded. */
 function drawMesh(status) {
   const text = sceneryText(status.checks?.xplane_scenery);
   if ($("mesh-scenery").textContent !== text) $("mesh-scenery").textContent = text;
   $("mesh-scenery").hidden = !text;
-  $("regions-xplane").hidden = status.mesh !== "xplane";
+  const checked = document.querySelector('input[name="mesh"]:checked')?.value || status.mesh;
+  $("regions-xplane").hidden = checked !== "xplane";
 }
 
 /** The « Soft banks » answer, with what it downloads for the regions installed: their river masks
@@ -2495,6 +2500,14 @@ function boot() {
   applyStatic(document);
   folds.regions = foldSection("regions", () => ({ show: t("regions.fold_show"), hide: t("regions.fold_hide") }));
   folds.others = foldSection("others", () => ({ show: t("other_mesh.fold_show"), hide: t("other_mesh.fold_hide") }));
+  // the regions' list opened as Live's mesh is chosen, which needs them, folded for X-Plane's,
+  // and its note on X-Plane's mesh with it
+  for (const input of document.querySelectorAll('input[name="mesh"]')) {
+    input.addEventListener("change", () => {
+      folds.regions.choose(input.value === "live");
+      if (last) drawMesh(last);
+    });
+  }
   loadShared().then(showFolds); // as the viewer left them
   renderZooms();
   drawMemory();

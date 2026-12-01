@@ -479,7 +479,8 @@ a square's mesh is missing, another mesh you have gives it, else X-Plane shows i
 **A whole region.** Download the regions you fly over before flying. The list folds away under
 its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
 itself when something needs you (a download running, stopped or failed, the list not come), and
-otherwise stays as you left it; a search in the Settings opens it while you type. The panel lists
+otherwise stays as you left it; choosing Live's mesh opens it, X-Plane's folds it; a search in the
+Settings opens it while you type. The panel lists
 the six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk,
 how many and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A
 region not there, or short of squares (a download stopped), says how much it still takes, with
@@ -650,8 +651,9 @@ Live's fills the squares X-Plane's scenery lacks.
 mesh: Live says so in its window, under its state when a start lands there, naming both ways to fill
 it, and in short in a small panel in X-Plane (« Live: no mesh here: add Europe (X-Plane or Live) »).
 
-**The regions stay.** The regions' list is still there, to switch back to Live's mesh or to fill
-the squares X-Plane's scenery lacks; it says that X-Plane's mesh needs no region download.
+**The regions stay.** The regions' list is still there, folded as X-Plane is chosen, to switch
+back to Live's mesh or to fill the squares X-Plane's scenery lacks; it says that X-Plane's mesh
+needs no region download.
 
 **On the map.** With X-Plane's mesh chosen, Live's map shades the squares X-Plane's scenery covers
 on your computer (« X-Plane's scenery on this computer ») and, in red, those with no mesh at all
