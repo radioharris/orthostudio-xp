@@ -77,7 +77,8 @@ RATIO_FETCH_U16 = 65535
 HALF_U16 = 32768
 """Flat normal ``(32768, 32768)`` of water entries (``:857, 976, 1026``)."""
 
-_CROSS = -1
+_MIXED_POOLS = -1
+"""The pool of a triangle group whose corners lie in several pools."""
 
 
 def dsf_magic() -> bytes:
@@ -488,7 +489,7 @@ def _water_entries(
 @dataclass
 class _Group:
     terrain: int
-    pool: int  # DSF pool index, or _CROSS
+    pool: int  # DSF pool index, or _MIXED_POOLS
     corner_pool: np.ndarray  # (k, 3)
     corner_pos: np.ndarray  # (k, 3)
 
@@ -498,7 +499,7 @@ def _groups(terrain: np.ndarray, corner_pool: np.ndarray, corner_pos: np.ndarray
     if len(terrain) == 0:
         return []
     same = (corner_pool[:, 0] == corner_pool[:, 1]) & (corner_pool[:, 1] == corner_pool[:, 2])
-    group = np.where(same, corner_pool[:, 0], _CROSS)
+    group = np.where(same, corner_pool[:, 0], _MIXED_POOLS)
     gkey = terrain * np.int64(1 << 32) + (group + 1)
     _, first, inv = _unique(gkey)
     # by terrain, then the group's first triangle, then their own order
@@ -528,7 +529,7 @@ def _commands(
             current = g.terrain
         flag = FLAG_OVERLAY if overlay[g.terrain] else FLAG_PHYSICAL
         lod = overlay_lod if flag == FLAG_OVERLAY else PHYSICAL_FAR_LOD
-        if g.pool != _CROSS:
+        if g.pool != _MIXED_POOLS:
             out += struct.pack("<BH", POOL_SELECT, int(new_pool[g.pool]))
             out += struct.pack("<BBff", PATCH_FLAGS_LOD, flag, NEAR_LOD, lod)
             out += _blocks(g.corner_pos.ravel(), TRI, 255, 1)
@@ -838,7 +839,7 @@ def _encode(
     unmasked_sea = sea_idx[terrains.of_tri[sea_idx] == 0]
     stats["flat_tris"] = int((flat[seq] & ~snapped).sum() + flat[unmasked_sea].sum())
     stats["cross_pool_tris"] = int(
-        sum(len(g.corner_pos) for g in groups + water_groups if g.pool == _CROSS)
+        sum(len(g.corner_pos) for g in groups + water_groups if g.pool == _MIXED_POOLS)
     )
 
     t4 = time.perf_counter()

@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING
 
 from orthostudio.model import TileRef
 
+from . import meshstore
 from .aoregions import regions_dir
 from .geo import dsf_rel_path, tile_name
 from .meshstore import TERRAIN_LISTS, read_marker, recorded, write_marker
@@ -405,7 +406,7 @@ class Maker:
         from orthostudio.install.library import tile_from_name
 
         self.made: set[Square] = {
-            sq for name in recorded(read_marker(mesh)) if (sq := tile_from_name(name)) is not None
+            sq for name in meshstore.squares_of(mesh) if (sq := tile_from_name(name)) is not None
         }
         self.making: dict[Square, Future] = {}
         self.failed: dict[Square, str] = {}
@@ -567,14 +568,15 @@ class Maker:
             f"{made.stats['textures']} textures"
         )
         why = made.overlay_error
-        if why and why not in self._said:
-            self._said.add(why)
-            self.log(f"  X-Plane's mesh: no roads, forests or buildings on {name} ({why})")
+        if why:
+            said = f"  X-Plane's mesh: no roads, forests or buildings on {name} ({why})"
+            self._say(said, key=why)
 
-    def _say(self, text: str) -> None:
-        """``text`` in the log, once."""
-        if text not in self._said:
-            self._said.add(text)
+    def _say(self, text: str, key: str | None = None) -> None:
+        """``text`` in the log, once for its ``key`` (the text itself where none is given)."""
+        key = text if key is None else key
+        if key not in self._said:
+            self._said.add(key)
             self.log(text)
 
     def close(self) -> None:

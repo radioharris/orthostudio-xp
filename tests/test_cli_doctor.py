@@ -66,8 +66,8 @@ def test_doctor_json_offline(tmp_path: Path) -> None:
 def test_the_architecture_check_says_when_programs_run_under_rosetta(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Found on the first installed app: macOS started its script launcher under Rosetta, and
-    DSFTool and Triangle4XP inherited the Intel preference."""
+    """On a Mac with Apple Silicon, the check warns where the programs OrthoStudio XP starts run
+    under Rosetta and says ok where they run natively; elsewhere it is skipped."""
     import subprocess
 
     from orthostudio import doctor

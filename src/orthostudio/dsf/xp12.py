@@ -3,7 +3,9 @@
 """Elevation and bathymetry rasters copied from an X-Plane 12 Global Scenery DSF.
 
 Port of ``extract_elevation_and_bathymetry_data`` (``O4_DSF_Utils.py:360-453``) with ``py7zr``
-in memory instead of the ``7z`` binary.
+in memory instead of the ``7z`` binary. Also the one reader of a DSF's rasters
+(:func:`read_rasters`, :meth:`Raster.values`, :func:`raster_height`), used by Build's relief and
+by Live's X-Plane mesh.
 """
 
 from __future__ import annotations
@@ -270,7 +272,7 @@ def raster_height(raster: Raster, tile: TileRef, lat: np.ndarray, lon: np.ndarra
     """The ground's height at (``lat``, ``lon``) in ``tile`` from its elevation raster, where a
     DSF's point says « height from the raster » (-32768): bilinear between the four values round
     it, each placed by the raster's centring; NaN where one of them is a hole
-    (:meth:`Raster.values`). The one place that reads it."""
+    (:meth:`Raster.values`). The one place that reads a height under a point."""
     v = raster.values()
     h, w = v.shape
     cols = _index(np.asarray(lon, dtype=np.float64) - tile.lon, w, raster.post)

@@ -2142,18 +2142,17 @@ class Streamer:
         made, sizes, used = self._made_squares()
         held = self.x_plane_holds() if made else set()
         names = self.names
+        wanted = names.held() if names is not None and made else set()
 
-        def may_go(square: tuple[int, int], fresh: bool = False) -> bool:
+        def may_go(square: tuple[int, int], stream: set[tuple[int, int]]) -> bool:
             """A square made here is never taken off the disk while X-Plane may hold it or the
-            pack holds it, or is to: the stream's squares read once for the candidates
-            (``wanted``), again for a square taken off (``fresh``, under the maker's lock)."""
+            pack holds it, or is to (``stream``, the stream's squares: read once for the
+            candidates, ``wanted``, again for a square taken off, under the maker's lock)."""
             if square in held:
                 return False
             if names is None:
                 return True
-            return not holds_square(names.pack_dir, square, names.held() if fresh else wanted)
-
-        wanted = names.held() if names is not None and made else set()
+            return not holds_square(names.pack_dir, square, stream)
 
         dropped = 0
         picks = pick(
@@ -2169,11 +2168,14 @@ class Streamer:
             water=self._water_now(),
             night_block=self.night_block,
             squares=sizes,
-            drop=lambda n: may_go(made[n]),
+            drop=lambda n: may_go(made[n], wanted),
         )
         for name, level in picks[:EVICT_BATCH]:
             if name in made:
-                if self.xplane_mesh.drop(made[name], lambda sq: may_go(sq, fresh=True)):
+                if self.xplane_mesh.drop(
+                    made[name],
+                    lambda sq: may_go(sq, names.held() if names is not None else set()),
+                ):
                     dropped += 1
                     self.evicted += 1
                 continue
