@@ -131,18 +131,30 @@ class DsfBuild:
 # --------------------------------------------------------------------------- helpers
 
 
+def _unique(keys: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``numpy.unique(keys, return_index=True, return_inverse=True)``, the same arrays: the keys
+    sorted without keeping their order (a stable sort is twice as slow), each element's key found
+    among them, each key's first place the least of its places."""
+    uniq = np.unique(keys)
+    inv = np.searchsorted(uniq, keys)
+    first = np.full(len(uniq), len(keys), dtype=np.int64)
+    np.minimum.at(first, inv, np.arange(len(keys)))
+    return uniq, first, inv
+
+
 def _first_seen(keys: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """``(unique keys in first-appearance order, rank of each element's key in that order)``."""
-    uniq, first, inv = np.unique(keys, return_index=True, return_inverse=True)
-    order = np.argsort(first, kind="stable")
+    uniq, first, inv = _unique(keys)
+    order = np.argsort(first)  # first places all differ: any sort gives the one order
     rank = np.empty(len(uniq), dtype=np.int64)
     rank[order] = np.arange(len(uniq))
-    return uniq[order], rank[inv.ravel()]
+    return uniq[order], rank[inv]
 
 
 def _positions(pool: np.ndarray, first: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Position of every entry inside its pool, by first encounter; also the (pool, pos) order."""
-    order = np.lexsort((first, pool))
+    span = int(first.max()) + 1 if len(first) else 1
+    order = np.argsort(pool * span + first)  # by pool then first place, all different
     sorted_pool = pool[order]
     starts = np.searchsorted(sorted_pool, sorted_pool, side="left")
     pos = np.empty(len(pool), dtype=np.int64)
@@ -424,8 +436,7 @@ def _terrain_entries(
         | part.ix[nodes].astype(np.uint64) << np.uint64(16)
         | part.iy[nodes].astype(np.uint64)
     )
-    _, first, inv = np.unique(key, return_index=True, return_inverse=True)
-    inv = inv.ravel()
+    _, first, inv = _unique(key)
     e_node, e_ter = nodes[first], ter[first]
     e_pool = bucket[first] + part.n_pools * terrains.family[e_ter]
     pos, order = _positions(e_pool, first)
@@ -468,8 +479,7 @@ def _water_entries(
     height as a land entry, planes 3 to 6 from ``water``."""
     corners = rm.tris[seq][:, [0, 2, 1]]
     nodes = corners.ravel()
-    _, first, inv = np.unique(nodes, return_index=True, return_inverse=True)
-    inv = inv.ravel()
+    _, first, inv = _unique(nodes)
     e_node = nodes[first]
     e_pool = part.node_bucket[e_node] + FAMILY_WATER * part.n_pools
     pos, order = _positions(e_pool, first)
@@ -498,9 +508,9 @@ def _groups(terrain: np.ndarray, corner_pool: np.ndarray, corner_pos: np.ndarray
     same = (corner_pool[:, 0] == corner_pool[:, 1]) & (corner_pool[:, 1] == corner_pool[:, 2])
     group = np.where(same, corner_pool[:, 0], _CROSS)
     gkey = terrain * np.int64(1 << 32) + (group + 1)
-    _, first, inv = np.unique(gkey, return_index=True, return_inverse=True)
-    gfirst = first[inv.ravel()]
-    order = np.lexsort((np.arange(len(terrain)), gfirst, terrain))
+    _, first, inv = _unique(gkey)
+    # by terrain, then the group's first triangle, then their own order
+    order = np.argsort(terrain * np.int64(len(terrain)) + first[inv], kind="stable")
     sorted_key = gkey[order]
     bounds = np.flatnonzero(np.diff(sorted_key)) + 1
     out: list[_Group] = []
