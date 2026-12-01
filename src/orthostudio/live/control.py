@@ -151,7 +151,6 @@ def options_for(settings: LiveSettings) -> session.Options:
         decal=settings.decal,
         ground_roughness=settings.ground_roughness,
         own_tiles=settings.own_tiles,
-        mesh=settings.mesh,
         night=settings.night,
         night_light=settings.night_light,
         rivers_fade=settings.rivers_fade,

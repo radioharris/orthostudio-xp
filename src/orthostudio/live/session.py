@@ -143,9 +143,6 @@ class Options:
     # region has
     ground_roughness: float | None = None
     own_tiles: str = "first"  # the pilot's own tiles first, or "under" Live's pack while it runs
-    # the ground under the photos: Live's own mesh, or "xplane", X-Plane's own made on this
-    # computer (orthostudio.live.xpsquares)
-    mesh: str = "live"
     night: bool = False  # the towns' lights at night (orthostudio.live.night); the app: on
     night_light: str = "normal"  # their strength, a key of orthostudio.live.night.LIGHTS
     # rivers and lakes faded at their banks through their masks (orthostudio.live.waterphoto), or
@@ -395,20 +392,18 @@ def prepare(options: Options, log: Log) -> Prepared:
     # left deleted (orthostudio.live.osxpregions.settle); then, X-Plane not running, each region in
     # today's form, read by square, and its squares' new files put in place
     # (orthostudio.live.meshstore): else Live flies the regions of before, the updates waiting
-    from orthostudio.live import aoregions, meshstore, osxpregions, xpsquares
+    from orthostudio.live import aoregions, meshstore, osxpregions
 
     try:
         osxpregions.settle(live_root(), log, swap=not xplane_running())
         if not xplane_running():
             meshstore.settle(live_root(), log, options.work)
-        if options.mesh == "xplane" and options.source is None:
-            xpsquares.settle(live_root(), xp_dir, log, xplane_running())
     except OSError as e:  # the regions as they are: the checks below say what is missing
         log(f"Live's regions could not be checked: {e}")
     # what Live's own regions hold, the other tools' meshes as they are now (their meshes and
     # their roads go together) and the meshes in their order, once for the start: its flight reads
     # what the pack was set up with (scenery.start_meshes, region.start_held)
-    held, other, (sources, front) = start_meshes(xp_dir, pack_dir, options.source, options.mesh)
+    held, other, (sources, front) = start_meshes(xp_dir, pack_dir, options.source, log)
     from orthostudio.live.names import terrain_folder
 
     for one in other.folders:  # said at each start: a disk unplugged went unnoticed otherwise
@@ -427,7 +422,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
     # the files the DSFs name come from the regions while Live streams, round the aircraft
     # (orthostudio.live.names): a region taken away leaves nothing to make them from
-    own = set() if options.source else set(own_sources(live_root(), options.mesh))
+    own = set() if options.source else set(own_sources(live_root()))
     gone = [str(s) for s in sources if s not in own and not terrain_folder(s).is_dir()]
     if gone:
         raise RefusedError(

@@ -158,15 +158,27 @@ def source_of(scenery: Path, square: Square) -> Path:
 
 
 def settle(root: Path, xplane: Path, log: Log, running: bool) -> None:
-    """X-Plane's mesh ready for a start on ``xplane`` (``session.prepare``): its folder there,
-    naming X-Plane's Global Scenery; with X-Plane not running (``running`` False), each square
-    whose DSF in X-Plane changed since it was made (:func:`made_from`) taken away, its record
-    first: made again as X-Plane comes, the pack set up again from it
-    (``region.changed_regions``)."""
+    """X-Plane's mesh ready for a start on ``xplane`` (``scenery.start_meshes``) where it is
+    chosen (``scenery.own_sources``): its folder there, naming X-Plane's Global Scenery; with
+    X-Plane not running (``running`` False), each square whose DSF in X-Plane changed since it was
+    made (:func:`made_from`) taken away, its record first: made again as X-Plane comes, the pack
+    set up again from it (``region.changed_regions``). A folder that cannot be written is said,
+    the start going on with it as it is."""
+    from .scenery import own_sources
+
+    mesh = mesh_dir(root)
+    if mesh not in own_sources(root):
+        return
+    try:
+        _settle(mesh, xplane, log, running)
+    except OSError as e:
+        log(f"X-Plane's mesh could not be checked: {e}")
+
+
+def _settle(mesh: Path, xplane: Path, log: Log, running: bool) -> None:
     from orthostudio.install.library import tile_from_name
     from orthostudio.install.xplane import global_scenery_dir
 
-    mesh = mesh_dir(root)
     (mesh / TERRAIN_LISTS).mkdir(parents=True, exist_ok=True)
     scenery = global_scenery_dir(xplane)
     marker = read_marker(mesh)

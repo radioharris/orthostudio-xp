@@ -19,13 +19,12 @@ from live_helpers import FakeDownloader, make_xplane, put
 from orthostudio.live import meshstore, overlays, scenery, session, xpsquares
 from orthostudio.live.aoregions import lists_dir, regions_dir
 from orthostudio.live.cache import ChunkCache
-from orthostudio.live.control import options_for
 from orthostudio.live.geo import dsf_rel_path
 from orthostudio.live.names import named_by
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import changed_regions, owners
 from orthostudio.live.settings import LiveSettings, load_settings
-from orthostudio.live.streamer import Streamer
+from orthostudio.live.streamer import Fix, Streamer
 from test_live_xpmesh import TILE, xplane_square
 
 SQ = (TILE.lat, TILE.lon)  # +47+011: X-Plane's square of the tests
@@ -54,6 +53,11 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture(scope="module")
 def square() -> bytes:
     return xplane_square().data
+
+
+def choose(home: Path, mesh: str = "xplane") -> None:
+    """The mesh chosen in Live's saved settings, as the window's Save writes it."""
+    (home.parent / "live.toml").write_text(f'enabled = true\n[stream]\nmesh = "{mesh}"\n')
 
 
 def xplane_with(tmp_path: Path, squares: dict) -> Path:
@@ -101,10 +105,9 @@ def close(st: Streamer) -> None:
 
 
 def test_the_mesh_is_live_s_own_until_x_plane_s_is_chosen(home: Path) -> None:
-    assert LiveSettings().mesh == "live" and session.Options().mesh == "live"
-    assert options_for(LiveSettings()).mesh == "live"
-    assert options_for(LiveSettings(mesh="xplane")).mesh == "xplane"
-    (home.parent / "live.toml").write_text('enabled = true\n[stream]\nmesh = "xplane"\n')
+    """The setting read in one place, Live's own meshes (``scenery.own_sources``)."""
+    assert LiveSettings().mesh == "live" and scenery.own_sources(home) == []
+    choose(home)
     assert load_settings().mesh == "xplane"
     assert scenery.own_sources(home) == [xpsquares.mesh_dir(home)]  # as saved
     (home.parent / "live.toml").write_text('[stream]\nmesh = "everest"\nprovider = "Arc"\n')
@@ -124,11 +127,12 @@ def test_x_plane_s_mesh_comes_first_and_live_s_regions_fill_what_it_lacks(
     xp = xplane_with(tmp_path, {SQ: b"XPLNEDSF", BESIDE: b"XPLNEDSF"})
     eur = live_region(home, BESIDE, SEA)
     mesh = xpsquares.mesh_dir(home)
-    assert scenery.base_sources(xp, home, "live") == [eur]
-    assert scenery.base_sources(xp, home, "xplane") == [mesh, eur]
+    assert scenery.base_sources(xp, home) == [eur]
+    choose(home)
+    assert scenery.base_sources(xp, home) == [mesh, eur]
     xpsquares.settle(home, xp, quiet, running=False)  # as a start readies it
-    sources = scenery.base_sources(xp, home, "xplane")
-    held = scenery.live_held(home, tmp_path / "pack", "xplane")
+    sources = scenery.base_sources(xp, home)
+    held = scenery.live_held(home, tmp_path / "pack")
     assert held[str(mesh)] == {SQ, BESIDE} and held[str(eur)] == {BESIDE, SEA}
     own = owners(sources, held)
     assert (own[SQ], own[BESIDE], own[SEA]) == (0, 0, 1)
@@ -146,11 +150,39 @@ def test_a_start_on_x_plane_s_mesh_needs_no_region_of_live_s(
     options = session.Options(xplane=xp, pack=tmp_path / "pack", no_plugin=True)
     with pytest.raises(session.RefusedError, match="no mesh yet"):
         session.prepare(options, log=quiet)
-    options.mesh = "xplane"
+    choose(home)
     prepared = session.prepare(options, log=quiet)
     mesh = xpsquares.mesh_dir(home)
     assert prepared.sources == [mesh]
     assert xpsquares.global_scenery_of(mesh) == xp / "Global Scenery" / "X-Plane 12 Global Scenery"
+
+
+def test_a_switch_to_x_plane_s_mesh_waits_for_x_plane_to_close(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X-Plane's mesh chosen after a flight on Live's: with X-Plane open, the start is refused, the
+    pack left as X-Plane reads it, for X-Plane's mesh holds squares Live's region gave; with
+    X-Plane closed, the pack is set up again from X-Plane's mesh first."""
+    from orthostudio.live.region import sources_of_pack
+
+    xp = xplane_with(tmp_path, {SQ: b"XPLNEDSF", BESIDE: b"XPLNEDSF"})
+    eur = live_region(home, BESIDE, SEA)
+    pack = tmp_path / "pack"
+    options = session.Options(xplane=xp, pack=pack, no_plugin=True)
+    assert session.prepare(options, log=quiet).sources == [eur]
+    choose(home)
+
+    def running(now: bool) -> None:
+        for module in (session, scenery):
+            monkeypatch.setattr(module, "xplane_running", lambda: now)
+
+    running(True)
+    with pytest.raises(session.RefusedError, match="must be set up again"):
+        session.prepare(options, log=quiet)
+    assert sources_of_pack(pack) == [eur]
+    running(False)
+    assert session.prepare(options, log=quiet).sources == [xpsquares.mesh_dir(home), eur]
+    assert sources_of_pack(pack) == [xpsquares.mesh_dir(home), eur]
 
 
 # --------------------------------------------------------------------------- what X-Plane has
@@ -257,7 +289,8 @@ def test_a_square_is_made_as_its_files_go_in_kept_then_made_again_once_x_plane_c
     xp = xplane_with(tmp_path, {SQ: square})
     source = xp / "Global Scenery" / "X-Plane 12 Global Scenery" / dsf_rel_path(*SQ)
     pack = tmp_path / "pack"
-    options = session.Options(xplane=xp, pack=pack, no_plugin=True, mesh="xplane")
+    choose(home)
+    options = session.Options(xplane=xp, pack=pack, no_plugin=True)
     session.prepare(options, log=quiet)
     mesh = xpsquares.mesh_dir(home)
     made_dsf, placed = mesh / dsf_rel_path(*SQ), pack / dsf_rel_path(*SQ)
@@ -327,7 +360,8 @@ def test_a_square_that_cannot_be_made_is_tried_again_later(tmp_path: Path, home:
     be made, tried again later, the stream going on."""
     xp = xplane_with(tmp_path, {SQ: b"not a DSF"})
     pack = tmp_path / "pack"
-    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True, mesh="xplane"), log=quiet)
+    choose(home)
+    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True), log=quiet)
     said: list[str] = []
     st = stream(pack, tmp_path, said)
     try:
@@ -401,11 +435,10 @@ def test_a_departure_prepared_makes_its_squares(tmp_path: Path, home: Path, squa
     """Prepare my departure plans a start before X-Plane loads it (``streamer.follow``'s
     ``expect``): X-Plane's window round it wanted, its squares of X-Plane's mesh made then, the
     start waiting for them, as any start's."""
-    from orthostudio.live.streamer import Fix
-
     xp = xplane_with(tmp_path, {SQ: square})
     pack = tmp_path / "pack"
-    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True, mesh="xplane"), log=quiet)
+    choose(home)
+    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True), log=quiet)
     st = Streamer(
         pack,
         ChunkCache(tmp_path / "cache.sqlite"),
@@ -434,7 +467,8 @@ def test_where_no_mesh_is_the_notice_names_x_plane_s_installer_and_live_s_region
 
     xp = xplane_with(tmp_path, {SQ: square})
     pack = tmp_path / "pack"
-    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True, mesh="xplane"), log=quiet)
+    choose(home)
+    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True), log=quiet)
     st = stream(pack, tmp_path, [])
     try:
         assert st.notice_at(SQ[0] + 0.5, SQ[1] + 0.5) is None  # X-Plane's, made as it comes
@@ -474,7 +508,8 @@ def test_the_squares_made_count_in_live_s_disk_and_go_once_out_of_reach(
     X-Plane does: made again, its files placed, its textures known."""
     xp = xplane_with(tmp_path, {SQ: square})
     pack = tmp_path / "pack"
-    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True, mesh="xplane"), log=quiet)
+    choose(home)
+    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True), log=quiet)
     mesh = xpsquares.mesh_dir(home)
     files = [
         mesh / dsf_rel_path(*SQ),
