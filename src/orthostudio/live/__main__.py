@@ -215,10 +215,10 @@ def stream(
 
     The options left out are the Live window's settings."""
     from orthostudio.live import pools
-    from orthostudio.live.settings import SEASON_CHOICES, LiveSettings, load_settings
+    from orthostudio.live.settings import SEASON_CHOICES, LiveSettings, settings_at_start
 
     pools.start_server()  # before the engine loads PROJ (orthostudio.live.pools)
-    saved = load_settings()
+    saved = settings_at_start()
     space = saved
     if season is not None and season not in SEASON_CHOICES:
         raise typer.Exit(_fail(f"--season: one of {', '.join(SEASON_CHOICES)}"))

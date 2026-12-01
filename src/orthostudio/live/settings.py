@@ -168,7 +168,9 @@ class LiveSettings(BaseModel):
     X-Plane's own, each square made on this computer from the scenery X-Plane has, nothing
     downloaded for it (:mod:`orthostudio.live.xpsquares`), Live's regions on the disk giving the
     squares X-Plane has none of. Taken at the next start with X-Plane not running, as every change
-    of the mesh."""
+    of the mesh. Where ``live.toml`` names none, decided once and written by Live's first save
+    (:func:`saved_with`), a start's at the latest (:func:`settings_at_start`); "live" where such a
+    file is read before."""
     night: bool = True
     """The towns' lights at night on Live's squares (:mod:`orthostudio.live.night`): a night
     texture beside each land texture, made from two hours before sunset in X-Plane to sunrise,
@@ -401,26 +403,51 @@ SAVING = threading.Lock()
 what the others saved."""
 
 
+def _decided_mesh() -> str:
+    """The ground under Live's photos where ``live.toml`` names none: Live's own mesh where one of
+    its regions is on the disk (:func:`orthostudio.live.scenery.osxp_regions`), else X-Plane's.
+    AutoOrtho's regions and the folders of other meshes do not count."""
+    from orthostudio.live.pack import live_root
+    from orthostudio.live.scenery import osxp_regions
+
+    return "live" if osxp_regions(live_root()) else "xplane"
+
+
 def saved_with(change: Callable[[LiveSettings], dict[str, Any] | None]) -> LiveSettings:
     """The settings as saved now, ``change`` applied, saved, under :data:`SAVING`: the one way Live
     writes them (its page's Settings, its map's click, the buttons of the folders of other tools'
-    meshes, the language, the welcome page's answer), so that two at once keep
-    both. ``change`` gives the values that change, or None for none, nothing written. The
-    file read as it is, never the defaults in its place: one that cannot be read or does not parse
-    is left as it is, the :class:`OSError` or :class:`SettingsFileError` raised. Raises what
-    ``change`` raises, or :class:`ValueError` for a value refused, nothing saved."""
+    meshes, the language, the welcome page's answer, a start), so that two at once keep
+    both. ``change`` gives the values that change, or None for none, nothing written then but a
+    mesh the file names none of, decided (:func:`_decided_mesh`) and written by this first save,
+    never again after. The file read as it is, never the defaults in its place: one that cannot be
+    read or does not parse is left as it is, the :class:`OSError` or :class:`SettingsFileError`
+    raised. Raises what ``change`` raises, or :class:`ValueError` for a value refused, nothing
+    saved."""
     with SAVING:
         data = _read()
         table = data.get(TABLE, {})
         if not isinstance(table, dict):
             raise SettingsFileError(f"{settings_file()}: [{TABLE}] is not a table")
         settings = _settings_of(table)
+        decided = "mesh" in table
+        if not decided:
+            settings = settings.model_copy(update={"mesh": _decided_mesh()})
         changed = change(settings)
-        if changed is None:
+        if changed is None and decided:
             return settings
-        saved = LiveSettings.model_validate({**settings.model_dump(), **changed})
+        saved = LiveSettings.model_validate({**settings.model_dump(), **(changed or {})})
         _write(data, saved)
     return saved
+
+
+def settings_at_start() -> LiveSettings:
+    """The settings a start of Live reads, its window's or its stream's, the mesh written first
+    where the file names none (:func:`saved_with`); the defaults for a file that cannot be read or
+    does not parse, left as it is."""
+    try:
+        return saved_with(lambda _: None)
+    except (OSError, SettingsFileError):
+        return load_settings()
 
 
 def save_language(language: str) -> LiveSettings:

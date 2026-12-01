@@ -403,7 +403,8 @@ def test_a_cold_live_without_settings_has_live_s_defaults(
     import orthostudio.live as live
 
     monkeypatch.setattr(live, "settings_file", lambda: tmp_path / "none" / "live.toml")
-    assert (fly.cold_home(tmp_path / "home") / "live.toml").read_text() == "enabled = true\n"
+    text = (fly.cold_home(tmp_path / "home") / "live.toml").read_text()
+    assert text == 'enabled = true\n\n[stream]\nmesh = "live"\n'  # the run's, never decided
 
 
 def test_a_cold_live_streams_onto_the_region_live_installed(
@@ -1138,8 +1139,9 @@ def test_a_cold_app_has_live_on_and_the_series_zooms(
 
 def test_a_cold_live_on_x_plane_s_own_mesh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """``--mesh xplane``: the cold home's Live on X-Plane's own mesh, the user's list of X-Plane's
-    airports copied in, no region given, every square made in flight; refused where Live would
-    take it from the user's own settings, or where no Live runs."""
+    airports copied in, no region given, every square made in flight; without it, Live's own mesh
+    written, never decided from the cold folder; refused where Live would take it from the user's
+    own settings, or where no Live runs."""
     import argparse
     import tomllib
 
@@ -1167,7 +1169,7 @@ def test_a_cold_live_on_x_plane_s_own_mesh(tmp_path: Path, monkeypatch: pytest.M
     assert fly.given_source(xp, [toulouse], cold=True) is None  # no region installed asked for
     monkeypatch.setattr(fly, "XPLANE_MESH", False)
     plain = fly.cold_home(tmp_path / "plain")
-    assert "mesh" not in plain.joinpath("live.toml").read_text()
+    assert tomllib.loads(plain.joinpath("live.toml").read_text())["stream"]["mesh"] == "live"
     assert not (plain / "airports.sqlite").exists()
     with pytest.raises(fly.RefusedError, match="the region eur is not installed"):
         fly.given_source(xp, [toulouse], cold=True)

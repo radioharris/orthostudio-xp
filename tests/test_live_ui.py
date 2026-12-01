@@ -921,19 +921,39 @@ def test_the_settings_read_the_most_needed_first() -> None:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
-def test_the_mesh_live_s_or_x_plane_s_with_the_continents_x_plane_has() -> None:
-    """In « The mesh, by region », above its folded list: Live's mesh or X-Plane's, Live's by
-    default, a note under each, taken at Live's next start; under them, the continents X-Plane's
-    scenery has on this computer and how to add the others; in the regions, on X-Plane's mesh (the
-    running stream's, else as saved), that it needs none downloaded."""
+def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_has() -> None:
+    """In « The mesh, by region », above its folded list: X-Plane's mesh first, recommended as the
+    other recommended choices are, then Live's, a note under each, taken at Live's next start;
+    under them, the continents X-Plane's scenery has on this computer and how to add the others;
+    in the regions, on X-Plane's mesh (the running stream's, else as saved), that it needs none
+    downloaded."""
     from test_live_front import _said_in_both_languages
 
     html = (UI_DIR / "index.html").read_text()
     choice = html[html.index('id="mesh-choice"') : html.index('id="regions-body"')]
     for key in ("choice", "live", "live_note", "xplane", "xplane_note"):
         assert f'data-i18n="mesh.{key}"' in choice, key
-    assert choice.index('value="live"') < choice.index('value="xplane"')
-    assert choice.index('value="xplane"') < choice.index('id="mesh-scenery"')
+    assert choice.index('value="xplane"') < choice.index('value="live"')
+    assert choice.index('value="live"') < choice.index('id="mesh-scenery"')
+    assert 'data-i18n="mesh.xplane">X-Plane (recommended)</span>' in choice
+    labels = subprocess.run(
+        [
+            NODE or "node",
+            "--input-type=module",
+            "-e",
+            f"import {{ STRINGS }} from {json.dumps((UI_DIR / 'strings.js').as_uri())};"
+            "const keys = ['mesh.xplane', 'mesh.live', 'night.normal'];"
+            "console.log(JSON.stringify({en: keys.map((k) => STRINGS.en[k]),"
+            " fr: keys.map((k) => STRINGS.fr[k])}));",
+        ],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert json.loads(labels.stdout) == {
+        "en": ["X-Plane (recommended)", "Live", "Normal (recommended)"],
+        "fr": ["X-Plane (recommandé)", "Live", "Normales (recommandé)"],
+    }
     body = html[html.index('id="regions-body"') :]
     assert body.index('data-i18n="regions.xplane"') < body.index('data-i18n="regions.help"')
     js = (UI_DIR / "live.js").read_text()
@@ -2378,7 +2398,7 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     whether it is open, folded in the page as it comes and named « show » until legend.js names
     it (applyStatic, in the page's language); the regions' body holds their list, the
     one of other meshes its folders, each folding on its own. One mesh of Live's, the host's
-    latest: the one choice is Live's or X-Plane's, above the folded list."""
+    latest: the one choice is X-Plane's or Live's, above the folded list."""
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     lists = (("regions", "regions", "regions-ours"), ("others", "other_mesh", "other-meshes"))
     for name, words, inside in lists:
@@ -2398,7 +2418,7 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     assert "regions.ours_source" in between
     assert between.count("<div") == between.count("</div>"), "the regions' body closed before"
     assert others < html.index('id="others-head"')
-    assert re.findall(r'name="mesh" value="(\w+)"', html) == ["live", "xplane"]
+    assert re.findall(r'name="mesh" value="(\w+)"', html) == ["xplane", "live"]
     assert html.index('id="regions-head"') < html.index('name="mesh"') < body
     title = '<span data-i18n="regions.title">The mesh, by region</span>'
     assert title in html  # applyStatic writes the title's words alone, not over its chevron

@@ -30,7 +30,7 @@ built and nothing downloaded, the streamer's files in its home under the results
 less its folder and SimBrief name; without AutoOrtho's region in X-Plane, Live given the one it
 installed in the user's folder: ``cold_source``). ``--zooms 17/19``: the streamer's max_zoom and
 max_zoom near airports for the series. ``--mesh xplane`` (with ``--cold``, Live or the app): Live on
-X-Plane's own mesh, every square made in flight from an empty folder (``cold_xplane_mesh``). The
+X-Plane's own mesh, every square made in flight from an empty folder (``cold_mesh``). The
 user's own files are only ever read.
 
 ``--streamer xpme``: XPME (XPlane Map Enhancement), as the user runs it, started by
@@ -295,8 +295,9 @@ XPLANE_MESH = False  # --mesh xplane: the cold home's Live on X-Plane's own mesh
 
 def cold_home(home: Path) -> Path:
     """A folder for Live of its own: the user's Live settings, less its folder and SimBrief name
-    (Live's defaults where it has none); the SimBrief name kept with ``--keep-simbrief``, for a
-    flight along the user's last plan (Live follows it as the user's own Live does)."""
+    (Live's defaults where it has none), its mesh the run's (:func:`cold_mesh`); the SimBrief name
+    kept with ``--keep-simbrief``, for a flight along the user's last plan (Live follows it as the
+    user's own Live does)."""
     from orthostudio.live import settings_file
 
     home.mkdir(parents=True, exist_ok=True)
@@ -309,16 +310,17 @@ def cold_home(home: Path) -> Path:
         text = re.sub(r"(?m)^(simbrief(?:_user)?)\s*=.*$", r'\1 = ""', text)
     (home / "live.toml").write_text(text, encoding="utf-8")
     cold_lists(home)
-    if XPLANE_MESH:
-        cold_xplane_mesh(home)
+    cold_mesh(home)
     return home
 
 
-def cold_xplane_mesh(home: Path) -> None:
-    """A cold Live on X-Plane's own mesh (``--mesh xplane``): ``mesh = "xplane"`` in its settings,
-    its folder holding no square of it, each made in flight as X-Plane comes; the user's list of
-    X-Plane's airports copied in (``airports.sqlite``, read from X-Plane's own airports, nothing
-    built nor downloaded), which says where its squares' textures are at the airports' zoom."""
+def cold_mesh(home: Path) -> None:
+    """The cold home's mesh, the run's ``--mesh`` in its settings whatever the user's say, so that
+    its Live never decides it from its empty folder: Live's own, or X-Plane's own (``--mesh
+    xplane``), its folder holding no square of it, each made in flight as X-Plane comes, the user's
+    list of X-Plane's airports copied in (``airports.sqlite``, read from X-Plane's own airports,
+    nothing built nor downloaded), which says where its squares' textures are at the airports'
+    zoom."""
     import tomllib
 
     from orthostudio.airports import default_index_path
@@ -326,10 +328,11 @@ def cold_xplane_mesh(home: Path) -> None:
 
     path = home / "live.toml"
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    data.setdefault("stream", {})["mesh"] = "xplane"
+    data.setdefault("stream", {})["mesh"] = "xplane" if XPLANE_MESH else "live"
     path.write_text(toml_dumps(data), encoding="utf-8")
-    with contextlib.suppress(OSError):
-        shutil.copy2(default_index_path(), home / "airports.sqlite")
+    if XPLANE_MESH:
+        with contextlib.suppress(OSError):
+            shutil.copy2(default_index_path(), home / "airports.sqlite")
 
 
 def cold_lists(home: Path) -> None:

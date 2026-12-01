@@ -18,14 +18,14 @@ from pathlib import Path
 import pytest
 
 from live_helpers import FakeDownloader, make_xplane, put
-from orthostudio.live import meshstore, overlays, scenery, session, xpsquares
+from orthostudio.live import aoregions, meshstore, overlays, scenery, session, xpsquares
 from orthostudio.live.aoregions import lists_dir, regions_dir
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.geo import dsf_rel_path
 from orthostudio.live.names import holds_square, named_by
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import changed_regions, owners
-from orthostudio.live.settings import LiveSettings, load_settings
+from orthostudio.live.settings import LiveSettings, load_settings, save_language, settings_at_start
 from orthostudio.live.streamer import Fix, Streamer
 from orthostudio.live.xpmesh import SquareMade
 from test_live_xpmesh import TILE, xplane_square
@@ -119,6 +119,89 @@ def test_the_mesh_is_live_s_own_until_x_plane_s_is_chosen(home: Path) -> None:
     (home.parent / "live.toml").write_text('[stream]\nmesh = "everest"\nprovider = "Arc"\n')
     assert load_settings().mesh == "live" and load_settings().provider == "Arc"
     assert scenery.own_sources(home) == []
+
+
+def saved_mesh(home: Path) -> str | None:
+    """The mesh ``live.toml`` names, None where it names none."""
+    import tomllib
+
+    return tomllib.loads((home.parent / "live.toml").read_text()).get("stream", {}).get("mesh")
+
+
+def test_a_start_writes_x_plane_s_mesh_where_no_region_of_live_s_is(home: Path) -> None:
+    """A fresh install, or a user who never chose: X-Plane's mesh decided at the first start and
+    written; AutoOrtho's regions in Live's folder and the folders of other meshes do not count."""
+    ao = aoregions.mesh_dir(home, "eur")
+    (ao / "terrain").mkdir(parents=True)
+    (ao / aoregions.MARKER).write_text("{}")
+    (home.parent / "live.toml").write_text(
+        f"enabled = true\n[stream]\nother_meshes = ['{ao.parent}']\n"
+    )
+    assert saved_mesh(home) is None and load_settings().mesh == "live"  # read before: as always
+    assert settings_at_start().mesh == "xplane"
+    assert saved_mesh(home) == "xplane" and load_settings().mesh == "xplane"
+    assert load_settings().other_meshes == [str(ao.parent)]  # the rest kept
+
+
+def test_a_start_writes_live_s_mesh_where_a_region_of_live_s_is(home: Path) -> None:
+    live_region(home, SQ)
+    assert settings_at_start().mesh == "live"
+    assert saved_mesh(home) == "live"
+
+
+def test_a_mesh_once_written_never_changes_by_itself(home: Path) -> None:
+    """A mesh the file names is never changed by a start, nor by a region installed after the
+    decision; a wrong one is left as it is, read as Live's own."""
+    settings_at_start()
+    assert saved_mesh(home) == "xplane"
+    live_region(home, SQ)
+    assert settings_at_start().mesh == "xplane" and saved_mesh(home) == "xplane"
+    assert save_language("fr").mesh == "xplane" and saved_mesh(home) == "xplane"
+    for text in ('[stream]\nmesh = "live"\n', '[stream]\nmesh = "everest"\n'):
+        (home.parent / "live.toml").write_text(text)
+        settings_at_start()
+        assert (home.parent / "live.toml").read_text() == text  # nothing written
+
+
+def test_any_first_save_decides_the_mesh(home: Path) -> None:
+    """A save before Live's start (the frame's language) writes the mesh decided, not a default."""
+    assert save_language("fr").mesh == "xplane" and saved_mesh(home) == "xplane"
+
+
+def test_the_window_shows_the_mesh_its_start_decided(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window's set-up writes the mesh before its control reads the settings."""
+    from orthostudio.live import control, logfile, pools, web
+
+    seen: list[str] = []
+
+    class Window:
+        def __init__(self, **_: object) -> None:
+            seen.append(load_settings().mesh)
+
+        def keep_region_lists_aside(self) -> None:
+            pass
+
+    class Log:
+        path, open = None, False
+
+        def __init__(self, *_: object, **__: object) -> None:
+            pass
+
+        def echo(self, _: str) -> None:
+            pass
+
+    live_region(home, SQ)
+    monkeypatch.setattr(pools, "start_server", lambda: None)
+    monkeypatch.setattr(control, "LiveControl", Window)
+    monkeypatch.setattr(logfile, "LogFile", Log)
+    monkeypatch.setattr(logfile, "log_path", lambda: home / "LogLive.txt")
+    monkeypatch.setattr(logfile, "archive_folder", lambda: home)
+    monkeypatch.setattr(web, "create_live_app", lambda *_, **__: None)
+    monkeypatch.setattr(web, "_serve", lambda *_: (None, None))
+    web._set_up(1, front=None)
+    assert seen == ["live"] and saved_mesh(home) == "live"
 
 
 # --------------------------------------------------------------------------- which mesh

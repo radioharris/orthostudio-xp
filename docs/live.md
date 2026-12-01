@@ -451,8 +451,8 @@ leaves the overlays out.
 
 ## The mesh, by region
 
-The Settings' « The mesh, by region » starts with **Mesh**: Live's own, described here, or
-X-Plane's own ([Live's mesh or X-Plane's](#lives-mesh-or-x-planes)).
+The Settings' « The mesh, by region » starts with **Mesh**: X-Plane's own, recommended ([Live's
+mesh or X-Plane's](#lives-mesh-or-x-planes)), or Live's own, described here.
 
 Live lays its photos on OrthoStudio XP's mesh: the ground's shape and the textures' outlines, made
 by OrthoStudio XP's engine with the relief of viewfinderpanoramas.org (Jonathan de Ferranti), in
@@ -611,12 +611,18 @@ square).
 At the top of « The mesh, by region », in the Settings, **Mesh** chooses the ground under Live's
 photos:
 
-- **Live** (the default): Live's mesh, downloaded by region before you fly ([The mesh, by
+- **X-Plane** (recommended): X-Plane 12's own relief and airports, the ground you fly on without
+  Live, under Live's photos. Nothing is downloaded for the mesh: each square is made on your
+  computer from the scenery X-Plane has, as you fly towards it, and kept for your next flights.
+  X-Plane's own roads, forests and buildings come with it.
+- **Live**: Live's mesh, downloaded by region before you fly ([The mesh, by
   region](#the-mesh-by-region)).
-- **X-Plane**: X-Plane 12's own relief and airports, the ground you fly on without Live, under
-  Live's photos. Nothing is downloaded for the mesh: each square is made on your computer from the
-  scenery X-Plane has, as you fly towards it, and kept for your next flights. X-Plane's own roads,
-  forests and buildings come with it.
+
+**Which one at first.** A new install starts on X-Plane's mesh: nothing to download before your
+first flight. If regions of Live's mesh are already on your disk, Live's mesh stays, the one you
+installed. AutoOrtho's regions and other meshes do not count. Live chooses once, at its first
+start, and writes it in its settings: installing a region later changes nothing, only your choice
+here does.
 
 The choice applies at Live's next start with X-Plane closed, as any change of the mesh: after a
 switch, Live does not start while X-Plane is open.

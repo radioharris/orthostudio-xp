@@ -288,8 +288,10 @@ def _set_up(port: int, *, front: Callable[[], object] | None) -> tuple[Any, ...]
     from orthostudio.api.presence import Presence
     from orthostudio.live.control import LiveControl
     from orthostudio.live.logfile import LogFile, archive_folder, log_path
+    from orthostudio.live.settings import settings_at_start
 
     loaded = time.time()
+    settings_at_start()  # a mesh live.toml names none of, written before the window shows it
     log = LogFile(log_path(), archive=archive_folder())  # LogLive.txt, beside X-Plane's Log.txt
     control = LiveControl(echo=log.echo, log_file=log.path if log.open else None)
     control.keep_region_lists_aside()  # a region not read yet, read before any start asks for it
