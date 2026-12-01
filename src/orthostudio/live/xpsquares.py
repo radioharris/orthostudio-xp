@@ -37,11 +37,15 @@ import time
 from collections.abc import Callable
 from concurrent.futures import Executor, Future
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .aoregions import regions_dir
 from .geo import dsf_rel_path, tile_name
 from .meshstore import TERRAIN_LISTS, read_marker, write_marker
 from .names import SquareError, SquareWaitError
+
+if TYPE_CHECKING:
+    from .pools import RenewingPool
 
 Square = tuple[int, int]
 Log = Callable[[str], None]
@@ -54,7 +58,9 @@ with X-Plane not running (:func:`settle`)."""
 MAKERS = 2
 """Squares made at once, each in a process of its own, below X-Plane's priority: in flight beside
 X-Plane, at a start beside the encoders, which build nothing of a square before its textures are
-known."""
+known. The processes end once no square is being made (:meth:`Maker._collect`): a process that
+made squares keeps what it took, its modules and the memory its system holds for it after them,
+for nothing between the squares of a flight."""
 
 
 def mesh_dir(root: Path) -> Path:
@@ -192,8 +198,9 @@ def _make(square: Square, source: Path, mesh: Path, overlays: Path, airports: Pa
 class Maker:
     """The squares of X-Plane's mesh ``mesh`` (the ``index``-th of the pack's meshes) made as
     Live puts their files into the pack (:meth:`come`), :data:`MAKERS` at once in processes of
-    their own (``pool``: another executor, the tests'), in the background: Live's thread of the
-    squares' files goes on with the others meanwhile. ``owner``: each square's mesh
+    their own, started for them and ended once none is left to make (``pool``: another executor,
+    the tests', kept), in the background: Live's thread of the squares' files goes on with the
+    others meanwhile. ``owner``: each square's mesh
     (``names.RegionTextures.owner``); ``added(square)``: its terrain list made, into the regions'
     textures (``names.SquareTextures.add``). Used from that one thread."""
 
@@ -216,6 +223,7 @@ class Maker:
         self.scenery = global_scenery_of(mesh)
         self.airports = airports
         self._pool = pool
+        self._own: RenewingPool | None = None  # the processes started for the squares being made
         squares = read_marker(mesh).get("squares")
         self.made: set[Square] = set()
         if isinstance(squares, dict):
@@ -282,26 +290,29 @@ class Maker:
         raise SquareWaitError(why="its ground being made from X-Plane's")
 
     def _submit(self, square: Square) -> Future:
-        if self._pool is None:
-            from concurrent.futures import ProcessPoolExecutor
+        pool = self._pool
+        if pool is None:
+            if self._own is None:
+                from concurrent.futures import ProcessPoolExecutor
 
-            from . import pools
-            from .texture import worker_ignores_ctrl_c
+                from . import pools
+                from .texture import worker_ignores_ctrl_c
 
-            self._pool = pools.RenewingPool(  # type: ignore[assignment]
-                lambda: ProcessPoolExecutor(
-                    max_workers=MAKERS,
-                    mp_context=pools.context(),
-                    initializer=worker_ignores_ctrl_c,  # below X-Plane's threads
-                ),
-                self.log,
-            )
-            self.log(
-                f"X-Plane's mesh: its squares made on this computer as X-Plane comes, {MAKERS} at "
-                "once"
-            )
+                self._own = pools.RenewingPool(
+                    lambda: ProcessPoolExecutor(
+                        max_workers=MAKERS,
+                        mp_context=pools.context(),
+                        initializer=worker_ignores_ctrl_c,  # below X-Plane's threads
+                    ),
+                    self.log,
+                )
+                self._say(
+                    f"X-Plane's mesh: its squares made on this computer as X-Plane comes, {MAKERS} "
+                    "at once"
+                )
+            pool = self._own
         assert self.scenery is not None
-        return self._pool.submit(  # type: ignore[union-attr]
+        return pool.submit(
             _make,
             square,
             source_of(self.scenery, square),
@@ -311,7 +322,8 @@ class Maker:
         )
 
     def _collect(self) -> None:
-        """The squares made since, recorded (:meth:`_record`); those that failed kept with why."""
+        """The squares made since, recorded (:meth:`_record`); those that failed kept with why.
+        None left to make, the processes started for them end."""
         for square, future in list(self.making.items()):
             if not future.done():
                 continue
@@ -322,6 +334,9 @@ class Maker:
                 self.failed[square] = f"{type(e).__name__}: {e}"
                 continue
             self._record(square, result)
+        if not self.making and self._own is not None:
+            self._own.shutdown(wait=False)
+            self._own = None
 
     def _record(self, square: Square, result: dict) -> None:
         """A square made: in the folder's marker, what it was made from, then its terrain list into
@@ -343,8 +358,15 @@ class Maker:
             self._said.add(why)
             self.log(f"  X-Plane's mesh: no roads, forests or buildings on {name} ({why})")
 
+    def _say(self, text: str) -> None:
+        """``text`` in the log, once."""
+        if text not in self._said:
+            self._said.add(text)
+            self.log(text)
+
     def close(self) -> None:
         """The squares being made finished, those waiting left, what was made recorded."""
-        if self._pool is not None:
-            self._pool.shutdown(wait=True, cancel_futures=True)
+        for pool in (self._pool, self._own):
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
         self._collect()

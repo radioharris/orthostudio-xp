@@ -247,6 +247,53 @@ def test_a_square_that_cannot_be_made_is_tried_again_later(tmp_path: Path, home:
         close(st)
 
 
+def test_the_processes_making_squares_end_once_none_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The processes that make the squares are started for them and end once none is left to
+    make, nothing of theirs kept between the squares of a flight; the next square starts others,
+    said once."""
+    from orthostudio.live import pools
+    from orthostudio.live.names import SquareWaitError
+
+    mesh = tmp_path / xpsquares.MESH
+    started, ended = [], []
+
+    class Pool:
+        def __init__(self, make: object, log: object) -> None:
+            self.threads = ThreadPoolExecutor(1)
+            started.append(self)
+
+        def submit(self, fn: object, square: tuple[int, int], *args: object):
+            def made() -> dict:
+                put(mesh, square)
+                return {"from": "1 2 3", "seconds": 0.0, "textures": 0, "overlay_error": None}
+
+            return self.threads.submit(made)
+
+        def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:
+            ended.append(self)
+            self.threads.shutdown(wait=wait)
+
+    monkeypatch.setattr(pools, "RenewingPool", Pool)
+    meshstore.write_marker(mesh, {"global_scenery": str(tmp_path / "scenery"), "squares": {}})
+    said: list[str] = []
+    maker = xpsquares.Maker(mesh, 0, lambda square: 0, lambda square: None, said.append)
+    for square in (SQ, BESIDE):
+        with pytest.raises(SquareWaitError):
+            maker.come(square)
+        assert len(started) == len(ended) + 1
+        wait([maker.making[square]], timeout=30)
+        with pytest.raises(SquareWaitError) as waits:  # made: its textures planned next
+            maker.come(square)
+        assert "planned" in waits.value.why
+        assert len(started) == len(ended) and maker._own is None
+        maker.come(square)
+    assert len(started) == 2
+    assert sum("made on this computer" in line for line in said) == 1
+    maker.close()
+
+
 # --------------------------------------------------------------------------- the overlays
 
 
