@@ -635,11 +635,11 @@ def test_two_quick_language_switches_end_on_the_last(tmp_path: Path, monkeypatch
     writing, release = threading.Event(), threading.Event()
     write = settings_module._write
 
-    def slow_first(data: dict, settings: LiveSettings) -> None:
+    def slow_first(data: dict, settings: LiveSettings, **how: bool) -> None:
         if not writing.is_set():
             writing.set()
             assert release.wait(5)
-        write(data, settings)
+        write(data, settings, **how)
 
     monkeypatch.setattr(settings_module, "_write", slow_first)
     live = control.LiveControl(
