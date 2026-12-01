@@ -128,19 +128,36 @@ def saved_mesh(home: Path) -> str | None:
     return tomllib.loads((home.parent / "live.toml").read_text()).get("stream", {}).get("mesh")
 
 
-def test_a_start_writes_x_plane_s_mesh_where_no_region_of_live_s_is(home: Path) -> None:
+def test_a_start_writes_x_plane_s_mesh_where_no_mesh_is_installed(home: Path) -> None:
     """A fresh install, or a user who never chose: X-Plane's mesh decided at the first start and
-    written; AutoOrtho's regions in Live's folder and the folders of other meshes do not count."""
-    ao = aoregions.mesh_dir(home, "eur")
-    (ao / "terrain").mkdir(parents=True)
-    (ao / aoregions.MARKER).write_text("{}")
-    (home.parent / "live.toml").write_text(
-        f"enabled = true\n[stream]\nother_meshes = ['{ao.parent}']\n"
-    )
+    written; the folders of other meshes do not count."""
+    other = home.parent / "other-mesh"
+    other.mkdir()
+    toml = f"enabled = true\n[stream]\nother_meshes = ['{other}']\n"
+    (home.parent / "live.toml").write_text(toml)
     assert saved_mesh(home) is None and load_settings().mesh == "live"  # read before: as always
     assert settings_at_start().mesh == "xplane"
     assert saved_mesh(home) == "xplane" and load_settings().mesh == "xplane"
-    assert load_settings().other_meshes == [str(ao.parent)]  # the rest kept
+    assert load_settings().other_meshes == [str(other)]  # the rest kept
+
+
+def test_a_start_keeps_live_s_meshes_where_autoortho_s_regions_are(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A region of AutoOrtho's, in Live's folder or in X-Plane's, is a mesh already installed:
+    Live's meshes kept."""
+    ao = aoregions.mesh_dir(home, "eur")
+    (ao / "terrain").mkdir(parents=True)
+    (ao / aoregions.MARKER).write_text("{}")
+    assert settings_at_start().mesh == "live" and saved_mesh(home) == "live"
+    import shutil
+
+    shutil.rmtree(ao)
+    (home.parent / "live.toml").write_text("enabled = true\n")
+    xp = xplane_with(tmp_path, {})
+    (xp / "Custom Scenery" / "z_autoortho" / "scenery" / "z_ao_na" / "terrain").mkdir(parents=True)
+    monkeypatch.setattr(scenery, "find_xplane", lambda explicit=None: xp)
+    assert settings_at_start().mesh == "live" and saved_mesh(home) == "live"
 
 
 def test_a_start_writes_live_s_mesh_where_a_region_of_live_s_is(home: Path) -> None:

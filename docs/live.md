@@ -97,14 +97,12 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 
 ## Getting started
 
-1. **Install the mesh of your region first.** Live lays its photos on a mesh, the ground's
-   shape: install the regions you fly over before flying, Settings, The mesh, by region, **Install**
-   (see [The mesh, by region](#the-mesh-by-region)). Live flies on the regions on your disk;
-   elsewhere X-Plane shows its own ground. A region AutoOrtho's installer already put in
-   X-Plane is found, and so is a mesh in AutoOrtho's format you keep elsewhere, once its folder is
-   chosen: Live's own mesh comes first where it has one, and theirs on the squares you put in front
-   of Live's own, one by one on Live's map or all at once (**All in front**, under « Other
-   meshes »).
+1. **The mesh, the ground's shape under the photos.** A new install flies on X-Plane's own
+   mesh: nothing to download, Live makes each square from X-Plane's scenery as you fly. If you
+   already have a mesh installed, Live's regions or AutoOrtho's, Live keeps flying on it. You can
+   switch at any time in Settings, The mesh, by region (see [Live's mesh or
+   X-Plane's](#lives-mesh-or-x-planes)); for Live's own mesh, install the regions you fly over
+   before flying (**Install**).
 2. **Choose the photos and the zoom**, at the top of Live's tab: the photo source (Bing Maps by
    default), the zoom away from airports and the zoom around them (ZL16 and ZL18 by default).
 3. **Optionally, your SimBrief name** (Settings, Flight plan): Live then follows your plan in
@@ -619,8 +617,8 @@ photos:
   region](#the-mesh-by-region)).
 
 **Which one at first.** A new install starts on X-Plane's mesh: nothing to download before your
-first flight. If regions of Live's mesh are already on your disk, Live's mesh stays, the one you
-installed. AutoOrtho's regions and other meshes do not count. Live chooses once, at its first
+first flight. If a mesh is already installed, regions of Live's or of AutoOrtho's, Live's meshes
+stay, the ones you installed. Other meshes' folders do not count. Live chooses once, at its first
 start, and writes it in its settings: installing a region later changes nothing, only your choice
 here does.
 

@@ -404,13 +404,23 @@ what the others saved."""
 
 
 def _decided_mesh() -> str:
-    """The ground under Live's photos where ``live.toml`` names none: Live's own mesh where one of
-    its regions is on the disk (:func:`orthostudio.live.scenery.osxp_regions`), else X-Plane's.
-    AutoOrtho's regions and the folders of other meshes do not count."""
+    """The ground under Live's photos where ``live.toml`` names none: Live's own meshes where one is
+    already installed for it, a region of Live's (:func:`orthostudio.live.scenery.osxp_regions`) or
+    of AutoOrtho's (in Live's folder or in X-Plane's), else X-Plane's. The folders of other meshes
+    do not count."""
+    from orthostudio.errors import OsxpError
+    from orthostudio.live import aoregions
     from orthostudio.live.pack import live_root
-    from orthostudio.live.scenery import osxp_regions
+    from orthostudio.live.scenery import autoortho_regions, find_xplane, osxp_regions
 
-    return "live" if osxp_regions(live_root()) else "xplane"
+    root = live_root()
+    if osxp_regions(root) or aoregions.installed(root):
+        return "live"
+    try:
+        xplane = find_xplane()
+    except OsxpError:
+        return "xplane"
+    return "live" if autoortho_regions(xplane) else "xplane"
 
 
 def saved_with(change: Callable[[LiveSettings], dict[str, Any] | None]) -> LiveSettings:
