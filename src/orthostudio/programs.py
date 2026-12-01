@@ -1,10 +1,11 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""Where OrthoStudio XP finds the two programs it runs: Triangle4XP and DSFTool.
+"""Where OrthoStudio XP finds the two programs it ships: Triangle4XP, which builds its meshes, and
+DSFTool, which the 8K test kit runs (``tools/8k-test``).
 
 An installer puts both in ``orthostudio/bin``, next to this module.
 A checkout of the repository builds Triangle4XP into ``native/triangle4xp/build`` and ships DSFTool
-in ``native/dsftool/<os>``; the modules that run them fall back on those.
+in ``native/dsftool/<os>``; the modules that find them fall back on those.
 """
 
 from __future__ import annotations

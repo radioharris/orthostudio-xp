@@ -80,7 +80,6 @@ def env(tmp_path: Path, global_scenery: Path) -> BuildEnv:
         chunks_root=tmp_path / "chunks",
         workdir=tmp_path / "work",
         global_scenery=global_scenery,
-        dsftool=None,
         registry=load_registry(),
         workers=2,
         library_path=tmp_path / "library.sqlite",

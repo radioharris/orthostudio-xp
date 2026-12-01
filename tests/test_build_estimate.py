@@ -52,7 +52,6 @@ def env(tmp_path: Path) -> BuildEnv:
         chunks_root=tmp_path / "chunks",
         workdir=tmp_path / "work",
         global_scenery=gs,
-        dsftool=None,
         registry=load_registry(),
         workers=4,
         library_path=None,

@@ -134,7 +134,7 @@ def test_every_cpu_node_of_a_native_build_pickles(tmp_path: Path) -> None:
         env = BuildEnv(
             store=store, store_root=tmp_path / "store", chunks_root=tmp_path / "chunks",
             workdir=tmp_path / "work",
-            global_scenery=scenery, dsftool=None, registry=load_registry(), workers=2,
+            global_scenery=scenery, registry=load_registry(), workers=2,
             library_path=tmp_path / "library.sqlite",
         )  # fmt: skip
         spec = graph_tests._spec(tmp_path)

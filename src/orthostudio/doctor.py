@@ -210,7 +210,7 @@ def _architecture() -> Check:
 
     ``sysctl.proc_translated`` of a child process says it. An app whose launcher macOS started
     under Rosetta passes the Intel preference on to every universal program below it, though the
-    engine's own Python has no Intel code: DSFTool and Triangle4XP then run translated, slower, and
+    engine's own Python has no Intel code: Triangle4XP then runs translated, slower, and
     macOS warns that the app "includes a component that will not work with a future release"
     (found on the first installed app, 2026-09-14).
     """

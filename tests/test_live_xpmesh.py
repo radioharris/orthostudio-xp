@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import struct
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,7 +33,12 @@ from orthostudio.live.xpmesh import (
     square_dsf,
 )
 from orthostudio.model import TileRef
-from orthostudio.overlays import OverlayExclusions, filter_dsf_bytes, find_dsftool, overlay_dsf
+from orthostudio.overlays import (
+    OverlayExclusions,
+    find_dsftool,
+    overlay_dsf,
+    resolve_polygon_exclusions,
+)
 
 TILE = TileRef(47, 11)
 CELLS = 8  # X-Plane 12's pools: 1/8 degree
@@ -80,12 +86,15 @@ POLYGON_DEFS = (
 BEACH, FOREST, FACADE, AIRPORT_BORDER = range(4)
 
 
-def xplane_square(seed: int = 3, k: int = 9) -> Source:
+def xplane_square(
+    seed: int = 3, k: int = 9, defs: Sequence[str] = POLYGON_DEFS, props: str = ""
+) -> Source:
     """A ``k`` x ``k`` jittered grid over the square, two triangles a cell, a lake in four cells,
     the land's blends over a third of its triangles; among the commands, as X-Plane's: a beach,
-    forests, a facade and an airport's border (:data:`POLYGON_DEFS`), objects, roads in a 32-bit
-    pool, some selected before the patches and laid after them, a comment; an elevation raster
-    (row 0 south) and a sea-level one."""
+    forests, a facade and an airport's border (:data:`POLYGON_DEFS`, or ``defs`` named so in
+    their place), objects, roads in a 32-bit pool, some selected before the patches and laid after
+    them, a comment; an elevation raster (row 0 south) and a sea-level one; ``props``: more
+    properties, each name and value ended by a zero byte."""
     rng = np.random.default_rng(seed)
     u = np.linspace(0, CELLS * STEPS, k)
     jitter = np.zeros((k, k, 2))
@@ -179,12 +188,12 @@ def xplane_square(seed: int = 3, k: int = 9) -> Source:
     cmds += struct.pack("<BB", 6, 220) + struct.pack("<BB2I", 11, 2, 0, 3)  # a power line
 
     prop = f"sim/west\0{TILE.lon}\0sim/east\0{TILE.lon + 1}\0sim/south\0{TILE.lat}\0"
-    prop += f"sim/north\0{TILE.lat + 1}\0sim/creation_agent\0test\0"
+    prop += f"sim/north\0{TILE.lat + 1}\0sim/creation_agent\0test\0{props}"
     tert = "terrain_Water\0lib/g10/terrain10/fake_a.ter\0lib/g10/terrain10/fake_b.ter\0"
     defn = (
         atom("TERT", tert.encode())
         + atom("OBJT", b"lib/fake/thing.obj\0")
-        + atom("POLY", "".join(f"{name}\0" for name in POLYGON_DEFS).encode())
+        + atom("POLY", "".join(f"{name}\0" for name in defs).encode())
         + atom("NETW", b"lib/g10/roads_EU.net\0")
         + atom("DEMN", b"elevation\0sea_level\0")
     )
@@ -609,11 +618,33 @@ def _text(text: str) -> list[str]:
     ]
 
 
-def test_dsftool_reads_the_overlay_as_build_s_cut_of_its_text(
+def _step4(lines: list[str]) -> list[str]:
+    """What Ortho4XP's step 4 keeps of DSFTool's text of a DSF, its objects too, with Build's
+    default exclusions: ``sim/overlay 1`` first, the other properties, the definitions of objects,
+    polygons and roads, the polygons but those excluded, the road segments, the objects."""
+    defs = [ln.split(" ", 1)[1] for ln in lines if ln.startswith("POLYGON_DEF ")]
+    out = resolve_polygon_exclusions(defs, OverlayExclusions().ovl_exclude_pol)
+    kept, block = ["PROPERTY sim/overlay 1"], None
+    for ln in lines:
+        word = ln.split()[0]
+        if word in ("BEGIN_POLYGON", "BEGIN_SEGMENT"):
+            block = word == "BEGIN_SEGMENT" or int(ln.split()[1]) not in out
+        if block is not None:
+            if block:
+                kept.append(ln)
+            if word in ("END_POLYGON", "END_SEGMENT"):
+                block = None
+        elif word.startswith("OBJECT") or word in ("POLYGON_DEF", "NETWORK_DEF", "PROPERTY"):
+            if not ln.startswith("PROPERTY sim/overlay"):
+                kept.append(ln)
+    return kept
+
+
+def test_dsftool_reads_the_overlay_as_ortho4xp_s_step_4_keeps_its_text(
     source: Source, tmp_path: Path
 ) -> None:
-    """DSFTool reads the overlay back line for line as Build's cut keeps DSFTool's text of the
-    square (``overlays.filter_dsf_bytes``)."""
+    """DSFTool reads the overlay back line for line as Ortho4XP's step 4 keeps DSFTool's text of
+    the square, with Build's exclusions and the objects (:func:`_step4`)."""
     tool = _dsftool()
     (tmp_path / "square.dsf").write_bytes(source.data)
     (tmp_path / "overlay.dsf").write_bytes(overlay_dsf(source.data).data)
@@ -624,9 +655,8 @@ def test_dsftool_reads_the_overlay_as_build_s_cut_of_its_text(
             capture_output=True,
             check=True,
         )
-    pieces, _stats = filter_dsf_bytes((tmp_path / "square.txt").read_bytes(), OverlayExclusions())
     text = _text((tmp_path / "overlay.txt").read_text())
-    assert text == _text(b"".join(pieces).decode())
+    assert text == _step4(_text((tmp_path / "square.txt").read_text()))
     assert {ln.split()[0] for ln in text} >= {"OBJECT", "BEGIN_POLYGON", "BEGIN_SEGMENT"}
 
 

@@ -99,7 +99,8 @@ def global_scenery_dsf(global_scenery_dir: Path, tile: TileRef) -> Path:
 
 
 def read_global_scenery_dsf(path: Path, tile: TileRef) -> bytes:
-    """The bytes of a Global Scenery DSF file, decompressed in memory when it is a 7z archive.
+    """The bytes of a Global Scenery DSF file, decompressed in memory when it is a 7z archive,
+    which holds one file.
 
     Raises ``DSF_GLOBAL_SCENERY_MISSING``, ``DSF_GLOBAL_SCENERY_COPY_FAILED`` or
     ``DSF_SOURCE_DECOMPRESS_FAILED``; ``tile`` only names the error context.
@@ -128,10 +129,11 @@ def read_global_scenery_dsf(path: Path, tile: TileRef) -> bytes:
             context={"tile": tile.name, "path": str(path), "reason": str(exc)},
         ) from exc
     members = [f for f in factory.files.values() if f.size() > 0]
-    if not members:
+    if len(members) != 1:  # X-Plane's archive holds its DSF alone
+        why = f"{len(members)} files in the archive, expected 1" if members else "empty archive"
         raise OsxpError(
             "DSF_SOURCE_DECOMPRESS_FAILED",
-            context={"tile": tile.name, "path": str(path), "reason": "empty archive"},
+            context={"tile": tile.name, "path": str(path), "reason": why},
         )
     return members[0].buffer.getvalue()
 

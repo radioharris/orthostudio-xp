@@ -1383,9 +1383,8 @@ def test_phase_0_announces_the_rows_it_downloads_and_those_it_reuses(tmp_path: P
 
 
 def _failing_env(tmp_path: Path, tiles: list[TileRef]) -> tuple[BuildEnv, list[BuildSpec]]:
-    """The batch of review 2: no DSFTool, fake Global Scenery bytes and an OSM download that
-    fails (:func:`_no_network`): nothing builds, in milliseconds and without the
-    network."""
+    """The batch of review 2: fake Global Scenery bytes and an OSM download that fails
+    (:func:`_no_network`): nothing builds, in milliseconds and without the network."""
     gs = tmp_path / "Global Scenery"
     for tile in tiles:
         dsf = gs / tile.dsf_relpath
@@ -1397,7 +1396,6 @@ def _failing_env(tmp_path: Path, tiles: list[TileRef]) -> tuple[BuildEnv, list[B
         chunks_root=tmp_path / "chunks",
         workdir=tmp_path / "work",
         global_scenery=gs,
-        dsftool=None,
         registry=load_registry(),
         workers=1,
         library_path=tmp_path / "library.sqlite",

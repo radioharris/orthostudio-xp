@@ -395,7 +395,6 @@ def env(tmp_path: Path) -> BuildEnv:
         chunks_root=tmp_path / "chunks",
         workdir=tmp_path / "work",
         global_scenery=gs,
-        dsftool=None,
         registry=load_registry(),
         workers=1,
         library_path=tmp_path / "library.sqlite",
@@ -520,7 +519,7 @@ def _build(
     env = BuildEnv(
         store=Store(tmp_path / "store", fsync=False), store_root=tmp_path / "store",
         chunks_root=tmp_path / "chunks", workdir=tmp_path / "work", global_scenery=gs,
-        dsftool=None, registry=load_registry(), workers=1, library_path=default_library_path(),
+        registry=load_registry(), workers=1, library_path=default_library_path(),
     )  # fmt: skip
     dummy = tmp_path / "dummy"
     dummy.write_text("x")

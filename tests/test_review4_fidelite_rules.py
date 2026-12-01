@@ -85,7 +85,6 @@ def _env(tmp_path: Path, workers: int) -> BuildEnv:
         chunks_root=tmp_path / "chunks",
         workdir=tmp_path / "work",
         global_scenery=None,
-        dsftool=None,
         registry={},
         workers=workers,
         library_path=None,

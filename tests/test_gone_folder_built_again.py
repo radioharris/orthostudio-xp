@@ -104,7 +104,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> BuildEnv:
         p.write_bytes(b"XPLNEDSF-not-really-" + tile.name.encode())
     return BuildEnv(
         store=Store(data / "store", fsync=False), store_root=data / "store",
-        chunks_root=data / "chunks", workdir=data / "work", global_scenery=gs, dsftool=None,
+        chunks_root=data / "chunks", workdir=data / "work", global_scenery=gs,
         registry=load_registry(), workers=1, library_path=tmp_path / "library.sqlite",
     )  # fmt: skip
 

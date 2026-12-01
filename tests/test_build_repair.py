@@ -83,7 +83,7 @@ def _built_again(
     (gs / A.dsf_relpath).write_bytes(b"XPLNEDSF-not-really")
     env = BuildEnv(
         store=store, store_root=w.store, chunks_root=w.chunks, workdir=tmp_path / "work",
-        global_scenery=gs, dsftool=None, registry=load_registry(), workers=1,
+        global_scenery=gs, registry=load_registry(), workers=1,
         library_path=w.library,
     )  # fmt: skip
     spec = BuildSpec(

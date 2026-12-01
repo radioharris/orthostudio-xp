@@ -1,8 +1,9 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""Adversarial fidelity review (P2a): the overlay text filter against a statement-by-statement
-transcription of Ortho4XP ``build_overlay`` (``O4_Overlay_Utils.py:101-172``), and the wiring of
-the Ortho4XP ``ovl_exclude_pol`` / ``ovl_exclude_net`` settings into ``osxp build``.
+"""Adversarial fidelity review (P2a): the overlay's binary cut against a statement-by-statement
+transcription of Ortho4XP ``build_overlay`` (``O4_Overlay_Utils.py:101-172``) run on the same
+DSF's text, and the wiring of the Ortho4XP ``ovl_exclude_pol`` / ``ovl_exclude_net`` settings
+into ``osxp build``.
 """
 
 from __future__ import annotations
@@ -11,10 +12,12 @@ from pathlib import Path
 
 import pytest
 
+from orthostudio.dsf.container import parse_dsf, properties
 from orthostudio.errors import OsxpError
-from orthostudio.overlays.exclusions import OverlayExclusions
-from orthostudio.overlays.textfilter import filter_dsf_bytes
+from orthostudio.overlays import overlay_dsf
+from orthostudio.overlays.exclusions import ALWAYS_EXCLUDED_POLYGONS, OverlayExclusions
 from orthostudio.pipeline.build import BuildSpec, OverlayParams
+from test_live_xpmesh import POLYGON_DEFS, _names, _placed, xplane_square
 
 # --------------------------------------------------------------------- transcription of Ortho4XP
 
@@ -84,73 +87,38 @@ def reference_select_overlays(text: str, ovl_exclude_pol: list, ovl_exclude_net:
     return "".join(out)
 
 
-SOURCE = """A
-800
-DSF2TEXT
-
-# file: +43+005.dsf
-PROPERTY sim/west 5
-PROPERTY sim/east 6
-PROPERTY sim/north 44
-PROPERTY sim/south 43
-PROPERTY sim/planet earth
-PROPERTY sim/creation_agent X-Plane Scenery Creator 0.9a
-PROPERTY laminar/internal_revision 1
-TERRAIN_DEF terrain_Water
-TERRAIN_DEF lib/g10/terrain10/wetl_tmp_sdry_lo.ter
-POLYGON_DEF lib/g12/beaches.bch
-POLYGON_DEF lib/g8/fruit_tmp_sdry.for
-POLYGON_DEF lib/g10/autogen/urban_med_res.ags
-POLYGON_DEF lib/g10/autogen/facade_a.fac
-NETWORK_DEF lib/g10/roads_EU.net
-OBJECT_DEF lib/airport/beacons/beacon_airport.obj
-RASTER_DEF elevation
-RASTER_DEF sea_level
-DIVISIONS 32
-HEIGHTS 0
-RASTER_DATA version=1 bpp=2 flags=3 width=1201 height=1201 scale=1.0 offset=0.0 e.raw
-BEGIN_PATCH 1 0.000000 -1.000000 1 7
-BEGIN_PRIMITIVE 0
-PATCH_VERTEX 5.000000000 43.000000000 12.000000 0.5 0.5 0.0 0.0
-PATCH_VERTEX 5.000100000 43.000000000 12.000000 0.5 0.5 0.0 0.0
-PATCH_VERTEX 5.000000000 43.000100000 12.000000 0.5 0.5 0.0 0.0
-END_PRIMITIVE
-END_PATCH
-BEGIN_PATCH 1 0.000000 -1.000000 1 7
-BEGIN_POLYGON 0 65535 2
-BEGIN_WINDING
-POLYGON_POINT 5.100000000 43.100000000
-POLYGON_POINT 5.100100000 43.100000000
-POLYGON_POINT 5.100000000 43.100100000
-END_WINDING
-END_POLYGON
-BEGIN_POLYGON 1 255 2
-BEGIN_WINDING
-POLYGON_POINT 5.200000000 43.200000000
-POLYGON_POINT 5.200100000 43.200000000
-POLYGON_POINT 5.200000000 43.200100000
-END_WINDING
-END_POLYGON
-BEGIN_POLYGON 3 0 4
-BEGIN_WINDING
-POLYGON_POINT 5.300000000 43.300000000 0 0
-POLYGON_POINT 5.300100000 43.300000000 0 0
-END_WINDING
-END_POLYGON
-BEGIN_SEGMENT 0 22001 1 5.400000000 43.400000000 0.000000
-SHAPE_POINT 5.400100000 43.400100000 0.000000
-END_SEGMENT 2 5.400200000 43.400200000 0.000000
-BEGIN_SEGMENT 0 3 3 5.500000000 43.500000000 0.000000
-END_SEGMENT 4 5.500200000 43.500200000 0.000000
-OBJECT 0 5.600000000 43.600000000 90.000000
-OBJECT_MSL 0 5.610000000 43.610000000 1.000000 90.000000
-END_PATCH
-"""
+def as_text(data: bytes) -> str:
+    """A DSF as DSFTool's text gives what Ortho4XP's step 4 reads of it: its properties, its
+    polygon and road definitions, each polygon by its definition's index and parameter, each road
+    chain by its subtype, their points; its objects as ``OBJECT`` lines."""
+    dsf = parse_dsf(data)
+    polygons = _names(dsf.find("DEFN/POLY").payload(data))
+    lines = [f"PROPERTY {name} {value}" for name, value in properties(data, dsf)]
+    lines += [f"POLYGON_DEF {name}" for name in polygons]
+    lines += [f"NETWORK_DEF {name}" for name in _names(dsf.find("DEFN/NETW").payload(data))]
+    for kind, name, param, points in _placed(data):
+        if kind == "polygon":
+            lines.append(f"BEGIN_POLYGON {polygons.index(name)} {param} 2")
+            for winding in points:
+                lines += ["BEGIN_WINDING", *(f"POLYGON_POINT {x} {y}" for x, y in winding)]
+                lines.append("END_WINDING")
+            lines.append("END_POLYGON")
+        elif kind == "chain":
+            (x0, y0, *_), *shape, (x1, y1, *_) = points
+            lines.append(f"BEGIN_SEGMENT 0 {param} 0 {x0} {y0} 0")
+            lines += [f"SHAPE_POINT {x} {y} 0" for x, y, *_ in shape]
+            lines.append(f"END_SEGMENT 0 {x1} {y1} 0")
+        else:
+            lines.append(f"OBJECT {name} {points[0][0]} {points[0][1]} {points[0][2]}")
+    return "".join(f"{line}\n" for line in lines)
 
 
-def _osxp(text: str, **kw: object) -> str:
-    pieces, _stats = filter_dsf_bytes(text.encode("utf-8"), OverlayExclusions(**kw))
-    return b"".join(pieces).decode("utf-8")
+SOURCE = xplane_square(defs=POLYGON_DEFS).data  # a beach, forests, a facade, an airport's border
+ALWAYS = list(ALWAYS_EXCLUDED_POLYGONS)
+
+
+def _osxp(data: bytes, **kw: object) -> str:
+    return as_text(overlay_dsf(data, OverlayExclusions(**kw)).data)
 
 
 @pytest.mark.parametrize(
@@ -158,44 +126,53 @@ def _osxp(text: str, **kw: object) -> str:
     [
         ([0], []),
         ([], []),
-        ([0, ".for"], [22001]),
+        ([0, ".for"], [220]),
         (["!.for"], ["*"]),
-        ([".ags", 3], [3]),
+        ([".fac", 3], [30]),
         ([""], []),
     ],
 )
-def test_filter_equals_the_ortho4xp_loop_when_objects_are_dropped(pol: list, net: list) -> None:
-    """With ``keep_objects=False`` and a source without ``sim/overlay``, the OrthoStudio XP filter
-    must give the same text as Ortho4XP for every exclusion grammar form (index, substring, ``!``,
-    ``""``, ``"*"``, road type)."""
-    reference = reference_select_overlays(SOURCE, pol, net)
+def test_the_cut_equals_the_ortho4xp_loop_when_objects_are_dropped(pol: list, net: list) -> None:
+    """With ``keep_objects=False`` and a source without ``sim/overlay``, OrthoStudio XP's binary
+    cut keeps what Ortho4XP keeps of the same DSF's text for every exclusion grammar form (index,
+    substring, ``!``, ``""``, ``"*"``, road type), the airport borders apart (D8)."""
+    reference = reference_select_overlays(as_text(SOURCE), [*pol, *ALWAYS], net)
     ours = _osxp(SOURCE, ovl_exclude_pol=pol, ovl_exclude_net=net, keep_objects=False)
     assert ours == reference
+    assert "BEGIN_POLYGON" in as_text(SOURCE) and "BEGIN_SEGMENT" in as_text(SOURCE)
+
+
+def test_the_airport_borders_go_whatever_the_settings_say() -> None:
+    """D8: ``apt_border_<climate>.lin`` feathers the edge of X-Plane's airport grass into the
+    terrain; copied over a photograph it is a painted outline round every airfield, which no user
+    could guess to exclude. Ortho4XP kept it; it goes even when the exclusion list is empty."""
+    for asked in ([], [0], ["lib/g12/beaches.bch"], [2]):
+        ours = _osxp(SOURCE, ovl_exclude_pol=asked)
+        assert "BEGIN_POLYGON 3 " not in ours, asked  # the border, definition 3
+        assert "BEGIN_POLYGON 1 " in ours  # the rest of the overlay is untouched
+    assert "BEGIN_POLYGON 3 " in reference_select_overlays(as_text(SOURCE), [], [])
 
 
 def test_default_keeps_objects_where_ortho4xp_dropped_them() -> None:
-    """Documented deviation D3: the default ``keep_objects=True`` keeps
-    ``OBJECT_DEF`` / ``OBJECT`` / ``OBJECT_MSL``; Ortho4XP dropped them. The XP12 Global Scenery
-    tiles sampled hold 0 objects, so a comparison on them cannot see it; a source with objects
-    gives a different overlay DSF than Ortho4XP."""
-    reference = reference_select_overlays(SOURCE, [0], [])
-    ours = _osxp(SOURCE, ovl_exclude_pol=[0], ovl_exclude_net=[])
-    assert ours != reference
+    """Documented deviation D3: the default ``keep_objects=True`` keeps the objects and their
+    definitions; Ortho4XP dropped them. The XP12 Global Scenery tiles sampled hold 0 objects, so a
+    comparison on them cannot see it; a source with objects gives a different overlay DSF than
+    Ortho4XP."""
+    reference = reference_select_overlays(as_text(SOURCE), [0, *ALWAYS], [])
+    ours = _osxp(SOURCE, ovl_exclude_pol=[0])
     extra = [ln for ln in ours.splitlines() if ln not in reference.splitlines()]
-    assert extra == [
-        "OBJECT_DEF lib/airport/beacons/beacon_airport.obj",
-        "OBJECT 0 5.600000000 43.600000000 90.000000",
-        "OBJECT_MSL 0 5.610000000 43.610000000 1.000000 90.000000",
-    ]
+    assert extra and all(ln.startswith("OBJECT lib/fake/thing.obj ") for ln in extra)
+    made = overlay_dsf(SOURCE, OverlayExclusions(ovl_exclude_pol=[0]))
+    dsf = parse_dsf(made.data)
+    assert dsf.find("DEFN/OBJT").payload(made.data) == b"lib/fake/thing.obj\0"
 
 
 def test_source_sim_overlay_property_is_dropped_where_ortho4xp_copied_it() -> None:
-    """D4: a source ``PROPERTY sim/overlay 0`` line is copied by Ortho4XP (substring match) and
-    dropped by OrthoStudio XP; DSFTool would otherwise see the property twice."""
-    src = SOURCE.replace(
-        "PROPERTY sim/planet earth\n", "PROPERTY sim/planet earth\nPROPERTY sim/overlay 0\n"
-    )
-    reference = reference_select_overlays(src, [0], [])
+    """D4: a source ``sim/overlay 0`` property is copied by Ortho4XP (substring match) and
+    dropped by OrthoStudio XP, ``sim/overlay 1`` first; DSFTool would otherwise see the property
+    twice."""
+    src = xplane_square(props="sim/overlay\x000\x00").data
+    reference = reference_select_overlays(as_text(src), [0], [])
     ours = _osxp(src, ovl_exclude_pol=[0], ovl_exclude_net=[], keep_objects=False)
     assert reference.count("PROPERTY sim/overlay") == 2
     assert ours.count("PROPERTY sim/overlay") == 1 and ours.startswith("PROPERTY sim/overlay 1\n")
@@ -206,14 +183,12 @@ def test_by_name_default_equals_index_0_only_when_definition_0_is_the_beaches() 
     definition 0 is not the beaches (an HD mesh, an XP11 source with another order) the two defaults
     diverge: Ortho4XP ``[0]`` drops definition 0, OrthoStudio XP drops the beaches wherever
     they are."""
-    swapped = SOURCE.replace(
-        "POLYGON_DEF lib/g12/beaches.bch\nPOLYGON_DEF lib/g8/fruit_tmp_sdry.for\n",
-        "POLYGON_DEF lib/g8/fruit_tmp_sdry.for\nPOLYGON_DEF lib/g12/beaches.bch\n",
-    )
-    reference = reference_select_overlays(swapped, [0], [])
+    swapped = xplane_square(defs=[POLYGON_DEFS[1], POLYGON_DEFS[0], *POLYGON_DEFS[2:]]).data
+    reference = reference_select_overlays(as_text(swapped), [0], [])
     ours = _osxp(swapped, keep_objects=False)  # default ovl_exclude_pol (by name)
     assert "BEGIN_POLYGON 0 " not in reference and "BEGIN_POLYGON 1 " in reference
     assert "BEGIN_POLYGON 0 " in ours and "BEGIN_POLYGON 1 " not in ours
+    assert _osxp(SOURCE, ovl_exclude_pol=[0]) == _osxp(SOURCE)  # the beaches first: the same
 
 
 # ------------------------------------------------------- wiring of the Ortho4XP settings in build

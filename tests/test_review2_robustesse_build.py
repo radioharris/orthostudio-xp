@@ -2,10 +2,10 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """P2a adversarial review, robustness lens: ``build_tiles`` on a batch where nothing can build.
 
-No network, no Ortho4XP: the OSM download fails, there is no DSFTool, and the Global Scenery
-holds fake DSF bytes. What must hold: no exception escapes, every tile of the batch is reported
-with a coded first cause, the report serialises to JSON, nothing partial is left, and the
-second-pass logic only retries tiles hurt by a *neighbour*.
+No network, no Ortho4XP: the OSM download fails, and the Global Scenery holds fake DSF bytes.
+What must hold: no exception escapes, every tile of the batch is reported with a coded first
+cause, the report serialises to JSON, nothing partial is left, and the second-pass logic only
+retries tiles hurt by a *neighbour*.
 """
 
 from __future__ import annotations
@@ -44,7 +44,6 @@ def env(tmp_path: Path) -> BuildEnv:
         chunks_root=tmp_path / "chunks",
         workdir=tmp_path / "work",
         global_scenery=gs,
-        dsftool=None,
         registry=load_registry(),
         workers=1,
         library_path=tmp_path / "library.sqlite",

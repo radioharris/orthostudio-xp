@@ -1,10 +1,10 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """The overlay DSF of a scenery DSF, cut out of its atoms: its roads, forests, objects, facades
-and autogen, without its ground.
+and autogen, without its ground, as Build and Live write it.
 
-What :mod:`orthostudio.overlays.textfilter` keeps of DSFTool's text of the DSF, with the same
-exclusions (:mod:`orthostudio.overlays.exclusions`), read and written as the DSF's own atoms:
+What Ortho4XP's step 4 keeps of DSFTool's text of the DSF, with the exclusions of
+:mod:`orthostudio.overlays.exclusions`, read and written as the DSF's own atoms:
 
 - the definitions of objects, polygons and networks as they are, none of terrains or rasters;
 - the pools the commands kept read, copied whole, renumbered in the order those commands first

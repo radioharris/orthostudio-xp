@@ -273,8 +273,9 @@ distributed free of charge with its sources and a notice of its modifications, a
 requires: see `native/triangle4xp/`. Its licence forbids including it in a commercial product
 without the author's agreement.
 
-DSFTool (Laminar Research's X-Plane Scenery Tools, MIT/X11 licence) extracts the overlays: its
-macOS, Windows and Linux binaries are in `native/dsftool/`, with their checksums.
+DSFTool (Laminar Research's X-Plane Scenery Tools, MIT/X11 licence) comes with the app for the 8K
+test kit (`tools/8k-test`): its macOS, Windows and Linux binaries are in `native/dsftool/`, with
+their checksums. The overlays are cut out of X-Plane's own DSFs without it.
 
 The cloud detector is the two networks of
 [OmniCloudMask](https://github.com/DPIRD-DMA/OmniCloudMask) (DPIRD-DMA, MIT licence), converted for

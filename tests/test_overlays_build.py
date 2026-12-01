@@ -1,18 +1,20 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""Overlay build mechanics with a fake DSFTool: sources, 7z, errors, atomic output, paths."""
+"""Build's overlay of a tile: its Global Scenery DSF read in memory, a 7z or a plain DSF, its
+roads, forests and buildings cut out in binary as Live cuts them (``overlays.overlay_dsf``),
+errors coded, the output put in place atomically; the paths, and where DSFTool is."""
 
 from __future__ import annotations
 
-import hashlib
-import os
 import stat
-import sys
 from pathlib import Path
 
 import py7zr
 import pytest
 
+from orthostudio.dsf.container import parse_dsf
+from orthostudio.dsf.encode import atom, dsf_file
+from orthostudio.dsf.xp12 import SEVENZIP_MAGIC
 from orthostudio.errors import OsxpError
 from orthostudio.overlays import (
     OverlayExclusions,
@@ -20,106 +22,23 @@ from orthostudio.overlays import (
     build_overlay,
     build_overlay_detailed,
     find_dsftool,
-    materialize_source,
+    overlay_dsf,
     overlay_dsf_path,
     overlay_source_path,
     resolve_global_scenery_dir,
-    run_dsftool,
 )
 from orthostudio.overlays.dsftool import dsftool_platform_dir
-from orthostudio.overlays.source import SEVENZIP_MAGIC
+from test_live_xpmesh import TILE, xplane_square
 
-TILE = TileRef(43, 5)
-FAKE_DSF = b"XPLNEDSF" + b"\x01\x00\x00\x00" + b"fake atoms" * 100
-
-FAKE_TEXT = b"""A
-800 written by fake DSFTool
-DSF2TEXT
-
-PROPERTY sim/west 5
-PROPERTY sim/creation_agent fake
-TERRAIN_DEF terrain_Water
-POLYGON_DEF lib/g12/beaches.bch
-POLYGON_DEF lib/g8/broad_tmp_sdry.for
-NETWORK_DEF lib/g10/roads_EU.net
-BEGIN_PATCH 0 0.0 -1.0 1 7
-BEGIN_PRIMITIVE 0
-PATCH_VERTEX 5.0 43.0 0.0 0.0 0.0 1.0 1.0
-END_PRIMITIVE
-BEGIN_POLYGON 0 255 2
-BEGIN_WINDING
-POLYGON_POINT 5.1 43.1
-END_WINDING
-END_POLYGON
-BEGIN_POLYGON 1 255 2
-BEGIN_WINDING
-POLYGON_POINT 5.2 43.2
-END_WINDING
-END_POLYGON
-BEGIN_SEGMENT 0 10 1 5.0 43.0 0.0
-END_SEGMENT 2 5.1 43.1 0.0
-END_PATCH
-# Result code: 0
-"""
-
-FAKE_TOOL = r"""
-import hashlib, os, sys, time
-mode = os.environ.get("FAKE_DSFTOOL_MODE", "ok")
-op, src, dst = sys.argv[1], sys.argv[2], sys.argv[3]
-if mode == "exit1":
-    print("fake crash"); sys.exit(1)
-if mode == "hang":
-    time.sleep(30)
-data = open(src, "rb").read()
-if op == "--dsf2text":
-    assert data.startswith(b"XPLNEDSF"), "not a DSF"
-    text = open(os.environ["FAKE_DSFTOOL_TEXT"], "rb").read()
-    if mode == "resultcode1":
-        text = text.replace(b"# Result code: 0", b"# Result code: 1")
-    if mode == "noresult":
-        text = text.replace(b"# Result code: 0\n", b"")
-    open(dst, "wb").write(text)
-    open(dst + ".elevation.raw", "wb").write(b"\0" * 16)
-    print("File %s had 1 ter, 0 obj, 2 pol, 1 net." % src)
-elif op == "--text2dsf":
-    if mode == "nooutput":
-        sys.exit(0)
-    magic = b"NOTADSF!" if mode == "nomagic" else b"XPLNEDSF"
-    open(dst, "wb").write(magic + hashlib.sha256(data).digest() + data)
-    print("Converted %s to %s" % (src, dst))
-else:
-    sys.exit(2)
-"""
+SQUARE = xplane_square().data  # +47+011 as X-Plane writes its Global Scenery
 
 
-def expected_output(filtered_text: bytes) -> bytes:
-    return b"XPLNEDSF" + hashlib.sha256(filtered_text).digest() + filtered_text
-
-
-@pytest.fixture
-def fake_tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    script = tmp_path / "fake_dsftool.py"
-    script.write_text(FAKE_TOOL)
-    text = tmp_path / "fake_text.txt"
-    text.write_bytes(FAKE_TEXT)
-    monkeypatch.setenv("FAKE_DSFTOOL_TEXT", str(text))
-    monkeypatch.delenv("FAKE_DSFTOOL_MODE", raising=False)
-    if os.name == "nt":  # pragma: no cover - CI smoke only
-        tool = tmp_path / "DSFTool.cmd"
-        tool.write_text(f'@"{sys.executable}" "{script}" %*\n')
-    else:
-        tool = tmp_path / "DSFTool"
-        tool.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
-        tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
-    return tool
-
-
-def make_source(root: Path, payload: bytes = FAKE_DSF, *, compress: bool = True) -> Path:
+def make_source(root: Path, payload: bytes = SQUARE, *, compress: bool = True) -> Path:
     src = overlay_source_path(root, TILE.lat, TILE.lon)
     src.parent.mkdir(parents=True, exist_ok=True)
     if compress:
         with py7zr.SevenZipFile(src, "w") as z:
-            z.writestr(payload, "+43+005.dsf")
+            z.writestr(payload, "+47+011.dsf")
         assert src.read_bytes().startswith(SEVENZIP_MAGIC)
     else:
         src.write_bytes(payload)
@@ -138,7 +57,7 @@ def scenery(tmp_path: Path) -> Path:
 
 def test_overlay_paths() -> None:
     assert overlay_source_path(Path("/gs"), 43, 5) == Path("/gs/Earth nav data/+40+000/+43+005.dsf")
-    assert overlay_dsf_path(Path("/out"), TILE) == Path(
+    assert overlay_dsf_path(Path("/out"), TileRef(43, 5)) == Path(
         "/out/yOrthoStudio_Overlays/Earth nav data/+40+000/+43+005.dsf"
     )
     assert overlay_dsf_path(Path("/out"), TileRef(-34, -58)) == Path(
@@ -153,128 +72,6 @@ def test_resolve_global_scenery_dir_accepts_the_xplane_root(tmp_path: Path, scen
     assert overlay_source_path(tmp_path, 43, 5) == overlay_source_path(scenery, 43, 5)
     other = tmp_path / "nothing"
     assert resolve_global_scenery_dir(other) == other
-
-
-# ------------------------------------------------------------------------------- source
-
-
-def test_materialize_7z_source(tmp_path: Path, scenery: Path) -> None:
-    src = overlay_source_path(scenery, 43, 5)
-    info = materialize_source(src, tmp_path / "work", tile="+43+005")
-    assert info.compressed and info.path == tmp_path / "work" / "+43+005.dsf"
-    assert info.path.read_bytes() == FAKE_DSF
-    assert info.size == src.stat().st_size and info.extracted == len(FAKE_DSF)
-    assert info.source == src
-
-
-def test_materialize_plain_source_in_place(tmp_path: Path) -> None:
-    root = tmp_path / "gs"
-    src = make_source(root, compress=False)
-    info = materialize_source(src, tmp_path / "work", tile="+43+005")
-    assert not info.compressed and info.path == src and info.extracted is None
-    assert not (tmp_path / "work").exists()
-
-
-def test_materialize_errors(tmp_path: Path) -> None:
-    with pytest.raises(OsxpError) as info:
-        materialize_source(tmp_path / "absent.dsf", tmp_path / "w", tile="+43+005")
-    assert info.value.code == "DSF_OVERLAY_SOURCE_MISSING"
-    assert info.value.context["tile"] == "+43+005"
-
-    bad_plain = tmp_path / "plain.dsf"
-    bad_plain.write_bytes(b"NOTADSF!" * 4)
-    with pytest.raises(OsxpError) as info:
-        materialize_source(bad_plain, tmp_path / "w", tile="+43+005")
-    assert info.value.code == "DSF_SOURCE_CORRUPTED"
-
-    truncated = tmp_path / "trunc.dsf"
-    with py7zr.SevenZipFile(truncated, "w") as z:
-        z.writestr(FAKE_DSF, "+43+005.dsf")
-    truncated.write_bytes(truncated.read_bytes()[:64])
-    with pytest.raises(OsxpError) as info:
-        materialize_source(truncated, tmp_path / "w1", tile="+43+005")
-    assert info.value.code == "DSF_SOURCE_DECOMPRESS_FAILED"
-
-    two = tmp_path / "two.dsf"
-    with py7zr.SevenZipFile(two, "w") as z:
-        z.writestr(FAKE_DSF, "a.dsf")
-        z.writestr(FAKE_DSF, "b.dsf")
-    with pytest.raises(OsxpError) as info:
-        materialize_source(two, tmp_path / "w2", tile="+43+005")
-    assert info.value.code == "DSF_SOURCE_DECOMPRESS_FAILED"
-    assert "2 members" in str(info.value.context["reason"])
-
-    not_dsf = tmp_path / "notdsf.dsf"
-    with py7zr.SevenZipFile(not_dsf, "w") as z:
-        z.writestr(b"hello world", "+43+005.dsf")
-    with pytest.raises(OsxpError) as info:
-        materialize_source(not_dsf, tmp_path / "w3", tile="+43+005")
-    assert info.value.code == "DSF_SOURCE_CORRUPTED"
-
-
-# ------------------------------------------------------------------------------ dsftool
-
-
-def test_run_dsftool_ok(tmp_path: Path, fake_tool: Path) -> None:
-    dsf = tmp_path / "in.dsf"
-    dsf.write_bytes(FAKE_DSF)
-    txt = tmp_path / "w" / "out.txt"
-    txt.parent.mkdir()
-    run = run_dsftool(fake_tool, "dsf2text", dsf, txt)
-    assert run.returncode == 0 and run.seconds > 0 and "had 1 ter" in run.stdout
-    assert run.command[1] == "--dsf2text"
-    assert txt.read_bytes() == FAKE_TEXT
-    out = tmp_path / "w" / "out.dsf"
-    run2 = run_dsftool(fake_tool, "text2dsf", txt, out)
-    assert run2.returncode == 0 and out.read_bytes() == expected_output(FAKE_TEXT)
-
-
-@pytest.mark.parametrize(
-    ("mode", "op", "reason"),
-    [
-        ("exit1", "dsf2text", "exit code 1"),
-        ("resultcode1", "dsf2text", "result code 1"),
-        ("noresult", "dsf2text", "no result code"),
-        ("nomagic", "text2dsf", "not a DSF"),
-        ("nooutput", "text2dsf", "no output file"),
-    ],
-)
-def test_run_dsftool_failures(
-    tmp_path: Path,
-    fake_tool: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    mode: str,
-    op: str,
-    reason: str,
-) -> None:
-    monkeypatch.setenv("FAKE_DSFTOOL_MODE", mode)
-    src = tmp_path / "in.bin"
-    src.write_bytes(FAKE_DSF if op == "dsf2text" else FAKE_TEXT)
-    with pytest.raises(OsxpError) as info:
-        run_dsftool(fake_tool, op, src, tmp_path / "out.bin")  # type: ignore[arg-type]
-    err = info.value
-    assert err.code == "DSF_OVERLAY_TOOL_FAILED"
-    assert reason in str(err.context["reason"])
-    assert err.context["path"] == str(src)
-    if mode == "exit1":
-        assert err.context["returncode"] == 1 and "fake crash" in str(err.context["output_tail"])
-    if mode == "resultcode1":
-        assert err.context["returncode"] == 1
-
-
-def test_run_dsftool_timeout_and_missing_binary(
-    tmp_path: Path, fake_tool: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    src = tmp_path / "in.dsf"
-    src.write_bytes(FAKE_DSF)
-    monkeypatch.setenv("FAKE_DSFTOOL_MODE", "hang")
-    with pytest.raises(OsxpError) as info:
-        run_dsftool(fake_tool, "dsf2text", src, tmp_path / "out.txt", timeout_s=0.5)
-    assert info.value.code == "DSF_OVERLAY_TOOL_FAILED"
-    assert "timeout" in str(info.value.context["reason"])
-    with pytest.raises(OsxpError) as info:
-        run_dsftool(tmp_path / "nope" / "DSFTool", "dsf2text", src, tmp_path / "out.txt")
-    assert "not found" in str(info.value.context["reason"])
 
 
 def test_find_dsftool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -299,108 +96,102 @@ def test_find_dsftool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 # -------------------------------------------------------------------------------- build
 
 
-def test_build_overlay_end_to_end(tmp_path: Path, scenery: Path, fake_tool: Path) -> None:
+def test_build_overlay_end_to_end(tmp_path: Path, scenery: Path) -> None:
+    """The overlay Live cuts of the same DSF, byte for byte, with what it kept and left out."""
     out_root = tmp_path / "out"
-    work = tmp_path / "work"
-    result = build_overlay_detailed(
-        scenery, TILE, OverlayExclusions(), dsftool=fake_tool, out_root=out_root, workdir=work
-    )
-    final = out_root / "yOrthoStudio_Overlays" / "Earth nav data" / "+40+000" / "+43+005.dsf"
-    assert result.path == final and final.is_file()
-    filtered = (
-        b"PROPERTY sim/overlay 1\n"
-        b"PROPERTY sim/west 5\n"
-        b"PROPERTY sim/creation_agent fake\n"
-        b"POLYGON_DEF lib/g12/beaches.bch\n"
-        b"POLYGON_DEF lib/g8/broad_tmp_sdry.for\n"
-        b"NETWORK_DEF lib/g10/roads_EU.net\n"
-        b"BEGIN_POLYGON 1 255 2\nBEGIN_WINDING\nPOLYGON_POINT 5.2 43.2\nEND_WINDING\nEND_POLYGON\n"
-        b"BEGIN_SEGMENT 0 10 1 5.0 43.0 0.0\nEND_SEGMENT 2 5.1 43.1 0.0\n"
-    )
-    assert final.read_bytes() == expected_output(filtered)
+    result = build_overlay_detailed(scenery, TILE, OverlayExclusions(), out_root=out_root)
+    final = out_root / "yOrthoStudio_Overlays" / "Earth nav data" / "+40+010" / "+47+011.dsf"
+    assert result.path == final and final.read_bytes() == overlay_dsf(SQUARE).data
     s = result.stats
-    assert s.tile == "+43+005" and s.compressed and s.extracted_size == len(FAKE_DSF)
-    assert s.text_size == len(FAKE_TEXT) and s.filtered_text_size == len(filtered)
-    assert s.output_size == final.stat().st_size
-    assert s.filter.polygons_dropped == 1 and s.filter.segments_kept == 1
-    assert s.filter.excluded_polygon_indices == (0,)
-    assert s.seconds_total >= s.seconds_dsf2text + s.seconds_text2dsf
-    assert "had 1 ter" in s.dsftool_output and "Converted" in s.dsftool_output
+    assert s.tile == "+47+011" and s.compressed and s.extracted_size == len(SQUARE)
+    assert s.source == str(overlay_source_path(scenery, 47, 11))
+    assert s.source_size == Path(s.source).stat().st_size
+    assert s.output_size == final.stat().st_size == s.cut["size"]
+    # the beach and the airport's border left out, the forests, facade, objects and roads kept
+    assert (s.cut["polygons"], s.cut["polygons_dropped"]) == (3, 2)
+    assert (s.cut["chains"], s.cut["objects"], s.cut["patches_dropped"]) == (3, 2, 4)
+    assert s.seconds_total >= s.seconds_extract + s.seconds_cut
     d = s.to_dict()
     seconds = d["seconds"]
-    assert isinstance(seconds, dict) and seconds["total"] > 0
-    assert isinstance(d["filter"], dict) and d["filter"]["polygon_defs"][0] == "lib/g12/beaches.bch"
-    # work directory removed whole, nothing next to the final file but the file
-    assert work.is_dir() and list(work.iterdir()) == []
-    assert [p.name for p in final.parent.iterdir()] == ["+43+005.dsf"]
+    assert isinstance(seconds, dict) and set(seconds) == {"extract", "cut", "total"}
+    assert d["cut"] == s.cut
+    assert [p.name for p in final.parent.iterdir()] == ["+47+011.dsf"]  # nothing beside it
 
 
-def test_build_overlay_contract_entry_point_and_rebuild(
-    tmp_path: Path, scenery: Path, fake_tool: Path
-) -> None:
+def test_build_overlay_contract_entry_point_and_rebuild(tmp_path: Path, scenery: Path) -> None:
     out_root = tmp_path / "out"
-    p1 = build_overlay(scenery, TILE, dsftool=fake_tool, out_root=out_root, workdir=tmp_path / "w")
+    p1 = build_overlay(scenery, TILE, out_root=out_root)
     first = p1.read_bytes()
-    p2 = build_overlay(
-        scenery,
-        TILE,
-        OverlayExclusions(ovl_exclude_pol=[]),
-        dsftool=fake_tool,
-        out_root=out_root,
-        workdir=tmp_path / "w",
-    )
+    other = OverlayExclusions(ovl_exclude_pol=[], ovl_exclude_net=["*"], keep_objects=False)
+    p2 = build_overlay(scenery, TILE, other, out_root=out_root)
     assert p1 == p2 and p2.read_bytes() != first  # replaced in place, atomically
-    assert [p.name for p in p2.parent.iterdir()] == ["+43+005.dsf"]
+    assert p2.read_bytes() == overlay_dsf(SQUARE, other).data
+    assert [p.name for p in p2.parent.iterdir()] == ["+47+011.dsf"]
 
 
-def test_build_overlay_accepts_xplane_root_and_plain_dsf(tmp_path: Path, fake_tool: Path) -> None:
+def test_build_overlay_accepts_xplane_root_and_plain_dsf(tmp_path: Path) -> None:
     make_source(tmp_path / "Global Scenery" / "X-Plane 12 Global Scenery", compress=False)
-    r = build_overlay_detailed(
-        tmp_path, TILE, dsftool=fake_tool, out_root=tmp_path / "o", workdir=tmp_path / "w"
-    )
-    assert r.path.is_file() and not r.stats.compressed and r.stats.extracted_size is None
+    r = build_overlay_detailed(tmp_path, TILE, out_root=tmp_path / "o")
+    assert r.path.read_bytes() == overlay_dsf(SQUARE).data
+    assert not r.stats.compressed and r.stats.extracted_size is None
 
 
-def test_build_overlay_keep_workdir(tmp_path: Path, scenery: Path, fake_tool: Path) -> None:
-    work = tmp_path / "work"
-    r = build_overlay_detailed(
-        scenery, TILE, dsftool=fake_tool, out_root=tmp_path / "o", workdir=work, keep_workdir=True
-    )
-    kept = list(work.iterdir())
-    assert len(kept) == 1 and kept[0].name.startswith("+43+005-")
-    names = sorted(p.name for p in kept[0].iterdir())
-    # the extracted DSF, the filtered text, the DSF built from it; the 170 MB dsf2text output
-    # is deleted before text2dsf, its raster sidecars stay with the kept work directory
-    assert [n for n in names if not n.endswith(".raw")] == [
-        "+43+005.dsf",
-        "+43+005_overlay.dsf",
-        "+43+005_overlay.txt",
-    ]
-    assert "+43+005.txt.elevation.raw" in names
-    assert r.path.is_file()
-
-
-def test_build_overlay_missing_source(tmp_path: Path, fake_tool: Path) -> None:
-    work = tmp_path / "work"
+def test_build_overlay_missing_source(tmp_path: Path) -> None:
     with pytest.raises(OsxpError) as info:
-        build_overlay(
-            tmp_path / "gs", TILE, dsftool=fake_tool, out_root=tmp_path / "o", workdir=work
-        )
+        build_overlay(tmp_path / "gs", TILE, out_root=tmp_path / "o")
     assert info.value.code == "DSF_OVERLAY_SOURCE_MISSING"
+    assert info.value.context["tile"] == "+47+011"
     assert (
-        Path(info.value.context["path"]).as_posix().endswith("Earth nav data/+40+000/+43+005.dsf")
+        Path(info.value.context["path"]).as_posix().endswith("Earth nav data/+40+010/+47+011.dsf")
     )
-    assert list(work.iterdir()) == []
     assert not (tmp_path / "o").exists()
 
 
-def test_build_overlay_tool_failure_cleans_up(
-    tmp_path: Path, scenery: Path, fake_tool: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("FAKE_DSFTOOL_MODE", "exit1")
-    work = tmp_path / "work"
+def test_a_source_build_cannot_read_is_said_and_nothing_written(tmp_path: Path) -> None:
+    """A 7z cut short, empty or holding two files: DSF_SOURCE_DECOMPRESS_FAILED; bytes that are
+    not a DSF, plain or in a 7z, or a DSF whose commands are not the format's:
+    DSF_SOURCE_CORRUPTED. Nothing is written."""
+    dsf = parse_dsf(SQUARE)
+    cmds = dsf.find("CMDS").payload(SQUARE)
+    broken = dsf_file(
+        atom("CMDS", cmds[:-3]) if a.name == "CMDS" else SQUARE[a.offset : a.offset + a.size]
+        for a in dsf.atoms
+    )
+
+    def cut_short(root: Path) -> None:
+        src = make_source(root)
+        src.write_bytes(src.read_bytes()[:64])
+
+    def two(root: Path) -> None:
+        src = make_source(root)
+        with py7zr.SevenZipFile(src, "w") as z:
+            z.writestr(SQUARE, "a.dsf")
+            z.writestr(SQUARE, "b.dsf")
+
+    cases = [
+        ("DSF_SOURCE_DECOMPRESS_FAILED", cut_short),
+        ("DSF_SOURCE_DECOMPRESS_FAILED", lambda root: make_source(root, b"")),
+        ("DSF_SOURCE_DECOMPRESS_FAILED", two),
+        ("DSF_SOURCE_CORRUPTED", lambda root: make_source(root, b"NOTADSF!" * 4, compress=False)),
+        ("DSF_SOURCE_CORRUPTED", lambda root: make_source(root, b"hello world")),
+        ("DSF_SOURCE_CORRUPTED", lambda root: make_source(root, broken)),
+    ]
+    for i, (code, make) in enumerate(cases):
+        root = tmp_path / f"case-{i}"
+        make(root)
+        with pytest.raises(OsxpError) as info:
+            build_overlay(root, TILE, out_root=tmp_path / "o")
+        assert info.value.code == code, i
+        assert info.value.context["tile"] == "+47+011"
+    assert not (tmp_path / "o").exists()
+
+
+def test_an_overlay_that_cannot_be_put_in_place_is_said(tmp_path: Path, scenery: Path) -> None:
+    out_root = tmp_path / "o"
+    blocked = overlay_dsf_path(out_root, TILE).parent
+    blocked.parent.mkdir(parents=True)
+    blocked.write_text("a file where its folder goes")
     with pytest.raises(OsxpError) as info:
-        build_overlay(scenery, TILE, dsftool=fake_tool, out_root=tmp_path / "o", workdir=work)
-    assert info.value.code == "DSF_OVERLAY_TOOL_FAILED"
-    assert list(work.iterdir()) == []
-    assert not (tmp_path / "o").exists()
+        build_overlay(scenery, TILE, out_root=out_root)
+    assert info.value.code == "DSF_ACTIVATION_FAILED"
+    assert info.value.context["path"] == str(overlay_dsf_path(out_root, TILE))

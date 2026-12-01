@@ -96,7 +96,7 @@ from orthostudio.mesh.rule import OSXP_MESH, MeshJob, mesh_job
 from orthostudio.mesh.rule import MeshParams as OsxpMeshParams
 from orthostudio.meter import counting
 from orthostudio.model import OVERLAY_PACK, ArtifactRef, TileRef
-from orthostudio.overlays import OverlayExclusions, build_overlay_detailed, find_dsftool
+from orthostudio.overlays import OverlayExclusions, build_overlay_detailed
 from orthostudio.overlays.source import resolve_global_scenery_dir
 from orthostudio.pipeline import night as night_rules
 from orthostudio.pipeline.filing import (
@@ -421,7 +421,6 @@ class BuildSpec:
     workers: int | None = None
     encoder: str = "auto"
     link: bool = True
-    dsftool: Path | None = None
     library_path: Path | None = None
     registry_path: Path | None = None
     max_in_flight: int | None = None
@@ -483,7 +482,6 @@ _BATCH_FIELDS = (
     "chunks_root",
     "workdir",
     "global_scenery_dir",
-    "dsftool",
     "workers",
     "library_path",
     "registry_path",
@@ -524,7 +522,6 @@ class BuildEnv:
     chunks_root: Path
     workdir: Path
     global_scenery: Path | None
-    dsftool: Path | None
     registry: dict[str, Provider]
     workers: int
     library_path: Path | None
@@ -556,7 +553,6 @@ class BuildEnv:
             raise OsxpError("XP_GLOBAL_SCENERY_NOT_FOUND", context={"path": str(global_scenery)})
         else:
             global_scenery = resolve_global_scenery_dir(global_scenery)
-        dsftool = first.dsftool or find_dsftool()
         if first.workdir is not None:
             workdir = Path(first.workdir)
         else:  # never on the computer's own disk while the data folder's disk is unplugged
@@ -569,7 +565,6 @@ class BuildEnv:
             chunks_root=Path(first.chunks_root),
             workdir=workdir,
             global_scenery=global_scenery,
-            dsftool=dsftool,
             registry=load_registry(first.registry_path),
             workers=pool_size(first.workers) if first.workers is not None else cpu_workers(),
             library_path=first.library_path,
@@ -1285,25 +1280,12 @@ def _tile_overlay(ctx: RunContext) -> None:
     assert isinstance(params, OverlayParams)
     tile = TileRef.parse(params.tile)
     src = ctx.input_path("source")
-    if env.dsftool is None:
-        raise OsxpError(
-            "SYS_TOOL_MISSING",
-            context={"tool": "DSFTool"},
-            remedy="Reinstall OrthoStudio XP: its DSFTool (native/dsftool/) is missing.",
-        )
     exclusions = OverlayExclusions(
         ovl_exclude_pol=params.ovl_exclude_pol,
         ovl_exclude_net=params.ovl_exclude_net,
         keep_objects=params.keep_objects,
     )
-    result = build_overlay_detailed(
-        src.parents[2],
-        tile,
-        exclusions,
-        dsftool=env.dsftool,
-        out_root=ctx.scratch / "out",
-        workdir=ctx.scratch,
-    )
+    result = build_overlay_detailed(src.parents[2], tile, exclusions, out_root=ctx.scratch / "out")
     os.replace(result.path, ctx.out)
     env.logs.mkdir(parents=True, exist_ok=True)
     (env.logs / f"overlay-{tile.name}-{ctx.key[:12]}.json").write_text(
@@ -1707,7 +1689,6 @@ def _textures_apart(fields: _ApartEnv, node_id: str, link: ProcessLink) -> Itera
         chunks_root=fields.chunks_root,
         workdir=fields.workdir,
         global_scenery=None,
-        dsftool=None,
         registry=fields.registry,
         workers=fields.workers,
         library_path=None,

@@ -109,7 +109,7 @@ def test_same_tile_at_two_levels_in_one_out_dir_is_refused(tmp_path: Path) -> No
     env = BuildEnv(
         store=Store(tmp_path / "store", fsync=False), store_root=tmp_path / "store",
         chunks_root=tmp_path / "chunks", workdir=tmp_path / "work",
-        global_scenery=gs, dsftool=None, registry=load_registry(), workers=1, library_path=None,
+        global_scenery=gs, registry=load_registry(), workers=1, library_path=None,
     )  # fmt: skip
     specs = [
         BuildSpec(
