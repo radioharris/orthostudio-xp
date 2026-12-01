@@ -144,6 +144,7 @@
    the settings' search leaves out leaves the other the whole line */
 .question-pair { display: flex; flex-wrap: wrap; column-gap: var(--block-gap); break-inside: avoid; }
 .question-pair > .question { flex: 1 1 220px; width: auto; display: flex; flex-direction: column; }
+.question-pair .question-title { margin: 0 0 var(--title-gap); }
 /* their lists on one line whatever their words above: each pushed to its card's foot */
 .question-pair > .question > select { margin-top: auto; }
 /* « Other meshes », the second list's title: as plain to see as the card's own */

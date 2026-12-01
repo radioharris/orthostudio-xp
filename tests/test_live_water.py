@@ -713,7 +713,7 @@ def test_the_window_asks_about_rivers_and_lakes_between_the_night_and_the_decal(
     from orthostudio.live.web import UI_DIR
 
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
-    cards = re.findall(r'<fieldset class="question" id="(q-[a-z-]+)">', html)
+    cards = re.findall(r'<(?:fieldset|div) class="question" id="(q-[a-z-]+)"', html)
     assert cards.index("q-rivers") == cards.index("q-night") + 1 == cards.index("q-decal") - 1
     block = html[html.index('id="q-rivers"') : html.index('id="q-decal"')]
     assert re.findall(r'name="rivers_fade" value="(\w+)"', block) == ["even", "soft"]

@@ -446,21 +446,23 @@
         <p class="question-help" data-i18n="rivers.new_mesh"></p>
       </fieldset>
 
-      <!-- the ground's grain and its shine, two small cards side by side (live.css .question-pair) -->
+      <!-- the ground's grain and its shine, two small cards side by side (live.css .question-pair),
+           groups with a heading rather than fieldsets: WebKit draws a fieldset laid out as a
+           column with its title on its border -->
       <div class="question-pair">
-      <fieldset class="question" id="q-decal">
-        <legend class="question-title" data-i18n="decal.title">Ground grain up close (decals)</legend>
+      <div class="question" id="q-decal" role="group" aria-labelledby="decal-title">
+        <h2 class="question-title" id="decal-title" data-i18n="decal.title">Ground grain up close (decals)</h2>
         <p class="question-help" data-i18n="decal.help"></p>
         <select id="set-decal" name="decal" class="question-select" data-i18n-aria-label="decal.title" aria-label="Ground grain up close (decals)"></select>
         <p class="question-help" data-i18n="decal.restart"></p>
-      </fieldset>
+      </div>
 
-      <fieldset class="question" id="q-roughness">
-        <legend class="question-title" data-i18n="roughness.title">Ground shine with a low sun</legend>
+      <div class="question" id="q-roughness" role="group" aria-labelledby="roughness-title">
+        <h2 class="question-title" id="roughness-title" data-i18n="roughness.title">Ground shine with a low sun</h2>
         <p class="question-help" data-i18n="roughness.help"></p>
         <select id="set-roughness" name="ground_roughness" class="question-select" data-i18n-aria-label="roughness.title" aria-label="Ground shine with a low sun"></select>
         <p class="question-help" data-i18n="roughness.restart"></p>
-      </fieldset>
+      </div>
       </div>
 
       <fieldset class="question" id="q-plan">

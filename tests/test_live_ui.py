@@ -905,7 +905,7 @@ def test_the_settings_read_the_most_needed_first() -> None:
     import re
 
     html = (UI_DIR / "index.html").read_text()
-    cards = re.findall(r'<fieldset class="question" id="(q-[a-z-]+)">', html)
+    cards = re.findall(r'<(?:fieldset|div) class="question" id="(q-[a-z-]+)"', html)
     assert cards == [
         "q-xplane",
         "q-regions",
@@ -923,8 +923,11 @@ def test_the_settings_read_the_most_needed_first() -> None:
     ]
     # the ground's grain and shine side by side, still searched one by one
     pair = html[html.index('<div class="question-pair">') :]
-    pair = pair[: pair.index("\n      </div>\n")]
+    pair = pair[: pair.index("\n      </div>\n      </div>\n")]
     assert re.findall(r'id="(q-[a-z-]+)"', pair) == ["q-decal", "q-roughness"]
+    # groups with a heading, not fieldsets: WebKit draws a fieldset laid out as a column with its
+    # title on its border
+    assert "<fieldset" not in pair and pair.count('role="group"') == 2
     js = (UI_DIR / "live.js").read_text()
     assert "#settings-form .question-pair > .question" in js  # drawSearch
     css = (UI_DIR / "live.css").read_text(encoding="utf-8")
