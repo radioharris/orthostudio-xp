@@ -1809,9 +1809,14 @@ function changedAnswers() {
   if (!saved) return {};
   // the seasons' sliders are an object: compared as written
   const text = (value) => (typeof value === "object" ? JSON.stringify(value) : String(value ?? ""));
-  return Object.fromEntries(
-    Object.entries(formSettings()).filter(([key, value]) => text(value) !== text(saved[key])),
+  const answers = formSettings();
+  const edits = Object.fromEntries(
+    Object.entries(answers).filter(([key, value]) => text(value) !== text(saved[key])),
   );
+  if ("night" in edits || "night_light" in edits) { // the night lights: one answer, two settings
+    Object.assign(edits, { night: answers.night, night_light: answers.night_light });
+  }
+  return edits;
 }
 
 /** Whether an answer was changed without Save. */
@@ -1912,7 +1917,8 @@ async function poll() {
     const status = await api("status");
     if (status.api !== API_LEVEL) throw new Error(`API ${status.api}, the page reads ${API_LEVEL}`);
     draw(status);
-    // the settings as saved now, unless a save of the page's went out meanwhile: its answer is newer
+    // the settings as saved now, unless a save of the page's went out or answered meanwhile: its
+    // answer is newer
     if (sent === settingsSent && JSON.stringify(status.settings) !== JSON.stringify(saved)) {
       follow(status.settings);
     }
