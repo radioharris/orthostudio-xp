@@ -9,6 +9,7 @@ its own (``test_live_xpmesh.xplane_square``)."""
 
 from __future__ import annotations
 
+import itertools
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -33,8 +34,8 @@ SQ = (TILE.lat, TILE.lon)  # +47+011: X-Plane's square of the tests
 BESIDE = (46, 11)  # a square X-Plane and Live's region both have
 SEA = (45, 11)  # a square of Live's region X-Plane has no DSF of
 NOTE_CHARS = 72
-"""A note's most characters: the plugin's box, its text at most 560 px wide, shows that many whole
-in its widest font, with room to spare."""
+"""A note's most characters where no mesh is, on X-Plane's mesh and on Live's: the plugin's box,
+its text at most 560 px wide, shows that many whole in its widest font, with room to spare."""
 
 
 def quiet(_: str) -> None:
@@ -575,8 +576,8 @@ def test_where_no_mesh_is_the_notice_names_x_plane_s_installer_and_live_s_region
 ) -> None:
     """On X-Plane's own mesh, a square neither X-Plane's scenery nor a region of Live's has: the
     notice says no mesh is there and names both ways to one, the log and the plugin in the same
-    short line, whole in the plugin's box for every region in both languages; none over a square
-    X-Plane has."""
+    short line, whole in the plugin's box for every region in both languages, as Live's mesh's
+    note is; none over a square X-Plane has."""
     from orthostudio.live.meshmap import REGION_NAMES
     from orthostudio.live.streamer import notice_text, plugin_note
 
@@ -595,9 +596,9 @@ def test_where_no_mesh_is_the_notice_names_x_plane_s_installer_and_live_s_region
     assert notice_text(notice) == "no mesh here: add Europe (X-Plane or Live)"
     assert plugin_note(notice, "en") == f"Live: {notice_text(notice)}"  # one text
     assert plugin_note(notice, "fr") == "Live : pas de mesh ici, ajoutez Europe (X-Plane ou Live)"
-    for region in REGION_NAMES:
-        for language in ("en", "fr"):
-            assert len(plugin_note({**notice, "region": region}, language)) <= NOTE_CHARS
+    for region, xplane, language in itertools.product(REGION_NAMES, (True, False), ("en", "fr")):
+        note = plugin_note({**notice, "region": region, "xplane": xplane}, language)
+        assert len(note) <= NOTE_CHARS, note
     installed = {**notice, "installed": True}  # installed since the start: as on Live's mesh
     assert notice_text(installed) == notice_text({**installed, "xplane": False})
     assert plugin_note(installed, "fr") == plugin_note({**installed, "xplane": False}, "fr")

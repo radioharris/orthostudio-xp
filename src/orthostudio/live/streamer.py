@@ -2605,7 +2605,7 @@ def plugin_note(notice: dict, language: str) -> str:
         return f"Live : {name} installée, servira au prochain démarrage de Live, X-Plane fermé"
     if notice.get("xplane"):
         return f"Live : pas de mesh ici, ajoutez {name} (X-Plane ou Live)"
-    return f"Live : pas de mesh ici, installez {name} dans la fenêtre de Live"
+    return f"Live : pas de mesh ici, installez {name} dans Live"
 
 
 _EXPECTED = {

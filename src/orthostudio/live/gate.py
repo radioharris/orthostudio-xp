@@ -35,7 +35,7 @@ X-Plane reads the scenery. It sends one line per datagram over UDP on 127.0.0.1:
 
 - ``LIVE1 ASK``, every second of a flight: whether the streamer has a notice for the pilot. Where
   the aircraft has no mesh under it but a region has one, the gate answers ``LIVE1 NOTE id lang=fr
-  text`` ("Live : pas de mesh ici, installez Amérique du Nord dans la fenêtre de Live"), which the
+  text`` ("Live : pas de mesh ici, installez Amérique du Nord dans Live"), which the
   plugin shows in a small panel with its cross; ``id`` tells one notice from the next. Else
   ``LIVE1 NONE lang=en``. (It offered a reload of the scenery too, for the 8192 px textures built
   after a start, until a test showed X-Plane's reload does not read again the textures it holds,
