@@ -652,8 +652,7 @@ mesh: Live says so in its window, under its state when a start lands there, nami
 it, and in short in a small panel in X-Plane (« Live: no mesh here: add Europe (X-Plane or Live) »).
 
 **The regions stay.** The regions' list is still there, folded as X-Plane is chosen, to switch
-back to Live's mesh or to fill the squares X-Plane's scenery lacks; it says that X-Plane's mesh
-needs no region download.
+back to Live's mesh or to fill the squares X-Plane's scenery lacks.
 
 **On the map.** With X-Plane's mesh chosen, Live's map shades the squares X-Plane's scenery covers
 on your computer (« X-Plane's scenery on this computer ») and, in red, those with no mesh at all

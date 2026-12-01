@@ -940,8 +940,7 @@ def test_the_settings_form_follows_the_settings_saved_outside_it() -> None:
 def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_has() -> None:
     """In « The mesh, by region », above its folded list: X-Plane's mesh first, recommended, then
     Live's, side by side each in its box, a note under each; under them, the continents X-Plane's
-    scenery has on this computer and how to add the others; in the regions, with X-Plane's mesh
-    checked, that it needs none downloaded."""
+    scenery has on this computer and how to add the others; the regions' list in a line."""
     from test_live_front import _said_in_both_languages
 
     html = (UI_DIR / "index.html").read_text()
@@ -961,8 +960,10 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_ha
         "X-Plane (recommandé)",
         "Live",
     ]
-    body = html[html.index('id="regions-body"') :]
-    assert body.index('data-i18n="regions.xplane"') < body.index('data-i18n="regions.help"')
+    assert (words["en"]["regions.help"], words["fr"]["regions.help"]) == (
+        "Install the regions you fly over before flying.",
+        "Installez avant de voler les régions que vous survolerez.",
+    )
     js = (UI_DIR / "live.js").read_text()
     assert 'input.value === (settings.mesh || "live")' in js  # fillSettings
     assert (
@@ -971,10 +972,6 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_ha
     )  # formSettings: saved with the rest, at Save
     draw = js[js.index("function drawMesh(") :]
     draw = draw[: draw.index("\n}")]
-    # the note under the regions follows the mesh checked, else control.mesh before the form is
-    # filled
-    assert """querySelector('input[name="mesh"]:checked')?.value || status.mesh;""" in draw
-    assert '$("regions-xplane").hidden = checked !== "xplane";' in draw
     assert "sceneryText(status.checks?.xplane_scenery)" in draw
     cases = [
         {"installed": ["eur", "na"], "missing": ["asi", "afr", "sa", "aus_pac"]},
@@ -2439,9 +2436,9 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
 
 
 def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
-    """Live's mesh chosen opens the list of regions at once, which it needs; X-Plane's folds it,
-    its note on X-Plane's mesh following: kept as the pilot's own click on the title is (one
-    ``choose`` of the fold)."""
+    """Live's mesh chosen opens the list of regions at once, which it needs; X-Plane's folds it:
+    kept as the pilot's own click on the title is (one ``choose`` of the fold). The title of the
+    other meshes as plain to see as the card's."""
     js = (UI_DIR / "live.js").read_text(encoding="utf-8")
     start = js.index("function foldSection(")
     fold = js[start : js.index("\n}\n", start)]
@@ -2451,9 +2448,11 @@ def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
     radios = js.index(
         """for (const input of document.querySelectorAll('input[name="mesh"]')) {""", made
     )
-    wiring = js[radios : js.index("\n  }\n", radios)]
-    assert 'folds.regions.choose(input.value === "live");' in wiring
-    assert "if (last) drawMesh(last);" in wiring  # its note with it
+    wiring = 'input.addEventListener("change", () => folds.regions.choose(input.value === "live"));'
+    assert radios < js.index(wiring) < radios + 200
+    css = (UI_DIR / "live.css").read_text(encoding="utf-8")
+    title = "#others-head .sub-question-title { font-size: var(--fs-title-2); color: var(--fg); }"
+    assert title in css
 
 
 def _page(call: str, cases: list) -> list:

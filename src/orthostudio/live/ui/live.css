@@ -140,6 +140,8 @@
    opens it while a search is typed, and left out by the find bar (static/find.js textNodes) */
 .fold-head { display: flex; align-items: center; gap: var(--label-gap); cursor: pointer; }
 .fold-head .sub-question-title { margin: 0; }
+/* « Other meshes », the second list's title: as plain to see as the card's own */
+#others-head .sub-question-title { font-size: var(--fs-title-2); color: var(--fg); }
 .fold-badges { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; font-weight: 400; }
 .sub-question > .fold-body { margin-top: var(--label-gap); }
 .fold-body.is-folded { display: none; }
