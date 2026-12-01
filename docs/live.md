@@ -206,12 +206,14 @@ the flight plan and what the app opens on. They apply with Save, at the next sta
 
 ## The zoom
 
-One list, four choices: a zoom away from airports and a zoom around them (for the mesh's airport
+One list, five choices: a zoom away from airports and a zoom around them (for the mesh's airport
 textures), as AutoOrtho's two. X-Plane picks by itself, by distance, which version of a texture it
 shows; the zoom sets the sharpest version there is, the one seen up close.
 
 - **15/17, lighter**: one zoom below the package's, 2048 px textures: less sharp up close, the
   least to download.
+- **16/16, airports as the rest**: the package's zoom away from airports, and nothing sharper
+  around them: the same photos there as everywhere else, less to download than 16/18.
 - **16/18, standard** (the default): the package's own zooms, 4096 px textures.
 - **16/19, sharper airports**: 8192 px textures around airports, where you fly low; the rest as
   in 16/18.
@@ -692,7 +694,7 @@ On a wider screen, or zoomed in, X-Plane reads sharp textures farther, and Live 
 too; the Flight card says how far for yours. Airport textures (about 1.8 km across) follow the same
 law four times closer.
 
-**X-Plane's texture quality.** Live builds the zoom you chose, 15/17, 16/18, 16/19 or 17/19, whatever
+**X-Plane's texture quality.** Live builds the zoom you chose, 15/17, 16/16, 16/18, 16/19 or 17/19, whatever
 X-Plane's texture quality, and the map shows what it built. At High, X-Plane shows every texture one
 size smaller (measured on 13 November 2026): with 16/18, 2048 px under 14 km, which is ZL15 on the
 ground, made from the ZL16 photos, and one zoom lower around airports too. For the zoom you chose,
@@ -736,7 +738,7 @@ set it. Live has no wait to manage, and X-Plane itself says how sharp it wants e
 | AutoOrtho setting | In OrthoStudio XP Live |
 |---|---|
 | Minimum zoom | Not needed: the far view is the 256 px level X-Plane reads when it loads an area. |
-| Maximum zoom, zoom near airports | One list on Live's tab beside the photo source: 15/17, 16/18, 16/19 or 17/19. Below 15 is not offered, nor 18 away from airports (16,384 px textures). |
+| Maximum zoom, zoom near airports | One list on Live's tab beside the photo source: 15/17, 16/16, 16/18, 16/19 or 17/19. Below 15 is not offered, nor 18 away from airports (16,384 px textures). |
 | Zoom by flight level | Not needed: X-Plane already reads less sharp when the ground is farther away, and Live follows it. Only the 8192 px photos stop where the aircraft passes too high for the screen to show them (about 13,000 ft over the ground for ZL17 photos in the Alps). |
 | Prefetch radius, look-ahead, interval | Built in and measured: 300 km around, two minutes ahead along the track (along a SimBrief route while you fly it), bent with a turn, the rings with an 11 % margin, at a start, in flight and standing alike, and nothing for external views (X-Plane takes the textures for the aircraft alone). |
 | Maximum wait, time budget, fallbacks | Not needed: X-Plane waits only while a flight loads, until everything it reads there is built. In flight it never waits. |

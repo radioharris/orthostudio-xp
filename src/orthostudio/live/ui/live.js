@@ -1427,10 +1427,11 @@ function drawSource() {
 /** The zooms offered, as AutoOrtho's: below the package's, the same, one above (8192 px). */
 const ZOOMS = { max_zoom: [16, [14, 15, 16, 17]], max_zoom_airports: [18, [16, 17, 18, 19]] };
 
-/** The combinations offered, in one list: lighter, the package's, sharper airports, sharper
- * everywhere; none with 14, nor 18 away from airports (16,384 px textures). */
+/** The combinations offered, in one list: lighter, airports as the rest, the package's, sharper
+ * airports, sharper everywhere; none with 14, nor 18 away from airports (16,384 px textures). */
 const ZOOM_CHOICES = [
   [15, 17, "zoom.choice_light"],
+  [16, 16, "zoom.choice_even"],
   [16, 18, "zoom.choice_standard"],
   [16, 19, "zoom.choice_airports"],
   [17, 19, "zoom.choice_sharpest"],

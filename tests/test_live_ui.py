@@ -2692,3 +2692,29 @@ def test_a_start_ends_the_line_of_an_install_over(home: Path, monkeypatch) -> No
     wait_for(lambda: c.state == STREAMING)
     c.stop()
     assert c.wait_idle(5)
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_zooms_offer_16_16_airports_as_the_rest() -> None:
+    """16/16 among the zooms, between the lighter 15/17 and the package's 16/18, said in both
+    languages; the settings take it."""
+    from orthostudio.live.settings import LiveSettings
+
+    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
+    choices = js[
+        js.index("const ZOOM_CHOICES = [") : js.index("];", js.index("const ZOOM_CHOICES"))
+    ]
+    assert re.findall(r"\[(\d+), (\d+), ", choices) == [
+        ("15", "17"),
+        ("16", "16"),
+        ("16", "18"),
+        ("16", "19"),
+        ("17", "19"),
+    ]
+    words = _strings()
+    assert words["en"]["zoom.choice_even"] == "16/16 · airports as the rest"
+    assert words["fr"]["zoom.choice_even"] == "16/16 · aéroports comme le reste"
+    assert (
+        "16/16" in words["en"]["zoom.choices_help"] and "16/16" in words["fr"]["zoom.choices_help"]
+    )
+    assert LiveSettings(max_zoom=16, max_zoom_airports=16).max_zoom_airports == 16
