@@ -69,43 +69,107 @@ def _at(line: Line) -> float:
     return line.at
 
 
+class _Points:
+    """The points and their values, the cut's new ones added at the end in place (room made a
+    quarter more, doubled when full), so that a line's few points do not copy all the others."""
+
+    def __init__(self, xy: np.ndarray, values: np.ndarray) -> None:
+        self.n = len(xy)
+        self.xy = np.empty((self.n + self.n // 4 + 1024, 2))
+        self.values = np.empty((len(self.xy), values.shape[1]))
+        self.xy[: self.n], self.values[: self.n] = xy, values
+
+    def add(self, xy: np.ndarray, values: np.ndarray) -> None:
+        end = self.n + len(xy)
+        if end > len(self.xy):
+            room = 2 * end
+            self.xy = np.concatenate([self.xy[: self.n], np.empty((room - self.n, 2))])
+            self.values = np.concatenate(
+                [self.values[: self.n], np.empty((room - self.n, self.values.shape[1]))]
+            )
+        self.xy[self.n : end], self.values[self.n : end] = xy, values
+        self.n = end
+
+
+def _crossed(
+    at: np.ndarray, xy: np.ndarray, tris: np.ndarray, axis: int, eps: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """For each triangle, the lines (of the sorted ``at``) it crosses by more than ``eps`` on
+    both sides, ``first`` to ``last`` excluded."""
+    coord = xy[tris, axis]
+    first = np.searchsorted(at, coord.min(axis=1) + eps, side="right")
+    last = np.searchsorted(at, coord.max(axis=1) - eps, side="left")
+    return first, np.maximum(last, first)
+
+
 def _cut_axis(mesh: CutMesh, lines: list[Line], eps: float) -> CutMesh:
-    """The lines of one axis, each over the triangles that cross one of them only: a texture's
-    border crosses a few in a hundred, and the others never change."""
+    """The lines of one axis, in order, each over the triangles it crosses only: a texture's
+    border crosses a few in a hundred, and the others never change. The pieces a line makes are
+    added after the triangles, and those still crossing a later line wait for it: the triangles
+    and points come out as each line taken over every triangle in turn would leave them."""
     if not lines:
         return mesh
+    axis = lines[0].axis
     at = np.array([ln.at for ln in lines])
-    coord = mesh.xy[mesh.tris, lines[0].axis]
-    k = np.searchsorted(at, coord.min(axis=1) + eps, side="right")
-    near = (k < len(at)) & (at[np.minimum(k, len(at) - 1)] < coord.max(axis=1) - eps)
-    xy, values = mesh.xy, mesh.values
+    first, last = _crossed(at, mesh.xy, mesh.tris, axis, eps)
+    near = first < last
+    points = _Points(mesh.xy, mesh.values)
     tris, cuttable, origin = mesh.tris[near], mesh.cuttable[near], mesh.origin[near]
-    for line in lines:
-        tris, cuttable, origin, xy, values = _cut_line(
-            xy, values, tris, cuttable, origin, line, eps
-        )
+    alive = np.ones(len(tris), dtype=bool)
+    waiting: list[list[np.ndarray]] = [[] for _ in lines]  # each line's triangles, in order
+    _wait(waiting, np.arange(len(tris)), first[near], last[near])
+    for k, line in enumerate(lines):
+        if not waiting[k]:
+            continue
+        rows = np.concatenate(waiting[k])
+        waiting[k] = []
+        rows = rows[alive[rows]]
+        done = _cut_line(points, tris[rows], cuttable[rows], line, eps)
+        if done is None:
+            continue
+        changed, pieces, of = done
+        alive[rows[changed]] = False
+        start = len(tris)
+        tris = np.concatenate([tris, pieces])
+        cuttable = np.concatenate([cuttable, cuttable[rows[of]]])
+        origin = np.concatenate([origin, origin[rows[of]]])
+        alive = np.concatenate([alive, np.ones(len(pieces), dtype=bool)])
+        p_first, p_last = _crossed(at, points.xy, pieces, axis, eps)
+        _wait(waiting, start + np.arange(len(pieces)), np.maximum(p_first, k + 1), p_last)
     return replace(
         mesh,
-        xy=xy,
-        values=values,
-        tris=np.concatenate([mesh.tris[~near], tris]),
-        cuttable=np.concatenate([mesh.cuttable[~near], cuttable]),
-        origin=np.concatenate([mesh.origin[~near], origin]),
+        xy=points.xy[: points.n],
+        values=points.values[: points.n],
+        tris=np.concatenate([mesh.tris[~near], tris[alive]]),
+        cuttable=np.concatenate([mesh.cuttable[~near], cuttable[alive]]),
+        origin=np.concatenate([mesh.origin[~near], origin[alive]]),
     )
 
 
+def _wait(waiting: list[list[np.ndarray]], ids: np.ndarray, first: np.ndarray, last: np.ndarray):
+    """Triangles ``ids`` (increasing) put on the lists of the lines ``first`` to ``last`` they
+    cross, in their order."""
+    count = np.maximum(last - first, 0)
+    if not count.any():
+        return
+    each = np.repeat(ids, count)
+    line = np.repeat(first - np.cumsum(count) + count, count) + np.arange(len(each))
+    order = np.argsort(line, kind="stable")
+    each, line = each[order], line[order]
+    bounds = np.flatnonzero(np.diff(line)) + 1
+    for lo, hi in zip(np.r_[0, bounds], np.r_[bounds, len(line)], strict=True):
+        waiting[int(line[lo])].append(each[lo:hi])
+
+
 def _cut_line(
-    xy: np.ndarray,
-    values: np.ndarray,
-    tris: np.ndarray,
-    cuttable: np.ndarray,
-    origin: np.ndarray,
-    line: Line,
-    eps: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """One line: a new point where it crosses each edge of a triangle it cuts, then every
-    triangle with a new point on its edges split there (two points: three triangles, the corner
-    alone on its side one of them; one point: two triangles, joined to the opposite corner)."""
+    points: _Points, tris: np.ndarray, cuttable: np.ndarray, line: Line, eps: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """One line over the triangles that cross it: a new point where it crosses each edge of a
+    triangle it cuts (added to ``points``), then every triangle with a new point on its edges
+    split there (two points: three triangles, the corner alone on its side one of them; one
+    point: two triangles, joined to the opposite corner). The triangles split, the pieces, and
+    the triangle each piece comes from; None where it cuts none."""
+    xy, values, n = points.xy, points.values, points.n
     axis, other = line.axis, 1 - line.axis
     d = xy[tris, axis] - line.at
     side = np.where(d > eps, 1, np.where(d < -eps, -1, 0)).astype(np.int8)
@@ -116,9 +180,8 @@ def _cut_line(
     within = (j < len(line.ends)) & (line.starts[jj] < span.max(axis=1) - eps)
     cut_now = crossing & within & cuttable
     if not cut_now.any():
-        return tris, cuttable, origin, xy, values
+        return None
 
-    n = len(xy)
     pairs = np.concatenate([tris[cut_now][:, e] for e in _EDGES])
     signs = np.concatenate([side[cut_now][:, e] for e in _EDGES])
     pairs = pairs[signs[:, 0] * signs[:, 1] == -1]
@@ -140,14 +203,15 @@ def _cut_line(
     count = h01.astype(np.int8) + h12 + h20
     if (count == 3).any():
         raise ValueError(f"a triangle with three edges cut by the line at {line.at}")
-    out = [tris[count == 0]]
-    flags, origins = [cuttable[count == 0]], [origin[count == 0]]
+    points.add(new_xy, new_values)
+    out: list[np.ndarray] = []
+    of: list[np.ndarray] = []
+    rows = np.arange(len(tris))
 
     def add(sel: np.ndarray, *pieces: tuple[np.ndarray, np.ndarray, np.ndarray]) -> None:
         for piece in pieces:
             out.append(np.stack(piece, axis=1))
-            flags.append(cuttable[sel])
-            origins.append(origin[sel])
+            of.append(rows[sel])
 
     # two points: x the corner alone, p on (x, y), q on (z, x)
     for one, two, x, y, z, p, q in (
@@ -165,10 +229,4 @@ def _cut_line(
         if sel.any():
             xs, ys, zs, ps = x[sel], y[sel], z[sel], p[sel]
             add(sel, (xs, ys, ps), (xs, ps, zs))
-    return (
-        np.concatenate(out),
-        np.concatenate(flags),
-        np.concatenate(origins),
-        np.concatenate([xy, new_xy]),
-        np.concatenate([values, new_values]),
-    )
+    return count > 0, np.concatenate(out), np.concatenate(of)
