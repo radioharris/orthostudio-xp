@@ -46,8 +46,10 @@ __all__ = [
     "MaskLookup",
     "Terrain",
     "TextureJob",
+    "atom",
     "build_dsf",
     "build_dsf_on_grid",
+    "dsf_file",
     "dsf_magic",
 ]
 
@@ -239,9 +241,18 @@ def _blocks(values: np.ndarray, cmd: int, block_values: int, unit: int) -> bytes
     return bytes(out)
 
 
-def _atom(name: str, payload: bytes) -> bytes:
+def atom(name: str, payload: bytes) -> bytes:
     """An atom: reversed 4-char name, little-endian size including the 8-byte header."""
     return name.encode("ascii")[::-1] + struct.pack("<I", 8 + len(payload)) + payload
+
+
+def dsf_file(atoms: Iterable[bytes]) -> bytes:
+    """A DSF file of ``atoms`` (:func:`atom`): the magic and version, the atoms, the MD5 footer."""
+    body = bytearray(dsf_magic())
+    for one in atoms:
+        body += one
+    body += hashlib.md5(body).digest()  # the DSF footer, not a security hash
+    return bytes(body)
 
 
 NORMAL_DECIMALS = 2
@@ -558,7 +569,7 @@ def _pool_atoms(
         body = struct.pack("<IB", len(table), p)
         cols = np.ascontiguousarray(table.T.astype("<u2"))
         parts = [b"\x00" + cols[j].tobytes() for j in range(p)]
-        geod += _atom("POOL", body + b"".join(parts))
+        geod += atom("POOL", body + b"".join(parts))
     for k, _ in pools:
         b = k % n_pools
         p = int(planes[k])
@@ -583,7 +594,7 @@ def _pool_atoms(
             1,
             0,
         ]
-        geod += _atom("SCAL", struct.pack(f"<{2 * p}f", *values[: 2 * p]))
+        geod += atom("SCAL", struct.pack(f"<{2 * p}f", *values[: 2 * p]))
     new_pool = np.full(3 * n_pools, -1, dtype=np.int64)
     written = [k for k, _ in pools]
     new_pool[written] = np.arange(len(written))
@@ -847,20 +858,21 @@ def _encode(
     ).encode("ascii")
     demn = rasters.demn if rasters is not None else b""
     defn = (
-        _atom("TERT", tert)
-        + _atom("OBJT", b"")
-        + _atom("POLY", b"")
-        + _atom("NETW", b"")
-        + _atom("DEMN", demn)
+        atom("TERT", tert)
+        + atom("OBJT", b"")
+        + atom("POLY", b"")
+        + atom("NETW", b"")
+        + atom("DEMN", demn)
     )
-    body = bytearray(dsf_magic())
-    body += _atom("HEAD", _atom("PROP", prop))
-    body += _atom("DEFN", defn)
-    body += _atom("GEOD", geod)
-    body += _atom("CMDS", cmds)
+    atoms = [
+        atom("HEAD", atom("PROP", prop)),
+        atom("DEFN", defn),
+        atom("GEOD", geod),
+        atom("CMDS", cmds),
+    ]
     if rasters is not None and rasters.dems:
-        body += _atom("DEMS", rasters.dems)
-    body += hashlib.md5(body).digest()  # the DSF footer, not a security hash
+        atoms.append(atom("DEMS", rasters.dems))
+    body = dsf_file(atoms)
     stats["serialize_s"] = time.perf_counter() - t4
     stats["total_s"] = time.perf_counter() - t0
     stats["size"] = len(body)
@@ -875,4 +887,4 @@ def _encode(
         )
         jobs.setdefault(ter.texture, set()).add(ter.kind)
     textures = [TextureJob(t, frozenset(k)) for t, k in jobs.items()]
-    return DsfBuild(bytes(body), textures, ter_files, stats, list(terrains.table))
+    return DsfBuild(body, textures, ter_files, stats, list(terrains.table))

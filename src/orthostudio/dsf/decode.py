@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from orthostudio.dsf.commands import command_end
 from orthostudio.dsf.container import DsfFile, parse_dsf, properties
 from orthostudio.dsf.strips import FAN, STRIP, TRI, read_pool, triangles
 
@@ -97,8 +98,6 @@ _TRIANGLES = {
     30: (FAN, _CROSS),
     31: (FAN, _RANGE),
 }
-# The commands that place objects, polygons and roads, skipped: the bytes after each, fixed
-_SKIPPED = {2: 4, 6: 1, 7: 2, 8: 4, 10: 4, 13: 6}
 
 
 def _walk_commands(cmds: bytes, decoded: DecodedDsf) -> None:
@@ -135,33 +134,14 @@ def _walk_commands(cmds: bytes, decoded: DecodedDsf) -> None:
             fmt, size = {3: ("<B", 1), 4: ("<H", 2), 5: ("<I", 4)}[cmd]
             (terrain,) = struct.unpack_from(fmt, cmds, pos)
             pos += size
-        elif cmd == 16:
-            pass
         elif cmd == 17:
             flag = cmds[pos]
             pos += 1
         elif cmd == 18:
             flag, near, far = struct.unpack_from("<Bff", cmds, pos)
             pos += 9
-        elif cmd in _SKIPPED:
-            pos += _SKIPPED[cmd]
-        elif cmd in (9, 11):  # a road's chain: its count, its points of 2 or 4 bytes
-            pos += 1 + cmds[pos] * (2 if cmd == 9 else 4)
-        elif cmd == 12:  # a polygon: its parameter, its count, its points
-            pos += 3 + 2 * cmds[pos + 2]
-        elif cmd == 14:  # nested polygons: its parameter, their count, each its count and points
-            count = cmds[pos + 2]
-            pos += 3
-            for _ in range(count):
-                pos += 1 + 2 * cmds[pos]
-        elif cmd == 15:  # nested polygons by range: its parameter, their count, count + 1 points
-            pos += 3 + 2 * (cmds[pos + 2] + 1)
-        elif cmd in (32, 33, 34):
-            fmt, size = {32: ("<B", 1), 33: ("<H", 2), 34: ("<I", 4)}[cmd]
-            (n,) = struct.unpack_from(fmt, cmds, pos)
-            pos += size + n
-        else:
-            raise NotImplementedError(f"DSF command {cmd} is not decoded")
+        else:  # objects, polygons, roads, a patch of the same flags, comments: stepped over
+            pos = command_end(cmds, pos - 1)
     if pos != end:
         raise ValueError(f"the DSF's commands end {pos - end} bytes past their atom")
     decoded.patches.extend(_patches(cmds, noted, runs))

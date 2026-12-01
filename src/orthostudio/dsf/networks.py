@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from orthostudio.dsf.commands import command_end
 from orthostudio.dsf.container import parse_dsf
 
 __all__ = ["Chain", "chains_of", "read_pool32", "road_class", "walk_networks"]
@@ -110,43 +111,8 @@ def walk_networks(cmds: bytes, pools: list[np.ndarray]) -> list[Chain]:
             chain(np.frombuffer(cmds, "<u4", n, pos + 1).astype(np.int64))
             pos += 1 + 4 * n
         else:
-            pos = _skip(cmd, cmds, pos)
+            pos = command_end(cmds, pos - 1)
     return chains
-
-
-def _skip(cmd: int, cmds: bytes, pos: int) -> int:
-    """Past the arguments of a command that lays no road."""
-    if cmd == 7:  # object
-        return pos + 2
-    if cmd in (8, 25, 28, 31):  # object range, triangle / strip / fan ranges
-        return pos + 4
-    if cmd == 12:  # polygon: parameter, count, indices
-        return pos + 3 + 2 * cmds[pos + 2]
-    if cmd == 13:  # polygon range
-        return pos + 6
-    if cmd == 14:  # nested polygon: parameter, windings, each a count and its indices
-        windings = cmds[pos + 2]
-        pos += 3
-        for _ in range(windings):
-            pos += 1 + 2 * cmds[pos]
-        return pos
-    if cmd == 15:  # nested polygon range: parameter, count, count + 1 indices
-        return pos + 3 + 2 * (cmds[pos + 2] + 1)
-    if cmd == 16:  # terrain patch
-        return pos
-    if cmd == 17:  # patch flags
-        return pos + 1
-    if cmd == 18:  # patch flags and LOD
-        return pos + 9
-    if cmd in (23, 26, 29):  # triangles, strip, fan: count and 16-bit indices
-        return pos + 1 + 2 * cmds[pos]
-    if cmd in (24, 27, 30):  # the same across pools: count and (pool, index) pairs
-        return pos + 1 + 4 * cmds[pos]
-    if cmd in (32, 33, 34):  # comments
-        fmt, size = {32: ("<B", 1), 33: ("<H", 2), 34: ("<I", 4)}[cmd]
-        (n,) = struct.unpack_from(fmt, cmds, pos)
-        return pos + size + n
-    raise ValueError(f"DSF command {cmd} at byte {pos - 1} does not exist")
 
 
 def chains_of(data: bytes) -> tuple[list[str], list[Chain]]:
