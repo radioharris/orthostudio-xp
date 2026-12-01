@@ -1118,9 +1118,9 @@ computer from the scenery X-Plane has as you fly towards it, nothing downloaded 
 photos then stop at X-Plane's shoreline; a region of Live's on the disk fills the squares
 X-Plane's scenery lacks, and the Settings say which continents X-Plane has. The squares made count
 in Live's disk space with the textures, those used longest ago deleted first when room is needed
-and made again when flown over. Live chooses once, at its first start: its own mesh where regions
-of Live's or of AutoOrtho's are installed, else X-Plane's. The choice applies at Live's next start
-with X-Plane closed.
+and made again when flown over. Live chooses once, at the first start that sees your disks and
+X-Plane: its own mesh where regions of Live's or of AutoOrtho's are installed, else X-Plane's. The
+choice applies at Live's next start with X-Plane closed.
 
 What it keeps is in its own folder, `~/.orthostudio/live` unless its settings name another, apart
 from the data folder:

@@ -117,9 +117,10 @@ again unless you deleted them.
 At its first start the app asks what you want to do: build your tiles, or fly now with
 OrthoStudio XP Live (from 2.0). Both are in its one window, Build | Live at the top. To
 fly with Live: Start Live, then Start X-Plane; Live lays its photos on X-Plane's own ground, or
-on its own mesh: choose Live under Mesh in its Settings, then install its regions (Install). On it,
-meshes in AutoOrtho's format you already have fill the squares Live's mesh lacks, one folder or several in the order you choose (on Live's map,
-click their squares to fly them there in front of Live's own, with Live's photos). The steps are in
+on its own mesh: choose Live under Mesh in its Settings, then install its regions (Install). On
+it, meshes in AutoOrtho's format you already have fill the squares Live's mesh lacks, one folder
+or several in the order you choose (on Live's map, click their squares to fly them there in front
+of Live's own, with Live's photos). The steps are in
 [docs/live.md](docs/live.md#a-flight-step-by-step).
 
 OrthoStudio XP runs entirely on your computer: its screens are a page it serves itself, at

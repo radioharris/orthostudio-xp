@@ -514,7 +514,8 @@ def live_router(
                 raise HTTPException(422, f"{where}: {first.get('msg', 'invalid')}") from e
 
         # Live's folder checked on the disk before the settings' lock, which every save waits for
-        folder = validated(load_settings()).folder
+        shown = load_settings()  # as the page shows them: what it leaves as it is is not saved
+        folder = validated(shown).folder
         if folder:
             problem = folder_problem(Path(folder), session.xplane_or_none())
             if problem is not None:
@@ -524,7 +525,8 @@ def live_router(
         def change(now: LiveSettings) -> dict[str, Any]:
             nonlocal before
             before = now
-            return validated(now).model_dump()
+            wanted, was = validated(now).model_dump(), shown.model_dump()
+            return {key: value for key, value in wanted.items() if value != was[key]}
 
         try:  # a click or a folder's button meanwhile kept: one write after the other
             settings = saved_with(change)

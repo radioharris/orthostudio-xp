@@ -15,7 +15,7 @@ import threading
 import tomllib
 from collections.abc import Callable, Collection
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -39,6 +39,7 @@ DISK_MIN_SHARP_GB = 20.0  # ZL17 or ZL19: 8192 px textures
 
 
 SEASON_CHOICES = ("auto", "spring", "summer", "autumn", "winter")
+Mesh = Literal["live", "xplane"]  # the ground under Live's photos (LiveSettings.mesh)
 
 
 class LookValues(BaseModel):
@@ -163,14 +164,15 @@ class LiveSettings(BaseModel):
     everywhere: Live's line listed above them, moved once when the setting changes
     (:func:`orthostudio.live.scenery.move_live`), unchecked at Live's stop, when they are back.
     Another photo pack listed above Live's line shows with either."""
-    mesh: Literal["live", "xplane"] = "live"
+    mesh: Mesh = "live"
     """The ground under Live's photos: "live", Live's own mesh, downloaded by region; "xplane",
     X-Plane's own, each square made on this computer from the scenery X-Plane has, nothing
     downloaded for it (:mod:`orthostudio.live.xpsquares`), Live's regions on the disk giving the
     squares X-Plane has none of. Taken at the next start with X-Plane not running, as every change
     of the mesh. Where ``live.toml`` names none, decided once and written by Live's first save
-    (:func:`saved_with`), a start's at the latest (:func:`settings_at_start`); "live" where such a
-    file is read before, or while it cannot be decided (:func:`_decided_mesh`)."""
+    (:func:`saved_with`), a start's at the latest (:func:`settings_at_start`), as where it names
+    one this version does not know; "live" where such a file is read before, or while it cannot be
+    decided (:func:`_decided_mesh`)."""
     night: bool = True
     """The towns' lights at night on Live's squares (:mod:`orthostudio.live.night`): a night
     texture beside each land texture, made from two hours before sunset in X-Plane to sunrise,
@@ -387,13 +389,13 @@ def load_settings() -> LiveSettings:
     return _settings_of(table) if isinstance(table, dict) else LiveSettings()
 
 
-def _write(data: dict, settings: LiveSettings, *, mesh: bool = True) -> None:
+def _write(data: dict, settings: LiveSettings, *, with_mesh: bool) -> None:
     """``settings`` written into ``live.toml`` as ``data`` holds it, the rest of the file as it was;
-    without ``mesh``, the mesh left out, not decided yet. With them ``other_mesh``, the list's first
-    folder (none: empty), the one folder a Live of 2.4 and before reads; a file it wrote comes back
-    here as a list of one (:func:`_one_list`)."""
+    without ``with_mesh``, the mesh left out, not decided yet. With them ``other_mesh``, the list's
+    first folder (none: empty), the one folder a Live of 2.4 and before reads; a file it wrote
+    comes back here as a list of one (:func:`_one_list`)."""
     first = settings.other_meshes[0] if settings.other_meshes else ""
-    values = settings.model_dump(exclude=None if mesh else {"mesh"})
+    values = settings.model_dump(exclude=None if with_mesh else {"mesh"})
     data[TABLE] = {**values, "other_mesh": first}
     path = settings_file()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -405,20 +407,20 @@ SAVING = threading.Lock()
 what the others saved."""
 
 
-def _decided_mesh(settings: LiveSettings, xplane: Path | None = None) -> str | None:
+def _decided_mesh(xplane: Path | None = None) -> Mesh | None:
     """The ground under Live's photos where ``live.toml`` names none: Live's own meshes where one is
     already installed for it, a region of Live's (:func:`orthostudio.live.scenery.osxp_regions`) or
     of AutoOrtho's (in Live's folder or in X-Plane's, ``xplane`` or the one Build uses), else
     X-Plane's. The folders of other meshes do not count. None where those cannot be seen, Live's
-    folder named in ``settings`` not there (its disk unplugged) or X-Plane not found: decided at a
-    later start."""
+    folder named in its settings not there (its disk unplugged) or X-Plane not found: decided by a
+    later save."""
     from orthostudio.errors import OsxpError
     from orthostudio.live import aoregions
-    from orthostudio.live.pack import live_root
+    from orthostudio.live.pack import default_live_root, live_root
     from orthostudio.live.scenery import autoortho_regions, find_xplane, osxp_regions
 
     root = live_root()
-    if settings.folder and not root.is_dir():
+    if root != default_live_root() and not root.is_dir():
         return None
     if osxp_regions(root) or aoregions.installed(root):
         return "live"
@@ -436,10 +438,11 @@ def saved_with(
     writes them (its page's Settings, its map's click, the buttons of the folders of other tools'
     meshes, the language, the welcome page's answer, a start), so that two at once keep
     both. ``change`` gives the values that change, or None for none, nothing written then but a
-    mesh the file names none of, decided (:func:`_decided_mesh`, in ``xplane``) and written by this
-    first save, never again after; one that cannot be decided yet is left out of the file. The
-    file read as it is, never the defaults in its place: one that cannot be read or does not parse
-    is left as it is, the :class:`OSError` or :class:`SettingsFileError` raised. Raises what
+    mesh the file names none of (or none this version knows), decided (:func:`_decided_mesh`, in
+    ``xplane``) and written by this first save, never again after; one that cannot be decided yet
+    is left out of the file. The file read as it is, never the defaults in its place: one that
+    cannot be read or does not parse is left as it is, the :class:`OSError` or
+    :class:`SettingsFileError` raised. Raises what
     ``change`` raises, or :class:`ValueError` for a value refused, nothing saved."""
     with SAVING:
         data = _read()
@@ -447,15 +450,16 @@ def saved_with(
         if not isinstance(table, dict):
             raise SettingsFileError(f"{settings_file()}: [{TABLE}] is not a table")
         settings = _settings_of(table)
-        decided = None if "mesh" in table else _decided_mesh(settings, xplane)
+        named = table.get("mesh") in get_args(Mesh)
+        decided = None if named else _decided_mesh(xplane)
         if decided is not None:
             settings = settings.model_copy(update={"mesh": decided})
         changed = change(settings)
         if changed is None and decided is None:
             return settings
         saved = LiveSettings.model_validate({**settings.model_dump(), **(changed or {})})
-        known = "mesh" in table or decided is not None or "mesh" in (changed or {})
-        _write(data, saved, mesh=known)
+        known = named or decided is not None or "mesh" in (changed or {})
+        _write(data, saved, with_mesh=known)
     return saved
 
 

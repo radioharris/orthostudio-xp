@@ -178,7 +178,7 @@ def test_no_mesh_decided_while_the_meshes_cannot_be_seen(
     from orthostudio.errors import OsxpError
 
     toml = home.parent / "live.toml"
-    toml.write_text(f'enabled = true\n[stream]\nfolder = "{tmp_path / "unplugged"}"\n')
+    toml.write_text(f'enabled = true\n[stream]\nfolder = "{(tmp_path / "unplugged").as_posix()}"\n')
     assert settings_at_start().mesh == "live" and saved_mesh(home) is None
     assert save_language("fr").language == "fr" and saved_mesh(home) is None
     toml.write_text("enabled = true\n")
@@ -199,18 +199,48 @@ def test_no_mesh_decided_while_the_meshes_cannot_be_seen(
     assert saved_mesh(home) == "xplane"  # the pilot's choice, written
 
 
+@pytest.mark.anyio
+async def test_the_page_s_save_writes_no_mesh_it_did_not_change(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Settings' Save sends every value, the mesh shown included: while the mesh cannot be
+    decided, only a mesh the pilot changed is written."""
+    from orthostudio.errors import OsxpError
+    from orthostudio.live import control
+    from orthostudio.live.web import create_live_app
+    from test_api_fakes import client_for
+
+    def missing(explicit: Path | None = None) -> Path:
+        raise OsxpError("XP_DIR_NOT_FOUND", context={"path": "(detected)"})
+
+    monkeypatch.setattr(scenery, "find_xplane", missing)
+    page = load_settings().model_dump()  # as the page shows them, the mesh « live »
+    live = control.LiveControl(
+        checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
+    )
+    async with client_for(create_live_app(live)) as client:
+        saved = await client.put("/api/live/settings", json={**page, "max_zoom": 17})
+        assert saved.is_success and saved_mesh(home) is None
+        assert load_settings().max_zoom == 17
+        page = load_settings().model_dump()
+        chosen = await client.put("/api/live/settings", json={**page, "mesh": "xplane"})
+        assert chosen.is_success and saved_mesh(home) == "xplane"
+
+
 def test_a_mesh_once_written_never_changes_by_itself(home: Path) -> None:
     """A mesh the file names is never changed by a start, nor by a region installed after the
-    decision; a wrong one is left as it is, read as Live's own."""
+    decision; one this version does not know (2.5's « new », a typo) is decided as none was."""
     settings_at_start()
     assert saved_mesh(home) == "xplane"
     live_region(home, SQ)
     assert settings_at_start().mesh == "xplane" and saved_mesh(home) == "xplane"
     assert save_language("fr").mesh == "xplane" and saved_mesh(home) == "xplane"
-    for text in ('[stream]\nmesh = "live"\n', '[stream]\nmesh = "everest"\n'):
-        (home.parent / "live.toml").write_text(text)
-        settings_at_start()
-        assert (home.parent / "live.toml").read_text() == text  # nothing written
+    (home.parent / "live.toml").write_text('[stream]\nmesh = "live"\n')
+    settings_at_start()
+    assert (home.parent / "live.toml").read_text() == '[stream]\nmesh = "live"\n'  # nothing written
+    for wrong in ("new", "everest"):
+        (home.parent / "live.toml").write_text(f'[stream]\nmesh = "{wrong}"\n')
+        assert settings_at_start().mesh == "live" and saved_mesh(home) == "live"  # the region's
 
 
 def test_any_first_save_decides_the_mesh(home: Path) -> None:
