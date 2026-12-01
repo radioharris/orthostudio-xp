@@ -187,6 +187,10 @@
 .legend-zl15 { background: #e8743b; }
 .legend-less { background: #9aa0a6; }
 .legend-region { background: rgba(90, 141, 214, 0.35); border: 1px solid #5a8dd6; }
+/* on X-Plane's own mesh (livemap.js XPLANE_COLOUR, MISSING_COLOUR): its scenery on this computer,
+   and the squares with no mesh at all */
+.legend-xplane { background: rgba(63, 174, 140, 0.35); border: 1px solid #3fae8c; }
+.legend-xplane-missing { background: rgba(217, 83, 79, 0.45); border: 1px solid #d9534f; }
 .legend-route { height: 0; border-top: 3px solid #e0572f; border-radius: 0; }
 
 /* the user's own tiles, framed as OrthoStudio XP's Plan frames the tiles in X-Plane: its colours,

@@ -1,7 +1,8 @@
 // OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 // Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 // The Live window's map, over the shared base map (basemap.js): the aircraft and the camera as
-// X-Plane sends them, the route of the SimBrief plan, the regions installed, the squares of other
+// X-Plane sends them, the route of the SimBrief plan, the regions installed, on X-Plane's own mesh
+// the squares its scenery covers and those with no mesh, the squares of other
 // tools' meshes (a click puts one in front of Live or back), and the textures built, coloured by
 // how sharp they are (orthostudio/live/mapdata.py). The status the page polls
 // every second moves the aircraft; the textures are asked for again when the view moves, and
@@ -32,6 +33,8 @@ export const PHOTO_COLOURS = {
   coarser: "#9aa0a6",
 };
 const REGION_COLOUR = "#5a8dd6";
+const XPLANE_COLOUR = "#3fae8c"; // X-Plane's scenery on this computer, on X-Plane's own mesh
+const MISSING_COLOUR = "#d9534f"; // there, neither it nor a region of Live's: no mesh
 const REGIONS_MAX_ZOOM = 6; // closer, the view is inside a region: its shade would only tint it
 // a flight's start: about 60 km across round the aircraft, where it is in its region (the user,
 // 2026-10-09: closer than 9; 2026-10-31: wider than 11)
@@ -48,7 +51,7 @@ const LEGEND_SHOW_KEY = "osxp.live.mapLegendShow";
 const LEGEND_SHARP_KEY = "osxp.live.mapLegendSharp";
 // + a layer's name (LAYERS): "0" while its box under "Show" is unticked, else shown
 const SHOWN_KEY = "osxp.live.mapShown.";
-const LAYERS = ["regions", "own-osxp", "own-ortho4xp", "own-other", "own-mesh", "other-behind", "other-front", "route", "borders", "airports"];
+const LAYERS = ["regions", "xplane", "xplane-missing", "own-osxp", "own-ortho4xp", "own-other", "own-mesh", "other-behind", "other-front", "route", "borders", "airports"];
 
 export function photoColour(zoom) {
   return PHOTO_COLOURS[Math.min(19, zoom)] || PHOTO_COLOURS.coarser;
@@ -118,7 +121,10 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     p.style.pointerEvents = "none";
     return L.canvas({ padding: 0.2, pane: name });
   }
-  // under the borders (340): the regions, the grouped small textures, the textures one by one
+  // under the borders (340): X-Plane's scenery, the squares with no mesh, the regions, the
+  // grouped small textures, the textures one by one
+  const xplaneCanvas = pane("liveXplane", 290, 0.14);
+  const missingCanvas = pane("liveMissing", 295, 0.3);
   const regionsCanvas = pane("liveRegions", 300, 0.14);
   const squaresCanvas = pane("liveSquares", 310, 0.3);
   const texturesCanvas = pane("liveTextures", 320, 0.5);
@@ -131,6 +137,10 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   otherPane.style.zIndex = "345";
   otherPane.style.pointerEvents = "none";
   const regions = L.layerGroup().addTo(map);
+  const xplane = L.layerGroup().addTo(map);
+  const missing = L.layerGroup().addTo(map);
+  let xplaneKey = null; // the mesh chosen and the regions on the disk, as last drawn
+  let xplaneHas = { covered: false, missing: false }; // what the legend lists of them
   const built = L.layerGroup().addTo(map);
   const own = L.layerGroup().addTo(map);
   const other = L.layerGroup().addTo(map);
@@ -212,6 +222,30 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
         }).addTo(regions);
       }
     }
+  }
+
+  /** On X-Plane's own mesh, the squares its scenery covers on this computer and those with no
+   * mesh at all (orthostudio/live/mapdata.py xplane_mesh_squares); nothing on Live's own. */
+  async function drawXplane() {
+    let got;
+    try {
+      got = await api("map/xplane");
+    } catch (_e) {
+      return;
+    }
+    xplane.clearLayers();
+    missing.clearLayers();
+    const shade = (group, squares, colour, renderer) => {
+      for (const [lat, lon] of squares || []) {
+        L.rectangle([[lat, lon], [lat + 1, lon + 1]], {
+          renderer, weight: 0, fillColor: colour, fillOpacity: 1, interactive: false,
+        }).addTo(group);
+      }
+    };
+    shade(xplane, got.covered, XPLANE_COLOUR, xplaneCanvas);
+    shade(missing, got.missing, MISSING_COLOUR, missingCanvas);
+    xplaneHas = { covered: Boolean(got.covered?.length), missing: Boolean(got.missing?.length) };
+    renderLegend(); // a line for each, only on X-Plane's mesh
   }
 
   function drawRoute(points) {
@@ -336,11 +370,15 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     waiting.clear();
   });
 
-  // the regions' shade only while zoomed out: closer, the view is inside one
+  // the regions' shade only while zoomed out: closer, the view is inside one; X-Plane's scenery
+  // and the squares with no mesh the same
   function showRegions() {
-    const wanted = shown.regions && map.getZoom() <= REGIONS_MAX_ZOOM;
-    if (wanted && !map.hasLayer(regions)) regions.addTo(map);
-    if (!wanted && map.hasLayer(regions)) map.removeLayer(regions);
+    const far = map.getZoom() <= REGIONS_MAX_ZOOM;
+    for (const [name, group] of [["regions", regions], ["xplane", xplane], ["xplane-missing", missing]]) {
+      const wanted = shown[name] && far;
+      if (wanted && !map.hasLayer(group)) group.addTo(map);
+      if (!wanted && map.hasLayer(group)) map.removeLayer(group);
+    }
   }
   map.on("zoomend", showRegions);
 
@@ -348,7 +386,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   function setShown(name, on) {
     shown[name] = on;
     pageKeep(SHOWN_KEY + name, on ? "1" : "0");
-    if (name === "regions") showRegions();
+    if (["regions", "xplane", "xplane-missing"].includes(name)) showRegions();
     else if (name === "route") {
       if (on) route.addTo(map);
       else map.removeLayer(route);
@@ -409,7 +447,10 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
       swatch, text, checked: shown[name], keep: name, onChange: (on) => setShown(name, on),
       idle: Boolean(idle && shown[name]), hint: idle && shown[name] ? [idle, hint].filter(Boolean).join(" ") : hint,
     });
-    const lines = [toggle("regions", "legend-region", t("map.legend_region"), zoom > REGIONS_MAX_ZOOM ? t("map.zoom_out") : null)];
+    const far = zoom > REGIONS_MAX_ZOOM ? t("map.zoom_out") : null;
+    const lines = [toggle("regions", "legend-region", t("map.legend_region"), far)];
+    if (xplaneHas.covered) lines.push(toggle("xplane", "legend-xplane", t("map.legend_xplane"), far));
+    if (xplaneHas.missing) lines.push(toggle("xplane-missing", "legend-xplane-missing", t("map.legend_xplane_missing"), far));
     if (owned.has("osxp")) lines.push(toggle("own-osxp", "legend-installed", t("map.legend_own_osxp")));
     if (owned.has("ortho4xp")) lines.push(toggle("own-ortho4xp", "legend-ortho4xp", t("map.legend_own_ortho4xp")));
     if (owned.has("other")) lines.push(toggle("own-other", "legend-own-other", t("map.legend_own_other")));
@@ -535,6 +576,12 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
       if (regionsNow !== regionsKey) {
         regionsKey = regionsNow;
         drawRegions();
+      }
+      // X-Plane's scenery, on its own mesh as saved: drawn again as the choice or the regions change
+      const xplaneNow = `${status.settings?.mesh}|${regionsNow}`;
+      if (xplaneNow !== xplaneKey) {
+        xplaneKey = xplaneNow;
+        drawXplane();
       }
       const stream = status.state === "streaming" ? status.stream : null;
       const wasStreaming = streaming;

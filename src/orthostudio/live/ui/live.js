@@ -162,14 +162,17 @@ export function headline(status) {
   if (state === "leaving") return [t("state.leaving"), t("state.leaving_lead"), "waiting"];
   if (state === "streaming" && stream) {
     const start = stream.start;
+    // a start X-Plane loads where there is no mesh: its lead says why, as the flight's notice
+    const missing = start && stream.data !== "fresh" && stream.notice && !stream.notice.installed
+      ? noticeText(stream.notice, checks) : "";
     if (start && start.held) {
-      return [t("state.held", { name: start.name }), t("state.held_lead"), "running"];
+      return [t("state.held", { name: start.name }), missing || t("state.held_lead"), "running"];
     }
     if (start && !start.ready) {
-      return [t("state.building_start", { name: start.name }), t("state.building_start_lead"), "running"];
+      return [t("state.building_start", { name: start.name }), missing || t("state.building_start_lead"), "running"];
     }
     if (start && start.ready && stream.data !== "fresh") {
-      return [t("state.start_ready", { name: start.name }), t("state.start_ready_lead"), "done"];
+      return [t("state.start_ready", { name: start.name }), missing || t("state.start_ready_lead"), "done"];
     }
     if (stream.data === "fresh") return [t("state.following"), t("state.following_lead"), "done"];
     if (stream.data === "stale") {
@@ -384,15 +387,23 @@ export function flightView(status) {
   return { state, figures, rows };
 }
 
+/** A place with no mesh (orthostudio/live/streamer.py notice_at) in words: its region installed
+ * since Live started; on X-Plane's own mesh, X-Plane's scenery missing there and the two ways to
+ * add a mesh; else the region to download. */
+export function noticeText(notice, checks) {
+  const region = t(`region.${notice.region}`);
+  if (notice.installed) return t("flight.notice_installed", { region });
+  if (notice.xplane) return t("flight.notice_xplane", { region });
+  return t(noMesh("flight.notice", checks), { region });
+}
+
 function drawFlight(status) {
   const stream = status.state === "streaming" ? status.stream : null;
   // where the aircraft (or the start) has no mesh under it: the region to download
   // (orthostudio/live/streamer.py notice_at)
   const notice = stream?.notice;
   $("flight-notice").hidden = !notice;
-  const said = notice
-    ? t(notice.installed ? "flight.notice_installed" : noMesh("flight.notice", status.checks), { region: t(`region.${notice.region}`) })
-    : "";
+  const said = notice ? noticeText(notice, status.checks) : "";
   if (said !== noticeDrawn) { // drawn again only when it changes: its button keeps the click
     noticeDrawn = said;
     const words = document.createElement("span");
@@ -1282,6 +1293,27 @@ function drawRegions(status) {
   }
 }
 
+/** The continents X-Plane's scenery has on this computer (orthostudio/live/xpsquares.py
+ * continents), in words, with what to do for those it lacks; "" before X-Plane is found. Names
+ * between commas: « Australia and the Pacific » has its own « and ». */
+export function sceneryText(scenery) {
+  if (!scenery) return "";
+  const names = (ids) => ids.map(regionName).join(", ");
+  if (!scenery.missing.length) return t("mesh.scenery_all");
+  if (!scenery.installed.length) return t("mesh.scenery_none");
+  const key = scenery.missing.length === 1 ? "mesh.scenery_missing_one" : "mesh.scenery_missing_some";
+  return t(key, { installed: names(scenery.installed), missing: names(scenery.missing) });
+}
+
+/** Under the mesh's choice, the continents X-Plane's scenery has here; in the regions, on
+ * X-Plane's mesh as saved, that it needs none downloaded. */
+function drawMesh(status) {
+  const text = sceneryText(status.checks?.xplane_scenery);
+  if ($("mesh-scenery").textContent !== text) $("mesh-scenery").textContent = text;
+  $("mesh-scenery").hidden = !text;
+  $("regions-xplane").hidden = status.settings?.mesh !== "xplane";
+}
+
 /** The « Soft banks » answer, with what it downloads for the regions installed: their river masks
  * they have not got (each region's rivers_bytes, orthostudio/live/control.py); its words alone once
  * they have them, kept whatever the answer. */
@@ -1305,6 +1337,7 @@ function draw(status) {
   drawXplane(status);
   drawLogFile(status);
   drawRegions(status);
+  drawMesh(status);
   drawRivers(status);
   liveMap?.update({ ...status, providers });
   if (status.decals) decalList = status.decals;
@@ -1713,6 +1746,9 @@ function fillSettings(settings) {
   for (const input of document.querySelectorAll('input[name="own_tiles"]')) {
     input.checked = input.value === (settings.own_tiles || "first");
   }
+  for (const input of document.querySelectorAll('input[name="mesh"]')) {
+    input.checked = input.value === (settings.mesh || "live");
+  }
   for (const input of document.querySelectorAll('input[name="night"]')) {
     input.checked = input.value === nightChoice(settings);
   }
@@ -1746,6 +1782,7 @@ function formSettings() {
     app_home: document.querySelector('input[name="app_home"]:checked')?.value || saved?.app_home || "ask",
     overlays: document.querySelector('input[name="overlays"]:checked')?.value || saved?.overlays || "auto",
     own_tiles: document.querySelector('input[name="own_tiles"]:checked')?.value || saved?.own_tiles || "first",
+    mesh: document.querySelector('input[name="mesh"]:checked')?.value || saved?.mesh || "live",
     night: nightChosen() !== "off",
     night_light: nightChosen() === "off" ? (saved?.night_light || "normal") : nightChosen(),
     rivers_fade: (document.querySelector('input[name="rivers_fade"]:checked')?.value

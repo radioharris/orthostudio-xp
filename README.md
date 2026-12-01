@@ -213,6 +213,8 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
   you have, else X-Plane's own ground. When the server's mesh changes, « Update » downloads only
   the squares made again, « Delete » frees a region's room.
   To keep AutoOrtho's mesh, add its folder under « Other meshes », then « All in front ».
+- **Or X-Plane's own mesh**: X-Plane's relief and airports under Live's photos, made on your
+  computer as you fly from the scenery X-Plane has, nothing downloaded for the mesh.
 - **Regions in a queue**: click the next region while one downloads: each starts as the one
   before ends.
 

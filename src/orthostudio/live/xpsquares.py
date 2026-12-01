@@ -84,20 +84,55 @@ def global_scenery_of(mesh: Path) -> Path | None:
     return Path(named) if isinstance(named, str) and named else None
 
 
-def held(source: Path) -> frozenset[Square] | None:
-    """The squares X-Plane's mesh ``source`` holds for a start (``region.held_now``): every square
-    X-Plane has a DSF of in the Global Scenery its marker names, or in its demo areas, made or to be
-    made as X-Plane comes; none before a start named one. None for a mesh not X-Plane's."""
-    if not is_mesh(source):
-        return None
-    scenery = global_scenery_of(source)
-    if scenery is None:
-        return frozenset()
+def scenery_squares(scenery: Path) -> frozenset[Square]:
+    """The squares X-Plane has a DSF of: in its Global Scenery ``scenery`` and in its demo areas
+    beside it."""
     from orthostudio.dsf.xp12 import DEMO_AREAS
 
     from .overlays import squares_of
 
     return frozenset(squares_of(scenery)) | frozenset(squares_of(scenery.parent / DEMO_AREAS))
+
+
+def held(source: Path) -> frozenset[Square] | None:
+    """The squares X-Plane's mesh ``source`` holds for a start (``region.held_now``): every square
+    X-Plane has a DSF of in the Global Scenery its marker names (:func:`scenery_squares`), made or
+    to be made as X-Plane comes; none before a start named one. None for a mesh not X-Plane's."""
+    if not is_mesh(source):
+        return None
+    scenery = global_scenery_of(source)
+    return frozenset() if scenery is None else scenery_squares(scenery)
+
+
+CONTINENT_SHARE = 0.5
+"""A continent counts as installed in X-Plane when its Global Scenery has more than this share of
+the squares Live's mesh has there (:func:`continents`)."""
+CONTINENTS_S = 30.0  # the window's checks read X-Plane's scenery again this often at most
+_continents: tuple[float, str, dict[str, list[str]]] = (0.0, "", {})
+
+
+def continents(xplane: Path) -> dict[str, list[str]]:
+    """Which of Live's regions, the continents (:mod:`orthostudio.live.meshmap`), X-Plane's
+    scenery has on this computer, from the squares a start takes from it (:func:`scenery_squares`):
+    ``{"installed": [...], "missing": [...]}``, each in the regions' order. Read again after
+    :data:`CONTINENTS_S`."""
+    global _continents
+    from orthostudio.install.xplane import global_scenery_dir
+
+    from .meshmap import REGION_NAMES
+    from .meshmap import squares_of as region_squares
+
+    scenery = global_scenery_dir(xplane)
+    at, was, got = _continents
+    if was == str(scenery) and time.monotonic() - at < CONTINENTS_S:
+        return got
+    have = scenery_squares(scenery)
+    got = {"installed": [], "missing": []}
+    for region, squares in region_squares(set(REGION_NAMES)).items():
+        share = sum(1 for lat, lon in squares if (lat, lon) in have) / max(1, len(squares))
+        got["installed" if share > CONTINENT_SHARE else "missing"].append(region)
+    _continents = (time.monotonic(), str(scenery), got)
+    return got
 
 
 def made_from(source: Path) -> str:

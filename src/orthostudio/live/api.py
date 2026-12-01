@@ -25,6 +25,8 @@ can include as it is the day Live comes into its window (``app.include_router``)
   Live or not, with the folder that gives it, which the map draws; ``POST`` ``{"square":
   "+45+006"}``: the one its click puts in front where it is behind, back where it is in front, as
   saved now (:func:`~orthostudio.live.settings.flip_front`);
+- ``GET /api/live/map/xplane``: on X-Plane's own mesh, the squares X-Plane's scenery covers on this
+  computer and those with no mesh at all, which the map shades; nothing on Live's own mesh;
 - ``POST /api/live/other/add`` ``{"folder"}``: a folder of another tool's mesh added at the
   bottom of the list (409 when the list has it already); ``POST /api/live/other/move``
   ``{"folder", "up": bool}``: moved one line; ``POST /api/live/other/remove`` ``{"folder"}``:
@@ -408,6 +410,18 @@ def live_router(
 
         installed = {r["id"] for r in control.regions()["ours"]}
         return regions_installed(live_root(), installed)
+
+    @router.get("/map/xplane")
+    def map_xplane() -> dict[str, Any]:
+        """On X-Plane's own mesh (the setting), the squares X-Plane's scenery covers on this
+        computer and those with no mesh at all; nothing on Live's own mesh."""
+        from orthostudio.live.mapdata import regions_installed, xplane_mesh_squares
+
+        xp = session.xplane_or_none()
+        if load_settings().mesh != "xplane" or xp is None:
+            return {"covered": [], "missing": []}
+        installed = {r["id"] for r in control.regions()["ours"]}
+        return xplane_mesh_squares(xp, regions_installed(live_root(), installed))
 
     @router.post("/map/route")
     def map_route() -> dict[str, Any]:

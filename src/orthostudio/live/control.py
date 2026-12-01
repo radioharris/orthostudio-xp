@@ -235,13 +235,16 @@ def _textures_bytes(pack: Path) -> int:
 
 def region_id(folder_name: str) -> str:
     """A region as the window names it: Live's and AutoOrtho's by their region ("eur" for
-    z_osxp_eur and z_ao_eur), another tool's mesh by its folder's name."""
-    return re.sub(r"^z_(?:ao|osxp)_", "", folder_name)
+    z_osxp_eur and z_ao_eur), X-Plane's own mesh made here "xplane", another tool's mesh by its
+    folder's name."""
+    from orthostudio.live.xpsquares import MESH
+
+    return "xplane" if folder_name == MESH else re.sub(r"^z_(?:ao|osxp)_", "", folder_name)
 
 
 def gather_checks() -> dict[str, Any]:
     """What streaming needs, as the page lists it."""
-    from orthostudio.live import machine, plugin
+    from orthostudio.live import machine, plugin, xpsquares
 
     cores, ram_gb = machine.machine()
     out: dict[str, Any] = {
@@ -269,6 +272,8 @@ def gather_checks() -> dict[str, Any]:
         # simbrief.com unless the pilot takes it into Live's settings
         "osxp_simbrief": _osxp_simbrief(),
         "imagery_bytes": session.imagery_bytes(),
+        # the continents X-Plane's scenery has on this computer, which its own mesh needs
+        "xplane_scenery": None,  # said below with X-Plane's folder, once it is found
     }
     try:
         xp = session.xplane_dir(None)
@@ -294,6 +299,7 @@ def gather_checks() -> dict[str, Any]:
         autoortho_mounted=autoortho_mounted(xp),
         ortho_streamers=ortho_streamers(xp),
         installed=is_installed(xp, LINK_NAME),
+        xplane_scenery=xpsquares.continents(xp),
         # the squares X-Plane takes from the user's own tiles: Live downloads nothing there
         own_tiles=[
             [lat, lon, pack, kind]

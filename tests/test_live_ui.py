@@ -921,6 +921,107 @@ def test_the_settings_read_the_most_needed_first() -> None:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_mesh_live_s_or_x_plane_s_with_the_continents_x_plane_has() -> None:
+    """In « The mesh, by region », above its folded list: Live's mesh or X-Plane's, Live's by
+    default, a note under each, taken at Live's next start; under them, the continents X-Plane's
+    scenery has on this computer and how to add the others; in the regions, on X-Plane's mesh as
+    saved, that it needs none downloaded."""
+    from test_live_front import _said_in_both_languages
+
+    html = (UI_DIR / "index.html").read_text()
+    choice = html[html.index('id="mesh-choice"') : html.index('id="regions-body"')]
+    for key in ("choice", "live", "live_note", "xplane", "xplane_note", "restart"):
+        assert f'data-i18n="mesh.{key}"' in choice, key
+    assert choice.index('value="live"') < choice.index('value="xplane"')
+    assert choice.index('value="xplane"') < choice.index('id="mesh-scenery"')
+    body = html[html.index('id="regions-body"') :]
+    assert body.index('data-i18n="regions.xplane"') < body.index('data-i18n="regions.help"')
+    js = (UI_DIR / "live.js").read_text()
+    assert 'input.value === (settings.mesh || "live")' in js  # fillSettings
+    assert (
+        "mesh: document.querySelector('input[name=\"mesh\"]:checked')?.value || saved?.mesh "
+        '|| "live",' in js
+    )  # formSettings: saved with the rest, at Save
+    draw = js[js.index("function drawMesh(") :]
+    draw = draw[: draw.index("\n}")]
+    assert '$("regions-xplane").hidden = status.settings?.mesh !== "xplane";' in draw
+    assert "sceneryText(status.checks?.xplane_scenery)" in draw
+    cases = [
+        {"installed": ["eur", "na"], "missing": ["asi", "afr", "sa", "aus_pac"]},
+        {"installed": ["eur", "na", "sa", "afr", "asi"], "missing": ["aus_pac"]},
+        {"installed": ["eur", "na", "sa", "afr", "asi", "aus_pac"], "missing": []},
+        {"installed": [], "missing": ["eur", "na", "sa", "afr", "asi", "aus_pac"]},
+        None,  # X-Plane not found
+    ]
+    said = _said_in_both_languages("sceneryText", cases)
+    assert said["en"] == [
+        "X-Plane's scenery on this computer: Europe, North America. Not installed: Asia, Africa, "
+        "South America, Australia and the Pacific: add them with X-Plane's installer (Add or "
+        "remove scenery), or install Live's regions.",
+        "X-Plane's scenery on this computer: Europe, North America, South America, Africa, Asia. "
+        "Not installed: Australia and the Pacific: add it with X-Plane's installer (Add or remove "
+        "scenery), or install Live's region.",
+        "X-Plane's scenery on this computer: every continent.",
+        "X-Plane's scenery is not on this computer: add it with X-Plane's installer (Add or "
+        "remove scenery), or install Live's regions.",
+        "",
+    ]
+    assert said["fr"][:2] == [
+        "Scène d'X-Plane sur cet ordinateur : Europe, Amérique du Nord. Il manque : Asie, "
+        "Afrique, Amérique du Sud, Australie et Pacifique ; ajoutez-les avec l'installeur "
+        "d'X-Plane (Add or remove scenery), ou installez les régions de Live.",
+        "Scène d'X-Plane sur cet ordinateur : Europe, Amérique du Nord, Amérique du Sud, "
+        "Afrique, Asie. Il manque : Australie et Pacifique ; ajoutez-la avec l'installeur "
+        "d'X-Plane (Add or remove scenery), ou installez la région de Live.",
+    ]
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_where_no_mesh_is_the_notice_and_the_start_name_both_remedies() -> None:
+    """On X-Plane's own mesh, where neither X-Plane's scenery nor a region of Live's is: the
+    flight's notice says why and names X-Plane's installer and Live's region; a start X-Plane
+    loads there says the same under its title; installed since Live started, as on Live's mesh."""
+    from test_live_front import _said_in_both_languages
+
+    notice = {"id": 1, "region": "asi", "installed": False, "xplane": True}
+    said = _said_in_both_languages(
+        "noticeText", [notice, {**notice, "installed": True}, {**notice, "xplane": False}]
+    )
+    assert said["en"] == [
+        "No mesh here: X-Plane's scenery is not installed here. Add it with X-Plane's installer "
+        "(Add or remove scenery), or install Asia.",
+        "No mesh here yet: Asia is installed, and used from Live's next start with X-Plane closed.",
+        "No mesh here: X-Plane shows its own scenery. Install Asia, or choose another tool's mesh "
+        "in Settings.",
+    ]
+    assert said["fr"][0] == (
+        "Pas de mesh ici : la scène d'X-Plane n'est pas installée ici. Ajoutez-la avec "
+        "l'installeur d'X-Plane (Add or remove scenery), ou installez Asie."
+    )
+    start = {"name": "VHHH", "ready": False, "held": True}
+    statuses = [
+        {
+            "state": "streaming",
+            "checks": {},
+            "stream": {"data": "stale", "start": start, "notice": notice},
+        },
+        {
+            "state": "streaming",
+            "checks": {},
+            "stream": {"data": "stale", "start": start, "notice": None},
+        },
+    ]
+    heads = _said_in_both_languages("headline", statuses)
+    assert heads["en"][0] == [
+        "X-Plane waits for the ortho around VHHH",
+        said["en"][0],
+        "running",
+    ]
+    assert heads["fr"][0][1] == said["fr"][0]
+    assert heads["en"][1][1].startswith("X-Plane stays on its loading screen")
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_page_says_everything_in_both_languages() -> None:
     keys = _strings()
     assert set(keys["en"]) == set(keys["fr"])
@@ -2279,7 +2380,7 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     whether it is open, folded in the page as it comes and named « show » until legend.js names
     it (applyStatic, in the page's language); the regions' body holds their list, the
     one of other meshes its folders, each folding on its own. One mesh of Live's, the host's
-    latest: no mesh to choose."""
+    latest: the one choice is Live's or X-Plane's, above the folded list."""
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     lists = (("regions", "regions", "regions-ours"), ("others", "other_mesh", "other-meshes"))
     for name, words, inside in lists:
@@ -2299,7 +2400,8 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     assert "regions.ours_source" in between
     assert between.count("<div") == between.count("</div>"), "the regions' body closed before"
     assert others < html.index('id="others-head"')
-    assert 'name="mesh"' not in html  # no old and new mesh to choose between
+    assert re.findall(r'name="mesh" value="(\w+)"', html) == ["live", "xplane"]
+    assert html.index('id="regions-head"') < html.index('name="mesh"') < body
     title = '<span data-i18n="regions.title">The mesh, by region</span>'
     assert title in html  # applyStatic writes the title's words alone, not over its chevron
     css = (UI_DIR / "live.css").read_text(encoding="utf-8")

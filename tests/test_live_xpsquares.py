@@ -2,8 +2,9 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Live on X-Plane's own mesh (orthostudio.live.xpsquares): the setting, the meshes' order, a
 square made from X-Plane's DSF as its files go into the pack, kept, made again once X-Plane's
-scenery changed, a start with no region of Live's, and one overlay a square. X-Plane a folder of
-the test's, its square written as X-Plane writes its own (``test_live_xpmesh.xplane_square``)."""
+scenery changed, a start with no region of Live's, one overlay a square; the continents X-Plane
+has, the map's squares, the notice where no mesh is, a departure prepared. X-Plane a folder of the
+test's, its square written as X-Plane writes its own (``test_live_xpmesh.xplane_square``)."""
 
 from __future__ import annotations
 
@@ -151,6 +152,98 @@ def test_a_start_on_x_plane_s_mesh_needs_no_region_of_live_s(
     assert xpsquares.global_scenery_of(mesh) == xp / "Global Scenery" / "X-Plane 12 Global Scenery"
 
 
+# --------------------------------------------------------------------------- what X-Plane has
+
+
+def test_x_plane_s_squares_are_its_global_scenery_s_and_its_demo_areas(tmp_path: Path) -> None:
+    xp = xplane_with(tmp_path, {SQ: b"XPLNEDSF"})
+    put(xp / "Global Scenery" / "X-Plane 12 Demo Areas", (21, -158))
+    scenery = xp / "Global Scenery" / "X-Plane 12 Global Scenery"
+    assert xpsquares.scenery_squares(scenery) == {SQ, (21, -158)}
+
+
+def test_a_continent_counts_once_x_plane_has_most_of_its_land(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A continent is installed in X-Plane when its scenery has more than half the squares Live's
+    mesh has there; Hawaii's demo area alone leaves North America missing. Read again once
+    :data:`xpsquares.CONTINENTS_S` has passed."""
+    from orthostudio.live import meshmap
+
+    land = meshmap.squares_of(set(meshmap.REGION_NAMES))
+    europe = [tuple(sq) for sq in land["eur"]]
+    half = len(europe) // 2
+    has: set = set(europe[: half + 1]) | {(21, -158)}  # more than half of Europe, Hawaii's demo
+    monkeypatch.setattr(xpsquares, "scenery_squares", lambda scenery: frozenset(has))
+    monkeypatch.setattr(xpsquares, "_continents", (0.0, "", {}))
+    xp = tmp_path / "X-Plane 12"
+    assert xpsquares.continents(xp) == {
+        "installed": ["eur"],
+        "missing": ["na", "sa", "afr", "asi", "aus_pac"],
+    }
+    has.difference_update(europe[:2])  # half of Europe, or less: missing
+    assert xpsquares.continents(xp)["installed"] == ["eur"]  # as read a moment ago
+    monkeypatch.setattr(xpsquares, "_continents", (0.0, "", {}))
+    assert xpsquares.continents(xp)["installed"] == []
+    has.update(tuple(sq) for squares in land.values() for sq in squares)
+    monkeypatch.setattr(xpsquares, "_continents", (0.0, "", {}))
+    assert xpsquares.continents(xp) == {
+        "installed": ["eur", "na", "sa", "afr", "asi", "aus_pac"],
+        "missing": [],
+    }
+
+
+def test_the_window_s_checks_say_the_continents(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from orthostudio.live import control
+
+    def none(explicit: object) -> Path:
+        raise session.RefusedError("no X-Plane 12 found")
+
+    monkeypatch.setattr(xpsquares, "_continents", (0.0, "", {}))
+    monkeypatch.setattr(control.session, "xplane_dir", none)
+    assert control.gather_checks()["xplane_scenery"] is None
+    xp = xplane_with(tmp_path, {SQ: b"XPLNEDSF"})
+    monkeypatch.setattr(control.session, "xplane_dir", lambda explicit: xp)
+    said = control.gather_checks()["xplane_scenery"]
+    assert said["installed"] == [] and said["missing"][0] == "eur"
+    assert control.region_id(xpsquares.MESH) == "xplane"  # the checks' « Mesh: X-Plane »
+
+
+def test_the_map_shades_x_plane_s_scenery_and_where_no_mesh_is(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On X-Plane's own mesh, the map shades the squares X-Plane's scenery covers, and those of
+    Live's land neither it nor a region of Live's on the disk has; nothing on Live's own mesh."""
+    import anyio
+
+    import test_api_fakes as fakes
+    from orthostudio.live import meshmap
+    from orthostudio.live.control import LiveControl
+    from orthostudio.live.mapdata import xplane_mesh_squares
+    from orthostudio.live.web import create_live_app
+
+    xp = xplane_with(tmp_path, {SQ: b"XPLNEDSF", BESIDE: b"XPLNEDSF"})
+    got = xplane_mesh_squares(xp, {"eur": [[45, 11]]})
+    assert got["covered"] == [[46, 11], [47, 11]]
+    land = sum(len(squares) for squares in meshmap.squares_of(set(meshmap.REGION_NAMES)).values())
+    assert [44, 11] in got["missing"] and len(got["missing"]) == land - 3
+
+    async def asked() -> dict:
+        control = LiveControl(lists=lambda root: (None, {}))
+        async with fakes.client_for(create_live_app(control)) as client:
+            return (await client.get("/api/live/map/xplane")).json()
+
+    monkeypatch.setattr(session, "xplane_or_none", lambda: xp)
+    assert anyio.run(asked) == {"covered": [], "missing": []}  # Live's own mesh
+    (home.parent / "live.toml").write_text('enabled = true\n[stream]\nmesh = "xplane"\n')
+    live_region(home, SEA)  # Live's region gives it: not missing
+    shaded = anyio.run(asked)
+    assert shaded["covered"] == [[46, 11], [47, 11]]
+    assert [44, 11] in shaded["missing"] and [45, 11] not in shaded["missing"]
+
+
 # --------------------------------------------------------------------------- a square made
 
 
@@ -292,6 +385,80 @@ def test_the_processes_making_squares_end_once_none_is_left(
     assert len(started) == 2
     assert sum("made on this computer" in line for line in said) == 1
     maker.close()
+
+
+def made(st: Streamer, square: tuple[int, int] = SQ) -> None:
+    """``square`` made and its files placed, as a flight's thread of the squares does it."""
+    st.names._make_batch([square])
+    st.xplane_mesh.making[square].result(timeout=120)
+    st.names._make_batch([square])
+    st.names._make_batch([square])
+    assert square in st.names.done
+
+
+def test_a_departure_prepared_makes_its_squares(tmp_path: Path, home: Path, square: bytes) -> None:
+    """Prepare my departure plans a start before X-Plane loads it (``streamer.follow``'s
+    ``expect``): X-Plane's window round it wanted, its squares of X-Plane's mesh made then, the
+    start waiting for them, as any start's."""
+    from orthostudio.live.streamer import Fix
+
+    xp = xplane_with(tmp_path, {SQ: square})
+    pack = tmp_path / "pack"
+    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True, mesh="xplane"), log=quiet)
+    st = Streamer(
+        pack,
+        ChunkCache(tmp_path / "cache.sqlite"),
+        FakeDownloader,
+        log=quiet,
+        region_lists=lists_dir(live_root()),
+    )
+    st.xplane_mesh._pool = ThreadPoolExecutor(1)
+    try:
+        st.plan(Fix(SQ[0] + 0.5, SQ[1] + 0.5), x_plane_there=False, starting=True)
+        assert SQ in st.names.target and st.squares_left((SQ[0] + 0.5, SQ[1] + 0.5)) > 0
+        made(st)
+        assert (pack / dsf_rel_path(*SQ)).is_file() and st.index.by_tile.get(SQ)
+    finally:
+        close(st)
+
+
+def test_where_no_mesh_is_the_notice_names_x_plane_s_installer_and_live_s_region(
+    tmp_path: Path, home: Path, square: bytes
+) -> None:
+    """On X-Plane's own mesh, a square neither X-Plane's scenery nor a region of Live's has: the
+    notice says X-Plane's scenery is missing there and names both ways to a mesh, the log's in
+    full, the plugin's in one short line its box holds; none over a square X-Plane has."""
+    from orthostudio.live.meshmap import REGION_NAMES
+    from orthostudio.live.streamer import notice_text, plugin_note
+
+    xp = xplane_with(tmp_path, {SQ: square})
+    pack = tmp_path / "pack"
+    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True, mesh="xplane"), log=quiet)
+    st = stream(pack, tmp_path, [])
+    try:
+        assert st.notice_at(SQ[0] + 0.5, SQ[1] + 0.5) is None  # X-Plane's, made as it comes
+        notice = st.notice_at(SEA[0] + 0.5, SEA[1] + 0.5)
+    finally:
+        close(st)
+    assert notice is not None and (notice["region"], notice["installed"]) == ("eur", False)
+    assert notice["xplane"] is True
+    assert notice_text(notice) == (
+        "no mesh here: X-Plane's scenery is not installed here: add it with X-Plane's installer "
+        "(Add or remove scenery), or install Europe in the Live window"
+    )
+    assert plugin_note(notice, "en") == (
+        "Live: no mesh here: add X-Plane's scenery (Add or remove scenery) or install Europe"
+    )
+    assert plugin_note(notice, "fr") == (
+        "Live : pas de mesh ici : ajoutez la scène d'X-Plane (Add or remove scenery) "
+        "ou installez Europe"
+    )
+    for region in REGION_NAMES:  # the plugin keeps 159 bytes of a note
+        for language in ("en", "fr"):
+            assert len(plugin_note({**notice, "region": region}, language).encode()) < 160
+    installed = {**notice, "installed": True}  # installed since the start: as on Live's mesh
+    assert notice_text(installed) == notice_text({**installed, "xplane": False})
+    assert plugin_note(installed, "fr") == plugin_note({**installed, "xplane": False}, "fr")
 
 
 # --------------------------------------------------------------------------- the overlays

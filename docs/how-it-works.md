@@ -1111,6 +1111,13 @@ X-Plane shows it, and Live builds nothing there. A mesh in AutoOrtho's format ch
 there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
 instead.
 
+Its Settings also offer X-Plane's own mesh in place of Live's (**Mesh**: Live or X-Plane): X-Plane's
+relief, airports, roads, forests and buildings under Live's photos, each square made on your
+computer from the scenery X-Plane has as you fly towards it, nothing downloaded for the mesh. The
+photos then stop at X-Plane's shoreline; a region of Live's on the disk fills the squares
+X-Plane's scenery lacks, and the Settings say which continents X-Plane has. The choice applies at
+Live's next start with X-Plane closed.
+
 What it keeps is in its own folder, `~/.orthostudio/live` unless its settings name another, apart
 from the data folder:
 

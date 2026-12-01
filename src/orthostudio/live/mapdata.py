@@ -1,7 +1,7 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """What the Live window's map draws over the base map: the textures built, by sharpness; the
-regions installed; a route's points.
+regions installed; on X-Plane's own mesh, the squares its scenery covers; a route's points.
 
 The textures built are the pack's record (``_live/ortho.json``: each texture's level), read again
 only when the streamer has saved it since. The map gets each texture's rectangle, where it is,
@@ -235,6 +235,30 @@ def regions_installed(root: Path, installed: Collection[str]) -> dict[str, Any]:
         )
         out[region] = [list(tile) for tile in tiles if tile is not None]
     return {**out, **squares_of(whole)}
+
+
+def xplane_mesh_squares(xplane: Path, live: dict[str, Any]) -> dict[str, list[list[int]]]:
+    """On X-Plane's own mesh, for the map to shade: the squares X-Plane's scenery covers on this
+    computer (``xpsquares.scenery_squares``), and those of Live's regions neither it nor one of
+    them on the disk has (``live``, :func:`regions_installed`), where there is no mesh:
+    ``{"covered": [[lat, lon], ...], "missing": [[lat, lon], ...]}``."""
+    from orthostudio.install.xplane import global_scenery_dir
+    from orthostudio.live.meshmap import REGION_NAMES
+    from orthostudio.live.meshmap import squares_of as region_squares
+    from orthostudio.live.xpsquares import scenery_squares
+
+    covered = scenery_squares(global_scenery_dir(xplane))
+    given = {(lat, lon) for squares in live.values() for lat, lon in squares}
+    land = region_squares(set(REGION_NAMES)).values()
+    return {
+        "covered": [list(square) for square in sorted(covered)],
+        "missing": sorted(
+            [lat, lon]
+            for squares in land
+            for lat, lon in squares
+            if (lat, lon) not in covered and (lat, lon) not in given
+        ),
+    }
 
 
 def route_points(points: list[tuple[float, float]]) -> list[list[float]]:

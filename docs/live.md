@@ -22,6 +22,7 @@ This guide is for pilots: what Live does, what you do, and why it asks for so fe
 - [The sea, rivers and lakes](#the-sea-rivers-and-lakes)
 - [Imagery sources, your own tiles, roads and forests](#imagery-sources-your-own-tiles-roads-and-forests)
 - [The mesh, by region](#the-mesh-by-region)
+- [Live's mesh or X-Plane's](#lives-mesh-or-x-planes)
 - [What happens while you fly](#what-happens-while-you-fly)
 - [Why there are no zoom by flight level, prefetch or waiting settings](#why-there-are-no-zoom-by-flight-level-prefetch-or-waiting-settings)
 - [Where everything is, and the disk](#where-everything-is-and-the-disk)
@@ -450,6 +451,9 @@ leaves the overlays out.
 
 ## The mesh, by region
 
+The Settings' « The mesh, by region » starts with **Mesh**: Live's own, described here, or
+X-Plane's own ([Live's mesh or X-Plane's](#lives-mesh-or-x-planes)).
+
 Live lays its photos on OrthoStudio XP's mesh: the ground's shape and the textures' outlines, made
 by OrthoStudio XP's engine with the relief of viewfinderpanoramas.org (Jonathan de Ferranti), in
 six regions: Europe, North America (Greenland and the Canadian Arctic in), South America, Africa,
@@ -601,6 +605,53 @@ where no region has any mesh, Live says nothing. The map shades the squares of L
 (« Live's mesh on the disk »), each as a region's download brings it (every square
 of a region an older Live installed whole, until Live's next start with X-Plane closed reads it by
 square).
+
+## Live's mesh or X-Plane's
+
+At the top of « The mesh, by region », in the Settings, **Mesh** chooses the ground under Live's
+photos:
+
+- **Live** (the default): Live's mesh, downloaded by region before you fly ([The mesh, by
+  region](#the-mesh-by-region)).
+- **X-Plane**: X-Plane 12's own relief and airports, the ground you fly on without Live, under
+  Live's photos. Nothing is downloaded for the mesh: each square is made on your computer from the
+  scenery X-Plane has, as you fly towards it, and kept for your next flights. X-Plane's own roads,
+  forests and buildings come with it.
+
+The choice applies at Live's next start with X-Plane closed, as any change of the mesh: after a
+switch, Live does not start while X-Plane is open.
+
+**What changes with X-Plane's mesh.**
+
+- The hills, the valleys and the airports are X-Plane's, the same as without Live: its flattened
+  airports and its runways, its own roads, forests and buildings.
+- The photos stop at X-Plane's shoreline: the sea, the rivers and the lakes are X-Plane's own
+  water. Soft banks does not apply.
+- At night, the street lamps follow NASA's night map only where a region of Live's is on your
+  disk; elsewhere every street lamp is on, a little dimmer, out in the open country too.
+- A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads
+  the flight, as it builds their textures.
+
+**Which continents X-Plane has.** Under the choice, a line says which continents X-Plane's scenery
+has on your computer, and which it lacks: « X-Plane's scenery on this computer: Europe, North
+America. Not installed: Asia, Africa, South America, Australia and the Pacific: add them with
+X-Plane's installer (Add or remove scenery), or install Live's regions. » A continent counts once
+X-Plane has most of its land. To add one, run X-Plane's installer, choose **Add or remove
+scenery** and tick it; or install Live's region of that continent: on X-Plane's mesh, a region of
+Live's fills the squares X-Plane's scenery lacks.
+
+**Where neither is there.** A square with neither X-Plane's scenery nor a region of Live's has no
+mesh: Live says so in its window, under its state when a start lands there, and in a small panel in
+X-Plane, naming both ways to fill it (« Live: no mesh here: add X-Plane's scenery (Add or remove
+scenery) or install Europe »).
+
+**The regions stay.** The regions' list is still there, to switch back to Live's mesh or to fill
+the squares X-Plane's scenery lacks; it says that X-Plane's mesh needs no region download.
+
+**On the map.** With X-Plane's mesh chosen, Live's map shades the squares X-Plane's scenery covers
+on your computer (« X-Plane's scenery on this computer ») and, in red, those with no mesh at all
+(« No mesh: neither X-Plane's scenery nor a Live region »), zoomed out as the regions are, each with
+its box under « Show ».
 
 ## What happens while you fly
 

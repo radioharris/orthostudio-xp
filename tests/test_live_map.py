@@ -206,6 +206,8 @@ def test_the_map_s_legend_is_osxp_s_laid_on_the_map() -> None:
     toggles = toggles[: toggles.index("\n  }\n")]
     for layer in (
         "regions",
+        "xplane",
+        "xplane-missing",
         "own-osxp",
         "own-ortho4xp",
         "own-other",
@@ -226,6 +228,31 @@ def test_the_map_s_legend_is_osxp_s_laid_on_the_map() -> None:
     osxp_css = (ui_dir() / "styles.css").read_text()
     build_legend = osxp_css[osxp_css.index("\n.map-legend {") :].split("}")[0]
     assert "pointer-events: none;" in build_legend
+
+
+def test_on_x_plane_s_mesh_the_map_shades_its_scenery_and_where_no_mesh_is() -> None:
+    """On X-Plane's own mesh as saved, the map shades the squares X-Plane's scenery covers and those
+    with no mesh at all (GET map/xplane), as it shades Live's regions: zoomed out, each with a box
+    under "Show" and its mark, the lines only when the map has such squares; drawn again as the
+    choice or the regions on the disk change; on Live's own mesh, nothing of it."""
+    js = (UI_DIR / "livemap.js").read_text()
+    draw = js[js.index("  async function drawXplane() {") :]
+    draw = draw[: draw.index("\n  }\n")]
+    assert 'await api("map/xplane")' in draw and "renderLegend();" in draw
+    toggles = js[js.index("  function layerToggles() {") :]
+    toggles = toggles[: toggles.index("\n  }\n")]
+    assert 'if (xplaneHas.covered) lines.push(toggle("xplane", "legend-xplane", ' in toggles
+    assert (
+        'if (xplaneHas.missing) lines.push(toggle("xplane-missing", "legend-xplane-missing", '
+        in (toggles)
+    )
+    update = js[js.index("    update(status) {") :]
+    assert "const xplaneNow = `${status.settings?.mesh}|${regionsNow}`;" in update
+    show = js[js.index("  function showRegions() {") :]
+    show = show[: show.index("\n  }\n")]
+    assert '["xplane", xplane], ["xplane-missing", missing]' in show and "REGIONS_MAX_ZOOM" in show
+    css = (UI_DIR / "live.css").read_text()
+    assert ".legend-xplane {" in css and ".legend-xplane-missing {" in css
 
 
 def test_a_double_click_zooms_in_alone() -> None:

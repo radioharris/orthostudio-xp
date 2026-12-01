@@ -1572,8 +1572,9 @@ class Streamer:
 
     def notice_at(self, lat: float | None, lon: float | None) -> dict | None:
         """Where the pack has no mesh but a region of Live's own has one: {"id", "region",
-        "installed"}, the region to install, or installed since Live started (used from its next
-        start: a start sets the pack up from the regions on the disk). None over the pack's mesh,
+        "installed", "xplane"}, the region to install, or installed since Live started (used from
+        its next start: a start sets the pack up from the regions on the disk); ``xplane`` on
+        X-Plane's own mesh, whose scenery X-Plane lacks there. None over the pack's mesh,
         and where no region has any (the open sea). Looked at again when the position enters
         another square, and every NOTICE_AGAIN_S over the same one (a region installed
         meanwhile)."""
@@ -1598,6 +1599,8 @@ class Streamer:
                 "id": int(time.time()) % 1_000_000_000,
                 "region": region,
                 "installed": installed,
+                # on X-Plane's own mesh: X-Plane's scenery missing there too
+                "xplane": self.xplane_mesh is not None,
             }
         return self.notice
 
@@ -2519,16 +2522,34 @@ def notice_text(notice: dict) -> str:
     name = REGION_NAMES.get(notice["region"], notice["region"])
     if notice.get("installed"):
         return f"{name} is installed: used from Live's next start with X-Plane closed"
+    if notice.get("xplane"):
+        return (
+            "no mesh here: X-Plane's scenery is not installed here: add it with X-Plane's "
+            f"installer (Add or remove scenery), or install {name} in the Live window"
+        )
     return f"no mesh here: install {name} in the Live window"
 
 
 def plugin_note(notice: dict, language: str) -> str:
-    """The notice as the plugin shows it in X-Plane, in the Live window's language."""
+    """The notice as the plugin shows it in X-Plane, in the Live window's language: one short
+    line, the plugin's box holding no more."""
+    name = (REGION_NAMES_FR if language == "fr" else REGION_NAMES).get(
+        notice["region"], notice["region"]
+    )
     if language != "fr":
+        if notice.get("xplane") and not notice.get("installed"):
+            return (
+                "Live: no mesh here: add X-Plane's scenery (Add or remove scenery) "
+                f"or install {name}"
+            )
         return f"Live: {notice_text(notice)}"
-    name = REGION_NAMES_FR.get(notice["region"], notice["region"])
     if notice.get("installed"):
         return f"Live : {name} installée, servira au prochain démarrage de Live, X-Plane fermé"
+    if notice.get("xplane"):
+        return (
+            "Live : pas de mesh ici : ajoutez la scène d'X-Plane (Add or remove scenery) "
+            f"ou installez {name}"
+        )
     return f"Live : pas de mesh ici, installez {name} dans la fenêtre de Live"
 
 
@@ -2722,7 +2743,10 @@ def run(
         else:
             notice = streamer.notice_at(lat, lon)
             what = notice_text(notice) if notice else "no region has a mesh there"
-            log(f"{name}: no mesh there, X-Plane shows its own scenery ({what})")
+            if notice and notice.get("xplane") and not notice.get("installed"):
+                log(f"{name}: {what}")
+            else:
+                log(f"{name}: no mesh there, X-Plane shows its own scenery ({what})")
 
     from .cameralog import CameraLog
 
