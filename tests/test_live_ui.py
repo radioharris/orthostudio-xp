@@ -930,7 +930,7 @@ def test_the_mesh_live_s_or_x_plane_s_with_the_continents_x_plane_has() -> None:
 
     html = (UI_DIR / "index.html").read_text()
     choice = html[html.index('id="mesh-choice"') : html.index('id="regions-body"')]
-    for key in ("choice", "live", "live_note", "xplane", "xplane_note", "restart"):
+    for key in ("choice", "live", "live_note", "xplane", "xplane_note"):
         assert f'data-i18n="mesh.{key}"' in choice, key
     assert choice.index('value="live"') < choice.index('value="xplane"')
     assert choice.index('value="xplane"') < choice.index('id="mesh-scenery"')
@@ -955,24 +955,22 @@ def test_the_mesh_live_s_or_x_plane_s_with_the_continents_x_plane_has() -> None:
     ]
     said = _said_in_both_languages("sceneryText", cases)
     assert said["en"] == [
-        "X-Plane's scenery on this computer: Europe, North America. Not installed: Asia, Africa, "
-        "South America, Australia and the Pacific: add them with X-Plane's installer (Add or "
-        "remove scenery), or install Live's regions.",
-        "X-Plane's scenery on this computer: Europe, North America, South America, Africa, Asia. "
-        "Not installed: Australia and the Pacific: add it with X-Plane's installer (Add or remove "
-        "scenery), or install Live's region.",
-        "X-Plane's scenery on this computer: every continent.",
-        "X-Plane's scenery is not on this computer: add it with X-Plane's installer (Add or "
-        "remove scenery), or install Live's regions.",
+        "X-Plane's scenery: Europe, North America. Missing: Asia, Africa, South America, "
+        "Australia and the Pacific, add them with X-Plane's installer or install Live's regions.",
+        "X-Plane's scenery: Europe, North America, South America, Africa, Asia. Missing: "
+        "Australia and the Pacific, add it with X-Plane's installer or install Live's region.",
+        "X-Plane's scenery: every continent.",
+        "X-Plane's scenery is not installed: add it with X-Plane's installer, or install Live's "
+        "regions.",
         "",
     ]
     assert said["fr"][:2] == [
-        "Scène d'X-Plane sur cet ordinateur : Europe, Amérique du Nord. Il manque : Asie, "
-        "Afrique, Amérique du Sud, Australie et Pacifique ; ajoutez-les avec l'installeur "
-        "d'X-Plane (Add or remove scenery), ou installez les régions de Live.",
-        "Scène d'X-Plane sur cet ordinateur : Europe, Amérique du Nord, Amérique du Sud, "
-        "Afrique, Asie. Il manque : Australie et Pacifique ; ajoutez-la avec l'installeur "
-        "d'X-Plane (Add or remove scenery), ou installez la région de Live.",
+        "Scène d'X-Plane : Europe, Amérique du Nord. Il manque Asie, Afrique, Amérique du Sud, "
+        "Australie et Pacifique : ajoutez-les avec l'installeur d'X-Plane ou installez les "
+        "régions de Live.",
+        "Scène d'X-Plane : Europe, Amérique du Nord, Amérique du Sud, Afrique, Asie. Il manque "
+        "Australie et Pacifique : ajoutez-la avec l'installeur d'X-Plane ou installez la région "
+        "de Live.",
     ]
 
 
