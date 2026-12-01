@@ -2579,24 +2579,21 @@ def notice_text(notice: dict) -> str:
     name = REGION_NAMES.get(notice["region"], notice["region"])
     if notice.get("installed"):
         return f"{name} is installed: used from Live's next start with X-Plane closed"
-    if notice.get("xplane"):  # short: the plugin's box holds one line (plugin_note)
-        return f"no mesh here: add X-Plane's scenery (Add or remove scenery) or install {name}"
+    if notice.get("xplane"):  # both ways in a few words: the window says them in full
+        return f"no mesh here: add {name} (X-Plane or Live)"
     return f"no mesh here: install {name} in the Live window"
 
 
 def plugin_note(notice: dict, language: str) -> str:
-    """The notice as the plugin shows it in X-Plane, in the Live window's language: one short
-    line, the plugin's box holding no more."""
+    """The notice as the plugin shows it in X-Plane, in the Live window's language, on the one
+    line of its box."""
     if language != "fr":
         return f"Live: {notice_text(notice)}"
     name = REGION_NAMES_FR.get(notice["region"], notice["region"])
     if notice.get("installed"):
         return f"Live : {name} installée, servira au prochain démarrage de Live, X-Plane fermé"
     if notice.get("xplane"):
-        return (
-            "Live : pas de mesh ici : ajoutez la scène d'X-Plane (Add or remove scenery) "
-            f"ou installez {name}"
-        )
+        return f"Live : pas de mesh ici, ajoutez {name} (X-Plane ou Live)"
     return f"Live : pas de mesh ici, installez {name} dans la fenêtre de Live"
 
 

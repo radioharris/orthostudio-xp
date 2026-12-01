@@ -641,9 +641,8 @@ scenery** and tick it; or install Live's region of that continent: on X-Plane's 
 Live's fills the squares X-Plane's scenery lacks.
 
 **Where neither is there.** A square with neither X-Plane's scenery nor a region of Live's has no
-mesh: Live says so in its window, under its state when a start lands there, and in a small panel in
-X-Plane, naming both ways to fill it (« Live: no mesh here: add X-Plane's scenery (Add or remove
-scenery) or install Europe »).
+mesh: Live says so in its window, under its state when a start lands there, naming both ways to fill
+it, and in short in a small panel in X-Plane (« Live: no mesh here: add Europe (X-Plane or Live) »).
 
 **The regions stay.** The regions' list is still there, to switch back to Live's mesh or to fill
 the squares X-Plane's scenery lacks; it says that X-Plane's mesh needs no region download.
