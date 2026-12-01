@@ -610,11 +610,12 @@ square).
 At the top of « The mesh, by region », in the Settings, **Mesh** chooses the ground under Live's
 photos:
 
-- **X-Plane** (recommended): X-Plane 12's own relief and airports, the ground you fly on without
-  Live, under Live's photos. Nothing is downloaded for the mesh: each square is made on your
-  computer from the scenery X-Plane has, as you fly towards it, and kept for your next flights.
-  X-Plane's own roads, forests and buildings come with it.
-- **Live**: Live's mesh, downloaded by region before you fly ([The mesh, by
+- **X-Plane** (recommended): X-Plane 12's own relief (a point every 90 m) and airports, the ground
+  you fly on without Live, under Live's photos. Nothing is downloaded for the mesh: each square is
+  made on your computer from the scenery X-Plane has, as you fly towards it, and kept for your next
+  flights. X-Plane's own roads, forests and buildings come with it.
+- **Live**: Live's mesh, its relief finer, a point every 30 m where viewfinderpanoramas has it,
+  else every 90 m; downloaded by region before you fly ([The mesh, by
   region](#the-mesh-by-region)).
 
 **Which one at first.** A new install starts on X-Plane's mesh: nothing to download before your

@@ -960,6 +960,13 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_ha
         "X-Plane (recommandé)",
         "Live",
     ]
+    # each mesh's relief: X-Plane's grid of 1201 points a degree, Live's viewfinderpanoramas' 1"
+    # where the site has it, else 3"
+    assert (
+        "(90 m)" in words["en"]["mesh.xplane_note"] and "(90 m)" in words["fr"]["mesh.xplane_note"]
+    )
+    assert "30 m where it exists" in words["en"]["mesh.live_note"]
+    assert "30 m là où il existe" in words["fr"]["mesh.live_note"]
     assert (words["en"]["regions.help"], words["fr"]["regions.help"]) == (
         "Install the regions you fly over before flying.",
         "Installez avant de voler les régions que vous survolerez.",
