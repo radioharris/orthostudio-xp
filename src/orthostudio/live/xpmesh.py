@@ -66,6 +66,7 @@ from .rings import AIRPORT_EXTENT_KM, AIRPORT_ZOOM, MESH_ZOOM
 __all__ = [
     "Ground",
     "SquareMade",
+    "cut_ground",
     "live_params",
     "make_square",
     "read_ground",

@@ -678,11 +678,12 @@ def test_the_squares_made_count_in_live_s_disk_and_go_once_out_of_reach(
 
 
 def test_squares_made_before_count_and_go_on_live_s_own_mesh_too(
-    tmp_path: Path, home: Path
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Back on Live's own mesh, the squares an earlier flight on X-Plane's made count in Live's
     disk space as they did, Live stopped and flying alike, and leave by eviction once out of
-    reach, their records kept."""
+    reach, their records kept; the stream's squares read once for the candidates, again for each
+    square taken off."""
     from orthostudio.live import control
 
     mesh = xpsquares.mesh_dir(home)
@@ -711,8 +712,11 @@ def test_squares_made_before_count_and_go_on_live_s_own_mesh_too(
         assert st.disk_used() == stopped == 2 * 1502
         st.disk_budget, st.cache_budget = 1, 0  # no room
         st._points["aircraft"] = (40.5, 2.5)  # far from both
+        asked, held = [], st.names.held
+        monkeypatch.setattr(st.names, "held", lambda: asked.append(1) or held())
         st.evict()
         assert not any(f.exists() for f in files) and st.disk_used() == 0
+        assert len(asked) == 1 + 2
         assert any("2 squares of X-Plane's mesh taken off the disk" in line for line in said)
         assert meshstore.squares_of(mesh) == names
     finally:

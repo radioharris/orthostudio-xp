@@ -50,7 +50,7 @@ from orthostudio.model import TileRef
 
 from .aoregions import regions_dir
 from .geo import dsf_rel_path, tile_name
-from .meshstore import TERRAIN_LISTS, read_marker, recorded, squares_of, write_marker
+from .meshstore import TERRAIN_LISTS, read_marker, recorded, write_marker
 from .names import SquareError, SquareWaitError, square_list
 
 if TYPE_CHECKING:
@@ -97,9 +97,11 @@ def scenery_squares(scenery: Path) -> frozenset[Square]:
     beside it."""
     from orthostudio.dsf.xp12 import DEMO_AREAS
 
-    from .overlays import squares_of
+    from . import overlays
 
-    return frozenset(squares_of(scenery)) | frozenset(squares_of(scenery.parent / DEMO_AREAS))
+    return frozenset(overlays.squares_of(scenery)) | frozenset(
+        overlays.squares_of(scenery.parent / DEMO_AREAS)
+    )
 
 
 def held(source: Path) -> frozenset[Square] | None:
@@ -128,11 +130,10 @@ def land_lacking(xplane: Path) -> tuple[frozenset[Square], dict[str, tuple[int, 
     (``mapdata.xplane_mesh_squares``) read."""
     from orthostudio.install.xplane import global_scenery_dir
 
-    from .meshmap import REGION_NAMES
-    from .meshmap import squares_of as region_squares
+    from . import meshmap
 
     have = scenery_squares(global_scenery_dir(xplane))
-    land = region_squares(set(REGION_NAMES))
+    land = meshmap.squares_of(set(meshmap.REGION_NAMES))
     lacking = {
         region: (len(squares), [(lat, lon) for lat, lon in squares if (lat, lon) not in have])
         for region, squares in land.items()
@@ -404,7 +405,7 @@ class Maker:
         from orthostudio.install.library import tile_from_name
 
         self.made: set[Square] = {
-            sq for name in squares_of(mesh) if (sq := tile_from_name(name)) is not None
+            sq for name in recorded(read_marker(mesh)) if (sq := tile_from_name(name)) is not None
         }
         self.making: dict[Square, Future] = {}
         self.failed: dict[Square, str] = {}

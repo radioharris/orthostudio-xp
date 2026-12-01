@@ -2,11 +2,9 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Every program OrthoStudio XP runs is started without a console window of its own.
 
-The Windows app runs in ``pythonw``, which has no console: each console program it started
-(DSFTool, Triangle4XP, tasklist, mklink) opened a window that flashed on the screen, and DSFTool
-ended with 0xC000013A (``STATUS_CONTROL_C_EXIT``) when that window closed under it, failing the
-overlays of every tile (user report, 2026-09-15). ``fsutil.NO_CONSOLE_WINDOW`` is
-``CREATE_NO_WINDOW`` there and 0 elsewhere.
+The Windows app runs in ``pythonw``, which has no console: a console program it starts (the
+mesher, the system's tools) would open a window of its own on the screen, and end when that window
+closes. ``fsutil.NO_CONSOLE_WINDOW`` is ``CREATE_NO_WINDOW`` there and 0 elsewhere.
 """
 
 from __future__ import annotations
