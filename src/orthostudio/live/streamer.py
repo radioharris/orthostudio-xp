@@ -50,7 +50,7 @@ import os
 import queue
 import threading
 import time
-from collections import Counter, defaultdict, deque
+from collections import ChainMap, Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, field
@@ -2076,15 +2076,27 @@ class Streamer:
         return all(haversine_m(p[0], p[1], lat, lon) > EVICT_SAFE_KM * 1000 for p in points)
 
     def behind(self, name: str) -> bool:
-        """Whether a texture lies behind the aircraft, its track taken as ahead: what the disk
-        budget makes coarser first. Nothing is behind an aircraft that does not move."""
+        """Whether a texture, or a square of X-Plane's mesh made here (by its name), lies behind
+        the aircraft, its track taken as ahead: what the disk budget takes first. Nothing is
+        behind an aircraft that does not move."""
+        from orthostudio.install.library import tile_from_name
+
         fix = self.last_fix
         tex = parse_texture_name(name)
-        if fix is None or tex is None or fix.gs_ms <= MOVING_MS:
+        square = None if tex is not None else tile_from_name(name)
+        if fix is None or fix.gs_ms <= MOVING_MS or (tex is None and square is None):
             return False
-        lat, lon = tex.center
+        lat, lon = tex.center if tex is not None else (square.lat + 0.5, square.lon + 0.5)
         turn = (bearing_deg(fix.lat, fix.lon, lat, lon) - fix.trk_deg + 180.0) % 360.0 - 180.0
         return abs(turn) > 90.0
+
+    def _made_squares(self) -> dict[str, tuple[tuple[int, int], int, float]]:
+        """The squares of X-Plane's mesh made here on the disk, by name: the square, its bytes and
+        its last use (``xpsquares.Maker.kept``); none on Live's own mesh."""
+        maker = self.xplane_mesh
+        if maker is None:
+            return {}
+        return {tile_name(*sq): (sq, size, used) for sq, (size, used) in maker.kept().items()}
 
     def texture_budget(self) -> int:
         """The textures' share of Live's disk space, with the room the imagery cache leaves in its
@@ -2097,16 +2109,27 @@ class Streamer:
         return budget - self.night.roads_cap
 
     def evict(self) -> int:
-        """Keep the pack under its disk budget and the imagery cache under its own. Builder
-        thread."""
+        """Keep the pack, with the squares of X-Plane's mesh made here, under its disk budget and
+        the imagery cache under its own. Builder thread."""
         from .texture import downgrade
 
         with self.lock:
             busy = set(self.in_flight) | set(self.queue)
         self._cache_size = self.cache.size_bytes()
+        made = self._made_squares()
+        held = self.x_plane_holds() if made else set()
+        names = self.names
+
+        def may_go(square: tuple[int, int]) -> bool:
+            """A square made here is never taken off the disk while X-Plane may hold it or the
+            pack holds it, or is to."""
+            return square not in held and (names is None or not names.holds_square(square))
+
+        squares = {name: size for name, (_, size, _) in made.items()}
+        dropped = 0
         picks = pick(
             self.built,
-            self.seen,
+            ChainMap({name: used for name, (_, _, used) in made.items()}, self.seen),
             lambda n: n not in busy and self.may_coarsen(n),
             self.texture_budget(),
             self.top_of,
@@ -2116,8 +2139,15 @@ class Streamer:
             copied=self.copied_up,
             water=self._water_now(),
             night_block=self.night_block,
+            squares=squares,
+            drop=lambda n: may_go(made[n][0]),
         )
         for name, level in picks[:EVICT_BATCH]:
+            if name in made:
+                if self.xplane_mesh is not None and self.xplane_mesh.drop(made[name][0], may_go):
+                    dropped += 1
+                    self.evicted += 1
+                continue
             if name not in self.built:
                 self._night_black(name)
                 self.evicted += 1
@@ -2158,8 +2188,15 @@ class Streamer:
                     self.built[name] = level
             self.evicted += 1
         if picks:
+            coarser = sum(1 for name, _ in picks[:EVICT_BATCH] if name not in made)
+            gone = (
+                f", {dropped} square{'' if dropped == 1 else 's'} of X-Plane's mesh taken off the "
+                "disk, made again as X-Plane comes"
+                if dropped
+                else ""
+            )
             self.log(
-                f"  disk budget: {min(len(picks), EVICT_BATCH)} textures made coarser, "
+                f"  disk budget: {coarser} textures made coarser{gone}, "
                 f"{self.disk_used() / 1e9:.1f} GB of "
                 f"{self.texture_budget() / 1e9:.0f} GB now"
             )
@@ -2207,7 +2244,8 @@ class Streamer:
             return dict(self.water)
 
     def disk_used(self, built: dict[str, int] | None = None) -> int:
-        """The disk of the textures built, as their files hold them (evict.usage)."""
+        """The disk of the textures built, as their files hold them, and of the squares of
+        X-Plane's mesh made here (evict.usage)."""
         return usage(
             self.built if built is None else built,
             self.top_of,
@@ -2215,6 +2253,7 @@ class Streamer:
             self.copied_up,
             self._water_now(),
             self.night_block,
+            {name: size for name, (_, size, _) in self._made_squares().items()},
         )
 
     def save(self) -> None:

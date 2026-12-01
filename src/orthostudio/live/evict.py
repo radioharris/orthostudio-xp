@@ -188,6 +188,7 @@ def usage(
     copied: Collection[str] = (),
     water: Mapping[str, int] | None = None,
     night_block: int = ALLOC_BLOCK,
+    squares: Mapping[str, int] | None = None,
 ) -> int:
     """The disk of the textures built and of the night textures, as their files hold them;
     ``top_of``: each one's file size (its sharpest level), 4096 px for all when not given;
@@ -196,15 +197,20 @@ def usage(
     ``copied``: the 8192 px files that may hold the copy of their 4096 px level
     (orthostudio.live.texture.copy_up); ``water``: the level each water photo holds a photo from,
     as ``lit``, a stale texture's too (orthostudio.live.waterphoto); ``night_block``: the disk's
-    step for the night textures (orthostudio.live.region.night_block)."""
+    step for the night textures (orthostudio.live.region.night_block); ``squares``: the bytes of
+    each square of X-Plane's mesh made on this computer (orthostudio.live.xpsquares), by name."""
     lit, copied = lit or {}, frozenset(copied)  # looked up by name: in a list, 2.5 s a count
     nights = sum(night_bytes(level, night_block) for level in lit.values())
     tops = top_of or (lambda _: 0)
     waters = sum(water_bytes(level, tops(n)) for n, level in (water or {}).items())
+    made = sum((squares or {}).values())
     if top_of is None and not copied:
-        return levels_usage(Counter(built.values())) + nights + waters
+        return levels_usage(Counter(built.values())) + nights + waters + made
     return (
-        sum(held_bytes(n, lv, tops(n), None, copied) for n, lv in built.items()) + nights + waters
+        sum(held_bytes(n, lv, tops(n), None, copied) for n, lv in built.items())
+        + nights
+        + waters
+        + made
     )
 
 
@@ -247,16 +253,21 @@ def pick(
     copied: Collection[str] = (),
     water: Mapping[str, int] | None = None,
     night_block: int = ALLOC_BLOCK,
+    squares: Mapping[str, int] | None = None,
+    drop: Callable[[str], bool] = lambda _: False,
 ) -> list[tuple[str, int]]:
     """[(texture, new level)] bringing ``built`` to 90 % of ``budget``, or as close as it can:
-    sharp textures ``coarsen`` allows back to 256 px, then 256 px ones ``neutral`` allows (the same
-    when not given) back to the neutral clone, and the night textures ``lit`` counts on their own
-    (made black, NEUTRAL_LEVEL); those ``behind`` the aircraft first, then the least recently
-    seen. ``top_of``, ``lit``, ``copied``, ``water``, ``night_block``: what each file holds, as
-    :func:`usage` takes them; a texture made coarser has its night black, its copy gone and its
-    water photo made from its new level (orthostudio.live.waterphoto.follow)."""
-    lit, copied, water = lit or {}, frozenset(copied), water or {}
-    total = usage(built, top_of, lit, copied, water, night_block)
+    sharp textures ``coarsen`` allows back to 256 px, and the squares of X-Plane's mesh made on
+    this computer ``drop`` allows taken off the disk whole (``squares``: their bytes, by name;
+    one picked comes as (its name, NEUTRAL_LEVEL)); then 256 px textures ``neutral`` allows (the
+    same when not given) back to the neutral clone, and the night textures ``lit`` counts on their
+    own (made black, NEUTRAL_LEVEL); those ``behind`` the aircraft first, then the least recently
+    seen (``seen``, the squares' last use with the textures'). ``top_of``, ``lit``, ``copied``,
+    ``water``, ``night_block``: what each file holds, as :func:`usage` takes them; a texture made
+    coarser has its night black, its copy gone and its water photo made from its new level
+    (orthostudio.live.waterphoto.follow)."""
+    lit, copied, water, squares = lit or {}, frozenset(copied), water or {}, squares or {}
+    total = usage(built, top_of, lit, copied, water, night_block, squares)
     if total <= budget:
         return []
     neutral = coarsen if neutral is None else neutral
@@ -266,8 +277,14 @@ def pick(
     def first(name: str) -> tuple[bool, float]:
         return not behind(name), seen.get(name, 0.0)
 
-    sharp = sorted((n for n, lv in built.items() if lv < 4 and coarsen(n)), key=first)
-    for name in sharp:
+    sharp = [n for n, lv in built.items() if lv < 4 and coarsen(n)]
+    for name in sorted(sharp + [n for n in squares if drop(n)], key=first):
+        if name in squares:
+            total -= squares[name]
+            out.append((name, NEUTRAL_LEVEL))
+            if total <= target:
+                return out
+            continue
         top = top_of(name)
         coarse = texture_bytes(4, top) + (water_bytes(4, top) if name in water else 0)
         total -= held_bytes(name, built[name], top, lit, copied, water, night_block) - coarse

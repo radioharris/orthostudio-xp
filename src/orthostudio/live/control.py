@@ -223,14 +223,18 @@ def _same_folder(one: str, other: str | None) -> bool:
 def _textures_bytes(pack: Path) -> int:
     """The disk of the textures built, Live stopped: as the streamer counts it, from its record
     (evict.usage), the night textures, the 8192 px copies and the water photos with them; without
-    them the figure fell by nearly half on Windows as Live stopped (the review of 2026-11-11)."""
+    them the figure fell by nearly half on Windows as Live stopped (the review of 2026-11-11). The
+    squares of X-Plane's mesh made on this computer with them (``xpsquares.disk_bytes``)."""
+    from orthostudio.live import xpsquares
+
     meta = load_built(pack)
     lit = meta.get("lit")
     lit = lit if isinstance(lit, dict) and night_on(pack) else {}  # lights off: their files gone
     water = meta.get("water")
     water = water if isinstance(water, dict) else {}
     textures = meta.get("textures", {})
-    return usage(textures, file_tops(pack), lit, copies_in(meta), water, night_block(pack))
+    built = usage(textures, file_tops(pack), lit, copies_in(meta), water, night_block(pack))
+    return built + xpsquares.disk_bytes(live_root())
 
 
 def region_id(folder_name: str) -> str:

@@ -54,6 +54,28 @@ class PickTest(unittest.TestCase):
         picked = pick(built, seen, lambda n: True, budget, behind=lambda n: n.startswith("behind"))
         self.assertEqual(picked[0], ("behind_new", 4))
 
+    def test_squares_of_x_plane_s_mesh_count_and_the_least_used_go_first(self):
+        """The squares of X-Plane's mesh made here count with the textures; over the budget, those
+        ``drop`` allows go whole, by the textures' one rule: the least recently used first, one
+        X-Plane may hold or the pack holds never."""
+        built = {"a": 0, "b": 0}
+        squares = {"+47+011": 20_000_000, "+46+011": 20_000_000, "+45+011": 20_000_000}
+        seen = {"a": 5.0, "b": 9.0, "+47+011": 1.0, "+46+011": 7.0, "+45+011": 0.5}
+        self.assertEqual(usage(built, squares=squares), usage(built) + 60_000_000)
+        held = {"+45+011"}  # in X-Plane's window, or the pack's
+        budget = usage(built, squares=squares) - 15_000_000  # over it
+
+        def go(budget):
+            return pick(
+                built, seen, lambda n: True, budget, squares=squares, drop=lambda n: n not in held
+            )
+
+        self.assertEqual(go(budget)[0], ("+47+011", NEUTRAL_LEVEL))  # the least recently used
+        self.assertEqual(go(10**12), [])
+        everything = [n for n, _ in go(1)]
+        self.assertEqual(everything[:4], ["+47+011", "a", "+46+011", "b"])
+        self.assertNotIn("+45+011", everything)
+
     def test_small_ones_go_to_neutral_last(self):
         built = {"x": 4, "y": 4}
         self.assertEqual(

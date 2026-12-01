@@ -27,12 +27,18 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   was made (an update of X-Plane's scenery), or made by another version of the engine
   (:data:`ENGINE`), is taken away (:func:`settle`): the pack set up again then, as for a region
   updated, it is made again as X-Plane comes.
+- *Room.* The squares made are a cache counted in Live's disk space with its textures
+  (``evict.pick``, :meth:`Maker.drop`): the least recently used go first when room is needed,
+  never one X-Plane may hold or the pack holds, their records kept, so that one taken off the disk
+  is made again as X-Plane comes and the pack is not set up again for it. Their last use is their
+  terrain list's time (:meth:`Maker.come`).
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Executor, Future
@@ -42,7 +48,7 @@ from typing import TYPE_CHECKING
 from .aoregions import regions_dir
 from .geo import dsf_rel_path, tile_name
 from .meshstore import TERRAIN_LISTS, read_marker, write_marker
-from .names import SquareError, SquareWaitError
+from .names import SquareError, SquareWaitError, square_list
 
 if TYPE_CHECKING:
     from .pools import RenewingPool
@@ -183,21 +189,110 @@ def settle(root: Path, xplane: Path, log: Log, running: bool) -> None:
     doc = {**marker, "global_scenery": str(scenery), "squares": squares}
     if doc != marker:
         write_marker(mesh, doc)
-    for name in stale:  # its DSF first, never a DSF without its list
+    for name in stale:
         square = tile_from_name(name)
-        files = [] if square is None else [mesh / dsf_rel_path(*square)]
-        files.append(mesh / TERRAIN_LISTS / f"{name}.txt")
         if square is not None:
-            files.append(overlays_of(mesh) / dsf_rel_path(*square))
-        for path in files:
+            drop_files(mesh, square)
+        else:
             with contextlib.suppress(FileNotFoundError):
-                path.unlink()
+                (mesh / TERRAIN_LISTS / f"{name}.txt").unlink()
     if stale:
         log(
             f"X-Plane's mesh: {len(stale)} square{'' if len(stale) == 1 else 's'} made again as "
             f"X-Plane comes, X-Plane's scenery or the engine changed since "
             f"({', '.join(stale[:3])}" + (f" and {len(stale) - 3} more)" if len(stale) > 3 else ")")
         )
+
+
+def _files(mesh: Path, square: Square) -> list[Path]:
+    """A made square's files, its DSF first: its terrain list, its overlay."""
+    return [
+        mesh / dsf_rel_path(*square),
+        square_list(mesh, square),
+        overlays_of(mesh) / dsf_rel_path(*square),
+    ]
+
+
+def _size(mesh: Path, square: Square) -> int:
+    """The bytes of a made square's files (:func:`_files`)."""
+    size = 0
+    for path in _files(mesh, square):
+        with contextlib.suppress(OSError):
+            size += path.stat().st_size
+    return size
+
+
+def on_disk(mesh: Path) -> dict[Square, tuple[int, float]]:
+    """The squares of X-Plane's mesh ``mesh`` on the disk, by their terrain lists: the bytes of
+    their files (:func:`_files`) and when each was last used, its terrain list's time
+    (:meth:`Maker.come`)."""
+    from orthostudio.install.library import tile_from_name
+
+    out: dict[Square, tuple[int, float]] = {}
+    with contextlib.suppress(OSError), os.scandir(mesh / TERRAIN_LISTS) as entries:
+        for entry in entries:
+            name = entry.name
+            square = tile_from_name(name.removesuffix(".txt")) if name.endswith(".txt") else None
+            if square is None:
+                continue
+            try:
+                used = entry.stat().st_mtime
+            except OSError:
+                continue
+            out[(square.lat, square.lon)] = (_size(mesh, square), used)
+    return out
+
+
+_sized: tuple[tuple[str, int], int] = (("", 0), 0)
+
+
+def disk_bytes(root: Path) -> int:
+    """What the squares of X-Plane's mesh made in Live's folder ``root`` take on the disk
+    (:func:`on_disk`), read again once a square is made or goes (its terrain lists' folder
+    changed)."""
+    global _sized
+    mesh = mesh_dir(root)
+    try:
+        key = (str(mesh), os.stat(mesh / TERRAIN_LISTS).st_mtime_ns)
+    except OSError:
+        return 0
+    was, size = _sized
+    if was != key:
+        size = sum(bytes_ for bytes_, _ in on_disk(mesh).values())
+        _sized = (key, size)
+    return size
+
+
+def drop_files(mesh: Path, square: Square) -> int:
+    """A made square's files deleted, its DSF first: an :class:`OSError` there (X-Plane holding it
+    open, on Windows) is raised, the square left whole. Its record is kept: the square is made
+    again as X-Plane comes, the pack not set up again for it. The bytes freed."""
+    freed = 0
+    for i, path in enumerate(_files(mesh, square)):
+        try:
+            size = path.stat().st_size
+            path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            if i == 0:
+                raise
+            continue
+        freed += size
+    return freed
+
+
+def forget(root: Path, holds: Callable[[Square], bool]) -> int:
+    """Every square of X-Plane's mesh made in Live's folder ``root`` taken off the disk
+    (:func:`drop_files`) but those the pack ``holds``: what deleting Live's built textures does to
+    them, X-Plane not running. The bytes freed."""
+    mesh = mesh_dir(root)
+    freed = 0
+    for square in on_disk(mesh):
+        if not holds(square):
+            with contextlib.suppress(OSError):
+                freed += drop_files(mesh, square)
+    return freed
 
 
 def _make(square: Square, source: Path, mesh: Path, overlays: Path, airports: Path | None) -> dict:
@@ -237,7 +332,8 @@ class Maker:
     the tests', kept), in the background: Live's thread of the squares' files goes on with the
     others meanwhile. ``owner``: each square's mesh
     (``names.RegionTextures.owner``); ``added(square)``: its terrain list made, into the regions'
-    textures (``names.SquareTextures.add``). Used from that one thread."""
+    textures (``names.SquareTextures.add``). Used from that one thread, and by the disk budget
+    (:meth:`kept`, :meth:`drop`), under :attr:`lock`."""
 
     def __init__(
         self,
@@ -269,6 +365,8 @@ class Maker:
         self.failed: dict[Square, str] = {}
         self.just_made: set[Square] = set()  # their textures known, not planned yet
         self._said: set[str] = set()
+        self.lock = threading.Lock()
+        self._kept = on_disk(mesh)  # the squares on the disk: their bytes, their last use
 
     @classmethod
     def among(
@@ -311,18 +409,52 @@ class Maker:
         five times a second while it waits)."""
         if self.owner(square) != self.index or self.scenery is None:
             return
-        self._collect()
-        if square in self.made and (self.mesh / dsf_rel_path(*square)).is_file():
-            if square in self.just_made:
-                self.just_made.discard(square)
-                raise SquareWaitError(why="its textures being planned")
-            return
-        why = self.failed.pop(square, None)
-        if why is not None:
-            raise SquareError([(str(self.mesh / dsf_rel_path(*square)), why)])
-        if square not in self.making:
-            self.making[square] = self._submit(square)
-        raise SquareWaitError(why="its ground being made from X-Plane's")
+        with self.lock:
+            self._collect()
+            if square in self.made and (self.mesh / dsf_rel_path(*square)).is_file():
+                if square in self.just_made:
+                    self.just_made.discard(square)
+                    raise SquareWaitError(why="its textures being planned")
+                self._used(square)
+                return
+            why = self.failed.pop(square, None)
+            if why is not None:
+                raise SquareError([(str(self.mesh / dsf_rel_path(*square)), why)])
+            if square not in self.making:
+                self.making[square] = self._submit(square)
+            raise SquareWaitError(why="its ground being made from X-Plane's")
+
+    def _used(self, square: Square) -> None:
+        """A square made put into the pack now: its last use, its terrain list's time."""
+        now = time.time()
+        with contextlib.suppress(OSError):
+            os.utime(square_list(self.mesh, square), (now, now))
+        size = self._kept.get(square)
+        if size is not None:
+            self._kept[square] = (size[0], now)
+
+    def kept(self) -> dict[Square, tuple[int, float]]:
+        """The squares on the disk, their bytes and their last use, a copy: what the disk budget
+        counts with the textures (``evict.usage``) and takes the least recently used of first."""
+        with self.lock:
+            return dict(self._kept)
+
+    def drop(self, square: Square, may_go: Callable[[Square], bool]) -> int:
+        """A square made taken off the disk to make room (``Streamer.evict``), where ``may_go``
+        still allows it, asked under :attr:`lock`, which :meth:`come` takes before its files go
+        into the pack: never one being made, nor one X-Plane holds open (:func:`drop_files`). Its
+        record kept, it is made again as X-Plane comes. The bytes freed, 0 when it stays."""
+        with self.lock:
+            if square in self.making or square not in self._kept or not may_go(square):
+                return 0
+            try:
+                freed = drop_files(self.mesh, square)
+            except OSError:
+                return 0
+            del self._kept[square]
+            self.made.discard(square)
+            self.just_made.discard(square)
+            return freed
 
     def _submit(self, square: Square) -> Future:
         pool = self._pool
@@ -383,6 +515,7 @@ class Maker:
         write_marker(self.mesh, {**marker, "squares": {**squares, name: {"mesh": result["from"]}}})
         self.made.add(square)
         self.just_made.add(square)
+        self._kept[square] = (_size(self.mesh, square), time.time())
         self.added(square)
         self.log(
             f"  X-Plane's mesh: square {name} made in {result['seconds']:.1f} s, "
@@ -404,4 +537,5 @@ class Maker:
         for pool in (self._pool, self._own):
             if pool is not None:
                 pool.shutdown(wait=True, cancel_futures=True)
-        self._collect()
+        with self.lock:
+            self._collect()

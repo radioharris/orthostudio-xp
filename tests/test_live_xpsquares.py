@@ -3,8 +3,9 @@
 """Live on X-Plane's own mesh (orthostudio.live.xpsquares): the setting, the meshes' order, a
 square made from X-Plane's DSF as its files go into the pack, kept, made again once X-Plane's
 scenery changed, a start with no region of Live's, one overlay a square; the continents X-Plane
-has, the map's squares, the notice where no mesh is, a departure prepared. X-Plane a folder of the
-test's, its square written as X-Plane writes its own (``test_live_xpmesh.xplane_square``)."""
+has, the map's squares, the notice where no mesh is, a departure prepared, and the squares made
+counted in Live's disk space. X-Plane a folder of the test's, its square written as X-Plane writes
+its own (``test_live_xpmesh.xplane_square``)."""
 
 from __future__ import annotations
 
@@ -459,6 +460,105 @@ def test_where_no_mesh_is_the_notice_names_x_plane_s_installer_and_live_s_region
     installed = {**notice, "installed": True}  # installed since the start: as on Live's mesh
     assert notice_text(installed) == notice_text({**installed, "xplane": False})
     assert plugin_note(installed, "fr") == plugin_note({**installed, "xplane": False}, "fr")
+
+
+# --------------------------------------------------------------------------- the disk
+
+
+def test_the_squares_made_count_in_live_s_disk_and_go_once_out_of_reach(
+    tmp_path: Path, home: Path, square: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The squares made count in Live's disk space with the textures. Over it, a square X-Plane
+    may hold, or the pack holds, stays; one X-Plane holds open (Windows) stays whole; out of
+    reach, it goes, its record kept so that the pack is not set up again, and comes back as
+    X-Plane does: made again, its files placed, its textures known."""
+    xp = xplane_with(tmp_path, {SQ: square})
+    pack = tmp_path / "pack"
+    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True, mesh="xplane"), log=quiet)
+    mesh = xpsquares.mesh_dir(home)
+    files = [
+        mesh / dsf_rel_path(*SQ),
+        mesh / "terrain-lists" / "+47+011.txt",
+        xpsquares.overlays_of(mesh) / dsf_rel_path(*SQ),
+    ]
+    said: list[str] = []
+    st = stream(pack, tmp_path, said)
+    try:
+        names, maker = st.names, st.xplane_mesh
+        made(st)
+        size = sum(f.stat().st_size for f in files)
+        assert maker.kept()[SQ][0] == size
+        counted = st.disk_used()
+        assert counted >= size and st.snapshot()["disk_bytes"] == counted
+        st.disk_budget, st.cache_budget = 1, 0  # no room
+        st._points["aircraft"] = (SQ[0] + 0.5, SQ[1] + 0.5)
+        st.evict()
+        assert all(f.is_file() for f in files)  # in X-Plane's window, in the pack
+        st._points["aircraft"] = (40.5, 2.5)  # far away: X-Plane's window there
+        st.evict()
+        assert all(f.is_file() for f in files)  # the pack holds it still
+        names.want({(40, 2)}, {(40, 2)}, (40.5, 2.5))
+        names.take_ground(SQ)
+        names.take_away(SQ)
+        with names._cond:
+            names.done.discard(SQ)
+            names.present.discard(SQ)
+        assert not names.holds_square(SQ)
+        st._points["aircraft"] = (SQ[0] + 0.5, SQ[1] - 0.5)  # X-Plane's window reaches it
+        st.evict()
+        assert all(f.is_file() for f in files)
+        st._points["aircraft"] = (40.5, 2.5)
+        real = Path.unlink
+
+        def held_open(path: Path, missing_ok: bool = False) -> None:
+            if path == files[0]:
+                raise PermissionError(13, "in use by another process", str(path))
+            real(path, missing_ok)
+
+        monkeypatch.setattr(Path, "unlink", held_open)
+        st.evict()
+        assert all(f.is_file() for f in files)  # X-Plane holds its DSF open: whole
+        monkeypatch.setattr(Path, "unlink", real)
+        st.evict()
+        assert not any(f.exists() for f in files) and SQ not in maker.kept()
+        assert st.disk_used() == counted - size
+        assert any("1 square of X-Plane's mesh taken off the disk" in line for line in said)
+        assert "+47+011" in meshstore.squares_of(mesh)  # its record: the pack kept as it is
+        assert not changed_regions([mesh], pack)
+        names.want({SQ}, {SQ}, (SQ[0] + 0.5, SQ[1] + 0.5))  # X-Plane back there
+        made(st)
+        assert all(f.is_file() for f in files) and (pack / dsf_rel_path(*SQ)).is_file()
+        assert {e.name for e in st.index.by_tile.get(SQ)} <= named_by(mesh, SQ)
+        assert maker.kept()[SQ][0] == size
+    finally:
+        close(st)
+    assert not changed_regions([mesh], pack)
+
+
+def test_deleting_the_textures_deletes_the_squares_made_but_those_the_pack_holds(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deleting Live's built textures takes the squares made off the disk too, counted with them
+    Live stopped; not those the pack holds, which X-Plane reads at its next start."""
+    from orthostudio.live import control
+
+    mesh = xpsquares.mesh_dir(home)
+    pack = tmp_path / "pack"
+    for sq in (SQ, BESIDE):
+        put(mesh, sq, b"x" * 1000)
+        put(xpsquares.overlays_of(mesh), sq, b"y" * 500)
+        (mesh / "terrain-lists").mkdir(parents=True, exist_ok=True)
+        (mesh / "terrain-lists" / f"{sq[0]:+03d}{sq[1]:+04d}.txt").write_text("a\n")
+    names = {"+47+011": {"mesh": "1 2 3"}, "+46+011": {"mesh": "1 2 3"}}
+    meshstore.write_marker(mesh, {"global_scenery": "X", "squares": names})
+    put(pack, SQ)  # the pack holds +47+011
+    assert xpsquares.disk_bytes(home) == 2 * 1502
+    assert control._textures_bytes(pack) == 2 * 1502  # no texture built
+    session.forget_textures(pack, quiet)
+    assert (mesh / dsf_rel_path(*SQ)).is_file() and not (mesh / dsf_rel_path(*BESIDE)).exists()
+    assert not (xpsquares.overlays_of(mesh) / dsf_rel_path(*BESIDE)).exists()
+    assert meshstore.squares_of(mesh) == names  # their records: the pack not set up again
+    assert xpsquares.disk_bytes(home) == 1502
 
 
 # --------------------------------------------------------------------------- the overlays

@@ -298,6 +298,18 @@ def _listed(source: Path, work: StartWork) -> tuple[dict[str, int], dict[str, li
     return _kinds_of(files)
 
 
+def squares_in_pack(pack_dir: Path) -> set[Square]:
+    """The squares whose ``.ter`` files are in the pack: those a stream made before
+    (:attr:`Names.present`), taken away once out of reach like the others."""
+    out: set[Square] = set()
+    with contextlib.suppress(OSError), os.scandir(pack_dir / "terrain") as entries:
+        for entry in entries:
+            tex = parse_texture_name(entry.name)
+            if tex is not None:
+                out |= tiles_of(tex)
+    return out
+
+
 def square_list(source: Path, square: Square) -> Path:
     """The terrain list of a square of Live's own mesh: the ``.ter`` files its DSF names."""
     return source / TERRAIN_LISTS / f"{tile_name(*square)}.txt"  # as meshstore writes it
@@ -1096,7 +1108,7 @@ class Names:
         self.pool = NeutralPool(pack_dir)  # Live's own process's: the disk budget's neutral names
         self.x_plane_may_load: Callable[[], bool] = lambda: False  # then no take-away
         self.done: set[Square] = set()  # squares made since the streamer started
-        self.present: set[Square] = self._present()  # made before it, or leaving
+        self.present: set[Square] = squares_in_pack(pack_dir)  # made before it, or leaving
         self.target: set[Square] = set()
         self.keep: set[Square] = set()
         self.center: tuple[float, float] | None = None
@@ -1194,17 +1206,6 @@ class Names:
         if file.endswith("_water_overlay.ter"):
             return ("border", waterphoto.EVEN_BORDER)
         return None
-
-    def _present(self) -> set[Square]:
-        """The squares whose ``.ter`` files are in the pack already: made before the streamer
-        started, taken away once out of reach like the others."""
-        out: set[Square] = set()
-        with contextlib.suppress(OSError), os.scandir(self.pack_dir / "terrain") as entries:
-            for entry in entries:
-                tex = parse_texture_name(entry.name)
-                if tex is not None:
-                    out |= tiles_of(tex)
-        return out
 
     def _run_ops(self, ops: list[tuple]) -> dict:
         if self._workers is None:  # not started (the tests), or no process to be had
@@ -1437,6 +1438,16 @@ class Names:
             if squares & (self.done | self.present | self.target):
                 return True
         return any(os.path.lexists(self.pack_dir / dsf_rel_path(*sq)) for sq in squares)
+
+    def holds_square(self, square: Square) -> bool:
+        """Whether the pack holds ``square``'s files, or is to: wanted, made, leaving, or its DSF
+        in the pack. What keeps a square of X-Plane's mesh made here on the disk
+        (``Streamer.evict``)."""
+        with self._cond:
+            sets = (self.done, self.present, self.target, self.keep, self.leaving)
+            if any(square in held for held in sets):
+                return True
+        return os.path.lexists(self.pack_dir / dsf_rel_path(*square))
 
     def leads_to_neutral(self, name: str) -> bool:
         """Whether a texture's name leads to the neutral texture or one of its copies: nothing

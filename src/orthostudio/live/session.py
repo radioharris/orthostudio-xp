@@ -14,6 +14,7 @@ streamer. :func:`remove` takes Live out of X-Plane for good.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import threading
@@ -264,12 +265,23 @@ def imagery_bytes() -> int:
 
 
 def forget_textures(pack: Path, log: Log) -> None:
-    """Every built texture back to the neutral one, as the first time: built again when flown to."""
+    """Every built texture back to the neutral one, as the first time: built again when flown to.
+    The squares of X-Plane's mesh made on this computer, counted with them, taken off the disk
+    too, but those the pack holds: made again as X-Plane comes."""
+    from orthostudio.live import xpsquares
+    from orthostudio.live.geo import dsf_rel_path
+    from orthostudio.live.names import squares_in_pack
     from orthostudio.live.region import reset_built
 
     if xplane_running():
         raise RefusedError("X-Plane is running and reads these textures: quit it first")
     reset_built(pack, log=log)
+    held = functools.cache(lambda: squares_in_pack(pack))  # read once, where a square is made
+    freed = xpsquares.forget(
+        live_root(), lambda sq: sq in held() or os.path.lexists(pack / dsf_rel_path(*sq))
+    )
+    if freed:
+        log(f"squares of X-Plane's mesh deleted ({freed / 1e9:.1f} GB)")
 
 
 def forget_imagery(log: Log) -> None:

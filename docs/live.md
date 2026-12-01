@@ -653,6 +653,11 @@ on your computer (« X-Plane's scenery on this computer ») and, in red, those w
 (« No mesh: neither X-Plane's scenery nor a Live region »), zoomed out as the regions are, each with
 its box under « Show ».
 
+**On the disk.** The squares made count in Live's disk space with the textures. When room is
+needed, the squares used longest ago are deleted first, never one X-Plane may be reading, and made
+again when you fly there. Deleting the textures in the Settings deletes them too, all but those
+round where you last flew.
+
 ## What happens while you fly
 
 Every two seconds Live reads where the aircraft is, where it is heading, how fast, and whether it
@@ -749,12 +754,14 @@ Windows, ext4 on Linux, never Mac OS Extended, exFAT or FAT32.
   sharpest levels (4096 and 8192 px) are kept in the textures themselves instead: a texture made
   coarser for the disk, then built sharp again, downloads them again.
 - `regions`: the squares of Live's mesh on the disk, by region, each with the night lights'
-  density grids of its squares in its `night` folder.
+  density grids of its squares in its `night` folder; with X-Plane's mesh, the squares made from
+  X-Plane's scenery, with their roads, forests and buildings.
 - `overlays`: the roads, forests and buildings of Live's squares, linked as `y_osxp_live_overlays`
   and listed right above Live's pack, put back there at every start: X-Plane reads none listed
   under it.
 
-The textures and the imagery share one disk space, 20 GB by default, set in the Settings tab, and
+The textures (with the squares of X-Plane's mesh made on your computer) and the imagery share one
+disk space, 20 GB by default, set in the Settings tab, and
 never under 10 GB at 16/18 nor 20 GB at 16/19 and 17/19: a smaller space is raised to it, and the
 window says so (a 20-minute flight took about 4 GB of textures at 16/18 and 12 GB at 17/19). Past
 it, Live makes the textures seen longest ago coarser, only where nothing can show it, and drops the
