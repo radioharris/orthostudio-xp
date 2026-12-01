@@ -19,6 +19,7 @@ let logSeq = 0;
 let providers = []; // GET /api/live/providers
 let saved = null; // the settings as saved: what "Undo my changes" goes back to
 let settingsSent = 0; // counts the settings' saves the page sent and their answers (putSettings)
+let meshFilled = null; // the mesh the form was last filled with (fillSettings)
 let namedXplane = ""; // the X-Plane folder named, in OrthoStudio XP's settings: the same for Build
 let otherXplanes = []; // the other X-Planes of this computer
 let liveMap = null; // the map (livemap.js), when Leaflet has loaded
@@ -1756,9 +1757,14 @@ function fillSettings(settings) {
   for (const input of document.querySelectorAll('input[name="own_tiles"]')) {
     input.checked = input.value === (settings.own_tiles || "first");
   }
+  const mesh = settings.mesh || "live";
   for (const input of document.querySelectorAll('input[name="mesh"]')) {
-    input.checked = input.value === (settings.mesh || "live");
+    input.checked = input.value === mesh;
   }
+  // the regions' list as the mesh shown wants it, open on Live's, folded on X-Plane's: as the
+  // page opens, and as the mesh shown changes; else as the pilot left it
+  if (mesh !== meshFilled) folds.regions?.choose(mesh === "live");
+  meshFilled = mesh;
   for (const input of document.querySelectorAll('input[name="night"]')) {
     input.checked = input.value === nightChoice(settings);
   }
@@ -2303,7 +2309,9 @@ export function shownText(node) {
 function drawSearch() {
   const words = searching ? searching.searchWords($("settings-search").value) : [];
   const on = words.length > 0;
-  const boxes = document.querySelectorAll("#settings-form .settings-questions > .question");
+  const boxes = document.querySelectorAll(
+    "#settings-form .settings-questions > .question, #settings-form .question-pair > .question",
+  );
   let shown = 0;
   for (const box of boxes) {
     const hit = !on || searching.matchesSearch(shownText(box), words);

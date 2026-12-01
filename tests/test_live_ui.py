@@ -897,9 +897,11 @@ def test_the_decal_list_follows_a_change_of_language() -> None:
     assert "JSON.stringify([language(), decals])" in fill  # drawn again in the new language
 
 
+@pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_settings_read_the_most_needed_first() -> None:
     """Live's Settings, down the first column then the second: what Live cannot fly without,
-    then what a flight shows, then comforts (the user, 2026-11-11)."""
+    then what a flight shows, then comforts (the user, 2026-11-11); the ground's grain and shine
+    side by side, their lists on one line, their words short."""
     import re
 
     html = (UI_DIR / "index.html").read_text()
@@ -919,6 +921,18 @@ def test_the_settings_read_the_most_needed_first() -> None:
         "q-plan",
         "q-home",
     ]
+    # the ground's grain and shine side by side, still searched one by one
+    pair = html[html.index('<div class="question-pair">') :]
+    pair = pair[: pair.index("\n      </div>\n")]
+    assert re.findall(r'id="(q-[a-z-]+)"', pair) == ["q-decal", "q-roughness"]
+    js = (UI_DIR / "live.js").read_text()
+    assert "#settings-form .question-pair > .question" in js  # drawSearch
+    css = (UI_DIR / "live.css").read_text(encoding="utf-8")
+    assert ".question-pair > .question > select { margin-top: auto; }" in css  # on one line
+    words = _strings()
+    for lang, xplane in (("en", "0.5 (recommended)"), ("fr", "0.5 (recommandé)")):
+        assert words[lang]["roughness.xplane"].replace("{value}", "0.5") == xplane
+        assert words[lang]["decal.default"] == "{name} (Live)"  # short enough for half a column
 
 
 def test_the_settings_form_follows_the_settings_saved_outside_it() -> None:
@@ -972,7 +986,8 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_ha
         "Installez avant de voler les régions que vous survolerez.",
     )
     js = (UI_DIR / "live.js").read_text()
-    assert 'input.value === (settings.mesh || "live")' in js  # fillSettings
+    assert 'const mesh = settings.mesh || "live";' in js  # fillSettings
+    assert "input.checked = input.value === mesh;" in js
     assert (
         "mesh: document.querySelector('input[name=\"mesh\"]:checked')?.value || saved?.mesh "
         '|| "live",' in js
@@ -2443,9 +2458,9 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
 
 
 def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
-    """Live's mesh chosen opens the list of regions at once, which it needs; X-Plane's folds it:
-    kept as the pilot's own click on the title is (one ``choose`` of the fold). The title of the
-    other meshes as plain to see as the card's."""
+    """Live's mesh chosen opens the list of regions at once, which it needs; X-Plane's folds it, as
+    the page opens on it too: kept as the pilot's own click on the title is (one ``choose`` of the
+    fold). The title of the other meshes as plain to see as the card's."""
     js = (UI_DIR / "live.js").read_text(encoding="utf-8")
     start = js.index("function foldSection(")
     fold = js[start : js.index("\n}\n", start)]
@@ -2457,6 +2472,10 @@ def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
     )
     wiring = 'input.addEventListener("change", () => folds.regions.choose(input.value === "live"));'
     assert radios < js.index(wiring) < radios + 200
+    # and as the page opens on a mesh, or the mesh shown changes (Undo, a save elsewhere)
+    fill = js[js.index("function fillSettings(") :]
+    fill = fill[: fill.index("\n}\n")]
+    assert 'if (mesh !== meshFilled) folds.regions?.choose(mesh === "live");' in fill
     css = (UI_DIR / "live.css").read_text(encoding="utf-8")
     title = "#others-head .sub-question-title { font-size: var(--fs-title-2); color: var(--fg); }"
     assert title in css

@@ -140,6 +140,12 @@
    opens it while a search is typed, and left out by the find bar (static/find.js textNodes) */
 .fold-head { display: flex; align-items: center; gap: var(--label-gap); cursor: pointer; }
 .fold-head .sub-question-title { margin: 0; }
+/* two small cards side by side in their column, one under the other where it is narrow; a card
+   the settings' search leaves out leaves the other the whole line */
+.question-pair { display: flex; flex-wrap: wrap; column-gap: var(--block-gap); break-inside: avoid; }
+.question-pair > .question { flex: 1 1 220px; width: auto; display: flex; flex-direction: column; }
+/* their lists on one line whatever their words above: each pushed to its card's foot */
+.question-pair > .question > select { margin-top: auto; }
 /* « Other meshes », the second list's title: as plain to see as the card's own */
 #others-head .sub-question-title { font-size: var(--fs-title-2); color: var(--fg); }
 .fold-badges { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; font-weight: 400; }
