@@ -20,7 +20,7 @@ its overlay:
   gives it, « from the raster » or its own, so that its relief and its flattened airports stay
   its own (``dsf.encode.build_dsf_on_grid``). A point the cut makes takes its height
   along the edge it lies on, from the edge's two ends, an end « from the raster » read there
-  (``dsf.xp12.raster_height``).
+  (``dsf.xp12.raster_height``); next to a hole of the raster, it is left « from the raster » too.
 - **Roads, forests and buildings** (:func:`write_overlay`): X-Plane's own of the square, cut out of
   the same DSF with Build's exclusions (``overlays.overlay_dsf``), in a folder laid out as Live's
   overlays (``<overlays>/Earth nav data/<10 degrees>/<square>.dsf``).
@@ -101,7 +101,8 @@ class Ground:
     DSF's pool grid (pools ``2 ** -level`` degrees wide, a point ``(gx, gy)`` steps of
     ``2 ** -level / 65535`` degrees from the square's corner), its height (NaN: from the raster),
     the raw planes of its normal and of its water entry; the physical triangles as X-Plane winds
-    them (clockwise), those on ``terrain_Water``; the rasters, raw, and the elevation's values."""
+    them (clockwise), those on ``terrain_Water``; the rasters, raw, and the elevation raster among
+    them (``dsf.xp12.Raster``)."""
 
     level: int
     gx: np.ndarray
@@ -119,7 +120,9 @@ class Ground:
         return 2.0**-self.level / MAX_U16
 
     def raster_heights(self, tile: TileRef) -> np.ndarray:
-        """Every point's height in metres, a height « from the raster » read there."""
+        """Every point's height in metres, a height « from the raster » read there; NaN next to a
+        hole of the raster (``dsf.xp12.raster_height``), which a point the cut makes beside it
+        takes, written then « from the raster » (``dsf.encode.build_dsf_on_grid``)."""
         z = self.z.copy()
         r = np.isnan(z)
         z[r] = raster_height(
@@ -142,9 +145,9 @@ def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Groun
     if demn is None or dems is None:
         raise ValueError(f"{tile.name}: X-Plane's DSF has no rasters")
     rasters = Xp12Rasters(demn.payload(data), dems.payload(data))
-    if "elevation" not in dec.raster_names:
+    elevation = read_rasters(rasters.demn, rasters.dems).get("elevation")
+    if elevation is None:
         raise ValueError(f"{tile.name}: X-Plane's DSF has no elevation raster")
-    elevation = read_rasters(rasters.dems)[dec.raster_names.index("elevation")]
 
     physical = [p for p in dec.patches if p.flag & 1]
     corners = np.concatenate([p.corners for p in physical]).reshape(-1, 2)

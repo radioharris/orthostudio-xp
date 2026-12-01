@@ -18,7 +18,7 @@ import numpy as np
 import py7zr
 from py7zr.io import Py7zIO, WriterFactory
 
-from orthostudio.dsf.container import DsfFormatError, parse_dsf
+from orthostudio.dsf.container import DsfFormatError, parse_dsf, strings
 from orthostudio.errors import OsxpError
 from orthostudio.model import TileRef
 
@@ -141,11 +141,23 @@ def read_global_scenery_dsf(path: Path, tile: TileRef) -> bytes:
 _DEM_INFO = struct.Struct("<BBHIIff")
 """A ``DEMI`` atom: version, bytes per post, flags, width, height, scale, offset."""
 
+_DTYPES: dict[tuple[int, int], str] = {
+    (0, 4): "<f4",
+    (1, 1): "i1",
+    (1, 2): "<i2",
+    (1, 4): "<i4",
+    (2, 1): "u1",
+    (2, 2): "<u2",
+    (2, 4): "<u4",
+}
+"""``(DEMI flags & 3, bytes per post)`` -> numpy dtype (0 float, 1 signed, 2 unsigned)."""
+
 
 @dataclass(frozen=True)
-class _DemInfo:
-    """What a ``DEMI`` says of the raster after it: its size, and whether its values lie on the
-    tile's edges (post-centric, flag 4) or at the centres of cells (area-centric)."""
+class Raster:
+    """One raster of a DSF's ``DEMS`` (:func:`read_rasters`): what its ``DEMI`` says, bytes per
+    post, flags, size, scale and offset, and its ``DEMD``'s bytes, row 0 along the square's south
+    edge, read by :meth:`values`."""
 
     bpp: int
     flags: int
@@ -153,14 +165,34 @@ class _DemInfo:
     height: int
     scale: float = 1.0
     offset: float = 0.0
+    data: bytes = b""
 
     @property
     def post(self) -> bool:
+        """Whether its values lie on the posts, the square's edges included (post-centric, flag
+        4), else at the centres of cells (area-centric)."""
         return bool(self.flags & 4)
 
     @property
     def int16(self) -> bool:
         return self.bpp == 2 and self.flags & 3 == 1
+
+    def values(self) -> np.ndarray:
+        """Its values, ``offset + scale * raw`` (float64, ``height`` x ``width``), NaN at a hole:
+        an integer raster's most negative value. Raises ``DsfFormatError`` for a type or a size
+        its bytes do not have."""
+        dtype = _DTYPES.get((self.flags & 3, self.bpp))
+        if dtype is None:
+            raise DsfFormatError(f"a raster of flags {self.flags:#x}, {self.bpp} bytes a post")
+        if len(self.data) != self.width * self.height * self.bpp:
+            raise DsfFormatError(
+                f"a raster of {len(self.data)} bytes for {self.width}x{self.height}"
+            )
+        raw = np.frombuffer(self.data, dtype=dtype).reshape(self.height, self.width)
+        out = raw.astype(np.float64) * self.scale + self.offset
+        if raw.dtype.kind == "i":
+            out[raw == np.iinfo(raw.dtype).min] = np.nan
+        return out
 
 
 def clamp_bathymetry(dems: bytes) -> bytes:
@@ -176,11 +208,11 @@ def clamp_bathymetry(dems: bytes) -> bytes:
     """
     out = bytearray()
     large, elev = 0, b""
-    info: _DemInfo | None = None
-    elev_info: _DemInfo | None = None
+    info: Raster | None = None
+    elev_info: Raster | None = None
     for header, body in _sub_atoms(dems):
         if header[:4][::-1] == b"DEMI" and len(body) >= _DEM_INFO.size:
-            info = _dem_info(body)
+            info = _demi(body)
         if len(header) + len(body) > LARGE_SUBATOM:
             large += 1
             if large == 1:
@@ -205,62 +237,48 @@ def _sub_atoms(dems: bytes) -> Iterator[tuple[bytes, bytes]]:
         pos += size
 
 
-def _dem_info(body: bytes) -> _DemInfo:
+def _demi(body: bytes, data: bytes = b"") -> Raster:
+    """The raster a ``DEMI`` atom's ``body`` says, its ``DEMD``'s ``data`` with it."""
     _version, bpp, flags, width, height, scale, offset = _DEM_INFO.unpack_from(body)
-    return _DemInfo(bpp, flags, width, height, scale, offset)
+    return Raster(bpp, flags, width, height, scale, offset, data)
 
 
-@dataclass(frozen=True)
-class Raster:
-    """One raster of a DSF (``DEMS``): its values (``offset + scale * raw``), row 0 along the
-    square's south edge, and whether they lie on the posts, the square's edges included
-    (post-centric), or at the centres of cells."""
-
-    values: np.ndarray
-    post: bool
-
-
-_DEM_TYPES = {0: "f", 1: "i", 2: "u"}  # a DEMI's flags & 3: float, signed, unsigned
-
-
-def read_rasters(dems: bytes) -> list[Raster]:
-    """The rasters of a ``DEMS`` payload, in the order ``DEMN`` names them. Raises
-    ``DsfFormatError`` for a raster that does not read."""
-    out: list[Raster] = []
-    info: _DemInfo | None = None
+def read_rasters(demn: bytes, dems: bytes) -> dict[str, Raster]:
+    """The rasters of a DSF by the names its ``DEMN`` gives them, from its ``DEMN`` and ``DEMS``
+    payloads: each ``DEMI`` with its ``DEMD``, in their order, which is the names'. A name past the
+    last raster has none. Raises ``DsfFormatError`` where the atoms do not pair up with the
+    names."""
+    names = strings(demn)
+    infos: list[bytes] = []
+    datas: list[bytes] = []
     for header, body in _sub_atoms(dems):
-        name = header[:4][::-1]
-        if name == b"DEMI" and len(body) >= _DEM_INFO.size:
-            info = _dem_info(body)
-        elif name == b"DEMD":
-            if (
-                info is None
-                or info.flags & 3 not in _DEM_TYPES
-                or info.bpp not in (1, 2, 4)
-                or (info.flags & 3 == 0 and info.bpp == 1)
-            ):
-                raise DsfFormatError("a DEMS raster with no readable DEMI before it")
-            if len(body) != info.width * info.height * info.bpp:
-                raise DsfFormatError(f"a DEMS raster of {len(body)} bytes for {info}")
-            dtype = np.dtype(f"<{_DEM_TYPES[info.flags & 3]}{info.bpp}")
-            raw = np.frombuffer(body, dtype=dtype).reshape(info.height, info.width)
-            out.append(Raster(raw.astype(np.float64) * info.scale + info.offset, info.post))
-            info = None
-    return out
+        kind = header[:4][::-1]
+        if kind == b"DEMI":
+            if len(body) < _DEM_INFO.size:
+                raise DsfFormatError(f"a DEMI of {len(body)} bytes, not {_DEM_INFO.size}")
+            infos.append(body)
+        elif kind == b"DEMD":
+            datas.append(body)
+    if len(infos) != len(datas) or len(names) < len(infos):
+        raise DsfFormatError(
+            f"{len(names)} raster names, {len(infos)} DEMI and {len(datas)} DEMD atoms"
+        )
+    return {name: _demi(i, d) for name, i, d in zip(names, infos, datas, strict=False)}
 
 
 def raster_height(raster: Raster, tile: TileRef, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
     """The ground's height at (``lat``, ``lon``) in ``tile`` from its elevation raster, where a
     DSF's point says « height from the raster » (-32768): bilinear between the four values round
-    it, each placed by the raster's centring. The one place that reads it."""
-    h, w = raster.values.shape
+    it, each placed by the raster's centring; NaN where one of them is a hole
+    (:meth:`Raster.values`). The one place that reads it."""
+    v = raster.values()
+    h, w = v.shape
     cols = _index(np.asarray(lon, dtype=np.float64) - tile.lon, w, raster.post)
     rows = _index(np.asarray(lat, dtype=np.float64) - tile.lat, h, raster.post)
     c0 = np.minimum(np.floor(cols).astype(np.int64), max(w - 2, 0))
     r0 = np.minimum(np.floor(rows).astype(np.int64), max(h - 2, 0))
     c1, r1 = np.minimum(c0 + 1, w - 1), np.minimum(r0 + 1, h - 1)
     fc, fr = cols - c0, rows - r0
-    v = raster.values
     south = v[r0, c0] * (1 - fc) + v[r0, c1] * fc
     north = v[r1, c0] * (1 - fc) + v[r1, c1] * fc
     return south * (1 - fr) + north * fr
@@ -274,7 +292,7 @@ def _index(where: np.ndarray, n: int, post: bool) -> np.ndarray:
     return np.clip(index, 0.0, n - 1.0)
 
 
-def _clamped(bathy: np.ndarray, elev: bytes, e: _DemInfo | None, b: _DemInfo | None) -> bytes:
+def _clamped(bathy: np.ndarray, elev: bytes, e: Raster | None, b: Raster | None) -> bytes:
     """``bathy`` clamped to the elevation minus 2 m at the place of each of its values.
 
     Rasters of one size are taken post by post, as Ortho4XP takes them: the same bytes as it

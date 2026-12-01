@@ -64,7 +64,6 @@ class DecodedDsf:
     scales: list[np.ndarray]
     """``(planes, 2)`` float32 ``(scale, offset)`` per pool."""
     patches: list[Patch] = field(default_factory=list)
-    raster_names: list[str] = field(default_factory=list)
     md5_ok: bool = False
 
     def vertex(self, pool: int, index: int) -> np.ndarray:
@@ -238,7 +237,6 @@ def decode_dsf(data: bytes, dsf: DsfFile | None = None) -> DecodedDsf:
     already); a pool is read when first asked for (:attr:`DecodedDsf.pools`)."""
     dsf = parse_dsf(data) if dsf is None else dsf
     tert = dsf.find("DEFN/TERT")
-    demn = dsf.find("DEFN/DEMN")
     geod = dsf.find("GEOD")
     cmds = dsf.find("CMDS")
     if tert is None or geod is None or cmds is None:
@@ -258,7 +256,6 @@ def decode_dsf(data: bytes, dsf: DsfFile | None = None) -> DecodedDsf:
         terrains=strings(tert.payload(data)),
         pools=_Pools(pools),
         scales=scales,
-        raster_names=strings(demn.payload(data)) if demn else [],
         md5_ok=dsf.md5_ok,
     )
     _walk_commands(cmds.payload(data), decoded)

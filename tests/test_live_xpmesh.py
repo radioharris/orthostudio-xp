@@ -83,14 +83,19 @@ BEACH, FOREST, FACADE, AIRPORT_BORDER = range(4)
 
 
 def xplane_square(
-    seed: int = 3, k: int = 9, defs: Sequence[str] = POLYGON_DEFS, props: str = ""
+    seed: int = 3,
+    k: int = 9,
+    defs: Sequence[str] = POLYGON_DEFS,
+    props: str = "",
+    hole: tuple[slice, slice] | None = None,
 ) -> Source:
     """A ``k`` x ``k`` jittered grid over the square, two triangles a cell, a lake in four cells,
     the land's blends over a third of its triangles; among the commands, as X-Plane's: a beach,
     forests, a facade and an airport's border (:data:`POLYGON_DEFS`, or ``defs`` named so in
     their place), objects, roads in a 32-bit pool, some selected before the patches and laid after
-    them, a comment; an elevation raster (row 0 south) and a sea-level one; ``props``: more
-    properties, each name and value ended by a zero byte."""
+    them, a comment; an elevation raster (row 0 south), with a hole over its posts ``hole`` where
+    given, and a sea-level one; ``props``: more properties, each name and value ended by a zero
+    byte."""
     rng = np.random.default_rng(seed)
     u = np.linspace(0, CELLS * STEPS, k)
     jitter = np.zeros((k, k, 2))
@@ -109,7 +114,10 @@ def xplane_square(
     z[np.unique(tris_a[water_a])] = LAKE
     z[2 * k + 2] = 812.0  # a point of land with a height of its own
     rows = np.arange(121)[:, None]
-    elevation = (700 + 2 * rows + np.arange(121)[None, :] + (rows * 7 % 11)).astype(np.int16)
+    ground = (700 + 2 * rows + np.arange(121)[None, :] + (rows * 7 % 11)).astype(np.int16)
+    elevation = ground.copy()
+    if hole is not None:
+        elevation[hole] = np.iinfo(np.int16).min  # a hole, as an integer raster says one
 
     land_planes = np.empty((k * k, 5), dtype=np.uint16)
     land_planes[:, 2] = np.where(np.isnan(z), 0, np.nan_to_num(z) + 32768)
@@ -199,7 +207,7 @@ def xplane_square(
             atom("DEFN", defn),
             atom("GEOD", b"".join(pools) + b"".join(scals) + pools32),
             atom("CMDS", cmds),
-            atom("DEMS", _raster(elevation) + _raster(elevation - 5)),
+            atom("DEMS", _raster(elevation) + _raster(ground - 5)),
         ]
     )
     return Source(data, gx, gy, z, tris_a, water_a, elevation, int(blends.sum()))
@@ -305,17 +313,47 @@ def test_x_planes_ground_is_read_once_a_point_on_its_grid(source: Source) -> Non
     assert ground.water.sum() == source.water.sum()
 
 
+def _int16(values: list[list[int]], post: bool = True) -> Raster:
+    """A raster of 16-bit integers as X-Plane writes its elevation, row 0 along the south edge,
+    on the posts or by cell."""
+    v = np.array(values, dtype="<i2")
+    return Raster(2, 5 if post else 1, v.shape[1], v.shape[0], data=v.tobytes())
+
+
 def test_the_raster_is_read_between_its_posts_from_the_south() -> None:
-    values = np.array([[0.0, 10.0], [100.0, 110.0]])  # row 0 along the south edge
-    on_posts = Raster(values, post=True)
+    on_posts = _int16([[0, 10], [100, 110]])
     lat = TILE.lat + np.array([0.0, 1.0, 0.5, 0.25])
     lon = TILE.lon + np.array([0.0, 1.0, 0.5, 0.0])
     np.testing.assert_allclose(raster_height(on_posts, TILE, lat, lon), [0, 110, 55, 25])
-    by_cells = Raster(np.array([[0.0, 10.0], [100.0, 110.0]]), post=False)  # centres at 1/4, 3/4
+    by_cells = _int16([[0, 10], [100, 110]], post=False)  # centres at 1/4, 3/4
     got = raster_height(
         by_cells, TILE, TILE.lat + np.array([0.25, 0.5]), TILE.lon + np.array([0.25, 0.5])
     )
     np.testing.assert_allclose(got, [0.0, 55.0])
+
+
+def test_a_hole_in_the_raster_is_never_read_as_a_height(made) -> None:
+    """A hole of X-Plane's elevation raster (an integer raster's most negative value) is no
+    height: a place beside it reads none, and a point the cut makes there is written « from the
+    raster », never read towards -32 km; away from the hole the square is the same."""
+    rows = [[0, 10, 20, 30], [100, -32768, 120, 130], [200, 210, 220, 230], [300, 310, 320, 330]]
+    lat, lon = TILE.lat + np.array([0.0, 0.5, 1.0]), TILE.lon + np.array([1.0, 0.5, 0.0])
+    got = raster_height(_int16(rows), TILE, lat, lon)  # the hole one of the four round the centre
+    assert got[0] == 30 and np.isnan(got[1]) and got[2] == 300
+    _ground, plain_build, plain = made
+    ground = read_ground(xplane_square(hole=(slice(40, 80), slice(40, 80))).data, TILE)
+    mesh = _cut(ground, [AIRPORT])
+    heights = mesh.values[:, 0]
+    new = heights[len(ground.gx) :]
+    assert np.isnan(new).any() and np.nanmin(heights) >= LAKE  # the lake's and land's alone
+    np.testing.assert_array_equal(mesh.xy, plain.xy)
+    there = ~np.isnan(heights)
+    np.testing.assert_array_equal(heights[there], plain.values[there, 0])
+    build, _times = square_dsf(TILE, ground, airports=[AIRPORT])
+    z = _written(build.data)[2][..., 2]
+    assert ((z == RASTER_HEIGHT) | (z >= LAKE)).all()
+    from_raster = (_written(plain_build.data)[2][..., 2] == RASTER_HEIGHT).sum()
+    assert (z == RASTER_HEIGHT).sum() > from_raster  # the cut's points beside the hole
 
 
 # --------------------------------------------------------------------------- the cut
