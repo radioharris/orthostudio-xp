@@ -950,6 +950,9 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_ha
     assert body.index('data-i18n="regions.xplane"') < body.index('data-i18n="regions.help"')
     js = (UI_DIR / "live.js").read_text()
     assert 'input.value === (settings.mesh || "live")' in js  # fillSettings
+    # the mesh Live decided after the form was filled shows there, the pilot's answers kept
+    assert js.count('follow(await api("settings"') == 2  # Live's screen: source, zooms
+    assert "follow(status.settings)" in js and "if (untouched) fillSettings(saved)" in js
     assert (
         "mesh: document.querySelector('input[name=\"mesh\"]:checked')?.value || saved?.mesh "
         '|| "live",' in js

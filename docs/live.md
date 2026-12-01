@@ -620,8 +620,8 @@ photos:
 first flight. If a mesh is already installed, regions of Live's or of AutoOrtho's, Live's meshes
 stay, the ones you installed. Other meshes' folders do not count. Live chooses once, at its first
 start, and writes it in its settings: installing a region later changes nothing, only your choice
-here does. A start that cannot see them, Live's folder on a disk not plugged in or X-Plane not
-found, chooses nothing: the first start that sees them does.
+here does. While Live cannot see them, Live's folder on a disk not plugged in or X-Plane not
+found, it chooses nothing: it chooses as soon as its window sees them.
 
 The choice applies at Live's next start with X-Plane closed, as any change of the mesh: after a
 switch, Live does not start while X-Plane is open.

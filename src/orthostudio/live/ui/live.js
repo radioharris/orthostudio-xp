@@ -1346,7 +1346,17 @@ function draw(status) {
   if (saved === null) {
     saved = status.settings;
     fillSettings(saved);
+  } else if (status.settings && JSON.stringify(status.settings) !== JSON.stringify(saved)) {
+    follow(status.settings);
   }
+}
+
+/** Settings saved outside the form (Live's screen, the mesh Live decided, another window): the
+ * form shows them, unless one of its answers is changed without Save. */
+function follow(settings) {
+  const untouched = !settingsChanged();
+  saved = settings;
+  if (untouched) fillSettings(saved);
 }
 
 // --- the imagery source ------------------------------------------------------------------------
@@ -1387,7 +1397,7 @@ async function chooseProvider() {
   drawSource();
   $("source-error").hidden = true;
   try {
-    saved = await api("settings", { method: "PUT", body: { provider: $("set-provider").value } });
+    follow(await api("settings", { method: "PUT", body: { provider: $("set-provider").value } }));
   } catch (error) {
     $("source-error").textContent = error.message;
     $("source-error").hidden = false;
@@ -1497,13 +1507,13 @@ async function chooseZoom() {
   $("zoom-disk").hidden = true;
   const disk = saved?.disk_gb;
   try {
-    saved = await api("settings", {
+    follow(await api("settings", {
       method: "PUT",
       body: {
         max_zoom: zoomsChosen()[0],
         max_zoom_airports: zoomsChosen()[1],
       },
-    });
+    }));
     // a space under the floor of these zooms, raised by Live as it saved them: said here
     if (disk !== undefined && saved.disk_gb > disk) {
       $("set-disk").value = String(saved.disk_gb);

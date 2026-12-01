@@ -29,7 +29,6 @@ from orthostudio.live.settings import (
     LiveSettings,
     load_settings,
     save_language,
-    saved_with,
     settings_at_start,
 )
 from orthostudio.live.streamer import Fix, Streamer
@@ -194,17 +193,14 @@ def test_no_mesh_decided_while_the_meshes_cannot_be_seen(
     given = make_xplane(tmp_path / "given")
     (scenery.autoortho_scenery(given) / "z_ao_na" / "terrain").mkdir(parents=True)
     assert settings_at_start(given).mesh == "live" and saved_mesh(home) == "live"
-    toml.write_text("enabled = true\n")
-    saved_with(lambda _: {"mesh": "xplane"})
-    assert saved_mesh(home) == "xplane"  # the pilot's choice, written
 
 
 @pytest.mark.anyio
 async def test_the_page_s_save_writes_no_mesh_it_did_not_change(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The Settings' Save sends every value, the mesh shown included: while the mesh cannot be
-    decided, only a mesh the pilot changed is written."""
+    """While the mesh cannot be decided, a zoom chosen on Live's screen and the Settings' Save, its
+    answers sent with the mesh it shows, write no mesh; a mesh the pilot changed is written."""
     from orthostudio.errors import OsxpError
     from orthostudio.live import control
     from orthostudio.live.web import create_live_app
@@ -214,16 +210,19 @@ async def test_the_page_s_save_writes_no_mesh_it_did_not_change(
         raise OsxpError("XP_DIR_NOT_FOUND", context={"path": "(detected)"})
 
     monkeypatch.setattr(scenery, "find_xplane", missing)
-    page = load_settings().model_dump()  # as the page shows them, the mesh « live »
+    answers = {"disk_gb": 60, "own_tiles": "first", "mesh": load_settings().mesh}  # « live »
     live = control.LiveControl(
         checks=lambda: {"xplane": None}, echo=quiet, lists=lambda r: (None, {})
     )
     async with client_for(create_live_app(live)) as client:
-        saved = await client.put("/api/live/settings", json={**page, "max_zoom": 17})
+        zoom = await client.put(
+            "/api/live/settings", json={"max_zoom": 17, "max_zoom_airports": 18}
+        )
+        assert zoom.is_success and saved_mesh(home) is None
+        saved = await client.put("/api/live/settings", json=answers)
         assert saved.is_success and saved_mesh(home) is None
-        assert load_settings().max_zoom == 17
-        page = load_settings().model_dump()
-        chosen = await client.put("/api/live/settings", json={**page, "mesh": "xplane"})
+        assert load_settings().max_zoom == 17 and load_settings().disk_gb == 60
+        chosen = await client.put("/api/live/settings", json={**answers, "mesh": "xplane"})
         assert chosen.is_success and saved_mesh(home) == "xplane"
 
 

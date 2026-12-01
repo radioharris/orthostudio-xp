@@ -169,9 +169,9 @@ class LiveSettings(BaseModel):
     X-Plane's own, each square made on this computer from the scenery X-Plane has, nothing
     downloaded for it (:mod:`orthostudio.live.xpsquares`), Live's regions on the disk giving the
     squares X-Plane has none of. Taken at the next start with X-Plane not running, as every change
-    of the mesh. Where ``live.toml`` names none, decided once and written by Live's first save
-    (:func:`saved_with`), a start's at the latest (:func:`settings_at_start`), as where it names
-    one this version does not know; "live" where such a file is read before, or while it cannot be
+    of the mesh. Where ``live.toml`` names none, or none this version knows, decided once and
+    written by Live's first save that can (:func:`saved_with`), a start's at the latest
+    (:func:`settings_at_start`); "live" where such a file is read before, or while it cannot be
     decided (:func:`_decided_mesh`)."""
     night: bool = True
     """The towns' lights at night on Live's squares (:mod:`orthostudio.live.night`): a night
@@ -407,7 +407,7 @@ SAVING = threading.Lock()
 what the others saved."""
 
 
-def _decided_mesh(xplane: Path | None = None) -> Mesh | None:
+def _decided_mesh(xplane: Path | None) -> Mesh | None:
     """The ground under Live's photos where ``live.toml`` names none: Live's own meshes where one is
     already installed for it, a region of Live's (:func:`orthostudio.live.scenery.osxp_regions`) or
     of AutoOrtho's (in Live's folder or in X-Plane's, ``xplane`` or the one Build uses), else
