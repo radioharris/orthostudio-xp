@@ -235,5 +235,8 @@
 .choices-side .choice-text { align-self: stretch; }  /* the pictures level at the foot */
 .choices-side .choice-note { margin-bottom: 6px; }
 .choices-side .choice-shot { margin-top: auto; }
+/* each choice in a box of its own, a shade darker than its panel */
+.choices-boxed .choice { background: var(--bg); border: 1px solid var(--line); padding: 10px 12px; }
+.choices-boxed .choice:hover { background: var(--bg-3); }
 .choice-shot { display: block; width: 240px; max-width: 100%; height: auto; margin-top: 6px;
   border-radius: var(--radius); }
