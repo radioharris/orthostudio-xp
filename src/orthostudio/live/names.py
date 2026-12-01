@@ -1529,7 +1529,8 @@ class Names:
 
     def _failed(self, square: Square, error: SquareError, record: dict[Square, list]) -> None:
         """A square's files failed to be made or taken away (``record``: :attr:`failing` or
-        :attr:`failing_away`): tried again later, a little later each time."""
+        :attr:`failing_away`): tried again later, a little later each time, said the first time
+        only; a wait between two tries keeps their count (:meth:`_make_batch`)."""
         now = time.monotonic()
         with self._cond:
             first, _, tries, _ = record.get(square, [now, now, 0, ""])
@@ -1605,10 +1606,10 @@ class Names:
                 self._failed(square, e, self.failing)
                 continue
             except SquareWaitError as e:  # a texture being built at its old size, its ground
-                now = time.monotonic()
+                now = time.monotonic()  # tried again soon, its failures still counted (_failed)
                 with self._cond:
-                    first = self.failing.get(square, [now])[0]
-                    self.failing[square] = [first, now + WAIT_RETRY_S, 0, e.why]
+                    first, _, tries, _ = self.failing.get(square, [now, now, 0, ""])
+                    self.failing[square] = [first, now + WAIT_RETRY_S, tries, e.why]
                 continue
             placed, named, count = placed + files, named + names, count + 1
             with self._cond:

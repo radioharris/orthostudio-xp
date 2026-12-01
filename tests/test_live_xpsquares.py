@@ -10,6 +10,7 @@ its own (``test_live_xpmesh.xplane_square``)."""
 from __future__ import annotations
 
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -389,7 +390,10 @@ def test_a_square_is_made_as_its_files_go_in_kept_then_made_again_once_x_plane_c
 
 def test_a_square_that_cannot_be_made_is_tried_again_later(tmp_path: Path, home: Path) -> None:
     """X-Plane's DSF unreadable: the square's files fail as any square's whose files could not
-    be made, tried again later, the stream going on."""
+    be made, tried again later, the stream going on; failing at each try, made again in between,
+    it waits twice as long each time, said once."""
+    from orthostudio.live.names import FAIL_RETRY_S
+
     xp = xplane_with(tmp_path, {SQ: b"not a DSF"})
     pack = tmp_path / "pack"
     choose(home)
@@ -397,11 +401,16 @@ def test_a_square_that_cannot_be_made_is_tried_again_later(tmp_path: Path, home:
     said: list[str] = []
     st = stream(pack, tmp_path, said)
     try:
-        st.names._make_batch([SQ])
-        wait([st.xplane_mesh.making[SQ]], timeout=120)
-        st.names._make_batch([SQ])
-        assert SQ in st.names.failing and SQ not in st.names.done
-        assert any("could not all be made" in line for line in said)
+        names, waits = st.names, []
+        for _ in range(4):
+            names._make_batch([SQ])  # made again: the square waits a second meanwhile
+            assert names.failing[SQ][3] == "its ground being made from X-Plane's"
+            wait([st.xplane_mesh.making[SQ]], timeout=120)
+            names._make_batch([SQ])
+            waits.append(names.failing[SQ][1] - time.monotonic())
+            assert SQ not in names.done
+        assert waits == pytest.approx([FAIL_RETRY_S * 2**k for k in range(4)], abs=1.0)
+        assert sum("could not all be made" in line for line in said) == 1
         assert "+47+011" not in meshstore.squares_of(xpsquares.mesh_dir(home))
     finally:
         close(st)
