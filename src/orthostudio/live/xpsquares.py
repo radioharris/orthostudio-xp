@@ -551,7 +551,8 @@ class Maker:
 
     def _record(self, square: Square, result: tuple[str, SquareMade]) -> None:
         """A square made: in the folder's marker, what it was made from, then its terrain list into
-        the regions' textures (``added``), the plans begun by then noted (:meth:`come`)."""
+        the regions' textures (``added``), then the plans begun by then noted: a later one sees
+        its textures (:meth:`come`)."""
         source, made = result
         name = tile_name(*square)
         marker = read_marker(self.mesh)
@@ -559,9 +560,9 @@ class Maker:
         squares = squares if isinstance(squares, dict) else {}
         write_marker(self.mesh, {**marker, "squares": {**squares, name: {"mesh": source}}})
         self.made.add(square)
-        self.just_made[square] = self.plans()[0]
         self._kept[square] = (_size(self.mesh, square), time.time())
         self.added(square)
+        self.just_made[square] = self.plans()[0]
         self.log(
             f"  X-Plane's mesh: square {name} made in {made.stats['total_s']:.1f} s, "
             f"{made.stats['textures']} textures"
