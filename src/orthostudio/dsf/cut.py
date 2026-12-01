@@ -31,9 +31,8 @@ _EDGES = ((0, 1), (1, 2), (2, 0))
 @dataclass(frozen=True)
 class CutMesh:
     """A mesh to cut, or cut: its points (longitude, latitude), the values each carries, which a
-    new point takes linearly along its edge (NaN where a point has none), its triangles, those
-    the lines may cut (the others are only split at a neighbour's new point), and the triangle of
-    the first mesh each one comes from."""
+    new point takes linearly along its edge (NaN where a point has none), its triangles, and those
+    the lines may cut (the others are only split at a neighbour's new point)."""
 
     xy: np.ndarray
     """``(N, 2)`` float64."""
@@ -43,8 +42,6 @@ class CutMesh:
     """``(M, 3)`` int64."""
     cuttable: np.ndarray
     """``(M,)`` bool."""
-    origin: np.ndarray
-    """``(M,)`` int64."""
 
 
 class Line(NamedTuple):
@@ -114,7 +111,7 @@ def _cut_axis(mesh: CutMesh, lines: list[Line], eps: float) -> CutMesh:
     first, last = _crossed(at, mesh.xy, mesh.tris, axis, eps)
     near = first < last
     points = _Points(mesh.xy, mesh.values)
-    tris, cuttable, origin = mesh.tris[near], mesh.cuttable[near], mesh.origin[near]
+    tris, cuttable = mesh.tris[near], mesh.cuttable[near]
     alive = np.ones(len(tris), dtype=bool)
     waiting: list[list[np.ndarray]] = [[] for _ in lines]  # each line's triangles, in order
     _wait(waiting, np.arange(len(tris)), first[near], last[near])
@@ -132,7 +129,6 @@ def _cut_axis(mesh: CutMesh, lines: list[Line], eps: float) -> CutMesh:
         start = len(tris)
         tris = np.concatenate([tris, pieces])
         cuttable = np.concatenate([cuttable, cuttable[rows[of]]])
-        origin = np.concatenate([origin, origin[rows[of]]])
         alive = np.concatenate([alive, np.ones(len(pieces), dtype=bool)])
         p_first, p_last = _crossed(at, points.xy, pieces, axis, eps)
         _wait(waiting, start + np.arange(len(pieces)), np.maximum(p_first, k + 1), p_last)
@@ -142,7 +138,6 @@ def _cut_axis(mesh: CutMesh, lines: list[Line], eps: float) -> CutMesh:
         values=points.values[: points.n],
         tris=np.concatenate([mesh.tris[~near], tris[alive]]),
         cuttable=np.concatenate([mesh.cuttable[~near], cuttable[alive]]),
-        origin=np.concatenate([mesh.origin[~near], origin[alive]]),
     )
 
 

@@ -17,13 +17,20 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from orthostudio.dsf.commands import command_end
+from orthostudio.dsf.commands import DEFINITION, POOL_SELECT, command_end
 from orthostudio.dsf.container import DsfFile, parse_dsf, properties
 from orthostudio.dsf.strips import FAN, STRIP, TRI, read_pool, triangles
 
-__all__ = ["DecodedDsf", "Patch", "decode_dsf"]
+__all__ = ["DecodedDsf", "Patch", "decode_dsf", "plane_values"]
 
 _LISTED, _CROSS, _RANGE = 0, 1, 2
+
+
+def plane_values(raw: np.ndarray, scale: np.ndarray) -> np.ndarray:
+    """Raw 16-bit plane values decoded as X-Plane decodes them, ``offset + raw * scale / 65535``
+    (float64); ``scale``: their planes' ``(scale, offset)``, along the last axis."""
+    scale = np.asarray(scale, dtype=np.float64)
+    return scale[..., 1] + np.asarray(raw, dtype=np.float64) * scale[..., 0] / 65535
 
 
 @dataclass
@@ -54,10 +61,8 @@ class DecodedDsf:
     md5_ok: bool = False
 
     def vertex(self, pool: int, index: int) -> np.ndarray:
-        """Decoded planes of one vertex: ``offset + raw * scale / 65535`` (float64)."""
-        raw = self.pools[pool][index].astype(np.float64)
-        sc = self.scales[pool].astype(np.float64)
-        return sc[:, 1] + raw * sc[:, 0] / 65535
+        """Decoded planes of one vertex (:func:`plane_values`)."""
+        return plane_values(self.pools[pool][index], self.scales[pool])
 
     def triangles(self, patch: Patch) -> np.ndarray:
         """``(k, 3, planes)`` decoded corners of a patch (all its corners share a plane count)."""
@@ -147,13 +152,13 @@ def _walk_commands(cmds: bytes, decoded: DecodedDsf) -> None:
                     runs.append(now)
                 changed, was_cross = False, cross
             noted.extend((kind, form, a, b, pool, len(runs) - 1))
-        elif cmd == 1:
+        elif cmd == POOL_SELECT:
             (pool,) = struct.unpack_from("<H", cmds, pos)
             pos += 2
             changed = True
-        elif cmd in (3, 4, 5):
-            fmt, size = {3: ("<B", 1), 4: ("<H", 2), 5: ("<I", 4)}[cmd]
-            (terrain,) = struct.unpack_from(fmt, cmds, pos)
+        elif cmd in DEFINITION:
+            size = DEFINITION[cmd]
+            terrain = int.from_bytes(cmds[pos : pos + size], "little")
             pos += size
             changed = True
         elif cmd == 17:

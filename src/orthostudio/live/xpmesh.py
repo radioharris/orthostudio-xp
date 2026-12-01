@@ -31,16 +31,17 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from orthostudio.dsf.container import DsfFile, parse_dsf
 from orthostudio.dsf.cut import CutMesh, Line, cut
-from orthostudio.dsf.decode import DecodedDsf, decode_dsf
+from orthostudio.dsf.decode import DecodedDsf, decode_dsf, plane_values
 from orthostudio.dsf.encode import (
     BUILTIN_WATER,
+    MAX_U16,
     RASTER_HEIGHT,
     DsfBuild,
     GridMesh,
@@ -74,23 +75,19 @@ __all__ = [
     "write_square",
 ]
 
-STEPS = 65535
-"""A pool's 16-bit places along each side."""
 
-
-def live_params(
-    zoom: int = MESH_ZOOM, airport_zoom: int = AIRPORT_ZOOM, provider: str = "BI"
-) -> DsfParams:
+def live_params() -> DsfParams:
     """The settings Live's own mesh is baked with that say which texture a place takes: textures of
-    ``zoom``, those within :data:`AIRPORT_EXTENT_KM` of an airport of ``airport_zoom``, all named
-    after ``provider`` (``BI``, Live's own mesh's). The rest of Live (``rings.zoom_for``) reads a
-    texture of :data:`AIRPORT_ZOOM` as an airport's: its zoom settings change a texture's file,
-    never its name, and the mesh's zooms are what X-Plane's mesh is cut along too."""
+    :data:`MESH_ZOOM`, those within :data:`AIRPORT_EXTENT_KM` of an airport of
+    :data:`AIRPORT_ZOOM`, all named after ``BI``, Live's own mesh's. The rest of Live
+    (``rings.zoom_for``) reads a texture of :data:`AIRPORT_ZOOM` as an airport's: its zoom settings
+    change a texture's file, never its name, and the mesh's zooms are what X-Plane's mesh is cut
+    along too."""
     return DsfParams(
-        default_zl=zoom,
-        default_website=provider,
+        default_zl=MESH_ZOOM,
+        default_website="BI",
         cover_airports_with_highres="True",
-        cover_zl=airport_zoom,
+        cover_zl=AIRPORT_ZOOM,
         cover_extent=AIRPORT_EXTENT_KM,
     )
 
@@ -116,11 +113,10 @@ class Ground:
     water: np.ndarray
     rasters: Xp12Rasters
     elevation: Raster
-    stats: dict[str, int] = field(default_factory=dict)
 
     @property
     def step(self) -> float:
-        return 2.0**-self.level / STEPS
+        return 2.0**-self.level / MAX_U16
 
     def raster_heights(self, tile: TileRef) -> np.ndarray:
         """Every point's height in metres, a height « from the raster » read there."""
@@ -152,7 +148,6 @@ def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Groun
     elevation = read_rasters(rasters.dems)[names.index("elevation")]
 
     physical = [p for p in dec.patches if p.flag & 1]
-    blends = sum(len(p.corners) for p in dec.patches if not p.flag & 1)
     corners = np.concatenate([p.corners for p in physical]).reshape(-1, 2)
     on_water = np.repeat(
         [dec.terrains[p.terrain] == BUILTIN_WATER for p in physical],
@@ -169,23 +164,14 @@ def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Groun
     water_planes = np.stack([_raw(entries.plane(5, 0.0)), _raw(entries.plane(6, 0.0))], axis=1)
 
     # each point once, the planes of its first entry
-    keys, first, node = np.unique(
-        gx * ((STEPS << level) + 1) + gy, return_index=True, return_inverse=True
+    _, first, node = np.unique(
+        gx * ((MAX_U16 << level) + 1) + gy, return_index=True, return_inverse=True
     )
-    two_heights = int((~np.isclose(z, z[first][node], equal_nan=True)).sum())
     water_entry = np.zeros(len(entries.pool), dtype=bool)
     water_entry[at.reshape(-1, 3)[on_water]] = True
     wp = water_planes[first].copy()
     wp[node[water_entry]] = water_planes[water_entry]
     tris = node[at].reshape(-1, 3)
-    stats = {
-        "xplane_points": len(keys),
-        "xplane_points_from_raster": int(np.isnan(z[first]).sum()),
-        "xplane_land_triangles": int((~on_water).sum()),
-        "xplane_water_triangles": int(on_water.sum()),
-        "blend_triangles_dropped": blends,
-        "points_with_two_heights": two_heights,
-    }
     return Ground(
         level,
         gx[first],
@@ -197,7 +183,6 @@ def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Groun
         on_water,
         rasters,
         elevation,
-        stats,
     )
 
 
@@ -236,19 +221,18 @@ class _Entries:
             self.scales[p, : len(sc)] = sc
 
     def plane(self, j: int, missing: float = np.nan) -> np.ndarray:
-        """Plane ``j`` of each entry, decoded (``offset + raw * scale / 65535``), ``missing``
-        where its pool has none."""
+        """Plane ``j`` of each entry, decoded (``decode.plane_values``), ``missing`` where its pool
+        has none."""
         if j >= self.raw.shape[1]:
             return np.full(len(self.pool), missing)
-        sc = self.scales[self.pool, j]
-        out = sc[:, 1] + self.raw[:, j] * sc[:, 0] / STEPS
+        out = plane_values(self.raw[:, j], self.scales[self.pool, j])
         out[self.planes[self.pool] <= j] = missing
         return out
 
 
 def _raw(value: np.ndarray, scale: float = 1.0, offset: float = 0.0) -> np.ndarray:
     """A plane's value back to its 16-bit raw on the plane ``(scale, offset)``."""
-    return np.clip(np.round((value - offset) / scale * STEPS), 0, STEPS).astype(np.uint16)
+    return np.clip(np.round((value - offset) / scale * MAX_U16), 0, MAX_U16).astype(np.uint16)
 
 
 def _on_grid(
@@ -275,8 +259,8 @@ def _on_grid(
         cells[p] = round(cell_x), round(cell_y)
     if len(levels) != 1:
         raise ValueError(f"{tile.name}: X-Plane's DSF has pools of several sizes ({levels})")
-    gx = cells[entries.pool, 0] * STEPS + entries.raw[:, 0].astype(np.int64)
-    gy = cells[entries.pool, 1] * STEPS + entries.raw[:, 1].astype(np.int64)
+    gx = cells[entries.pool, 0] * MAX_U16 + entries.raw[:, 0].astype(np.int64)
+    gy = cells[entries.pool, 1] * MAX_U16 + entries.raw[:, 1].astype(np.int64)
     return levels.pop(), gx, gy
 
 
@@ -332,26 +316,20 @@ def _line(axis: int, at: float, starts: np.ndarray, ends: np.ndarray, corner: in
 
 
 def square_dsf(
-    tile: TileRef,
-    ground: Ground,
-    *,
-    airports: Sequence[AirportCover] = (),
-    zoom: int = MESH_ZOOM,
-    airport_zoom: int = AIRPORT_ZOOM,
-    provider: str = "BI",
+    tile: TileRef, ground: Ground, *, airports: Sequence[AirportCover] = ()
 ) -> tuple[DsfBuild, CutMesh, dict[str, float]]:
     """The DSF of ``tile`` on X-Plane's ``ground`` (the module's docstring), with the cut mesh
     (points in X-Plane's order first, then those the cut made) and the time of each step."""
     times: dict[str, float] = {}
     t0 = time.perf_counter()
-    params = live_params(zoom, airport_zoom, provider)
+    params = live_params()
     tmap = texture_map(tile, params, airports=airports)
     lines = texture_borders(tile, tmap)
     xy = np.stack([tile.lon + ground.gx * ground.step, tile.lat + ground.gy * ground.step], axis=1)
     values = np.column_stack(
         [ground.raster_heights(tile), ground.normals, ground.water_planes]
     ).astype(np.float64)
-    mesh = CutMesh(xy, values, ground.tris, ~ground.water, np.arange(len(ground.tris)))
+    mesh = CutMesh(xy, values, ground.tris, ~ground.water)
     # a point within half a step of a line is on it: no piece thinner than the grid's step
     done = cut(mesh, lines, eps=ground.step / 2)
     t1 = time.perf_counter()
@@ -432,9 +410,6 @@ def make_square(
     overlays: Path | None = None,
     *,
     airports: Sequence[AirportCover] = (),
-    zoom: int = MESH_ZOOM,
-    airport_zoom: int = AIRPORT_ZOOM,
-    provider: str = "BI",
 ) -> SquareMade:
     """The square ``tile`` of X-Plane's mesh under Live's photos, from X-Plane's Global Scenery
     DSF ``source`` (a 7z archive or a plain DSF, only read): its DSF and terrain list in
@@ -446,9 +421,7 @@ def make_square(
     atoms = parse_dsf(data)
     ground = read_ground(data, tile, atoms)
     t2 = time.perf_counter()
-    build, _mesh, times = square_dsf(
-        tile, ground, airports=airports, zoom=zoom, airport_zoom=airport_zoom, provider=provider
-    )
+    build, _mesh, times = square_dsf(tile, ground, airports=airports)
     t3 = time.perf_counter()
     dsf, terrain_list = write_square(tile, build, region)
     t4 = time.perf_counter()
@@ -460,7 +433,6 @@ def make_square(
             overlay_error = f"{type(e).__name__}: {e}"
     t5 = time.perf_counter()
     stats: dict[str, object] = {
-        **ground.stats,
         **{k: v for k, v in build.stats.items() if not k.endswith("_s")},
         "textures": len(build.textures),
         "size": len(build.data),

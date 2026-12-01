@@ -730,8 +730,6 @@ def build_dsf_on_grid(
     params: DsfParams,
     rasters: Xp12Rasters | None,
     tmap: TextureMap,
-    *,
-    creation_agent: str = "osxp",
 ) -> DsfBuild:
     """The DSF of a mesh on another DSF's pool grid (:class:`GridMesh`), written as
     :func:`build_dsf` writes its own: the same terrains, entries and commands, the land on the
@@ -789,7 +787,7 @@ def build_dsf_on_grid(
         None,
         params,
         rasters,
-        creation_agent=creation_agent,
+        creation_agent="osxp",
         tmap=tmap,
         stats=stats,
         t0=t0,

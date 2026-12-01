@@ -6,7 +6,6 @@ on a real one where X-Plane is installed."""
 
 from __future__ import annotations
 
-import hashlib
 import itertools
 import struct
 import subprocess
@@ -20,7 +19,7 @@ from typer.testing import CliRunner
 from orthostudio.dsf.commands import command_end
 from orthostudio.dsf.container import DsfFormatError, parse_dsf, properties
 from orthostudio.dsf.decode import decode_dsf
-from orthostudio.dsf.encode import RASTER_HEIGHT
+from orthostudio.dsf.encode import RASTER_HEIGHT, atom, dsf_file
 from orthostudio.dsf.networks import read_pool32
 from orthostudio.dsf.strips import read_pool
 from orthostudio.dsf.xp12 import Raster, raster_height, read_global_scenery_dsf
@@ -44,22 +43,18 @@ LAKE = 600.0  # the lake's height and its shore's, whole metres as X-Plane write
 # --------------------------------------------------------------------------- a square of X-Plane's
 
 
-def _atom(name: str, payload: bytes) -> bytes:
-    return name.encode("ascii")[::-1] + struct.pack("<I", 8 + len(payload)) + payload
-
-
 def _pool(table: np.ndarray, name: str = "POOL", dtype: str = "<u2") -> bytes:
     n, planes = table.shape
     body = struct.pack("<IB", n, planes)
     for j in range(planes):
         body += b"\x00" + np.ascontiguousarray(table[:, j], dtype=dtype).tobytes()
-    return _atom(name, body)
+    return atom(name, body)
 
 
 def _raster(values: np.ndarray) -> bytes:
     h, w = values.shape
     demi = struct.pack("<BBHIIff", 1, 2, 5, w, h, 1.0, 0.0)  # int16, on the posts
-    return _atom("DEMI", demi) + _atom("DEMD", values.astype("<i2").tobytes())
+    return atom("DEMI", demi) + atom("DEMD", values.astype("<i2").tobytes())
 
 
 @dataclass
@@ -130,21 +125,21 @@ def xplane_square(seed: int = 3, k: int = 9) -> Source:
             pools.append(_pool(planes[members]))
             sc = [0.125, TILE.lon + (c // CELLS) * 0.125, 0.125, TILE.lat + (c % CELLS) * 0.125]
             sc += [65535.0, -32768.0, 2.0, -1.0, 2.0, -1.0] + [1.0, 0.0, 1.0, 0.0] * family
-            scals.append(_atom("SCAL", struct.pack(f"<{len(sc)}f", *sc)))
+            scals.append(atom("SCAL", struct.pack(f"<{len(sc)}f", *sc)))
     shape = [[0, 0], [100, 100], [200, 50], [50, 300], [400, 400], [500, 420]]
     pools.append(_pool(np.array(shape, dtype=np.uint16)))
-    scals.append(_atom("SCAL", struct.pack("<4f", 0.125, TILE.lon, 0.125, TILE.lat)))
+    scals.append(atom("SCAL", struct.pack("<4f", 0.125, TILE.lon, 0.125, TILE.lat)))
     shapes = len(pools) - 1
     pools.append(_pool(np.array([[1000, 2000, 0], [3000, 4000, 16384], [5000, 6000, 32768]])))
     sc = (0.125, TILE.lon + 0.5, 0.125, TILE.lat + 0.5, 360.0, 0.0)  # an object's heading third
-    scals.append(_atom("SCAL", struct.pack("<6f", *sc)))
+    scals.append(atom("SCAL", struct.pack("<6f", *sc)))
     things = len(pools) - 1
     road = np.array([[10, 20, 0, 1], [30, 40, 0, 0], [50, 60, 0, 2], [70, 80, 0, 3]], np.uint32)
     road[:, :2] *= 1000
     road[:, 2] = 2**31
     sc32 = (1.0, TILE.lon, 1.0, TILE.lat, 65535.0, -32768.0, 0.0, 0.0)
-    pools32 = _pool(np.zeros((0, 0), np.uint32), "PO32", "<u4") + _atom("SC32", b"")  # unused
-    pools32 += _pool(road, "PO32", "<u4") + _atom("SC32", struct.pack("<8f", *sc32))
+    pools32 = _pool(np.zeros((0, 0), np.uint32), "PO32", "<u4") + atom("SC32", b"")  # unused
+    pools32 += _pool(road, "PO32", "<u4") + atom("SC32", struct.pack("<8f", *sc32))
 
     def triangles(sel: np.ndarray, family: int) -> bytes:
         """Each triangle in its pool where its three corners share one (23), else across pools
@@ -187,20 +182,22 @@ def xplane_square(seed: int = 3, k: int = 9) -> Source:
     prop += f"sim/north\0{TILE.lat + 1}\0sim/creation_agent\0test\0"
     tert = "terrain_Water\0lib/g10/terrain10/fake_a.ter\0lib/g10/terrain10/fake_b.ter\0"
     defn = (
-        _atom("TERT", tert.encode())
-        + _atom("OBJT", b"lib/fake/thing.obj\0")
-        + _atom("POLY", "".join(f"{name}\0" for name in POLYGON_DEFS).encode())
-        + _atom("NETW", b"lib/g10/roads_EU.net\0")
-        + _atom("DEMN", b"elevation\0sea_level\0")
+        atom("TERT", tert.encode())
+        + atom("OBJT", b"lib/fake/thing.obj\0")
+        + atom("POLY", "".join(f"{name}\0" for name in POLYGON_DEFS).encode())
+        + atom("NETW", b"lib/g10/roads_EU.net\0")
+        + atom("DEMN", b"elevation\0sea_level\0")
     )
-    body = b"XPLNEDSF" + struct.pack("<I", 1)
-    body += _atom("HEAD", _atom("PROP", prop.encode()))
-    body += _atom("DEFN", defn)
-    body += _atom("GEOD", b"".join(pools) + b"".join(scals) + pools32)
-    body += _atom("CMDS", cmds)
-    body += _atom("DEMS", _raster(elevation) + _raster(elevation - 5))
-    body += hashlib.md5(body).digest()
-    return Source(body, gx, gy, z, tris_a, water_a, elevation, int(blends.sum()))
+    data = dsf_file(
+        [
+            atom("HEAD", atom("PROP", prop.encode())),
+            atom("DEFN", defn),
+            atom("GEOD", b"".join(pools) + b"".join(scals) + pools32),
+            atom("CMDS", cmds),
+            atom("DEMS", _raster(elevation) + _raster(elevation - 5)),
+        ]
+    )
+    return Source(data, gx, gy, z, tris_a, water_a, elevation, int(blends.sum()))
 
 
 @pytest.fixture(scope="module")
@@ -224,6 +221,23 @@ def _area(xy: np.ndarray, tris: np.ndarray) -> np.ndarray:
         (p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1])
         - (p[:, 2, 0] - p[:, 0, 0]) * (p[:, 1, 1] - p[:, 0, 1])
     )
+
+
+def _within(xy: np.ndarray, tris: np.ndarray, points: np.ndarray) -> tuple[np.ndarray, ...]:
+    """For each of ``points``, the first triangle of ``tris`` (on ``xy``) it lies in, and its three
+    barycentric weights there."""
+    a, b, c = xy[tris[:, 0]], xy[tris[:, 1]], xy[tris[:, 2]]
+    p = points[:, None, :]
+    den = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+    l1 = (b[:, 1] - c[:, 1]) * (p[..., 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (p[..., 1] - c[:, 1])
+    l2 = (c[:, 1] - a[:, 1]) * (p[..., 0] - c[:, 0]) + (a[:, 0] - c[:, 0]) * (p[..., 1] - c[:, 1])
+    l1, l2 = l1 / den, l2 / den
+    l3 = 1 - l1 - l2
+    inside = (l1 > -1e-9) & (l2 > -1e-9) & (l3 > -1e-9)
+    assert inside.any(axis=1).all()  # every point lies in one of them
+    row = inside.argmax(axis=1)
+    at = np.arange(len(points))
+    return row, l1[at, row], l2[at, row], l3[at, row]
 
 
 def _source_xy(source: Source) -> np.ndarray:
@@ -261,8 +275,6 @@ def test_the_decoder_reads_xplane_patches_past_its_polygons_objects_and_roads(
 def test_x_planes_ground_is_read_once_a_point_on_its_grid(source: Source) -> None:
     ground = read_ground(source.data, TILE)
     assert ground.level == 3
-    assert ground.stats["blend_triangles_dropped"] == source.blends
-    assert ground.stats["points_with_two_heights"] == 0
     # the same points, at the same places, heights from the raster where X-Plane says so
     mine = dict(
         zip(
@@ -305,9 +317,10 @@ def test_the_cut_keeps_the_land_and_the_water(source: Source, made) -> None:
     assert mesh.cuttable.sum() > (~source.water).sum()  # the land was cut
     assert after[mesh.cuttable].sum() == pytest.approx(before[~source.water].sum(), abs=1e-12)
     assert after[~mesh.cuttable].sum() == pytest.approx(before[source.water].sum(), abs=1e-12)
-    # each piece within the triangle it comes from, as large as it in all
-    per_origin = np.bincount(mesh.origin, weights=after, minlength=len(ground.tris))
-    np.testing.assert_allclose(per_origin, np.abs(_area(mesh.xy, ground.tris)), atol=1e-13)
+    # each piece within one of X-Plane's triangles, its pieces as large as it in all
+    row, *_ = _within(mesh.xy, ground.tris, mesh.xy[mesh.tris].mean(axis=1))
+    per_triangle = np.bincount(row, weights=after, minlength=len(ground.tris))
+    np.testing.assert_allclose(per_triangle, np.abs(_area(mesh.xy, ground.tris)), atol=1e-13)
 
 
 def test_every_piece_lies_on_one_texture(made) -> None:
@@ -348,19 +361,9 @@ def test_a_new_point_lies_on_x_planes_surface(source: Source, made) -> None:
     n = len(ground.gx)
     assert len(mesh.xy) > n
     heights = ground.raster_heights(TILE)
-    rows, cols = np.nonzero(mesh.tris >= n)
-    point, first = mesh.tris[rows, cols], ground.tris[mesh.origin[rows]]
-    xy = mesh.xy[:n]
-    a, b, c, p = xy[first[:, 0]], xy[first[:, 1]], xy[first[:, 2]], mesh.xy[point]
-    den = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
-    l1 = (
-        (b[:, 1] - c[:, 1]) * (p[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (p[:, 1] - c[:, 1])
-    ) / den
-    l2 = (
-        (c[:, 1] - a[:, 1]) * (p[:, 0] - c[:, 0]) + (a[:, 0] - c[:, 0]) * (p[:, 1] - c[:, 1])
-    ) / den
-    l3 = 1 - l1 - l2
-    assert min(l1.min(), l2.min(), l3.min()) > -1e-9  # in the triangle it comes from
+    point = np.arange(n, len(mesh.xy))
+    row, l1, l2, l3 = _within(mesh.xy, ground.tris, mesh.xy[point])
+    first = ground.tris[row]
     plane = l1 * heights[first[:, 0]] + l2 * heights[first[:, 1]] + l3 * heights[first[:, 2]]
     np.testing.assert_allclose(mesh.values[point, 0], plane, atol=1e-6)
 
@@ -378,8 +381,8 @@ def test_the_dsf_keeps_x_planes_points_heights_and_rasters(source: Source, made)
     ]
     assert {t.zl for t in names} == {16, 18} and {t.provider for t in names} == {"BI"}
     src, out = parse_dsf(source.data), parse_dsf(build.data)
-    for atom in ("DEFN/DEMN", "DEMS"):
-        assert src.find(atom).payload(source.data) == out.find(atom).payload(build.data)
+    for path in ("DEFN/DEMN", "DEMS"):
+        assert src.find(path).payload(source.data) == out.find(path).payload(build.data)
 
     gx = np.round((planes[..., 0] - TILE.lon) / STEP).astype(np.int64)
     gy = np.round((planes[..., 1] - TILE.lat) / STEP).astype(np.int64)
@@ -573,13 +576,16 @@ def test_the_overlay_leaves_out_what_build_s_exclusions_name(source: Source) -> 
 
 
 def test_a_dsf_whose_commands_are_not_the_format_s_is_said(source: Source) -> None:
-    cmds = parse_dsf(source.data).find("CMDS")
+    dsf = parse_dsf(source.data)
+    cmds = dsf.find("CMDS")
     payload = cmds.payload(source.data)
     for broken in (payload[:-3], payload + bytes([99])):  # cut short, a command that is none
-        body = source.data[: cmds.offset] + _atom("CMDS", broken)
-        body += source.data[cmds.offset + cmds.size : -16]
+        atoms = [
+            atom("CMDS", broken) if a.name == "CMDS" else source.data[a.offset : a.offset + a.size]
+            for a in dsf.atoms
+        ]
         with pytest.raises(DsfFormatError):
-            overlay_dsf(body + hashlib.md5(body).digest())
+            overlay_dsf(dsf_file(atoms))
 
 
 def _dsftool() -> Path:
@@ -690,7 +696,6 @@ def test_a_real_square_of_x_plane() -> None:
     folder: its land and water kept, its raster heights where X-Plane has them."""
     data = read_global_scenery_dsf(XPLANE_SQUARE, TILE)
     ground = read_ground(data, TILE)
-    assert ground.stats["points_with_two_heights"] == 0
     lowi = AirportCover(0.3276, 0.2565, 0.3603, 0.2640, True)
     build, mesh, _times = square_dsf(TILE, ground, airports=[lowi])
     xy = np.stack([TILE.lon + ground.gx * ground.step, TILE.lat + ground.gy * ground.step], 1)
