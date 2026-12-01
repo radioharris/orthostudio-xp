@@ -33,14 +33,14 @@ max_zoom near airports for the series. ``--mesh xplane`` (with ``--cold``, Live 
 X-Plane's own mesh, every square made in flight from an empty folder (``cold_xplane_mesh``). The
 user's own files are only ever read.
 
-``--streamer xpme`` (2026-10-08): XPME (XPlane Map Enhancement), as the user runs it, started by
+``--streamer xpme``: XPME (XPlane Map Enhancement), as the user runs it, started by
 hand before the series: its app opened and its service started in its window, with its own
 settings (its imagery, its resolution: Normal is ZL16/18). The runner refuses to fly without its
 service, counts XPME's processes as the streamer's (its app, its service and its virtual disk's
 server under it), and leaves it running after the flight: it is stopped in its window. ``--cold``
 there: its cache empty, as its window's Clear leaves it, or the runner refuses. On a Mac only.
 
-``--streamer app`` (2026-10-04): the app itself, OrthoStudio XP and Live in its one window, as the
+``--streamer app``: the app itself, OrthoStudio XP and Live in its one window, as the
 user opens it: Live's side shown and started as its Start does; ``--with-osxp``, OrthoStudio XP's
 side open too, its engine started and its page loaded, idle, to see what it costs beside Live. Its
 engine on a port of its own (APP_PORT), its log of its own, beside the usual one; on a Mac opened
@@ -52,7 +52,7 @@ Results: ``build/flights/<date time>/<n>-<scenario>/``: ``report.md``, the scena
 X-Plane's ``Log.txt``, the test pilot's ``frames.csv`` and ``events.txt``, ``screenshots/``, the
 computer's ``system.csv`` (``sampler.py``); and the series' ``summary.md``.
 
-On a Mac and on Windows (a user's Shadow PC, 2026-10-01); on Linux too, its sampler reading only
+On a Mac and on Windows; on Linux too, its sampler reading only
 ``ps``. On Windows and Linux the test pilot is the one built ahead
 (``native/xplane_test_pilot/prebuilt``). On Windows Live is stopped with a Ctrl-Break to its own
 process group, which Live takes as a Ctrl-C (a Ctrl-C cannot be sent to a group there); and the

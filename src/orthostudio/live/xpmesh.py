@@ -14,12 +14,11 @@ its overlay:
   with its zooms and its airports' (:func:`live_params`), the airports from X-Plane's own list
   (``dsf.zones.listed_airport_covers``), Live's own mesh reading them from OSM's outlines. X-Plane's
   water stays on ``terrain_Water``, as X-Plane draws it, no photo laid on it. X-Plane's blends
-  of one land class into the next (overlay patches over the same triangles, half of a square's)
-  are dropped: the photo shows the ground. X-Plane's rasters (elevation, sea level, sound, seasons)
-  are copied unchanged.
+  of one land class into the next (overlay patches over the same triangles) are dropped: the photo
+  shows the ground. X-Plane's rasters (elevation, sea level, sound, seasons) are copied unchanged.
 - **The heights.** X-Plane's points keep their place on its pool grid and their height as X-Plane
-  gives it, most of them « from the raster », so that its relief and its flattened airports stay
-  exactly its own (``dsf.encode.build_dsf_on_grid``). A point the cut makes takes its height
+  gives it, « from the raster » or its own, so that its relief and its flattened airports stay
+  its own (``dsf.encode.build_dsf_on_grid``). A point the cut makes takes its height
   along the edge it lies on, from the edge's two ends, an end « from the raster » read there
   (``dsf.xp12.raster_height``).
 - **Roads, forests and buildings** (:func:`write_overlay`): X-Plane's own of the square, cut out of
@@ -140,8 +139,7 @@ def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Groun
     """X-Plane's ground of ``tile`` from its Global Scenery DSF (decompressed; ``dsf``: its atoms,
     parsed already): its physical patches, land and water, its blends' overlay patches left out,
     the pools they use the only ones read. Raises ``ValueError`` for a DSF whose ground is not on
-    one grid of pools (every one of X-Plane 12's: 1/8 degree, 65535 steps), or with no elevation
-    raster."""
+    one grid of pools, or with no elevation raster."""
     dsf = parse_dsf(data) if dsf is None else dsf
     dec = decode_dsf(data, dsf)
     demn, dems = dsf.find("DEFN/DEMN"), dsf.find("DEMS")
@@ -170,8 +168,7 @@ def read_ground(data: bytes, tile: TileRef, dsf: DsfFile | None = None) -> Groun
     )
     water_planes = np.stack([_raw(entries.plane(5, 0.0)), _raw(entries.plane(6, 0.0))], axis=1)
 
-    # each point once: X-Plane gives a point on its land and on its water the same planes, the
-    # first entry of a point gives them
+    # each point once, the planes of its first entry
     keys, first, node = np.unique(
         gx * ((STEPS << level) + 1) + gy, return_index=True, return_inverse=True
     )

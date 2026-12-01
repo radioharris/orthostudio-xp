@@ -445,8 +445,8 @@ def test_make_square_writes_a_region_live_reads_as_its_own_mesh(
 
 
 def test_an_airport_outside_the_square_raises_none_of_its_textures() -> None:
-    """An airport of X-Plane's list wholly beside the square: its box once sliced the zone image
-    from the other side and raised most of the square to the airports' zoom."""
+    """An airport of X-Plane's list wholly beside the square raises none of the square to the
+    airports' zoom: its box never slices the zone image from the other side."""
     outside = AirportCover(-0.12, 0.5, -0.07, 0.52, True)
     tmap = texture_map(TILE, live_params(), airports=[outside])
     assert set(np.unique(tmap.zl).tolist()) == {16}

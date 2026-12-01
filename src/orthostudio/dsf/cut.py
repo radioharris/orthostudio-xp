@@ -71,7 +71,7 @@ def _at(line: Line) -> float:
 
 class _Points:
     """The points and their values, the cut's new ones added at the end in place (room made a
-    quarter more, doubled when full), so that a line's few points do not copy all the others."""
+    quarter more, doubled when full)."""
 
     def __init__(self, xy: np.ndarray, values: np.ndarray) -> None:
         self.n = len(xy)
@@ -103,10 +103,10 @@ def _crossed(
 
 
 def _cut_axis(mesh: CutMesh, lines: list[Line], eps: float) -> CutMesh:
-    """The lines of one axis, in order, each over the triangles it crosses only: a texture's
-    border crosses a few in a hundred, and the others never change. The pieces a line makes are
-    added after the triangles, and those still crossing a later line wait for it: the triangles
-    and points come out as each line taken over every triangle in turn would leave them."""
+    """The lines of one axis, in order, each over the triangles it crosses only. The pieces a line
+    makes are added after the triangles, and those still crossing a later line wait for it: the
+    triangles and points come out as each line taken over every triangle in turn would leave
+    them."""
     if not lines:
         return mesh
     axis = lines[0].axis

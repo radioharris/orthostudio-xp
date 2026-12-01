@@ -92,10 +92,7 @@ def airport_covers(vectors_dir: Path) -> list[AirportCover]:
 
 RUNWAY_MARGIN_M = 250.0
 """Around the runways of an airport in X-Plane's list, the ground its map data adds (aprons,
-terminals), for a tile whose map data is not read yet. On the 18 tiles of a data folder whose map
-data holds their airports, the ICAO airports' ZL18 textures came to 1 037 against the 1 150 the
-builds made, within a fifth on 15 tiles (2026-10-15); 500 m gave 1 199 but a third too many on a
-tile, and the reference point with 1 km around 1 036 with Schiphol at half."""
+terminals), for a tile whose map data is not read yet."""
 AIRPORT_SEARCH_PAD_DEG = 0.1
 """How far outside the tile an airport's reference point may lie and its runways still reach it."""
 

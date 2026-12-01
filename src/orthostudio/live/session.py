@@ -276,7 +276,7 @@ def forget_textures(pack: Path, log: Log) -> None:
     if xplane_running():
         raise RefusedError("X-Plane is running and reads these textures: quit it first")
     reset_built(pack, log=log)
-    held = functools.cache(lambda: squares_in_pack(pack))  # read once, where a square is made
+    held = functools.cache(lambda: squares_in_pack(pack))  # read once, if a square is made
     freed = xpsquares.forget(
         live_root(), lambda sq: sq in held() or os.path.lexists(pack / dsf_rel_path(*sq))
     )

@@ -4,8 +4,8 @@
 
 Pools and scales are read back, the command stream is walked (definition / pool selection /
 patch flags / triangle commands 23-31), and every patch comes back as ``(pool, index)``
-corners or as decoded plane values. Objects, polygons and roads, which X-Plane's own files hold
-among their patches, are skipped (``orthostudio.live.xpmesh`` reads X-Plane's ground so).
+corners or as decoded plane values. Objects, polygons and roads among the patches are skipped
+(``orthostudio.live.xpmesh`` reads X-Plane's ground so).
 """
 
 from __future__ import annotations
@@ -81,8 +81,8 @@ def _strings(payload: bytes) -> list[str]:
 
 
 class _Pools(Sequence[np.ndarray]):
-    """A DSF's pools, each read the first time it is asked for: X-Plane's own files hold those of
-    their objects, polygons and roads too, which a reader of the terrain never needs."""
+    """A DSF's pools, each read the first time it is asked for: a reader of the terrain reads
+    only those of its patches."""
 
     def __init__(self, payloads: list[memoryview]) -> None:
         self._payloads = payloads
@@ -119,7 +119,7 @@ _TRIANGLES = {
 def _walk_commands(cmds: bytes, decoded: DecodedDsf) -> None:
     """The patches of the command stream, in one pass that only notes where each triangle
     command's points are, then read all at once (:func:`_patches`). Objects, polygons and roads
-    are skipped: X-Plane's own files hold them among their patches."""
+    are skipped."""
     pos, end = 0, len(cmds)
     pool = terrain = flag = 0
     near = far = 0.0

@@ -210,9 +210,9 @@ def _dem_info(body: bytes) -> _DemInfo:
 
 @dataclass(frozen=True)
 class Raster:
-    """One raster of a DSF (``DEMS``), as X-Plane reads it: its values (``offset + scale * raw``),
-    row 0 along the square's south edge, and whether they lie on the posts, the square's edges
-    included (post-centric), or at the centres of cells."""
+    """One raster of a DSF (``DEMS``): its values (``offset + scale * raw``), row 0 along the
+    square's south edge, and whether they lie on the posts, the square's edges included
+    (post-centric), or at the centres of cells."""
 
     values: np.ndarray
     post: bool
@@ -222,8 +222,8 @@ _DEM_TYPES = {0: "f", 1: "i", 2: "u"}  # a DEMI's flags & 3: float, signed, unsi
 
 
 def read_rasters(dems: bytes) -> list[Raster]:
-    """The rasters of a ``DEMS`` payload, in the order ``DEMN`` names them (elevation first in
-    X-Plane 12's Global Scenery). Raises ``DsfFormatError`` for a raster that does not read."""
+    """The rasters of a ``DEMS`` payload, in the order ``DEMN`` names them. Raises
+    ``DsfFormatError`` for a raster that does not read."""
     out: list[Raster] = []
     info: _DemInfo | None = None
     for header, body in _sub_atoms(dems):
@@ -250,12 +250,7 @@ def read_rasters(dems: bytes) -> list[Raster]:
 def raster_height(raster: Raster, tile: TileRef, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
     """The ground's height at (``lat``, ``lon``) in ``tile`` from its elevation raster, where a
     DSF's point says « height from the raster » (-32768): bilinear between the four values round
-    it, each placed by the raster's centring.
-
-    Bilinear is assumed: X-Plane's own way of reading its raster under such a point is still to be
-    verified in X-Plane. Most of X-Plane's own such points lie on a post, where every way reads
-    the post's value; a point between posts (the cut's ends, ``orthostudio.live.xpmesh``) is where
-    it matters. The one place that reads it."""
+    it, each placed by the raster's centring. The one place that reads it."""
     h, w = raster.values.shape
     cols = _index(np.asarray(lon, dtype=np.float64) - tile.lon, w, raster.post)
     rows = _index(np.asarray(lat, dtype=np.float64) - tile.lat, h, raster.post)

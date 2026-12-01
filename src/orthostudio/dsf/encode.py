@@ -133,8 +133,8 @@ class DsfBuild:
 
 def _unique(keys: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``numpy.unique(keys, return_index=True, return_inverse=True)``, the same arrays: the keys
-    sorted without keeping their order (a stable sort is twice as slow), each element's key found
-    among them, each key's first place the least of its places."""
+    sorted without keeping their order, each element's key found among them, each key's first
+    place the least of its places."""
     uniq = np.unique(keys)
     inv = np.searchsorted(uniq, keys)
     first = np.full(len(uniq), len(keys), dtype=np.int64)
@@ -701,8 +701,8 @@ def build_dsf(
 
 
 RASTER_HEIGHT = -32768
-"""A point's height that says « the elevation raster's, here » (X-Plane's Global Scenery: 88 % of
-its points), decoded so only from raw 0 in a pool whose height plane is ``(65535, -32768)``."""
+"""A point's height that says « the elevation raster's, here », decoded so only from raw 0 in a
+pool whose height plane is ``(65535, -32768)``."""
 
 
 @dataclass(frozen=True)
@@ -740,8 +740,8 @@ def build_dsf_on_grid(
     A point whose height the raster gives is written as X-Plane writes it, raw 0 in a pool whose
     height plane is ``(65535, -32768)`` (:data:`RASTER_HEIGHT`); the others, in pools of their own
     over the same cells, take the finest height plane their heights allow
-    (:func:`_height_planes`): a whole metre stays whole, a point the cut made keeps its height to
-    a centimetre. A triangle with points of both is written across pools."""
+    (:func:`_height_planes`): a whole metre stays whole. A triangle with points of both is
+    written across pools."""
     t0 = time.perf_counter()
     stats: dict[str, object] = {}
     side = 1 << mesh.level

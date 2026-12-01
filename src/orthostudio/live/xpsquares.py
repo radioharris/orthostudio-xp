@@ -64,9 +64,7 @@ with X-Plane not running (:func:`settle`)."""
 MAKERS = 2
 """Squares made at once, each in a process of its own, below X-Plane's priority: in flight beside
 X-Plane, at a start beside the encoders, which build nothing of a square before its textures are
-known. The processes end once no square is being made (:meth:`Maker._collect`): a process that
-made squares keeps what it took, its modules and the memory its system holds for it after them,
-for nothing between the squares of a flight."""
+known. The processes end once no square is being made (:meth:`Maker._collect`)."""
 
 
 def mesh_dir(root: Path) -> Path:
@@ -405,8 +403,7 @@ class Maker:
         waiting (``names.SquareWaitError``, tried again a second later) until it is; raises
         ``names.SquareError`` where its making failed, tried again later as a square's files.
         Made just now, it waits once more: the stream plans its textures, known now, before its
-        files count as made, which may end a start's wait (``streamer.start_count``, planned again
-        five times a second while it waits)."""
+        files count as made, which may end a start's wait (``streamer.start_count``)."""
         if self.owner(square) != self.index or self.scenery is None:
             return
         with self.lock:
