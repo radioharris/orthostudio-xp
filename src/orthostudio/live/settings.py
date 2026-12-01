@@ -170,7 +170,7 @@ class LiveSettings(BaseModel):
     squares X-Plane has none of. Taken at the next start with X-Plane not running, as every change
     of the mesh. Where ``live.toml`` names none, decided once and written by Live's first save
     (:func:`saved_with`), a start's at the latest (:func:`settings_at_start`); "live" where such a
-    file is read before."""
+    file is read before, or while it cannot be decided (:func:`_decided_mesh`)."""
     night: bool = True
     """The towns' lights at night on Live's squares (:mod:`orthostudio.live.night`): a night
     texture beside each land texture, made from two hours before sunset in X-Plane to sunrise,
@@ -387,12 +387,14 @@ def load_settings() -> LiveSettings:
     return _settings_of(table) if isinstance(table, dict) else LiveSettings()
 
 
-def _write(data: dict, settings: LiveSettings) -> None:
-    """``settings`` written into ``live.toml`` as ``data`` holds it, the rest of the file as it was.
-    With them ``other_mesh``, the list's first folder (none: empty), the one folder a Live of 2.4
-    and before reads; a file it wrote comes back here as a list of one (:func:`_one_list`)."""
+def _write(data: dict, settings: LiveSettings, *, mesh: bool = True) -> None:
+    """``settings`` written into ``live.toml`` as ``data`` holds it, the rest of the file as it was;
+    without ``mesh``, the mesh left out, not decided yet. With them ``other_mesh``, the list's first
+    folder (none: empty), the one folder a Live of 2.4 and before reads; a file it wrote comes back
+    here as a list of one (:func:`_one_list`)."""
     first = settings.other_meshes[0] if settings.other_meshes else ""
-    data[TABLE] = {**settings.model_dump(), "other_mesh": first}
+    values = settings.model_dump(exclude=None if mesh else {"mesh"})
+    data[TABLE] = {**values, "other_mesh": first}
     path = settings_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, toml_dumps(data))
@@ -403,59 +405,66 @@ SAVING = threading.Lock()
 what the others saved."""
 
 
-def _decided_mesh() -> str:
+def _decided_mesh(settings: LiveSettings, xplane: Path | None = None) -> str | None:
     """The ground under Live's photos where ``live.toml`` names none: Live's own meshes where one is
     already installed for it, a region of Live's (:func:`orthostudio.live.scenery.osxp_regions`) or
-    of AutoOrtho's (in Live's folder or in X-Plane's), else X-Plane's. The folders of other meshes
-    do not count."""
+    of AutoOrtho's (in Live's folder or in X-Plane's, ``xplane`` or the one Build uses), else
+    X-Plane's. The folders of other meshes do not count. None where those cannot be seen, Live's
+    folder named in ``settings`` not there (its disk unplugged) or X-Plane not found: decided at a
+    later start."""
     from orthostudio.errors import OsxpError
     from orthostudio.live import aoregions
     from orthostudio.live.pack import live_root
     from orthostudio.live.scenery import autoortho_regions, find_xplane, osxp_regions
 
     root = live_root()
+    if settings.folder and not root.is_dir():
+        return None
     if osxp_regions(root) or aoregions.installed(root):
         return "live"
     try:
-        xplane = find_xplane()
+        found = find_xplane(xplane)
     except OsxpError:
-        return "xplane"
-    return "live" if autoortho_regions(xplane) else "xplane"
+        return None
+    return "live" if autoortho_regions(found) else "xplane"
 
 
-def saved_with(change: Callable[[LiveSettings], dict[str, Any] | None]) -> LiveSettings:
+def saved_with(
+    change: Callable[[LiveSettings], dict[str, Any] | None], *, xplane: Path | None = None
+) -> LiveSettings:
     """The settings as saved now, ``change`` applied, saved, under :data:`SAVING`: the one way Live
     writes them (its page's Settings, its map's click, the buttons of the folders of other tools'
     meshes, the language, the welcome page's answer, a start), so that two at once keep
     both. ``change`` gives the values that change, or None for none, nothing written then but a
-    mesh the file names none of, decided (:func:`_decided_mesh`) and written by this first save,
-    never again after. The file read as it is, never the defaults in its place: one that cannot be
-    read or does not parse is left as it is, the :class:`OSError` or :class:`SettingsFileError`
-    raised. Raises what ``change`` raises, or :class:`ValueError` for a value refused, nothing
-    saved."""
+    mesh the file names none of, decided (:func:`_decided_mesh`, in ``xplane``) and written by this
+    first save, never again after; one that cannot be decided yet is left out of the file. The
+    file read as it is, never the defaults in its place: one that cannot be read or does not parse
+    is left as it is, the :class:`OSError` or :class:`SettingsFileError` raised. Raises what
+    ``change`` raises, or :class:`ValueError` for a value refused, nothing saved."""
     with SAVING:
         data = _read()
         table = data.get(TABLE, {})
         if not isinstance(table, dict):
             raise SettingsFileError(f"{settings_file()}: [{TABLE}] is not a table")
         settings = _settings_of(table)
-        decided = "mesh" in table
-        if not decided:
-            settings = settings.model_copy(update={"mesh": _decided_mesh()})
+        decided = None if "mesh" in table else _decided_mesh(settings, xplane)
+        if decided is not None:
+            settings = settings.model_copy(update={"mesh": decided})
         changed = change(settings)
-        if changed is None and decided:
+        if changed is None and decided is None:
             return settings
         saved = LiveSettings.model_validate({**settings.model_dump(), **(changed or {})})
-        _write(data, saved)
+        known = "mesh" in table or decided is not None or "mesh" in (changed or {})
+        _write(data, saved, mesh=known)
     return saved
 
 
-def settings_at_start() -> LiveSettings:
-    """The settings a start of Live reads, its window's or its stream's, the mesh written first
-    where the file names none (:func:`saved_with`); the defaults for a file that cannot be read or
-    does not parse, left as it is."""
+def settings_at_start(xplane: Path | None = None) -> LiveSettings:
+    """The settings a start of Live reads, its window's or its stream's (on ``xplane``, else the
+    X-Plane Build uses), the mesh written first where the file names none (:func:`saved_with`);
+    the defaults for a file that cannot be read or does not parse, left as it is."""
     try:
-        return saved_with(lambda _: None)
+        return saved_with(lambda _: None, xplane=xplane)
     except (OSError, SettingsFileError):
         return load_settings()
 

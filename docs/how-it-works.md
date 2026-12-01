@@ -1090,9 +1090,10 @@ makes these lights from two hours before sunset in X-Plane, and X-Plane shows th
 Soft, Normal, Strong or No in its Settings (the guide's "Towns at night"). On Windows it keeps them
 compressed, in more than ten times less space.
 
-Live lays its photos on its own mesh of the world, by region (Europe, North America...), downloaded
-before flying from its Settings tab (**Install**), a few megabytes a square, as many squares at
-once as your line takes. Live flies on the regions on the disk; where none has a square,
+Live lays its photos on X-Plane's own mesh, or on its own mesh of the world (**Mesh** in its
+Settings, below). Its own comes by region (Europe, North America...), downloaded before flying
+from its Settings tab (**Install**), a few megabytes a square, as many squares at once as your
+line takes. On it, Live flies on the regions on the disk; where none has a square,
 another mesh you have gives it (AutoOrtho's regions, a folder of another tool's), else X-Plane shows its own scenery there, and
 Live says which region to install. A region downloaded while Live runs comes into
 Live's scenery at its next start with X-Plane closed. Live always takes the server's latest mesh: when squares are made
@@ -1111,13 +1112,15 @@ X-Plane shows it, and Live builds nothing there. A mesh in AutoOrtho's format ch
 there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
 instead.
 
-Its Settings also offer X-Plane's own mesh in place of Live's (**Mesh**: Live or X-Plane): X-Plane's
-relief, airports, roads, forests and buildings under Live's photos, each square made on your
+On X-Plane's own mesh (**Mesh**: X-Plane or Live), X-Plane's relief, airports, roads, forests
+and buildings lie under Live's photos, each square made on your
 computer from the scenery X-Plane has as you fly towards it, nothing downloaded for the mesh. The
 photos then stop at X-Plane's shoreline; a region of Live's on the disk fills the squares
 X-Plane's scenery lacks, and the Settings say which continents X-Plane has. The squares made count
 in Live's disk space with the textures, those used longest ago deleted first when room is needed
-and made again when flown over. The choice applies at Live's next start with X-Plane closed.
+and made again when flown over. Live chooses once, at its first start: its own mesh where regions
+of Live's or of AutoOrtho's are installed, else X-Plane's. The choice applies at Live's next start
+with X-Plane closed.
 
 What it keeps is in its own folder, `~/.orthostudio/live` unless its settings name another, apart
 from the data folder:

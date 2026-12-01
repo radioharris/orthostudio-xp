@@ -101,8 +101,8 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
    mesh: nothing to download, Live makes each square from X-Plane's scenery as you fly. If you
    already have a mesh installed, Live's regions or AutoOrtho's, Live keeps flying on it. You can
    switch at any time in Settings, The mesh, by region (see [Live's mesh or
-   X-Plane's](#lives-mesh-or-x-planes)); for Live's own mesh, install the regions you fly over
-   before flying (**Install**).
+   X-Plane's](#lives-mesh-or-x-planes)); to fly on Live's own mesh, choose Live there, then
+   install the regions you fly over before flying (**Install**).
 2. **Choose the photos and the zoom**, at the top of Live's tab: the photo source (Bing Maps by
    default), the zoom away from airports and the zoom around them (ZL16 and ZL18 by default).
 3. **Optionally, your SimBrief name** (Settings, Flight plan): Live then follows your plan in
@@ -620,7 +620,8 @@ photos:
 first flight. If a mesh is already installed, regions of Live's or of AutoOrtho's, Live's meshes
 stay, the ones you installed. Other meshes' folders do not count. Live chooses once, at its first
 start, and writes it in its settings: installing a region later changes nothing, only your choice
-here does.
+here does. A start that cannot see them, Live's folder on a disk not plugged in or X-Plane not
+found, chooses nothing: the first start that sees them does.
 
 The choice applies at Live's next start with X-Plane closed, as any change of the mesh: after a
 switch, Live does not start while X-Plane is open.
@@ -818,8 +819,10 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
 
 ## Limits
 
-- Only over land, where Live's mesh has squares: the six regions cover all the land of the planet
-  but Antarctica. A region's mesh is installed before flying (Install), with the internet once.
+- On X-Plane's mesh, where X-Plane's scenery is installed, Live's regions on the disk filling the
+  rest. On Live's own mesh, only over land, where it has squares: the six regions cover all the
+  land of the planet but Antarctica, each installed before flying (Install), with the internet
+  once.
 - Flown with X-Plane 12 on a Mac and on Windows; not yet on Linux.
 - Your own tiles have night lights only when built with *Night textures* ([build.md](build.md)),
   and a region installed without its density grids lights its towns evenly.

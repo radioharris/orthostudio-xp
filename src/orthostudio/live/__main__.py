@@ -218,7 +218,7 @@ def stream(
     from orthostudio.live.settings import SEASON_CHOICES, LiveSettings, settings_at_start
 
     pools.start_server()  # before the engine loads PROJ (orthostudio.live.pools)
-    saved = settings_at_start()
+    saved = settings_at_start(xplane)
     space = saved
     if season is not None and season not in SEASON_CHOICES:
         raise typer.Exit(_fail(f"--season: one of {', '.join(SEASON_CHOICES)}"))
@@ -283,9 +283,9 @@ def setup(
     """Make the pack hold a whole AutoOrtho region, once (stream does it too)."""
     from orthostudio.live.region import Zooms, remove_aside, setup_region
     from orthostudio.live.scenery import start_meshes
-    from orthostudio.live.settings import load_settings
+    from orthostudio.live.settings import settings_at_start
 
-    saved = load_settings()
+    saved = settings_at_start(xplane)
     xp_dir = _xplane(xplane)
     target = pack or default_pack_dir()
     held, _, (sources, front) = start_meshes(xp_dir, target, source, typer.echo)

@@ -117,8 +117,8 @@ again unless you deleted them.
 At its first start the app asks what you want to do: build your tiles, or fly now with
 OrthoStudio XP Live (from 2.0). Both are in its one window, Build | Live at the top. To
 fly with Live: Start Live, then Start X-Plane; Live lays its photos on X-Plane's own ground, or
-on its own mesh once you install its regions (Install). Meshes in AutoOrtho's format you already have
-fill the squares Live's mesh lacks, one folder or several in the order you choose (on Live's map,
+on its own mesh: choose Live under Mesh in its Settings, then install its regions (Install). On it,
+meshes in AutoOrtho's format you already have fill the squares Live's mesh lacks, one folder or several in the order you choose (on Live's map,
 click their squares to fly them there in front of Live's own, with Live's photos). The steps are in
 [docs/live.md](docs/live.md#a-flight-step-by-step).
 
@@ -207,15 +207,13 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
 - **Water at once**: the photo fades into the sea from the first second, with no light
   triangles while it loads; rivers and lakes evenly see-through, or with soft banks, whose masks
   only those who choose them download.
-- **X-Plane's ground or its own mesh**: by default Live lays its photos on X-Plane's own ground,
-  nothing to download; its own mesh, by region: install the regions you fly over before flying
-  (« Install »); nothing
-  of the mesh is downloaded in flight, and a square no region on your disk has takes another mesh
-  you have, else X-Plane's own ground. When the server's mesh changes, « Update » downloads only
-  the squares made again, « Delete » frees a region's room.
+- **X-Plane's ground or its own mesh**: by default Live lays its photos on X-Plane's own relief
+  and airports, made on your computer as you fly from the scenery X-Plane has, nothing downloaded
+  for the mesh. Or on its own mesh, by region: install the regions you fly over before flying
+  (« Install »); nothing of the mesh is downloaded in flight, and a square no region on your disk
+  has takes another mesh you have, else X-Plane's own ground. When the server's mesh changes,
+  « Update » downloads only the squares made again, « Delete » frees a region's room.
   To keep AutoOrtho's mesh, add its folder under « Other meshes », then « All in front ».
-- **Or X-Plane's own mesh**: X-Plane's relief and airports under Live's photos, made on your
-  computer as you fly from the scenery X-Plane has, nothing downloaded for the mesh.
 - **Regions in a queue**: click the next region while one downloads: each starts as the one
   before ends.
 

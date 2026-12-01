@@ -808,10 +808,11 @@ async def test_other_websites_cannot_start_a_stream(home: Path) -> None:
 NODE = shutil.which("node")
 
 
-def _strings() -> dict[str, list[str]]:
+def _strings() -> dict[str, dict[str, str]]:
+    """The page's words, by language: key, then text."""
     script = (
         f"import {{ STRINGS }} from {json.dumps((UI_DIR / 'strings.js').as_uri())};"
-        "console.log(JSON.stringify({en: Object.keys(STRINGS.en), fr: Object.keys(STRINGS.fr)}));"
+        "console.log(JSON.stringify({en: STRINGS.en, fr: STRINGS.fr}));"
     )
     out = subprocess.run(
         [NODE or "node", "--input-type=module", "-e", script],
@@ -922,38 +923,29 @@ def test_the_settings_read_the_most_needed_first() -> None:
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_has() -> None:
-    """In « The mesh, by region », above its folded list: X-Plane's mesh first, recommended as the
-    other recommended choices are, then Live's, a note under each, taken at Live's next start;
-    under them, the continents X-Plane's scenery has on this computer and how to add the others;
-    in the regions, on X-Plane's mesh (the running stream's, else as saved), that it needs none
-    downloaded."""
+    """In « The mesh, by region », above its folded list: X-Plane's mesh first, recommended, then
+    Live's, side by side each in its box, a note under each; under them, the continents X-Plane's
+    scenery has on this computer and how to add the others; in the regions, on X-Plane's mesh (the
+    running stream's, else as saved), that it needs none downloaded."""
     from test_live_front import _said_in_both_languages
 
     html = (UI_DIR / "index.html").read_text()
     choice = html[html.index('id="mesh-choice"') : html.index('id="regions-body"')]
+    assert '<div class="choices choices-side choices-boxed">' in choice
     for key in ("choice", "live", "live_note", "xplane", "xplane_note"):
         assert f'data-i18n="mesh.{key}"' in choice, key
     assert choice.index('value="xplane"') < choice.index('value="live"')
     assert choice.index('value="live"') < choice.index('id="mesh-scenery"')
     assert 'data-i18n="mesh.xplane">X-Plane (recommended)</span>' in choice
-    labels = subprocess.run(
-        [
-            NODE or "node",
-            "--input-type=module",
-            "-e",
-            f"import {{ STRINGS }} from {json.dumps((UI_DIR / 'strings.js').as_uri())};"
-            "const keys = ['mesh.xplane', 'mesh.live', 'night.normal'];"
-            "console.log(JSON.stringify({en: keys.map((k) => STRINGS.en[k]),"
-            " fr: keys.map((k) => STRINGS.fr[k])}));",
-        ],
-        capture_output=True,
-        encoding="utf-8",
-        check=True,
-    )
-    assert json.loads(labels.stdout) == {
-        "en": ["X-Plane (recommended)", "Live", "Normal (recommended)"],
-        "fr": ["X-Plane (recommandé)", "Live", "Normales (recommandé)"],
-    }
+    words = _strings()
+    assert [words["en"]["mesh.xplane"], words["en"]["mesh.live"]] == [
+        "X-Plane (recommended)",
+        "Live",
+    ]
+    assert [words["fr"]["mesh.xplane"], words["fr"]["mesh.live"]] == [
+        "X-Plane (recommandé)",
+        "Live",
+    ]
     body = html[html.index('id="regions-body"') :]
     assert body.index('data-i18n="regions.xplane"') < body.index('data-i18n="regions.help"')
     js = (UI_DIR / "live.js").read_text()

@@ -25,7 +25,13 @@ from orthostudio.live.geo import dsf_rel_path
 from orthostudio.live.names import holds_square, named_by
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import changed_regions, owners
-from orthostudio.live.settings import LiveSettings, load_settings, save_language, settings_at_start
+from orthostudio.live.settings import (
+    LiveSettings,
+    load_settings,
+    save_language,
+    saved_with,
+    settings_at_start,
+)
 from orthostudio.live.streamer import Fix, Streamer
 from orthostudio.live.xpmesh import SquareMade
 from test_live_xpmesh import TILE, xplane_square
@@ -44,7 +50,10 @@ def quiet(_: str) -> None:
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Live's folder, Live switched on, X-Plane not running."""
+    """Live's folder, Live switched on, X-Plane not running, found where Build finds it (no region
+    of AutoOrtho's in it), never that of the machine the tests run on."""
+    xplane = make_xplane(tmp_path / "found")
+    monkeypatch.setattr(scenery, "find_xplane", lambda explicit=None: xplane)
     monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
     (tmp_path / "home" / "live.toml").write_text("enabled = true\n")
@@ -141,29 +150,53 @@ def test_a_start_writes_x_plane_s_mesh_where_no_mesh_is_installed(home: Path) ->
     assert load_settings().other_meshes == [str(other)]  # the rest kept
 
 
-def test_a_start_keeps_live_s_meshes_where_autoortho_s_regions_are(
+@pytest.mark.parametrize(
+    "where", ["Live's region", "AutoOrtho's in Live", "AutoOrtho's in X-Plane"]
+)
+def test_a_start_keeps_live_s_meshes_where_a_mesh_is_installed(home: Path, where: str) -> None:
+    """A region of Live's, or of AutoOrtho's in Live's folder or in X-Plane's: Live's meshes
+    kept."""
+    if where == "Live's region":
+        live_region(home, SQ)
+    elif where == "AutoOrtho's in Live":
+        ao = aoregions.mesh_dir(home, "eur")
+        (ao / "terrain").mkdir(parents=True)
+        (ao / aoregions.MARKER).write_text("{}")
+    else:
+        (scenery.autoortho_scenery(scenery.find_xplane()) / "z_ao_na" / "terrain").mkdir(
+            parents=True
+        )
+    assert settings_at_start().mesh == "live" and saved_mesh(home) == "live"
+
+
+def test_no_mesh_decided_while_the_meshes_cannot_be_seen(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A region of AutoOrtho's, in Live's folder or in X-Plane's, is a mesh already installed:
-    Live's meshes kept."""
-    ao = aoregions.mesh_dir(home, "eur")
-    (ao / "terrain").mkdir(parents=True)
-    (ao / aoregions.MARKER).write_text("{}")
-    assert settings_at_start().mesh == "live" and saved_mesh(home) == "live"
-    import shutil
+    """Live's folder on a disk unplugged, or X-Plane not found: nothing decided, the mesh left out
+    by every save but the pilot's choice, decided at a start that sees them, on the X-Plane a
+    stream is given."""
+    from orthostudio.errors import OsxpError
 
-    shutil.rmtree(ao)
-    (home.parent / "live.toml").write_text("enabled = true\n")
-    xp = xplane_with(tmp_path, {})
-    (xp / "Custom Scenery" / "z_autoortho" / "scenery" / "z_ao_na" / "terrain").mkdir(parents=True)
-    monkeypatch.setattr(scenery, "find_xplane", lambda explicit=None: xp)
-    assert settings_at_start().mesh == "live" and saved_mesh(home) == "live"
+    toml = home.parent / "live.toml"
+    toml.write_text(f'enabled = true\n[stream]\nfolder = "{tmp_path / "unplugged"}"\n')
+    assert settings_at_start().mesh == "live" and saved_mesh(home) is None
+    assert save_language("fr").language == "fr" and saved_mesh(home) is None
+    toml.write_text("enabled = true\n")
 
+    def found(explicit: Path | None = None) -> Path:
+        if explicit is None:
+            raise OsxpError("XP_DIR_NOT_FOUND", context={"path": "(detected)"})
+        return explicit
 
-def test_a_start_writes_live_s_mesh_where_a_region_of_live_s_is(home: Path) -> None:
-    live_region(home, SQ)
-    assert settings_at_start().mesh == "live"
-    assert saved_mesh(home) == "live"
+    monkeypatch.setattr(scenery, "find_xplane", found)
+    assert settings_at_start().mesh == "live" and saved_mesh(home) is None
+    assert save_language("fr").language == "fr" and saved_mesh(home) is None
+    given = make_xplane(tmp_path / "given")
+    (scenery.autoortho_scenery(given) / "z_ao_na" / "terrain").mkdir(parents=True)
+    assert settings_at_start(given).mesh == "live" and saved_mesh(home) == "live"
+    toml.write_text("enabled = true\n")
+    saved_with(lambda _: {"mesh": "xplane"})
+    assert saved_mesh(home) == "xplane"  # the pilot's choice, written
 
 
 def test_a_mesh_once_written_never_changes_by_itself(home: Path) -> None:
