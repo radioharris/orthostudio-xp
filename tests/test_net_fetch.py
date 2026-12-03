@@ -26,6 +26,7 @@ import pytest
 
 from orthostudio.net import USER_AGENT, Fetcher, FetchRequest, FetchResult, FetchStats, fetch_all
 from orthostudio.net import fetch as fetch_mod
+from serving import serve
 
 # --- local server -------------------------------------------------------------------------------
 
@@ -125,9 +126,7 @@ class LocalServer:
         ThreadingHTTPServer.request_queue_size = 128
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.httpd.daemon_threads = True
-        # a short poll so that shutdown() returns at once
-        self.thread = threading.Thread(target=self.httpd.serve_forever, args=(0.05,), daemon=True)
-        self.thread.start()
+        serve(self.httpd)
         host, port = self.httpd.server_address[:2]
         self.base = f"http://{host}:{port}"
 

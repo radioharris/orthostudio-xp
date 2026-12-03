@@ -30,6 +30,7 @@ import test_api_fakes as fakes
 from orthostudio.api.map_api import MapProxy, sniff_image_type
 from orthostudio.imagery.providers import Provider, cache_name, load_registry, tile_url
 from orthostudio.net.fetch import FetchRequest, FetchResult
+from serving import serve
 
 anyio_backend = fakes.anyio_backend
 home = fakes.home
@@ -547,8 +548,7 @@ class _Tiles(BaseHTTPRequestHandler):
 def loopback() -> Iterator[tuple[str, list[str]]]:
     hits: list[str] = []
     server = _Backlog(("127.0.0.1", 0), type("Handler", (_Tiles,), {"hits": hits}))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    serve(server)
     yield f"http://127.0.0.1:{server.server_address[1]}", hits
     server.shutdown()
     server.server_close()

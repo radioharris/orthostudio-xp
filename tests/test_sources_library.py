@@ -19,6 +19,7 @@ from orthostudio.model import TileRef
 from orthostudio.sources.chain import Chain
 from orthostudio.sources.library import LibraryError, LibrarySource, parse_manifest
 from orthostudio.sources.osm import LAYERS, OsmNode, OsmSnapshot, OsmWay, SnapshotStore, layers_for
+from serving import serve
 
 TILE = TileRef(43, 5)
 SPECS = layers_for(1)
@@ -600,7 +601,6 @@ def test_a_slow_file_arrives_and_a_silent_one_does_not(monkeypatch) -> None:  # 
     28 MB. A limit on the whole transfer, 35 s as it first was, failed them below 14 and 6.5
     Mbit/s, and two such failures set the library aside for the whole build. What a hang looks
     like is silence, not slowness: the limit is on the time without a byte."""
-    import threading
     import time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -629,7 +629,7 @@ def test_a_slow_file_arrives_and_a_silent_one_does_not(monkeypatch) -> None:  # 
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     httpd.daemon_threads = True
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    serve(httpd)
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         started = time.monotonic()
@@ -761,7 +761,6 @@ def test_not_modified_with_no_copy_left_asks_for_all_of_it(tmp_path: Path) -> No
 def test_the_connections_are_kept_and_the_validator_travels() -> None:
     """Through curl itself, against a local server: the second request comes on the connection
     the first opened (the same port on the server's side), and a 304 comes back as one."""
-    import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     from orthostudio.sources import library as lib
@@ -791,7 +790,7 @@ def test_the_connections_are_kept_and_the_validator_travels() -> None:
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     httpd.daemon_threads = True
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    serve(httpd)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/manifest.json"
     try:
         (first,) = lib._http_get_many([url], {})

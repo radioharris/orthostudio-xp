@@ -36,6 +36,7 @@ from orthostudio.imagery.providers import PlaceholderRule, Provider
 from orthostudio.pipeline import textures as tex_mod
 from orthostudio.pipeline.textures import TextureJob, TexturesSpec, build_textures
 from orthostudio.textures.ter import TerKind
+from serving import serve
 
 ZL = 6
 PLACEHOLDER_HEADER = "X-Test-Tile"
@@ -143,9 +144,7 @@ class TileServer:
         ThreadingHTTPServer.request_queue_size = 128
         self.httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
         self.httpd.daemon_threads = True
-        # a short poll so that shutdown() returns at once
-        self.thread = threading.Thread(target=self.httpd.serve_forever, args=(0.05,), daemon=True)
-        self.thread.start()
+        serve(self.httpd)
         self.port = self.httpd.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
         self._killed = False

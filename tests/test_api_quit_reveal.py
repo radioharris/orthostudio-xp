@@ -24,6 +24,7 @@ from orthostudio.codemark import code_mark
 from orthostudio.fsutil import reveal_command
 from orthostudio.install.library import Library
 from orthostudio.model import TileRef
+from serving import serve
 from test_api_fakes import FakeBuild, client_for, make_spec
 
 anyio_backend = fakes.anyio_backend
@@ -173,9 +174,7 @@ class _RunningOsxp:
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
-        # a short poll so that shutdown() returns at once
-        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True)
-        self.thread.start()
+        serve(self.server)
         self.stopped = False
 
     def stop(self) -> None:
@@ -207,7 +206,6 @@ class _Answering:
 
     def __init__(self, routes: dict[str, tuple[float, int, dict]]) -> None:
         import json
-        import threading
         import time
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -228,8 +226,7 @@ class _Answering:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
-        # a short poll so that shutdown() returns at once
-        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
+        serve(self.server)
 
     def stop(self) -> None:
         self.server.shutdown()

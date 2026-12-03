@@ -38,6 +38,7 @@ from orthostudio.pipeline.textures import (
 from orthostudio.textures.bcdecode import decode_dds
 from orthostudio.textures.dds import parse_header
 from orthostudio.textures.ter import TerKind, TerParams, ter_center, ter_filename, ter_text
+from serving import serve
 
 ZL = 6
 PLACEHOLDER_HEADER = "X-Test-Tile"
@@ -133,11 +134,7 @@ class TileServer:
         ThreadingHTTPServer.request_queue_size = 128
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.httpd.daemon_threads = True
-        # the loop looks for a shutdown at every poll: a short poll lets close() return at once
-        self.thread = threading.Thread(
-            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-        )
-        self.thread.start()
+        serve(self.httpd)
         host, port = self.httpd.server_address[:2]
         self.base = f"http://{host}:{port}"
 

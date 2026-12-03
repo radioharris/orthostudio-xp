@@ -318,8 +318,13 @@ class _Runner:
         return int(reply)
 
     def close(self) -> None:
-        if self.server is not None:
+        if self.server is None:
+            return
+        try:
             self.server.communicate(timeout=60)
+        except subprocess.TimeoutExpired:  # a fork stuck: the interpreter that forks goes too
+            self.server.kill()
+            self.server.communicate()
 
 
 @pytest.fixture(scope="module")

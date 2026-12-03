@@ -49,6 +49,7 @@ from orthostudio.pipeline.textures import (
     write_report,
 )
 from orthostudio.textures.ter import TerKind
+from serving import serve
 
 ZL = 6
 T_LAND = TextureId(til_x=32, til_y=16, zl=ZL, provider="T")  # tiles x 32..47, y 16..31
@@ -921,9 +922,7 @@ def server() -> Iterator[tuple[str, _State]]:
     ThreadingHTTPServer.request_queue_size = 128
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     httpd.daemon_threads = True
-    # a short poll so that shutdown() returns at once
-    thread = threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True)
-    thread.start()
+    serve(httpd)
     host, port = httpd.server_address[:2]
     yield f"http://{host}:{port}", state
     httpd.shutdown()

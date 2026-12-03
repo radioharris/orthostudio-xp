@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import json
 import selectors
-import threading
 import time
 from collections.abc import Coroutine, Mapping
 from dataclasses import replace
@@ -44,6 +43,7 @@ from orthostudio.sources.osm import (
     snapshot_from_overpass,
     snapshot_label,
 )
+from serving import serve
 
 TILE = TileRef(43, 5)
 
@@ -971,9 +971,7 @@ def local_overpass():  # type: ignore[no-untyped-def]
         return srv.answers.get(path, (404, b"{}", {}))  # type: ignore[attr-defined]
 
     srv.plan = plan  # type: ignore[attr-defined]
-    # a short poll so that shutdown() returns at once
-    thread = threading.Thread(target=srv.serve_forever, args=(0.05,), daemon=True)
-    thread.start()
+    thread = serve(srv)
     try:
         yield srv
     finally:

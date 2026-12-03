@@ -23,6 +23,7 @@ import pytest
 from orthostudio.dem import sources
 from orthostudio.errors import OsxpError
 from orthostudio.net import fetch
+from serving import serve
 
 BODY = bytes(range(256)) * 160  # 40 KiB
 
@@ -100,10 +101,8 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setattr(sources, "_RELIEF_BACKOFF_S", (0.1,))
     _Handler.asked = Counter()
     _Handler.cut = set()
-    _Handler.piece_s = 0.1
     httpd = _Server(("127.0.0.1", 0), _Handler)
-    # a short poll so that shutdown() returns at once
-    threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True).start()
+    serve(httpd)
     try:
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
     finally:
@@ -132,7 +131,7 @@ def test_a_file_that_arrives_says_how_much_of_it_is_in(
     The pieces' interval and the spacing are both shortened: the words still span several
     spacings."""
     piece = 0.05
-    period = 5.5 * piece  # a word every sixth piece, with slack either way: none on the last one
+    period = 5.5 * piece  # a word every five or six pieces
     monkeypatch.setattr(sources, "RELIEF_PROGRESS_S", period)
     monkeypatch.setattr(_Handler, "piece_s", piece)
     heard: list[tuple[float, int, int | None]] = []

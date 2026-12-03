@@ -34,6 +34,7 @@ from orthostudio import self_update
 from orthostudio.api.app import create_app
 from orthostudio.api.jobs import JobManager
 from orthostudio.self_update import Here, InstallCancelledError, Installer, Running, UpdateError
+from serving import serve
 from test_api_fakes import FakeBuild, client_for, make_spec
 
 anyio_backend = fakes.anyio_backend
@@ -248,7 +249,7 @@ def served() -> Iterator[dict[str, Any]]:
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.handle_error = lambda request, address: None  # type: ignore[method-assign]  # a cut
-    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    serve(server)
     state["url"] = f"http://127.0.0.1:{server.server_address[1]}/f"
     try:
         yield state

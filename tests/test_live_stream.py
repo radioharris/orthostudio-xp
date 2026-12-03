@@ -27,6 +27,7 @@ from orthostudio.live.geo import parse_texture_name
 from orthostudio.live.region import NEUTRAL_FILE, REGION_MARKER, REGION_VERSION
 from orthostudio.live.streamer import Fix, Streamer, TextureIndex, ahead
 from orthostudio.live.texture import piece_keys
+from serving import serve
 
 
 class RegionTest(unittest.TestCase):
@@ -477,8 +478,7 @@ class _Server:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.httpd.server_address[1]
-        # its stop looked at often: closing it waits for that
-        threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True).start()
+        serve(self.httpd)
 
     def close(self):
         self.slow.set()
@@ -520,8 +520,7 @@ class _EdgeServer:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.httpd.server_address[1]
-        # its stop looked at often: closing it waits for that
-        threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True).start()
+        serve(self.httpd)
 
     def provider(self):
         from orthostudio.live.providers import Provider

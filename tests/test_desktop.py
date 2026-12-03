@@ -32,6 +32,7 @@ from orthostudio.desktop import (
 )
 from orthostudio.home import osxp_home
 from orthostudio.startclock import LAUNCHED_ENV, WINDOW_HOLDS_ENV
+from serving import serve
 
 
 def test_the_log_is_in_the_platform_log_folder() -> None:
@@ -109,7 +110,6 @@ class _Engine:
     """``GET /api/engine`` of a running OrthoStudio XP, as ``doc`` says, on a free port."""
 
     def __init__(self, doc: dict) -> None:
-        import threading
         from http.server import BaseHTTPRequestHandler, HTTPServer
 
         class Handler(BaseHTTPRequestHandler):
@@ -126,7 +126,7 @@ class _Engine:
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.port = int(self.server.server_address[1])
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        serve(self.server)
 
     def stop(self) -> None:
         self.server.shutdown()

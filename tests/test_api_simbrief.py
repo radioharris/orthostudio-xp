@@ -27,6 +27,7 @@ from orthostudio.api.simbrief import (
     simbrief_url,
 )
 from orthostudio.model import TileRef
+from serving import serve
 
 anyio_backend = "asyncio"
 
@@ -177,7 +178,6 @@ async def test_a_plan_that_says_nothing_and_an_answer_that_is_not_a_plan() -> No
 def test_a_busy_simbrief_is_asked_once() -> None:
     """A 429 was asked again for up to 95 s, the fetcher's patience with imagery servers, where
     the button promises one question and 20 s at most (review of 2026-09-26)."""
-    import threading
     import time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -198,7 +198,7 @@ def test_a_busy_simbrief_is_asked_once() -> None:
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     httpd.daemon_threads = True
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    serve(httpd)
     try:
         started = time.monotonic()
         body, reason = simbrief._fetch(f"http://127.0.0.1:{httpd.server_address[1]}/api")
