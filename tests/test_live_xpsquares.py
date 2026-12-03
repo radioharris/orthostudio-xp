@@ -2,10 +2,10 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Live on X-Plane's own mesh (orthostudio.live.xpsquares): the setting, the meshes' order, a
 square made from X-Plane's DSF as its files go into the pack, kept, made again once X-Plane's
-scenery changed, a start with no region of Live's, one overlay a square; the continents X-Plane
-has, the map's squares, the notice where no mesh is, a departure prepared, and the squares made
-counted in Live's disk space. X-Plane a folder of the test's, its square written as X-Plane writes
-its own (``test_live_xpmesh.xplane_square``)."""
+scenery changed, a start with no region of Live's, one overlay a square; how much X-Plane's
+scenery covers, the map's squares, the notice where no mesh is, a departure prepared, and the
+squares made counted in Live's disk space. X-Plane a folder of the test's, its square written as
+X-Plane writes its own (``test_live_xpmesh.xplane_square``)."""
 
 from __future__ import annotations
 
@@ -383,9 +383,14 @@ def test_x_plane_s_scenery_covers_all_part_or_none(
         return xpsquares.scenery_cover(xp)
 
     assert cover() == "part"
-    has.update(tuple(sq) for squares in land.values() for sq in squares)
+    has.clear()
+    for squares in land.values():  # more than half of every continent: all
+        has.update(tuple(sq) for sq in squares[: len(squares) // 2 + 1])
     assert xpsquares.scenery_cover(xp) == "part"  # as read a moment ago
     assert cover() == "all"
+    has.difference_update(europe)
+    has.update(europe[: len(europe) // 2])  # half of Europe, no more: part
+    assert cover() == "part"
     has.clear()
     assert cover() == "none"
     has.add((21, -158))

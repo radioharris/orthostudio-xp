@@ -274,7 +274,7 @@ def gather_checks() -> dict[str, Any]:
         # simbrief.com unless the pilot takes it into Live's settings
         "osxp_simbrief": _osxp_simbrief(),
         "imagery_bytes": session.imagery_bytes(),
-        # the continents X-Plane's scenery has on this computer, which its own mesh needs
+        # how much X-Plane's scenery covers on this computer, which its own mesh needs
         "xplane_scenery": None,  # said below with X-Plane's folder, once it is found
     }
     try:

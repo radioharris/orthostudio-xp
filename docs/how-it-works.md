@@ -1117,7 +1117,7 @@ and buildings lie under Live's photos, each square made on your
 computer from the scenery X-Plane has as you fly towards it, nothing downloaded for the mesh. The
 photos then stop at X-Plane's shoreline; a region of Live's on the disk fills the squares
 X-Plane's scenery lacks, and the Settings say whether X-Plane's scenery covers every continent,
-part of the world (the map shows in red where it is missing) or none. The squares made count
+part of the world (on X-Plane's mesh, the map shows in red where there is no mesh) or none. The squares made count
 in Live's disk space with the textures, those used longest ago deleted first when room is needed
 and made again when flown over. Live chooses once, when its window opens or a setting is saved
 where it sees your disks and X-Plane: its own mesh where regions of Live's or of AutoOrtho's are

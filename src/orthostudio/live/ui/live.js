@@ -917,7 +917,9 @@ const showFolds = () => Object.values(folds).forEach((fold) => fold.show());
  * selected. Opened for the visit alone, not kept: pointed at (`open`, showQuestion), or while a
  * search is typed (`searched`, drawSearch), until a click or the search emptied. `words()`: the
  * chevron's hover, {show, hide}, in the page's language. `draw` at each status: its badges and what
- * needs the pilot now, every word known unless `known` is false (foldSeen).
+ * needs the pilot now, every word known unless `known` is false (foldSeen). `choose`: opened or
+ * folded as a click on the title would, what needs the pilot marked seen unless `seen` says
+ * otherwise (the regions' list as the mesh shown wants it, showMesh).
  */
 function foldSection(name, words) {
   const key = `osxp.live.fold.${name}`;
@@ -940,10 +942,10 @@ function foldSection(name, words) {
     $(`${name}-body`).classList.toggle("is-folded", !open);
     legendTools?.setChevron(button, open, words());
   };
-  // the pilot's choice, kept: a click on the title, or another answer of theirs that decides it
-  const choose = (open) => {
+  // opened or folded and kept: a click on the title, or the mesh shown (showMesh)
+  const choose = (open, seen = needs) => {
     lent = false;
-    keep({ open, seen: needs });
+    keep({ open, seen });
     show();
   };
   $(`${name}-head`).addEventListener("click", (ev) => {
@@ -1300,16 +1302,18 @@ function drawRegions(status) {
 }
 
 /** How much X-Plane's scenery covers on this computer (orthostudio/live/xpsquares.py
- * scenery_cover), in words: every continent, part of the world (the map says where it is
- * missing), or none, with what to do; "" before X-Plane is found. */
-export function sceneryText(cover) {
+ * scenery_cover), in words: every continent, part of the world, or none, with what to do; on
+ * X-Plane's mesh (the map's, orthostudio/live/control.py mesh), part of it says that the map shows
+ * where no mesh is; "" before X-Plane is found. */
+export function sceneryText({ cover, mesh }) {
   if (!cover) return "";
-  return t({ all: "mesh.scenery_all", part: "mesh.scenery_part", none: "mesh.scenery_none" }[cover]);
+  const said = t({ all: "mesh.scenery_all", part: "mesh.scenery_part", none: "mesh.scenery_none" }[cover]);
+  return cover === "part" && mesh === "xplane" ? `${said} ${t("mesh.scenery_map")}` : said;
 }
 
 /** Under the mesh's choice, how much X-Plane's scenery covers here. */
 function drawMesh(status) {
-  const text = sceneryText(status.checks?.xplane_scenery);
+  const text = sceneryText({ cover: status.checks?.xplane_scenery, mesh: status.mesh });
   if ($("mesh-scenery").textContent !== text) $("mesh-scenery").textContent = text;
   $("mesh-scenery").hidden = !text;
 }
@@ -1758,10 +1762,7 @@ function fillSettings(settings) {
   for (const input of document.querySelectorAll('input[name="mesh"]')) {
     input.checked = input.value === mesh;
   }
-  // the regions' list as the mesh shown wants it, open on Live's, folded on X-Plane's: as the
-  // page opens, and as the mesh shown changes; else as the pilot left it
-  if (mesh !== meshFilled) folds.regions?.choose(mesh === "live");
-  meshFilled = mesh;
+  showMesh(mesh);
   for (const input of document.querySelectorAll('input[name="night"]')) {
     input.checked = input.value === nightChoice(settings);
   }
@@ -1773,6 +1774,15 @@ function fillSettings(settings) {
   drawZooms();
   fillSeason(settings);
   if (providers.length) renderProviders(settings.provider);
+}
+
+/** The regions' list as the mesh shown wants it, open on Live's, folded on X-Plane's, each time
+ * that mesh changes: a click on it, the page opening, Undo, a save elsewhere; else as the pilot left
+ * it. What needs the pilot there (foldOpen) still opens it. */
+function showMesh(mesh) {
+  if (mesh === meshFilled) return;
+  meshFilled = mesh;
+  folds.regions?.choose(mesh === "live", []);
 }
 
 /** The "Night lights" answer of settings saved: off, or how bright. */
@@ -2306,9 +2316,7 @@ export function shownText(node) {
 function drawSearch() {
   const words = searching ? searching.searchWords($("settings-search").value) : [];
   const on = words.length > 0;
-  const boxes = document.querySelectorAll(
-    "#settings-form .settings-questions > .question, #settings-form .question-pair > .question",
-  );
+  const boxes = document.querySelectorAll("#settings-form .question");
   let shown = 0;
   for (const box of boxes) {
     const hit = !on || searching.matchesSearch(shownText(box), words);
@@ -2501,9 +2509,8 @@ function boot() {
   applyStatic(document);
   folds.regions = foldSection("regions", () => ({ show: t("regions.fold_show"), hide: t("regions.fold_hide") }));
   folds.others = foldSection("others", () => ({ show: t("other_mesh.fold_show"), hide: t("other_mesh.fold_hide") }));
-  // the regions' list opened as Live's mesh is chosen, which needs them, folded for X-Plane's
   for (const input of document.querySelectorAll('input[name="mesh"]')) {
-    input.addEventListener("change", () => folds.regions.choose(input.value === "live"));
+    input.addEventListener("change", () => showMesh(input.value));
   }
   loadShared().then(showFolds); // as the viewer left them
   renderZooms();

@@ -644,8 +644,8 @@ switch, Live does not start while X-Plane is open.
 
 **How much X-Plane has.** Under the choice, a line says how much of the world X-Plane's scenery
 covers on your computer: every continent (« X-Plane's scenery: every continent. »), part of it
-(« X-Plane's scenery: part of the world. The map shows in red where it is missing. »), or none, with
-what to do. A continent counts once X-Plane has most of its land. To add scenery, run X-Plane's
+(« X-Plane's scenery: part of the world. », and on X-Plane's mesh « The map shows in red where there
+is no mesh. »), or none, with what to do. A continent counts once X-Plane has most of its land. To add scenery, run X-Plane's
 installer, choose **Add or remove scenery** and tick the areas; or install Live's region there: on
 X-Plane's mesh, a region of Live's fills the squares X-Plane's scenery lacks.
 

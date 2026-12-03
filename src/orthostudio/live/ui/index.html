@@ -102,7 +102,7 @@
               <label for="set-provider" data-i18n="source.title">Photo source</label>
               <select id="set-provider" name="provider" class="question-select"></select>
             </div>
-            <!-- one list of combinations: 15/17, 16/18, 16/19, 17/19; the two
+            <!-- one list of combinations (live.js ZOOM_CHOICES); the two
                  zooms chosen apart before, kept here in case they come back (live.js, the same):
             <div class="field">
               <label for="set-max-zoom" data-i18n="zoom.max">Zoom</label>
@@ -254,8 +254,9 @@
       </fieldset>
 
       <!-- its two lists fold away, each under its title with a summary beside it and the legend's
-           chevron (live.js foldSection): folded until something needs the pilot, then as left;
-           the chevron named « show » until static/legend.js setChevron names it -->
+           chevron (live.js foldSection): the regions' as the mesh shown wants them (showMesh),
+           opened by what needs the pilot, else as left; the chevron named « show » until
+           static/legend.js setChevron names it -->
       <fieldset class="question" id="q-regions">
         <legend class="question-title"><span class="fold-head" id="regions-head">
           <span data-i18n="regions.title">The mesh, by region</span>
@@ -264,7 +265,7 @@
                   data-i18n-title="regions.fold_show" data-i18n-aria-label="regions.fold_show" title="Show the regions" aria-label="Show the regions"></button>
         </span></legend>
         <!-- the ground under the photos (LiveSettings.mesh): X-Plane's made on this computer, or
-             Live's own; under it, the continents X-Plane's scenery has here (live.js sceneryText) -->
+             Live's own; under it, how much X-Plane's scenery covers here (live.js sceneryText) -->
         <fieldset class="sub-question" id="mesh-choice">
           <legend class="sub-question-title" data-i18n="mesh.choice">Mesh</legend>
           <div class="choices choices-side choices-boxed">

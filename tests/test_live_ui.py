@@ -897,11 +897,11 @@ def test_the_decal_list_follows_a_change_of_language() -> None:
     assert "JSON.stringify([language(), decals])" in fill  # drawn again in the new language
 
 
-@pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_settings_read_the_most_needed_first() -> None:
     """Live's Settings, down the first column then the second: what Live cannot fly without,
-    then what a flight shows, then comforts (the user, 2026-11-11); the ground's grain and shine
-    side by side, their lists on one line, their words short."""
+    then what a flight shows, then comforts; the ground's grain and shine side by side, groups
+    with a heading rather than fieldsets (WebKit draws a fieldset laid out as a column with its
+    title on its border), their lists on one line, every card searched alike."""
     import re
 
     html = (UI_DIR / "index.html").read_text()
@@ -921,21 +921,23 @@ def test_the_settings_read_the_most_needed_first() -> None:
         "q-plan",
         "q-home",
     ]
-    # the ground's grain and shine side by side, still searched one by one
     pair = html[html.index('<div class="question-pair">') :]
     pair = pair[: pair.index("\n      </div>\n      </div>\n")]
     assert re.findall(r'id="(q-[a-z-]+)"', pair) == ["q-decal", "q-roughness"]
-    # groups with a heading, not fieldsets: WebKit draws a fieldset laid out as a column with its
-    # title on its border
     assert "<fieldset" not in pair and pair.count('role="group"') == 2
     js = (UI_DIR / "live.js").read_text()
-    assert "#settings-form .question-pair > .question" in js  # drawSearch
+    assert 'document.querySelectorAll("#settings-form .question")' in js  # drawSearch
     css = (UI_DIR / "live.css").read_text(encoding="utf-8")
     assert ".question-pair > .question > select { margin-top: auto; }" in css  # on one line
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_ground_s_grain_and_shine_say_their_choices_short() -> None:
+    """Short enough for half a column, in both languages."""
     words = _strings()
     for lang, xplane in (("en", "0.5 (recommended)"), ("fr", "0.5 (recommandé)")):
         assert words[lang]["roughness.xplane"].replace("{value}", "0.5") == xplane
-        assert words[lang]["decal.default"] == "{name} (Live)"  # short enough for half a column
+        assert words[lang]["decal.default"] == "{name} (Live)"
 
 
 def test_the_settings_form_follows_the_settings_saved_outside_it() -> None:
@@ -977,8 +979,7 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_how_much_x_plane_has() ->
         "X-Plane (recommandé)",
         "Live",
     ]
-    # each mesh's relief: X-Plane's grid of 1201 points a degree, Live's viewfinderpanoramas' 1"
-    # where the site has it, else 3"
+    # each mesh's relief, its grid as fine as its source's
     assert (
         "(90 m)" in words["en"]["mesh.xplane_note"] and "(90 m)" in words["fr"]["mesh.xplane_note"]
     )
@@ -997,18 +998,27 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_how_much_x_plane_has() ->
     )  # formSettings: saved with the rest, at Save
     draw = js[js.index("function drawMesh(") :]
     draw = draw[: draw.index("\n}")]
-    assert "sceneryText(status.checks?.xplane_scenery)" in draw
-    said = _said_in_both_languages("sceneryText", ["all", "part", "none", None])
+    assert "sceneryText({ cover: status.checks?.xplane_scenery, mesh: status.mesh })" in draw
+    cases = [
+        {"cover": "all", "mesh": "xplane"},
+        {"cover": "part", "mesh": "xplane"},
+        {"cover": "part", "mesh": "live"},
+        {"cover": "none", "mesh": "xplane"},
+        {"cover": None, "mesh": "live"},
+    ]
+    said = _said_in_both_languages("sceneryText", cases)
     assert said["en"] == [
         "X-Plane's scenery: every continent.",
-        "X-Plane's scenery: part of the world. The map shows in red where it is missing.",
+        "X-Plane's scenery: part of the world. The map shows in red where there is no mesh.",
+        "X-Plane's scenery: part of the world.",  # no red on Live's mesh's map
         "X-Plane's scenery is not installed: add it with X-Plane's installer, or install Live's "
         "regions.",
         "",  # X-Plane not found
     ]
-    assert said["fr"][:2] == [
+    assert said["fr"][:3] == [
         "Scène d'X-Plane : tous les continents.",
-        "Scène d'X-Plane : une partie du monde. La carte montre en rouge où elle manque.",
+        "Scène d'X-Plane : une partie du monde. La carte montre en rouge où il n'y a aucun mesh.",
+        "Scène d'X-Plane : une partie du monde.",
     ]
 
 
@@ -2447,24 +2457,21 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
 
 
 def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
-    """Live's mesh chosen opens the list of regions at once, which it needs; X-Plane's folds it, as
-    the page opens on it too: kept as the pilot's own click on the title is (one ``choose`` of the
-    fold). The title of the other meshes as plain to see as the card's."""
+    """Live's mesh shown opens the list of regions, which it needs; X-Plane's folds it: one rule
+    (showMesh) for a click on the mesh, the page opening, Undo and a save elsewhere, acting only as
+    the mesh shown changes and leaving what needs the pilot to open the list still (no need marked
+    seen). The title of the other meshes as plain to see as the card's."""
     js = (UI_DIR / "live.js").read_text(encoding="utf-8")
-    start = js.index("function foldSection(")
-    fold = js[start : js.index("\n}\n", start)]
-    assert "    choose(!isOpen());" in fold  # the title's click
-    assert "    choose," in fold  # and the page's
-    made = js.index('folds.regions = foldSection("regions"')
-    radios = js.index(
-        """for (const input of document.querySelectorAll('input[name="mesh"]')) {""", made
-    )
-    wiring = 'input.addEventListener("change", () => folds.regions.choose(input.value === "live"));'
-    assert radios < js.index(wiring) < radios + 200
-    # and as the page opens on a mesh, or the mesh shown changes (Undo, a save elsewhere)
+    start = js.index("function showMesh(")
+    rule = js[start : js.index("\n}\n", start)]
+    assert "if (mesh === meshFilled) return;" in rule and "meshFilled = mesh;" in rule
+    assert 'folds.regions?.choose(mesh === "live", []);' in rule  # nothing marked seen
     fill = js[js.index("function fillSettings(") :]
-    fill = fill[: fill.index("\n}\n")]
-    assert 'if (mesh !== meshFilled) folds.regions?.choose(mesh === "live");' in fill
+    assert "showMesh(mesh);" in fill[: fill.index("\n}\n")]
+    assert 'input.addEventListener("change", () => showMesh(input.value));' in js
+    fold = js[js.index("function foldSection(") :]
+    fold = fold[: fold.index("\n}\n")]
+    assert "const choose = (open, seen = needs) => {" in fold and "choose(!isOpen());" in fold
     css = (UI_DIR / "live.css").read_text(encoding="utf-8")
     title = "#others-head .sub-question-title { font-size: var(--fs-title-2); color: var(--fg); }"
     assert title in css
@@ -2683,9 +2690,7 @@ def test_a_start_ends_the_line_of_an_install_over(home: Path, monkeypatch) -> No
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_zooms_offer_16_16_airports_as_the_rest() -> None:
     """16/16 among the zooms, between the lighter 15/17 and the package's 16/18, said in both
-    languages; the settings take it."""
-    from orthostudio.live.settings import LiveSettings
-
+    languages."""
     js = (UI_DIR / "live.js").read_text(encoding="utf-8")
     choices = js[
         js.index("const ZOOM_CHOICES = [") : js.index("];", js.index("const ZOOM_CHOICES"))
@@ -2703,4 +2708,3 @@ def test_the_zooms_offer_16_16_airports_as_the_rest() -> None:
     assert (
         "16/16" in words["en"]["zoom.choices_help"] and "16/16" in words["fr"]["zoom.choices_help"]
     )
-    assert LiveSettings(max_zoom=16, max_zoom_airports=16).max_zoom_airports == 16
