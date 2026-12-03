@@ -322,7 +322,7 @@ class _Runner:
             return
         try:
             self.server.communicate(timeout=60)
-        except subprocess.TimeoutExpired:  # a fork stuck: the interpreter that forks goes too
+        except subprocess.TimeoutExpired:  # a fork stuck: the interpreter that forks is killed
             self.server.kill()
             self.server.communicate()
 

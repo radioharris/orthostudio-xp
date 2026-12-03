@@ -868,6 +868,7 @@ const call = (method, path, body) => m.mockApi(method, path, body).then(
   (err) => ({ status: err.status, code: err.detail?.error?.code ?? null }),
 );
 """
+# put before a script that starts no build: a build's steps are timed by the same timers
 AT_ONCE = """
 { // every timer ends at once: the waits the mock puts before its answers
   const later = globalThis.setTimeout;
@@ -876,15 +877,13 @@ AT_ONCE = """
 """
 
 
-def _node_mock(script: str, fail: str = "", speed: float = 1, at_once: bool = False) -> Any:
+def _node_mock(script: str, fail: str = "", speed: float = 1) -> Any:
     """Run ``script`` after ``MOCK_PRELUDE`` (the page's mock API under node, its JSON files read
-    from disk) and return what it writes as JSON. ``at_once`` runs it with ``AT_ONCE``, for a
-    script that starts no build: a build's steps are timed by the same timers."""
+    from disk) and return what it writes as JSON."""
     if NODE is None:
         pytest.skip("node is not installed")
-    prelude = MOCK_PRELUDE + (AT_ONCE if at_once else "")
     return _run_node(
-        prelude + script, env={**os.environ, "OSXP_FAIL": fail, "OSXP_SPEED": str(speed)}
+        MOCK_PRELUDE + script, env={**os.environ, "OSXP_FAIL": fail, "OSXP_SPEED": str(speed)}
     )
 
 
@@ -1094,7 +1093,7 @@ def test_mock_api_changes_the_library_like_the_engine() -> None:
     out.count = [before, (await call("GET", "/api/status")).ok.library_count];
     process.stdout.write(JSON.stringify(out));
     """
-    got = _node_mock(script, at_once=True)
+    got = _node_mock(AT_ONCE + script)
     # the row's path picks the pack, for every change: a path the library does not have is refused
     assert [answer["status"] for answer in got["elsewhere"]] == [422, 422, 422]
     assert got["add"]["ok"]["format"] == "osxp-install-1" and got["kept"] == [True]
@@ -1124,10 +1123,9 @@ def test_mock_api_changes_the_library_like_the_engine() -> None:
     """
     # X-Plane running: every change is refused, the delete of a tile X-Plane does not show too
     assert (
-        _node_mock(refusals, fail="xplane", at_once=True)
-        == [{"status": 409, "code": "XP_RUNNING"}] * 3
+        _node_mock(AT_ONCE + refusals, fail="xplane") == [{"status": 409, "code": "XP_RUNNING"}] * 3
     )
-    busy = _node_mock(refusals, fail="busy", at_once=True)
+    busy = _node_mock(AT_ONCE + refusals, fail="busy")
     assert busy[:2] == [{"status": 409, "code": "SYS_BUSY"}] * 2
 
     clean = """
@@ -1138,7 +1136,7 @@ def test_mock_api_changes_the_library_like_the_engine() -> None:
     const left = (await call("GET", "/api/library")).ok.filter((e) => e.tile === idle.tile).length;
     process.stdout.write(JSON.stringify({answer, left}));
     """
-    warned = _node_mock(clean, fail="clean", at_once=True)
+    warned = _node_mock(AT_ONCE + clean, fail="clean")
     assert isinstance(warned["answer"]["ok"]["warning"], str) and warned["left"] == 0
 
 
@@ -2350,7 +2348,7 @@ def test_the_library_frees_disk_space_after_asking() -> None:
     const after = (await call("GET", "/api/disk")).ok;
     process.stdout.write(JSON.stringify({before, freed, after}));
     """
-    got = _node_mock(script, at_once=True)
+    got = _node_mock(AT_ONCE + script)
     assert got["before"]["unused_bytes"] > 0 and got["before"]["building"] is False
     assert got["before"]["relief_bytes"] > 0
     assert got["freed"]["freed_bytes"] == got["before"]["unused_bytes"]
@@ -2360,7 +2358,7 @@ def test_the_library_frees_disk_space_after_asking() -> None:
     assert got["after"]["apart_bytes"] == got["before"]["apart_bytes"] > 0
     assert got["after"]["relief_bytes"] == 0
     refused = 'process.stdout.write(JSON.stringify(await call("POST", "/api/clean", {})));'
-    busy = _node_mock(refused, fail="busy", at_once=True)
+    busy = _node_mock(AT_ONCE + refused, fail="busy")
     assert busy == {"status": 409, "code": "SYS_BUSY"}
 
 
@@ -2445,7 +2443,7 @@ def test_the_cache_of_the_tiles_filed_outside_is_its_own_choice() -> None:
     const after = (await call("GET", "/api/disk")).ok;
     process.stdout.write(JSON.stringify({file: file.ok, before, freed, after}));
     """
-    got = _node_mock(script, at_once=True)
+    got = _node_mock(AT_ONCE + script)
     assert got["file"]["to"] == "/Volumes/Tiles/Alps/zOrthoStudio_+43+004"
     assert got["before"]["filed_tiles"] == 1 and got["before"]["filed_bytes"] > 0
     cache = got["before"]["filed_bytes"] + got["before"]["filed_images_bytes"]
@@ -2518,7 +2516,7 @@ def test_the_copy_of_the_images_of_the_tiles_on_another_disk_is_its_own_choice()
     const after = (await call("GET", "/api/disk")).ok;
     process.stdout.write(JSON.stringify({before, kept, freed, after}));
     """
-    got = _node_mock(script, at_once=True)
+    got = _node_mock(AT_ONCE + script)
     assert got["before"]["apart_bytes"] > 0 and got["kept"]["apart_freed_bytes"] == 0
     assert got["freed"]["apart_freed_bytes"] == got["before"]["apart_bytes"]
     assert got["after"]["apart_bytes"] == 0
@@ -3611,7 +3609,7 @@ def test_a_user_adds_a_source_of_their_own_at_their_own_risk() -> None:
       outside: [outside.status, outside.error.code, outside.error.context] };
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
     """
-    got = _node_mock(MOCK_CALL + script, speed=20, at_once=True)
+    got = _node_mock(AT_ONCE + MOCK_CALL + script, speed=20)
     assert got["bad"] == [422, "CFG_VALUE_INVALID"]
     assert got["tried"]["ok"] is True and got["tried"]["image"] == "jpeg"
     assert got["added"]["code"] == "Mysatellite" and got["added"]["custom"] is True
@@ -3657,7 +3655,7 @@ def test_the_library_says_when_roads_come_twice_and_mends_it_in_one_click() -> N
     const out = { before, left, leftRow, back, after: await row() };
     process.stdout.write(JSON.stringify(out), () => process.exit(0));
     """
-    got = _node_mock(MOCK_CALL + script, at_once=True)
+    got = _node_mock(AT_ONCE + MOCK_CALL + script)
     double = {"state": "double", "others": ["yAutoOrtho_Overlays"]}
     left = {"state": "left", "others": ["yAutoOrtho_Overlays"]}
     assert got["before"] == double and got["leftRow"] == left and got["after"] == double
@@ -3999,7 +3997,7 @@ def test_step_3_says_when_x_plane_is_not_found() -> None:
       dir: saved.essential.xplane_dir, refused, job, detail, after: after.xplane,
       estimated: Boolean(estimated.ok)}));
     """
-    mocked = _node_mock(script, fail="no-xplane", speed=100, at_once=True)
+    mocked = _node_mock(AT_ONCE + script, fail="no-xplane", speed=100)
     assert mocked["before"] == {"path": None, "detected": False, "running": False}
     assert mocked["dir"] is None
     (check,) = [c for c in mocked["doctor"] if c["name"] == "xplane"]
@@ -4135,7 +4133,7 @@ def test_the_data_folder_is_asked_beside_x_plane_and_its_refusals_are_explained(
     process.stdout.write(JSON.stringify({status: status.data_dir, dir: saved.essential.data_dir,
       refused, job, exfat, after: after.data_dir, estimated: Boolean(estimated.ok)}));
     """
-    mocked = _node_mock(script, fail="no-data-disk", speed=100, at_once=True)
+    mocked = _node_mock(AT_ONCE + script, fail="no-data-disk", speed=100)
     away = {"path": "/Volumes/SSD/OrthoStudio", "chosen": True, "present": False}
     assert mocked["status"] == away and mocked["dir"] == away["path"]
     assert mocked["refused"] == mocked["job"] == {"status": 422, "code": "CFG_DATA_DIR_MISSING"}
