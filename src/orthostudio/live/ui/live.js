@@ -19,7 +19,7 @@ let logSeq = 0;
 let providers = []; // GET /api/live/providers
 let saved = null; // the settings as saved: what "Undo my changes" goes back to
 let settingsSent = 0; // counts the settings' saves the page sent and their answers (putSettings)
-let meshFilled = null; // the mesh the form was last filled with (fillSettings)
+let meshShown = null; // the mesh the form shows (showMesh)
 let namedXplane = ""; // the X-Plane folder named, in OrthoStudio XP's settings: the same for Build
 let otherXplanes = []; // the other X-Planes of this computer
 let liveMap = null; // the map (livemap.js), when Leaflet has loaded
@@ -918,8 +918,8 @@ const showFolds = () => Object.values(folds).forEach((fold) => fold.show());
  * search is typed (`searched`, drawSearch), until a click or the search emptied. `words()`: the
  * chevron's hover, {show, hide}, in the page's language. `draw` at each status: its badges and what
  * needs the pilot now, every word known unless `known` is false (foldSeen). `choose`: opened or
- * folded as a click on the title would, what needs the pilot marked seen unless `seen` says
- * otherwise (the regions' list as the mesh shown wants it, showMesh).
+ * folded and kept, what needs the pilot now seen at a click on the title, else what was seen before
+ * (the regions' list as the mesh shown wants it, showMesh).
  */
 function foldSection(name, words) {
   const key = `osxp.live.fold.${name}`;
@@ -942,10 +942,9 @@ function foldSection(name, words) {
     $(`${name}-body`).classList.toggle("is-folded", !open);
     legendTools?.setChevron(button, open, words());
   };
-  // opened or folded and kept: a click on the title, or the mesh shown (showMesh)
-  const choose = (open, seen = needs) => {
+  const choose = (open, clicked = true) => {
     lent = false;
-    keep({ open, seen });
+    keep({ open, seen: clicked ? needs : (kept()?.seen ?? []) });
     show();
   };
   $(`${name}-head`).addEventListener("click", (ev) => {
@@ -1778,11 +1777,11 @@ function fillSettings(settings) {
 
 /** The regions' list as the mesh shown wants it, open on Live's, folded on X-Plane's, each time
  * that mesh changes: a click on it, the page opening, Undo, a save elsewhere; else as the pilot left
- * it. What needs the pilot there (foldOpen) still opens it. */
+ * it. What needs the pilot there and was not seen (foldOpen) still opens it. */
 function showMesh(mesh) {
-  if (mesh === meshFilled) return;
-  meshFilled = mesh;
-  folds.regions?.choose(mesh === "live", []);
+  if (mesh === meshShown) return;
+  meshShown = mesh;
+  folds.regions?.choose(mesh === "live", false);
 }
 
 /** The "Night lights" answer of settings saved: off, or how bright. */

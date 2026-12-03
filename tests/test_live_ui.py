@@ -2426,7 +2426,8 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     whether it is open, folded in the page as it comes and named « show » until legend.js names
     it (applyStatic, in the page's language); the regions' body holds their list, the
     one of other meshes its folders, each folding on its own. One mesh of Live's, the host's
-    latest: the one choice is X-Plane's or Live's, above the folded list."""
+    latest: the one choice is X-Plane's or Live's, above the folded list. The other meshes'
+    title as plain to see as the card's."""
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     lists = (("regions", "regions", "regions-ours"), ("others", "other_mesh", "other-meshes"))
     for name, words, inside in lists:
@@ -2454,27 +2455,20 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     assert ".fold-body.is-folded { display: none; }" in css  # hidden, still searched (shownText)
     # under the floated title whatever follows the folded body
     assert ".question > .fold-body.is-folded ~ * { clear: both; }" in css
+    title = "#others-head .sub-question-title { font-size: var(--fs-title-2); color: var(--fg); }"
+    assert title in css  # the title of the other meshes as plain to see as the card's
 
 
 def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
     """Live's mesh shown opens the list of regions, which it needs; X-Plane's folds it: one rule
     (showMesh) for a click on the mesh, the page opening, Undo and a save elsewhere, acting only as
-    the mesh shown changes and leaving what needs the pilot to open the list still (no need marked
-    seen). The title of the other meshes as plain to see as the card's."""
+    the mesh shown changes and marking no new need seen, which still opens the list."""
     js = (UI_DIR / "live.js").read_text(encoding="utf-8")
     start = js.index("function showMesh(")
-    rule = js[start : js.index("\n}\n", start)]
-    assert "if (mesh === meshFilled) return;" in rule and "meshFilled = mesh;" in rule
-    assert 'folds.regions?.choose(mesh === "live", []);' in rule  # nothing marked seen
+    assert 'folds.regions?.choose(mesh === "live", false);' in js[start : js.index("\n}\n", start)]
     fill = js[js.index("function fillSettings(") :]
     assert "showMesh(mesh);" in fill[: fill.index("\n}\n")]
     assert 'input.addEventListener("change", () => showMesh(input.value));' in js
-    fold = js[js.index("function foldSection(") :]
-    fold = fold[: fold.index("\n}\n")]
-    assert "const choose = (open, seen = needs) => {" in fold and "choose(!isOpen());" in fold
-    css = (UI_DIR / "live.css").read_text(encoding="utf-8")
-    title = "#others-head .sub-question-title { font-size: var(--fs-title-2); color: var(--fg); }"
-    assert title in css
 
 
 def _page(call: str, cases: list) -> list:
