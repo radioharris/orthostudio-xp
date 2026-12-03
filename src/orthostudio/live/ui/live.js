@@ -1299,19 +1299,15 @@ function drawRegions(status) {
   }
 }
 
-/** The continents X-Plane's scenery has on this computer (orthostudio/live/xpsquares.py
- * continents), in words, with what to do for those it lacks; "" before X-Plane is found. Names
- * between commas: « Australia and the Pacific » has its own « and ». */
-export function sceneryText(scenery) {
-  if (!scenery) return "";
-  const names = (ids) => ids.map(regionName).join(", ");
-  if (!scenery.missing.length) return t("mesh.scenery_all");
-  if (!scenery.installed.length) return t("mesh.scenery_none");
-  const key = scenery.missing.length === 1 ? "mesh.scenery_missing_one" : "mesh.scenery_missing_some";
-  return t(key, { installed: names(scenery.installed), missing: names(scenery.missing) });
+/** How much X-Plane's scenery covers on this computer (orthostudio/live/xpsquares.py
+ * scenery_cover), in words: every continent, part of the world (the map says where it is
+ * missing), or none, with what to do; "" before X-Plane is found. */
+export function sceneryText(cover) {
+  if (!cover) return "";
+  return t({ all: "mesh.scenery_all", part: "mesh.scenery_part", none: "mesh.scenery_none" }[cover]);
 }
 
-/** Under the mesh's choice, the continents X-Plane's scenery has here. */
+/** Under the mesh's choice, how much X-Plane's scenery covers here. */
 function drawMesh(status) {
   const text = sceneryText(status.checks?.xplane_scenery);
   if ($("mesh-scenery").textContent !== text) $("mesh-scenery").textContent = text;

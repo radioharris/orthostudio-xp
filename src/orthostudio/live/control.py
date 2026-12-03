@@ -301,7 +301,7 @@ def gather_checks() -> dict[str, Any]:
         autoortho_mounted=autoortho_mounted(xp),
         ortho_streamers=ortho_streamers(xp),
         installed=is_installed(xp, LINK_NAME),
-        xplane_scenery=xpsquares.continents(xp),
+        xplane_scenery=xpsquares.scenery_cover(xp),
         # the squares X-Plane takes from the user's own tiles: Live downloads nothing there
         own_tiles=[
             [lat, lon, pack, kind]

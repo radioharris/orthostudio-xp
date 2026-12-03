@@ -117,9 +117,9 @@ def held(source: Path) -> frozenset[Square] | None:
 
 CONTINENT_SHARE = 0.5
 """A continent counts as installed in X-Plane when its Global Scenery has more than this share of
-the squares Live's mesh has there (:func:`continents`)."""
-CONTINENTS_S = 30.0  # the window's checks read X-Plane's scenery again this often at most
-_continents: tuple[float, str, dict[str, list[str]]] = (0.0, "", {})
+the squares Live's mesh has there (:func:`scenery_cover`)."""
+COVER_S = 30.0  # the window's checks read X-Plane's scenery again this often at most
+_cover: tuple[float, str, str] = (0.0, "", "")
 
 
 def land_lacking(xplane: Path) -> tuple[frozenset[Square], dict[str, tuple[int, list[Square]]]]:
@@ -127,7 +127,7 @@ def land_lacking(xplane: Path) -> tuple[frozenset[Square], dict[str, tuple[int, 
     (:mod:`orthostudio.live.meshmap`): the squares a start takes from X-Plane
     (:func:`scenery_squares` of its Global Scenery) and, for each region in their order, how many
     land squares Live's mesh has there and those of them X-Plane has no DSF of. What the window's
-    continents (:func:`continents`) and the map's squares with no mesh
+    line on X-Plane's scenery (:func:`scenery_cover`) and the map's squares with no mesh
     (``mapdata.xplane_mesh_squares``) read."""
     from orthostudio.install.xplane import global_scenery_dir
 
@@ -142,19 +142,20 @@ def land_lacking(xplane: Path) -> tuple[frozenset[Square], dict[str, tuple[int, 
     return have, lacking
 
 
-def continents(xplane: Path) -> dict[str, list[str]]:
-    """Which of Live's regions, the continents, X-Plane's scenery has on this computer
-    (:func:`land_lacking`): ``{"installed": [...], "missing": [...]}``, each in the regions' order.
-    Read again after :data:`CONTINENTS_S`."""
-    global _continents
-    at, was, got = _continents
-    if was == str(xplane) and time.monotonic() - at < CONTINENTS_S:
+def scenery_cover(xplane: Path) -> str:
+    """How much of Live's land X-Plane's scenery covers on this computer (:func:`land_lacking`):
+    "all" where every continent, Live's regions, is installed (:data:`CONTINENT_SHARE`), "part"
+    where X-Plane has some squares, "none" where it has none. Read again after :data:`COVER_S`."""
+    global _cover
+    at, was, got = _cover
+    if was == str(xplane) and time.monotonic() - at < COVER_S:
         return got
-    got = {"installed": [], "missing": []}
-    for region, (count, lacks) in land_lacking(xplane)[1].items():
-        share = 1 - len(lacks) / max(1, count)
-        got["installed" if share > CONTINENT_SHARE else "missing"].append(region)
-    _continents = (time.monotonic(), str(xplane), got)
+    have, lacking = land_lacking(xplane)
+    every = all(
+        1 - len(lacks) / max(1, count) > CONTINENT_SHARE for count, lacks in lacking.values()
+    )
+    got = "all" if every else "part" if have else "none"
+    _cover = (time.monotonic(), str(xplane), got)
     return got
 
 

@@ -642,13 +642,12 @@ switch, Live does not start while X-Plane is open.
 - A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads
   the flight, as it builds their textures.
 
-**Which continents X-Plane has.** Under the choice, a line says which continents X-Plane's scenery
-has on your computer, and which it lacks: « X-Plane's scenery: Europe, North America. Missing:
-South America, Africa, Asia, Australia and the Pacific, add them with X-Plane's installer or
-install Live's regions. » A continent counts once
-X-Plane has most of its land. To add one, run X-Plane's installer, choose **Add or remove
-scenery** and tick it; or install Live's region of that continent: on X-Plane's mesh, a region of
-Live's fills the squares X-Plane's scenery lacks.
+**How much X-Plane has.** Under the choice, a line says how much of the world X-Plane's scenery
+covers on your computer: every continent (« X-Plane's scenery: every continent. »), part of it
+(« X-Plane's scenery: part of the world. The map shows in red where it is missing. »), or none, with
+what to do. A continent counts once X-Plane has most of its land. To add scenery, run X-Plane's
+installer, choose **Add or remove scenery** and tick the areas; or install Live's region there: on
+X-Plane's mesh, a region of Live's fills the squares X-Plane's scenery lacks.
 
 **Where neither is there.** A square with neither X-Plane's scenery nor a region of Live's has no
 mesh: Live says so in its window, under its state when a start lands there, naming both ways to fill

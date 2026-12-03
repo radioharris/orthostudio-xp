@@ -363,38 +363,36 @@ def test_x_plane_s_squares_are_its_global_scenery_s_and_its_demo_areas(tmp_path:
     assert xpsquares.scenery_squares(scenery) == {SQ, (21, -158)}
 
 
-def test_a_continent_counts_once_x_plane_has_most_of_its_land(
+def test_x_plane_s_scenery_covers_all_part_or_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A continent is installed in X-Plane when its scenery has more than half the squares Live's
-    mesh has there; Hawaii's demo area alone leaves North America missing. Read again once
-    :data:`xpsquares.CONTINENTS_S` has passed."""
+    """« all » once every continent is installed in X-Plane, its scenery holding more than half the
+    squares Live's mesh has there; « part » with some squares only, more than half of Europe or
+    Hawaii's demo area alone; « none » without any. Read again once :data:`xpsquares.COVER_S` has
+    passed."""
     from orthostudio.live import meshmap
 
     land = meshmap.squares_of(set(meshmap.REGION_NAMES))
     europe = [tuple(sq) for sq in land["eur"]]
-    half = len(europe) // 2
-    has: set = set(europe[: half + 1]) | {(21, -158)}  # more than half of Europe, Hawaii's demo
+    has: set = set(europe[: len(europe) // 2 + 1]) | {(21, -158)}  # most of Europe, Hawaii's demo
     monkeypatch.setattr(xpsquares, "scenery_squares", lambda scenery: frozenset(has))
-    monkeypatch.setattr(xpsquares, "_continents", (0.0, "", {}))
     xp = tmp_path / "X-Plane 12"
-    assert xpsquares.continents(xp) == {
-        "installed": ["eur"],
-        "missing": ["na", "sa", "afr", "asi", "aus_pac"],
-    }
-    has.difference_update(europe[:2])  # half of Europe, or less: missing
-    assert xpsquares.continents(xp)["installed"] == ["eur"]  # as read a moment ago
-    monkeypatch.setattr(xpsquares, "_continents", (0.0, "", {}))
-    assert xpsquares.continents(xp)["installed"] == []
+
+    def cover() -> str:
+        monkeypatch.setattr(xpsquares, "_cover", (0.0, "", ""))
+        return xpsquares.scenery_cover(xp)
+
+    assert cover() == "part"
     has.update(tuple(sq) for squares in land.values() for sq in squares)
-    monkeypatch.setattr(xpsquares, "_continents", (0.0, "", {}))
-    assert xpsquares.continents(xp) == {
-        "installed": ["eur", "na", "sa", "afr", "asi", "aus_pac"],
-        "missing": [],
-    }
+    assert xpsquares.scenery_cover(xp) == "part"  # as read a moment ago
+    assert cover() == "all"
+    has.clear()
+    assert cover() == "none"
+    has.add((21, -158))
+    assert cover() == "part"
 
 
-def test_the_window_s_checks_say_the_continents(
+def test_the_window_s_checks_say_how_much_x_plane_s_scenery_covers(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from orthostudio.live import control
@@ -402,13 +400,12 @@ def test_the_window_s_checks_say_the_continents(
     def none(explicit: object) -> Path:
         raise session.RefusedError("no X-Plane 12 found")
 
-    monkeypatch.setattr(xpsquares, "_continents", (0.0, "", {}))
+    monkeypatch.setattr(xpsquares, "_cover", (0.0, "", ""))
     monkeypatch.setattr(control.session, "xplane_dir", none)
     assert control.gather_checks()["xplane_scenery"] is None
     xp = xplane_with(tmp_path, {SQ: b"XPLNEDSF"})
     monkeypatch.setattr(control.session, "xplane_dir", lambda explicit: xp)
-    said = control.gather_checks()["xplane_scenery"]
-    assert said["installed"] == [] and said["missing"][0] == "eur"
+    assert control.gather_checks()["xplane_scenery"] == "part"
     assert control.region_id(xpsquares.MESH) == "xplane"  # the checks' « Mesh: X-Plane »
 
 

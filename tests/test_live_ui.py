@@ -954,10 +954,10 @@ def test_the_settings_form_follows_the_settings_saved_outside_it() -> None:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
-def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_has() -> None:
+def test_the_mesh_x_plane_s_recommended_or_live_s_with_how_much_x_plane_has() -> None:
     """In « The mesh, by region », above its folded list: X-Plane's mesh first, recommended, then
-    Live's, side by side each in its box, a note under each; under them, the continents X-Plane's
-    scenery has on this computer and how to add the others; the regions' list in a line."""
+    Live's, side by side each in its box, a note under each; under them, how much of the world
+    X-Plane's scenery covers on this computer; the regions' list in a line."""
     from test_live_front import _said_in_both_languages
 
     html = (UI_DIR / "index.html").read_text()
@@ -998,31 +998,17 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_the_continents_x_plane_ha
     draw = js[js.index("function drawMesh(") :]
     draw = draw[: draw.index("\n}")]
     assert "sceneryText(status.checks?.xplane_scenery)" in draw
-    cases = [
-        {"installed": ["eur", "na"], "missing": ["asi", "afr", "sa", "aus_pac"]},
-        {"installed": ["eur", "na", "sa", "afr", "asi"], "missing": ["aus_pac"]},
-        {"installed": ["eur", "na", "sa", "afr", "asi", "aus_pac"], "missing": []},
-        {"installed": [], "missing": ["eur", "na", "sa", "afr", "asi", "aus_pac"]},
-        None,  # X-Plane not found
-    ]
-    said = _said_in_both_languages("sceneryText", cases)
+    said = _said_in_both_languages("sceneryText", ["all", "part", "none", None])
     assert said["en"] == [
-        "X-Plane's scenery: Europe, North America. Missing: Asia, Africa, South America, "
-        "Australia and the Pacific, add them with X-Plane's installer or install Live's regions.",
-        "X-Plane's scenery: Europe, North America, South America, Africa, Asia. Missing: "
-        "Australia and the Pacific, add it with X-Plane's installer or install Live's region.",
         "X-Plane's scenery: every continent.",
+        "X-Plane's scenery: part of the world. The map shows in red where it is missing.",
         "X-Plane's scenery is not installed: add it with X-Plane's installer, or install Live's "
         "regions.",
-        "",
+        "",  # X-Plane not found
     ]
     assert said["fr"][:2] == [
-        "Scène d'X-Plane : Europe, Amérique du Nord. Il manque Asie, Afrique, Amérique du Sud, "
-        "Australie et Pacifique : ajoutez-les avec l'installeur d'X-Plane ou installez les "
-        "régions de Live.",
-        "Scène d'X-Plane : Europe, Amérique du Nord, Amérique du Sud, Afrique, Asie. Il manque "
-        "Australie et Pacifique : ajoutez-la avec l'installeur d'X-Plane ou installez la région "
-        "de Live.",
+        "Scène d'X-Plane : tous les continents.",
+        "Scène d'X-Plane : une partie du monde. La carte montre en rouge où elle manque.",
     ]
 
 
