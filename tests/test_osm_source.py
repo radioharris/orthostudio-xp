@@ -335,7 +335,7 @@ class VirtualClock:
     def monotonic(self) -> float:
         return self.now
 
-    def run(self, coro: Coroutine[object, object, None]) -> None:
+    def run(self, coro: Coroutine[object, object, object]) -> None:
         """``asyncio.run`` on an event loop that keeps this clock."""
         asyncio.run(coro, loop_factory=lambda: _VirtualLoop(self))
 
@@ -613,7 +613,7 @@ def test_a_429_asks_the_status_page_when_a_slot_frees() -> None:
     assert 100.0 < held <= 140.0, f"held for {held:.0f} s, not the 140 the page named"
 
 
-def test_the_rounds_wait_for_what_the_servers_said() -> None:
+def test_the_rounds_wait_for_what_the_servers_said(clock: VirtualClock) -> None:
     """One clock decides when to ask again: the breakers, which carry what each server said.
 
     A schedule of our own woke the round before the servers were ready, found nobody left to ask
@@ -628,10 +628,11 @@ def test_the_rounds_wait_for_what_the_servers_said() -> None:
     t = ScriptedTransport({host: [quota] for host in hosts})
     c = client(t, rounds=3)
 
-    started = time.monotonic()
+    # measured on the client's own clock, which moves only by the waits it asks for
+    started = clock.monotonic()
     with pytest.raises(OsxpError):
-        run(c.fetch_layer(TILE, "coastline", deadline=started + 60.0))
-    took = time.monotonic() - started
+        clock.run(c.fetch_layer(TILE, "coastline", deadline=started + 60.0))
+    took = clock.monotonic() - started
 
     # a 429 sets the whole cluster aside, so a round asks one machine per cluster
     clusters = len({m.cluster for m in MIRRORS})
@@ -740,13 +741,14 @@ def test_a_new_build_gives_every_mirror_another_chance() -> None:
     assert asyncio.run(c.fetch_layer(TILE, "water")).mirror == "de"
 
 
-def test_every_mirror_down_raises_osm_layer_unavailable() -> None:
+def test_every_mirror_down_raises_osm_layer_unavailable(clock: VirtualClock) -> None:
     # the rounds wait for the breakers and spend the caller's deadline doing it, so a test that
-    # wants to see them all needs a budget and cooldowns it can outlast (0.1.15)
+    # wants to see them all needs a budget and cooldowns it can outlast; on the client's own
+    # clock those waits take no real time
     t = ScriptedTransport({})
     c = client(t, cooldown_s=0.02)
     with pytest.raises(OsxpError) as err:
-        asyncio.run(c.fetch_layer(TILE, "coastline", deadline=time.monotonic() + 30.0))
+        clock.run(c.fetch_layer(TILE, "coastline", deadline=clock.monotonic() + 30.0))
     assert err.value.code == "OSM_LAYER_UNAVAILABLE"
     assert err.value.context["layer"] == "coastline"
     assert err.value.context["tile"] == "+43+005"
@@ -969,7 +971,8 @@ def local_overpass():  # type: ignore[no-untyped-def]
         return srv.answers.get(path, (404, b"{}", {}))  # type: ignore[attr-defined]
 
     srv.plan = plan  # type: ignore[attr-defined]
-    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    # a short poll so that shutdown() returns at once
+    thread = threading.Thread(target=srv.serve_forever, args=(0.05,), daemon=True)
     thread.start()
     try:
         yield srv

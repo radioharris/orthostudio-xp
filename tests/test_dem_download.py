@@ -31,6 +31,7 @@ class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     asked: ClassVar[Counter[str]] = Counter()
     cut: ClassVar[set[str]] = set()  # the paths whose client went away in the middle of the file
+    piece_s: ClassVar[float] = 0.1  # the time between two pieces of a trickle
     lock = threading.Lock()
 
     def log_message(self, *args: object) -> None:  # quiet
@@ -48,7 +49,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(429, b"too many", retry_after="0")
         elif self.path in ("/busy", "/pushed", "/whole"):
             self._answer(200, BODY)
-        elif self.path == "/slow":  # slow and steady: 40 pieces, 0.1 s apart, longer than the limit
+        elif self.path == "/slow":  # 40 steady pieces, piece_s apart: longer than the limit
             self._trickle(BODY, 40)
         elif self.path == "/late":  # the headers after a second, then ten seconds of pieces
             time.sleep(1.0)
@@ -79,7 +80,7 @@ class _Handler(BaseHTTPRequestHandler):
             for i in range(pieces):
                 self.wfile.write(body[i * size : (i + 1) * size])
                 self.wfile.flush()
-                time.sleep(0.1)
+                time.sleep(self.piece_s)
         except ConnectionError:  # Windows may say ConnectionAbortedError (WinError 10053)
             with self.lock:
                 self.cut.add(self.path)
@@ -99,8 +100,10 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setattr(sources, "_RELIEF_BACKOFF_S", (0.1,))
     _Handler.asked = Counter()
     _Handler.cut = set()
+    _Handler.piece_s = 0.1
     httpd = _Server(("127.0.0.1", 0), _Handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    # a short poll so that shutdown() returns at once
+    threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True).start()
     try:
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
     finally:
@@ -125,8 +128,13 @@ def test_a_file_that_arrives_says_how_much_of_it_is_in(
 ) -> None:
     """The page showed a relief's rate only once the whole file was in, then kept it over the
     45 s the file took to read (a user, 2026-09-29). The transfer now says when the file starts
-    to arrive, with its announced size, then how much of it is in, spaced by RELIEF_PROGRESS_S."""
-    monkeypatch.setattr(sources, "RELIEF_PROGRESS_S", 0.5)
+    to arrive, with its announced size, then how much of it is in, spaced by RELIEF_PROGRESS_S.
+    The pieces' interval and the spacing are both shortened: the words still span several
+    spacings."""
+    piece = 0.05
+    period = 5.5 * piece  # a word every sixth piece, with slack either way: none on the last one
+    monkeypatch.setattr(sources, "RELIEF_PROGRESS_S", period)
+    monkeypatch.setattr(_Handler, "piece_s", piece)
     heard: list[tuple[float, int, int | None]] = []
     started = time.monotonic()
     got = sources.http_download(
@@ -140,7 +148,7 @@ def test_a_file_that_arrives_says_how_much_of_it_is_in(
     assert counts == sorted(counts) and 0 < counts[-1] < len(BODY)
     assert all(size == len(BODY) for _, _, size in heard)
     took = time.monotonic() - started
-    assert 4 <= len(heard) <= took / 0.5 + 2, f"{len(heard)} words in {took:.1f} s"
+    assert 4 <= len(heard) <= took / period + 2, f"{len(heard)} words in {took:.1f} s"
 
 
 def test_a_silent_server_is_given_up_and_asked_again(server: str) -> None:

@@ -143,7 +143,8 @@ class TileServer:
         ThreadingHTTPServer.request_queue_size = 128
         self.httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
         self.httpd.daemon_threads = True
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        # a short poll so that shutdown() returns at once
+        self.thread = threading.Thread(target=self.httpd.serve_forever, args=(0.05,), daemon=True)
         self.thread.start()
         self.port = self.httpd.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
@@ -241,12 +242,19 @@ def _no_child_processes() -> bool:
 
 
 def test_server_dies_mid_run_containers_persist_and_resume_fetches_only_the_rest(
-    server: TileServer, tmp_path: Path, mask_dir: Path
+    server: TileServer, tmp_path: Path, mask_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from orthostudio.net import fetch
+
+    monkeypatch.setattr(fetch, "BACKOFF_BASE_S", 0.05)  # a short back-off before each retry
+    # the second pass's rounds, spaced as by default but shorter
+    pauses = tuple(p / 100 for p in tex_mod.SECOND_PASS_PAUSES_S)
     st = server.state
     st.die_after = 300  # T_SEA complete (256), T_LAND 44 tiles in, then nothing answers
     t0 = time.perf_counter()
-    report = build_textures(make_spec(server, tmp_path, mask_dir, workers=2))
+    report = build_textures(
+        make_spec(server, tmp_path, mask_dir, workers=2, second_pass_pauses_s=pauses)
+    )
     # Windows reports a refused connection to a local port after about two seconds (its TCP stack
     # retries the SYN), where POSIX answers at once: the same retries take twice as long there.
     # 90 s was a fast PC's figure; GitHub's Windows runner took 115 s for the same
@@ -314,6 +322,8 @@ def test_429_pause_is_polite_no_dispatch_during_retry_after(
 
     monkeypatch.setattr(fetch.AsyncSession, "request", handed)
     monkeypatch.setattr(fetch._Group, "pause", paused)
+    # the pauses the server asks for, shortened
+    monkeypatch.setattr(fetch, "RETRY_AFTER_MAX_S", 0.1)
     st = server.state
     st.rate_limit_first_n = 40
     build_textures(make_spec(server, tmp_path, mask_dir, max_attempts=4))
@@ -325,10 +335,14 @@ def test_429_pause_is_polite_no_dispatch_during_retry_after(
 
 
 def test_429_storm_longer_than_max_attempts_does_not_lose_tiles(
-    server: TileServer, tmp_path: Path, mask_dir: Path
+    server: TileServer, tmp_path: Path, mask_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from orthostudio.net import fetch
+
+    # the pauses the server asks for, shortened
+    monkeypatch.setattr(fetch, "RETRY_AFTER_MAX_S", 0.1)
     st = server.state
-    st.rate_limit_first_n = 40  # window 8 -> 4 rounds of 429 for the same 8 requests, +1 s each
+    st.rate_limit_first_n = 40  # window 8 -> 4 rounds of 429 for the same 8 requests, a pause each
     report = build_textures(make_spec(server, tmp_path, mask_dir, max_attempts=4))
     assert report.ok, [e["code"] for e in report.errors]
     assert report.counts["tiles_error"] == 0
@@ -412,9 +426,17 @@ def test_parent_round_starts_without_waiting_for_the_encoders(
     real = tex_mod._worker_run
     encode_started: list[float] = []
 
+    def parent_served() -> bool:
+        with st.lock:
+            return any(k == (5, 16, 8) for _, k, _ in st.log)
+
     def slow_worker(job: tex_mod.WorkerJob) -> tex_mod.WorkerResult:
+        # an encode still running when the parent is due: it lasts until the parent is served,
+        # or far longer than the margin below if the parent waits for it
         encode_started.append(time.monotonic())
-        time.sleep(2.0)
+        end = time.monotonic() + 10.0
+        while not parent_served() and time.monotonic() < end:
+            time.sleep(0.01)
         return real(job)
 
     monkeypatch.setattr(tex_mod, "_worker_run", slow_worker)

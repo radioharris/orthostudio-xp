@@ -1623,9 +1623,10 @@ class RunTest(unittest.TestCase):
         self.built_when_said = {}  # message -> how many textures were built when it was logged
         self.pauser = FakePauser()
         self.lat, self.lon = parse_texture_name(f"{NAMES[0]}.dds").center
-        patch = mock.patch.object(streamer_module, "PLAN_EVERY_S", 0.2)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for name in ("PLAN_EVERY_S", "REPORT_EVERY_S"):
+            patch = mock.patch.object(streamer_module, name, 0.2)
+            patch.start()
+            self.addCleanup(patch.stop)
         # the X-Plane flying started an hour ago, as in a real flight: the machine's own process
         # list answered otherwise, a stand-in X-Plane another test runs in parallel taken for an
         # X-Plane started after the plugin's position, which then counted for nothing (two tests
@@ -1906,7 +1907,7 @@ class RunTest(unittest.TestCase):
 
         def slow(fix, *args, **kw):
             if kw.get("starting"):
-                time.sleep(2.0)
+                self.stop.wait(2.0)  # the test's end cuts it short
             return plan(fix, *args, **kw)
 
         self.streamer.plan = slow  # type: ignore[method-assign]
@@ -2027,6 +2028,7 @@ class NoTimeLimitTest(unittest.TestCase):
             with (
                 mock.patch.object(streamer_module, "STALL_S", 1.5),
                 mock.patch.object(streamer_module, "PLAN_EVERY_S", 0.2),
+                mock.patch.object(streamer_module, "REPORT_EVERY_S", 0.2),
             ):
                 thread = threading.Thread(
                     target=run,

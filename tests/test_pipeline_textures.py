@@ -133,7 +133,10 @@ class TileServer:
         ThreadingHTTPServer.request_queue_size = 128
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.httpd.daemon_threads = True
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        # the loop looks for a shutdown at every poll: a short poll lets close() return at once
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
         self.thread.start()
         host, port = self.httpd.server_address[:2]
         self.base = f"http://{host}:{port}"
@@ -491,8 +494,11 @@ def test_chunk_without_any_parent_is_reported(
 
 
 def test_error_tile_leaves_texture_incomplete_then_retry_fetches_only_it(
-    server: TileServer, tmp_path: Path, mask_dir: Path
+    server: TileServer, tmp_path: Path, mask_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from orthostudio.net import fetch as fetch_mod
+
+    monkeypatch.setattr(fetch_mod, "BACKOFF_BASE_S", 0.01)  # the fetcher asks again at once
     st = server.state
     st.error_always.add((ZL, 35, 19))
     st.error_once.add((ZL, 36, 19))  # retried by the fetcher itself
@@ -600,9 +606,10 @@ def test_the_build_obeys_the_rate_the_provider_names(
             seen.append(self.req_per_s)
 
     monkeypatch.setattr(textures_mod, "Fetcher", Recording)
-    slow = server.provider().model_copy(update={"server_req_per_s": 500.0})
+    # a ceiling high enough that the requests it spaces do not make the test wait
+    slow = server.provider().model_copy(update={"server_req_per_s": 20_000.0})
     report = build_textures(make_spec(server, tmp_path, mask_dir, provider=slow))
-    assert report.ok and seen and all(rate == 500.0 for rate in seen)
+    assert report.ok and seen and all(rate == 20_000.0 for rate in seen)
 
 
 def test_fetcher_cancelled_before_workers_start_returns(server: TileServer) -> None:

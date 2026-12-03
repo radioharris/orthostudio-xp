@@ -384,7 +384,7 @@ def _touching_value(masks_im, tile, til_x, til_y):
     y0, y1 = round((tile.lat + 1 - lat_n) * 4095), round((tile.lat + 1 - lat_s) * 4095)
     xs = range(x0 + 1, x1) if x1 - x0 >= 2 else range(max(0, x0), min(4096, x1 + 1))
     ys = range(y0 + 1, y1) if y1 - y0 >= 2 else range(max(0, y0), min(4096, y1 + 1))
-    return max(masks_im.getpixel((x, y)) for x in xs for y in ys)
+    return int(np.asarray(masks_im)[ys.start : ys.stop, xs.start : xs.stop].max())
 
 
 def reference_zone_dico(

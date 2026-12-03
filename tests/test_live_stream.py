@@ -5,6 +5,7 @@
 import json
 import math
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -257,9 +258,10 @@ class NoHeadOfLineTest(unittest.TestCase):
             slow_tex, _fast_tex = (parse_texture_name(f"{n}.dds") for n in NAMES)
             slow_piece = piece_keys(slow_tex, 0)[0]
             made = []
+            released = threading.Event()  # the slow piece comes when the test lets it
 
             def factory(on_piece):
-                d = FakeDownloader(on_piece, slow=[slow_piece], delay=4.0)
+                d = FakeDownloader(on_piece, slow=[slow_piece], released=released)
                 made.append(d)
                 return d
 
@@ -273,16 +275,22 @@ class NoHeadOfLineTest(unittest.TestCase):
             s.plan(Fix(*slow_tex.center), x_plane_there=False)
             t0 = time.time()
             s.start()
-            while f"{NAMES[1]}.dds" not in s.built and time.time() - t0 < 30:
-                time.sleep(0.05)
-            fast_done = time.time() - t0
-            while f"{NAMES[0]}.dds" not in s.built and time.time() - t0 < 30:
-                time.sleep(0.05)
-            slow_done = time.time() - t0
-            s.close()
-            s.cache.close()
-        self.assertLess(fast_done, 3.5, "the fast texture waited for the slow piece")
-        self.assertGreaterEqual(slow_done, 4.0)
+            try:
+                while f"{NAMES[1]}.dds" not in s.built and time.time() - t0 < 30:
+                    time.sleep(0.05)
+                fast_done = f"{NAMES[1]}.dds" in s.built
+                slow_waited = f"{NAMES[0]}.dds" not in s.built
+                released.set()
+                while f"{NAMES[0]}.dds" not in s.built and time.time() - t0 < 60:
+                    time.sleep(0.05)
+                slow_done = f"{NAMES[0]}.dds" in s.built
+            finally:
+                released.set()
+                s.close()
+                s.cache.close()
+        self.assertTrue(fast_done, "the fast texture waited for the slow piece")
+        self.assertTrue(slow_waited, "the slow texture was built before its piece came")
+        self.assertTrue(slow_done)
         self.assertEqual(made[0].asked.count(slow_piece), 1)
 
 
@@ -330,7 +338,6 @@ class MissingPieceTest(unittest.TestCase):
         it (from the zoom below) and X-Plane goes on; once it comes, the texture is built again
         with it, at the same level. The piece comes when the test lets it: on a Windows on ARM
         running Live's x64 Python, the first encoder took seconds to start (2026-10-01)."""
-        import threading
         from unittest import mock
 
         from orthostudio.live import streamer as streamer_module
@@ -343,7 +350,7 @@ class MissingPieceTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(streamer_module, "STUCK_S", 0.5),
-            mock.patch.object(streamer_module, "PATCH_RETRY_S", 1.0),
+            mock.patch.object(streamer_module, "PATCH_RETRY_S", 0.2),
         ):
             s = self.streamer(
                 Path(tmp), lambda on: FakeDownloader(on, slow=[stuck], released=released)
@@ -389,7 +396,7 @@ class MissingPieceTest(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(streamer_module, "PATCH_RETRY_S", 0.5),
+            mock.patch.object(streamer_module, "PATCH_RETRY_S", 0.2),
         ):
             s = self.streamer(Path(tmp), factory)
             s.plan(Fix(*tex.center), x_plane_there=False, starting=True)
@@ -431,13 +438,14 @@ class MissingPieceTest(unittest.TestCase):
 
 
 class _Server:
-    """A local tile server: an image, no imagery (404), a 429 then an image, a slow image."""
+    """A local tile server: an image, no imagery (404), a 429 then an image, a slow image (once
+    ``slow`` is set)."""
 
     def __init__(self, body, missing=((15, 1, 1),)):
         import http.server
-        import threading
 
         self.hits = {}
+        self.slow = threading.Event()
         server = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -458,7 +466,7 @@ class _Server:
                     self.end_headers()
                     return
                 if key == (15, 3, 3):
-                    time.sleep(3.0)  # well after the 429's second ask, even on a busy machine
+                    server.slow.wait(30)
                 if key == (15, 4, 4) and server.hits[key] == 1:
                     time.sleep(6.0)  # a stuck answer: a second server answers at once
                 self.send_response(200)
@@ -469,9 +477,11 @@ class _Server:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        # its stop looked at often: closing it waits for that
+        threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True).start()
 
     def close(self):
+        self.slow.set()
         self.httpd.shutdown()
 
 
@@ -489,7 +499,6 @@ class _EdgeServer:
 
     def __init__(self, body, refuse):
         import http.server
-        import threading
 
         self.refuse = refuse
         server = self
@@ -511,7 +520,8 @@ class _EdgeServer:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        # its stop looked at often: closing it waits for that
+        threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True).start()
 
     def provider(self):
         from orthostudio.live.providers import Provider
@@ -553,6 +563,8 @@ class DownloaderTest(unittest.TestCase):
             answers = {}
             order = []
             while len(answers) < len(keys) and time.time() - t0 < 20:
+                if len(answers) == len(keys) - 1:
+                    server.slow.set()  # every other piece came while the slow one was on its way
                 _t, k, st, b = got.get(timeout=20)
                 answers[k] = (st, b)
                 order.append(k)
@@ -599,12 +611,12 @@ class DownloaderTest(unittest.TestCase):
                         self.assertEqual(got.get(timeout=10), (15, 21, 21))
                         d.submit((15, 20, 20), -0.5)  # read now: asked again, passes the held
                         self.assertEqual(got.get(timeout=10), (15, 20, 20))
-                        with self.assertRaises(queue.Empty):
-                            got.get(timeout=1.0)
+                        with self.assertRaises(queue.Empty):  # the held one, put back twice
+                            got.get(timeout=0.5)
                         busy[0] = False  # X-Plane's workers free again
                         self.assertEqual(got.get(timeout=10), (15, 22, 22))
                         with self.assertRaises(queue.Empty):  # the piece asked twice came once
-                            got.get(timeout=1.0)
+                            got.get(timeout=0.5)
                         self.assertEqual(d.downloaded, 3)
                         self.assertFalse(d.failing())
                     finally:

@@ -108,6 +108,14 @@ def questions(done: list) -> list[str]:
     return [d[1] for d in done if isinstance(d, tuple)]
 
 
+def asked_nothing(done: list, before: set[threading.Thread]) -> bool:
+    """Nothing asked, once every thread started since ``before`` (the one that would ask) is
+    through."""
+    for thread in set(threading.enumerate()) - before:
+        thread.join(5.0)
+    return questions_none(done)
+
+
 def test_on_macos_closing_puts_the_window_away(opened) -> None:
     given, done, control = opened(mac=True)
     assert given["on_close"]() is False and done == ["away"]  # the app stays in the Dock
@@ -195,7 +203,15 @@ def test_the_app_s_update_closes_the_window_without_a_question(opened) -> None:
         assert given["closes_when"]() is False
         control.leaving_for = "quit"
         assert given["closes_when"]() is True
-        assert given["may_quit"]() is True and questions(done) == []
+        before = set(threading.enumerate())
+        assert given["may_quit"]() is True and asked_nothing(done, before)
+
+
+def quick_polls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The browser page checks whether Live has gone many times a second, not once a second."""
+    quick = SimpleNamespace(**vars(time))
+    quick.sleep = lambda seconds: time.sleep(min(seconds, 0.02))
+    monkeypatch.setattr(web, "time", quick)
 
 
 @pytest.mark.parametrize("leaving_for", ["quit", "build"])
@@ -206,6 +222,7 @@ def test_in_the_browser_it_ends_as_in_a_window(
     the process ends once asked to quit, or once the welcome's answer is OrthoStudio XP's window
     (the app opens it then), as with a window."""
     monkeypatch.setattr(web.webbrowser, "open", lambda url: True)
+    quick_polls(monkeypatch)
     control = FakeControl()
     ended = threading.Event()
 
@@ -214,7 +231,7 @@ def test_in_the_browser_it_ends_as_in_a_window(
         ended.set()
 
     threading.Thread(target=page, daemon=True).start()
-    assert not ended.wait(1.5)
+    assert not ended.wait(0.5)
     control.leaving_for = leaving_for
     assert ended.wait(5.0)
     assert control.closing  # closed as it ends: no install goes on after the process
@@ -231,6 +248,7 @@ def test_in_the_browser_the_app_s_live_goes_a_while_after_its_page(
     monkeypatch.setattr(presence, "QUIT_AFTER_S", 0.6)
     monkeypatch.setattr(presence, "TICK_S", 0.05)
     monkeypatch.setattr(web.webbrowser, "open", lambda url: True)
+    quick_polls(monkeypatch)
     control = FakeControl()
     control.state = STREAMING
     seen = presence.Presence()

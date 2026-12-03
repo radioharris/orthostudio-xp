@@ -34,6 +34,7 @@ from orthostudio.imagery.chunks import ChunkStatus, ChunkStore
 from orthostudio.imagery.grid import TextureId, texture_tiles
 from orthostudio.imagery.providers import PlaceholderRule, Provider
 from orthostudio.net import FetchRequest, FetchResult, FetchStats
+from orthostudio.net import fetch as fetch_mod
 from orthostudio.pipeline import textures as tex_mod
 from orthostudio.pipeline.textures import (
     SECOND_PASS_ATTEMPTS,
@@ -920,7 +921,8 @@ def server() -> Iterator[tuple[str, _State]]:
     ThreadingHTTPServer.request_queue_size = 128
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     httpd.daemon_threads = True
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    # a short poll so that shutdown() returns at once
+    thread = threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True)
     thread.start()
     host, port = httpd.server_address[:2]
     yield f"http://{host}:{port}", state
@@ -948,8 +950,9 @@ def test_429_in_a_round_is_obeyed_and_is_not_a_failure(
 
 
 def test_real_timeout_is_classified_and_curls_error_line_kept(
-    tmp_path: Path, server: tuple[str, _State]
+    tmp_path: Path, server: tuple[str, _State], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(fetch_mod, "BACKOFF_BASE_S", 0.05)  # a short back-off before the retry
     base, state = server
     state.script[BAD] = ["hang"]
     provider = fake_provider(base + "/tiles/{zoom}/{x}/{y}.png")

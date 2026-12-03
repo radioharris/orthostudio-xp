@@ -125,7 +125,8 @@ class LocalServer:
         ThreadingHTTPServer.request_queue_size = 128
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.httpd.daemon_threads = True
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        # a short poll so that shutdown() returns at once
+        self.thread = threading.Thread(target=self.httpd.serve_forever, args=(0.05,), daemon=True)
         self.thread.start()
         host, port = self.httpd.server_address[:2]
         self.base = f"http://{host}:{port}"
@@ -212,7 +213,10 @@ def test_500_then_200_is_retried_once(server: LocalServer) -> None:
     assert len(hits) == 2 and 0.45 <= hits[1] - hits[0] < 2.0  # back-off 0.5 s (+25 % jitter)
 
 
-def test_503_then_200_halves_the_window(server: LocalServer) -> None:
+def test_503_then_200_halves_the_window(
+    server: LocalServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetch_mod, "BACKOFF_BASE_S", 0.05)  # a short back-off before the retry
     fetcher = Fetcher(max_in_flight=16, start_in_flight=16)
     (r,) = run(fetch(fetcher, [FetchRequest("k", server.url("overload/1"), host_group="p")]))
     assert r.status == 200 and r.attempts == 2
@@ -254,8 +258,10 @@ def test_429_obeyed_does_not_cost_an_attempt(server: LocalServer) -> None:
     assert fetcher.stats().errors == 0 and fetcher.stats().retries == 1
 
 
-def test_429_budget_is_bounded(server: LocalServer) -> None:
+def test_429_budget_is_bounded(server: LocalServer, monkeypatch: pytest.MonkeyPatch) -> None:
     """A provider that never stops answering 429 still ends with ``NET_RATE_LIMITED``."""
+    # the pauses the server asks for, shortened
+    monkeypatch.setattr(fetch_mod, "RETRY_AFTER_MAX_S", 0.1)
     fetcher = Fetcher(max_attempts=1, max_pushbacks=2)
     (r,) = run(fetch(fetcher, [FetchRequest("k", server.url("ratelimit-always/1"))]))
     assert r.status == 429 and r.error == "NET_RATE_LIMITED" and r.attempts == 3
@@ -391,11 +397,14 @@ def test_no_hedge_leaves_while_the_group_is_paused() -> None:
     assert outcome.kind == "ok" and len(session.handed) == 1 and not pending.hedged
 
 
-def test_a_refused_connection_lowers_the_window(server: LocalServer) -> None:
+def test_a_refused_connection_lowers_the_window(
+    server: LocalServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A server that defends itself by refusing the connection says no as plainly as one
     answering 429 or 503. Until 0.1.14 only those two lowered the window, so a server that
     blocks a caller it finds too eager was knocked on by the whole window until the attempts
     ran out; a user watching his imagery fail said so (2026-09-24)."""
+    monkeypatch.setattr(fetch_mod, "BACKOFF_BASE_S", 0.05)  # a short back-off before the retry
     fetcher = Fetcher(max_in_flight=16, start_in_flight=16)
     (r,) = run(fetch(fetcher, [FetchRequest("k", server.url("drop/9"), host_group="p")]))
     assert r.status == 200 and r.attempts == 2
@@ -467,7 +476,10 @@ def test_a_group_without_a_ceiling_is_not_paced_at_all() -> None:
     assert group.rate is None and group.window == 32
 
 
-def test_dropped_connection_is_retried(server: LocalServer) -> None:
+def test_dropped_connection_is_retried(
+    server: LocalServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetch_mod, "BACKOFF_BASE_S", 0.05)  # a short back-off before the retry
     fetcher = Fetcher()
     (r,) = run(fetch(fetcher, [FetchRequest("k", server.url("drop/1"))]))
     assert r.status == 200 and r.body == body_for(5) and r.error is None
@@ -558,7 +570,9 @@ def test_fetch_all_synchronous_helper(server: LocalServer) -> None:
     assert all(r.status == 200 and r.body == body_for(r.key) for r in results)
 
 
-def test_host_groups_are_independent(server: LocalServer) -> None:
+def test_host_groups_are_independent(server: LocalServer, monkeypatch: pytest.MonkeyPatch) -> None:
+    # the pause the server asks for, shortened
+    monkeypatch.setattr(fetch_mod, "RETRY_AFTER_MAX_S", 0.1)
     fetcher = Fetcher(max_in_flight=16, start_in_flight=16)
     reqs = [FetchRequest("a", server.url("ratelimit/3"), host_group="A")]
     reqs += [FetchRequest(i, server.url(f"ok/{i}"), host_group="B") for i in range(5)]
@@ -582,10 +596,13 @@ def test_transport_failure_keeps_curls_error_line(server: LocalServer) -> None:
     assert answer.error == "NET_SERVER_ERROR" and answer.status == 500 and answer.detail == ""
 
 
-def test_run_overrides_cap_in_flight_and_attempts_for_one_run(server: LocalServer) -> None:
+def test_run_overrides_cap_in_flight_and_attempts_for_one_run(
+    server: LocalServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A caller's retry round runs at low concurrency and with its own attempts on the
     same fetcher (same session, window and pause state); the next run is back to the
     constructor's values."""
+    monkeypatch.setattr(fetch_mod, "BACKOFF_BASE_S", 0.05)  # a short back-off before the retry
     fetcher = Fetcher(max_in_flight=16, start_in_flight=16, timeout_s=0.3, max_attempts=4)
 
     async def scenario() -> tuple[float, int, FetchResult, FetchResult]:

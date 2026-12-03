@@ -232,6 +232,7 @@ def test_manager_busy_and_cancel(home: Path) -> None:
     first = mgr2.start([make_spec(home=home)])
     second = mgr2.start([make_spec("+44+005", home=home)], queue=True)
     assert second.status == "queued" and mgr2.active() is first
+    build2.delay_s = 0.0  # what follows needs no build under way
     assert first.wait(10.0) and second.wait(10.0)
     assert first.status == "done" and second.status == "done"
 
@@ -240,7 +241,8 @@ def test_a_tile_is_in_one_build_at_a_time(home: Path) -> None:
     """A user could choose on the map a tile being built and queue it: it would have been built
     again once the first build ended, and installed twice. The manager refuses a tile of the
     running job or of a queued one, naming both, and takes it again once that job has ended."""
-    mgr = _manager(home, FakeBuild(delay_s=0.05))
+    build = FakeBuild(delay_s=0.05)
+    mgr = _manager(home, build)
     try:
         first = mgr.start([make_spec("+43+005", home=home), make_spec("+44+005", home=home)])
         with pytest.raises(TileInBuildError) as refused:
@@ -266,6 +268,7 @@ def test_a_tile_is_in_one_build_at_a_time(home: Path) -> None:
         assert mgr.building_tiles() == {"+44+005": first.id, "+45+005": second.id}
         again = mgr.start([make_spec("+43+005", home=home)], queue=True)
         assert again.status == "queued" and mgr.queue_position(again.id) == 2
+        build.delay_s = 0.0  # what follows needs no build under way
         assert first.wait(30) and second.wait(30) and again.wait(30)
         assert first.status == second.status == again.status == "done"
         assert mgr.building_tiles() == {} and mgr.queue_position(second.id) == 0
@@ -488,12 +491,30 @@ async def test_a_job_heard_finished_is_no_longer_active(
     save_state = Job.save_state
 
     def slow_save(job: Job) -> None:
-        saving.set()
-        go_on.wait(10.0)
+        if job.finished:  # the writing at the end; the one at the start goes at once
+            saving.set()
+            go_on.wait(10.0)
         save_state(job)
 
     monkeypatch.setattr(Job, "save_state", slow_save)
-    app, mgr = _app(home, FakeBuild())
+    # the build waits for the page to have read the job: the page's request takes the manager's
+    # lock, which the held writing at the end keeps, and the page would wait for the hold's end
+    listening = threading.Event()
+    fake = FakeBuild()
+
+    def build(specs, *, on_event, env=None):  # type: ignore[no-untyped-def]
+        listening.wait(10.0)
+        return fake(specs, on_event=on_event, env=env)
+
+    app, mgr = _app(home, build)  # type: ignore[arg-type]
+    get = mgr.get
+
+    def get_and_listen(job_id: str) -> Job | None:
+        job = get(job_id)
+        listening.set()
+        return job
+
+    monkeypatch.setattr(mgr, "get", get_and_listen)
     body = {"tiles": ["+43+005"], "provider": "BI", "zoom_level": 14, "xplane_dir": str(xplane)}
     async with client_for(app) as c:
         r = await c.post("/api/jobs", json=body)
@@ -586,6 +607,7 @@ async def test_http_builds_wait_in_a_queue(home: Path, xplane: Path) -> None:
             listed = {j["id"]: j["status"] for j in (await c.get("/api/jobs")).json()}
             assert listed[second] == "queued" and set(listed) == {first, second}
             assert "queue" not in (await c.get(f"/api/jobs/{second}")).json()["request"]
+            build.delay_s = 0.0  # what follows needs no build under way, until the next one
             assert mgr.get(first).wait(10.0) and mgr.get(second).wait(10.0)  # type: ignore[union-attr]
             jobs = {j["id"]: j for j in (await c.get("/api/jobs")).json()}
             assert jobs[first]["status"] == jobs[second]["status"] == "done"
@@ -605,6 +627,7 @@ async def test_http_builds_wait_in_a_queue(home: Path, xplane: Path) -> None:
             assert r.status_code == 409 and r.json()["error"]["code"] == "SYS_BUSY"
             r = await c.post(f"/api/jobs/{second}/retry", json={"bogus": 1})
             assert r.status_code == 422
+            build.delay_s = 0.0  # what follows needs no build under way
             assert mgr.get(third).wait(30) and mgr.get(retried).wait(30)  # type: ignore[union-attr]
             assert mgr.get(retried).status == "done"  # type: ignore[union-attr]
     finally:

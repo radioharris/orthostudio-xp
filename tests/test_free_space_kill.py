@@ -270,27 +270,78 @@ def _child(paths: dict[str, str], boxes: bool, at: int | None) -> None:
     (data["store"].parent / "steps.txt").write_text(str(kill.count))
 
 
-def _run(paths: dict[str, Path], boxes: bool, at: int | None) -> int:
-    """Free space in a process of its own (a fresh interpreter: forking pytest's, which runs
-    threads, may deadlock the child), killed at step ``at``; its exit code."""
-    args = json.dumps([{k: os.fspath(v) for k, v in paths.items()}, boxes, at])
-    env = {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join([str(HERE), os.environ.get("PYTHONPATH", "")]),
-    }
-    code = f"import json, test_free_space_kill as t; t._child(*json.loads({args!r}))"
-    return subprocess.run([sys.executable, "-c", code], env=env, check=False).returncode
+def _serve() -> None:
+    """In a fresh interpreter that imported this module once: for each line read, Free space in
+    a fork of it, and the fork's exit code written back."""
+    for line in sys.stdin:
+        pid = os.fork()
+        if pid == 0:  # the fork prints on stderr; an error ends it as it ends an interpreter
+            os.dup2(2, 1)
+            _child(*json.loads(line))
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(0)  # Free space returned: no teardown of the interpreter
+        print(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), flush=True)
+
+
+class _Runner:
+    """Free space in a process of its own, killed at step ``at``; its exit code. Never a fork of
+    pytest's interpreter, which runs threads and may deadlock the child: where the system forks,
+    forks of one fresh interpreter (``_serve``), each run without importing the code again;
+    elsewhere, a fresh interpreter for each run."""
+
+    def __init__(self) -> None:
+        self.env = {
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join([str(HERE), os.environ.get("PYTHONPATH", "")]),
+            "OPENBLAS_NUM_THREADS": "1",  # no thread pool in the interpreter that forks
+        }
+        self.server: subprocess.Popen[str] | None = None
+        if hasattr(os, "fork"):
+            code = "import test_free_space_kill as t; t._serve()"
+            self.server = subprocess.Popen(
+                [sys.executable, "-c", code],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env,
+            )  # fmt: skip
+
+    def run(self, paths: dict[str, Path], boxes: bool, at: int | None) -> int:
+        args = json.dumps([{k: os.fspath(v) for k, v in paths.items()}, boxes, at])
+        if self.server is None:
+            code = f"import json, test_free_space_kill as t; t._child(*json.loads({args!r}))"
+            run = subprocess.run([sys.executable, "-c", code], env=self.env, check=False)
+            return run.returncode
+        assert self.server.stdin is not None and self.server.stdout is not None
+        self.server.stdin.write(args + "\n")
+        self.server.stdin.flush()
+        reply = self.server.stdout.readline()
+        assert reply, f"the interpreter that forks ended ({self.server.wait()})"
+        return int(reply)
+
+    def close(self) -> None:
+        if self.server is not None:
+            self.server.communicate(timeout=60)
+
+
+@pytest.fixture(scope="module")
+def runner() -> Iterator[_Runner]:
+    r = _Runner()
+    try:
+        yield r
+    finally:
+        r.close()
 
 
 @pytest.mark.parametrize("part", range(PARTS), ids=[f"part {i + 1}" for i in range(PARTS)])
 @pytest.mark.parametrize("boxes", [False, True], ids=["no boxes", "every box"])
-def test_free_space_killed_at_every_step(tmp_path: Path, boxes: bool, part: int) -> None:
+def test_free_space_killed_at_every_step(
+    tmp_path: Path, runner: _Runner, boxes: bool, part: int
+) -> None:
     """Each run builds its world anew: copying a folder breaks the hard links between the tiles
     and the store, and the Library would still name the first folder's tiles. The kill points are
     shared among ``PARTS`` tests, which run side by side: every point is one part's."""
     reference = _world(tmp_path / "reference")
     tiles = _tiles(reference)
-    assert _run(reference, boxes, None) == 0
+    assert runner.run(reference, boxes, None) == 0
     steps = int((reference["store"].parent / "steps.txt").read_text())
     expected = _state(reference)
     assert steps > (40 if boxes else 8)  # the world gives Free space things to do
@@ -304,9 +355,9 @@ def test_free_space_killed_at_every_step(tmp_path: Path, boxes: bool, part: int)
         run_root = tmp_path / f"kill-{at}"
         run = _world(run_root)
         run_tiles = _tiles(run)
-        assert _run(run, boxes, at) == KILLED, at
+        assert runner.run(run, boxes, at) == KILLED, at
         _healthy(run, run_tiles)
-        assert _run(run, boxes, None) == 0, at  # Free space again, to the end
+        assert runner.run(run, boxes, None) == 0, at  # Free space again, to the end
         _healthy(run, run_tiles)
         assert _state(run) == expected, at
         shutil.rmtree(run_root)

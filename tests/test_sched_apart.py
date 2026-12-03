@@ -194,9 +194,13 @@ def test_a_process_that_ends_without_a_word_is_an_internal_error(store: Store) -
 
 def test_cancelling_ends_the_process_at_once(store: Store, tmp_path: Path) -> None:
     pid_file = tmp_path / "pid"
+
+    def run(ctx: NodeContext) -> ArtifactRef:  # a short time to stop by itself before it is ended
+        return run_p0_rule_apart(ctx, _bind, cancel_grace_s=0.3)
+
     sched = Scheduler(store, cpu_in_threads=True, subprocess_slots=1)
     params = ApartParams(mode="sleep", pid_file=str(pid_file))
-    sched.add(Node("t/vectors", APART, params, {}, kind="subprocess", run=run_apart))
+    sched.add(Node("t/vectors", APART, params, {}, kind="subprocess", run=run))
     events: list[Event] = []
 
     def cancel_once_started() -> None:
