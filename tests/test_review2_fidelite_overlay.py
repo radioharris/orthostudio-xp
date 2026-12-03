@@ -182,7 +182,7 @@ def test_dsftool_reads_the_cut_as_the_ortho4xp_loop_keeps_dsftool_s_text(tmp_pat
     overlay = [
         ln
         for ln in texts["overlay"].splitlines()
-        if ln not in ("", "A", "DSF2TEXT") and not ln.startswith(header)
+        if ln not in ("", "A", "I", "DSF2TEXT") and not ln.startswith(header)  # A on macOS, I else
     ]
     defs = [ln.split(" ", 1)[1] for ln in square if ln.startswith("POLYGON_DEF ")]
     out = sorted(resolve_polygon_exclusions(defs, OverlayExclusions().ovl_exclude_pol))

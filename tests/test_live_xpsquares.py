@@ -857,7 +857,7 @@ def test_squares_made_before_count_and_go_on_live_s_own_mesh_too(
         files += [put(mesh, sq, b"x" * 1000), put(xpsquares.overlays_of(mesh), sq, b"y" * 500)]
         (mesh / "terrain-lists").mkdir(parents=True, exist_ok=True)
         files.append(mesh / "terrain-lists" / f"{sq[0]:+03d}{sq[1]:+04d}.txt")
-        files[-1].write_text("a\n")
+        files[-1].write_bytes(b"a\n")
     names = {"+47+011": {"mesh": "1 2 3"}, "+46+011": {"mesh": "1 2 3"}}
     meshstore.write_marker(mesh, {"global_scenery": "X", "squares": names})
     live_region(home, BESIDE, SEA)
@@ -902,7 +902,7 @@ def test_deleting_the_textures_deletes_the_squares_made_but_those_the_pack_holds
         put(mesh, sq, b"x" * 1000)
         put(xpsquares.overlays_of(mesh), sq, b"y" * 500)
         (mesh / "terrain-lists").mkdir(parents=True, exist_ok=True)
-        (mesh / "terrain-lists" / f"{sq[0]:+03d}{sq[1]:+04d}.txt").write_text("a\n")
+        (mesh / "terrain-lists" / f"{sq[0]:+03d}{sq[1]:+04d}.txt").write_bytes(b"a\n")
     names = {"+47+011": {"mesh": "1 2 3"}, "+46+011": {"mesh": "1 2 3"}}
     meshstore.write_marker(mesh, {"global_scenery": "X", "squares": names})
     put(pack, SQ)  # the pack holds +47+011

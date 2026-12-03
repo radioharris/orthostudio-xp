@@ -7,6 +7,7 @@ downloads nothing there and a start there waits for none of them."""
 from __future__ import annotations
 
 import math
+import os
 import struct
 from pathlib import Path
 
@@ -347,6 +348,8 @@ def test_a_tile_taken_out_between_two_flights(
     rescan()
     assert told.covered is None  # nothing changed
     ini.write_text(ini.read_text().replace(tile, ""))  # taken out in OrthoStudio XP
+    was = ini.stat()  # a later time, which Windows may not have counted yet
+    os.utime(ini, ns=(was.st_atime_ns, was.st_mtime_ns + 1_000_000_000))
     running[0] = True
     rescan()
     assert told.covered is None  # X-Plane runs on the list it read as it started
