@@ -445,8 +445,10 @@ tiles again, with their roads and forests, within five seconds.
 X-Plane keeps them in the same file as its ground. Live brings them back as "overlays", X-Plane's
 own roads, forests and buildings cut out of X-Plane 12's scenery for every square of its mesh
 (18,232 squares; the 1,042 others, the far north, the Caspian Sea and a few islands, have no
-X-Plane scenery at all), except where simHeaven X-World brings its own, on your own tiles, and
-where another overlay pack is on (AutoOrtho's, Ortho4XP's). Global Forests needs nothing. "No"
+X-Plane scenery at all), except on your own tiles and where another overlay pack is on
+(AutoOrtho's, Ortho4XP's). simHeaven X-World and Global Forests need nothing: listed above Live,
+each of their packs hides what it replaces, as over X-Plane's own scenery, its roads, its forests or
+its buildings, and a pack of theirs switched off hides nothing, so X-Plane's stay there. "No"
 leaves the overlays out.
 
 ## The mesh, by region
@@ -579,9 +581,8 @@ little more: the squares it gives, none included, what it takes there or why it 
 folder not there included, and every pack it leaves aside, by name, whatever the case; when they are
 the only mesh, the window and the start then say so. On Windows, the ground and the roads of a
 square from a folder on another disk or a network drive are copied as the square is made. At night
-their towns are
-lit too, along X-Plane's own roads, but without NASA's night map, which comes with Live's regions:
-every street lamp is on, a little dimmer, out in the open country too.
+their towns are lit too, along X-Plane's own roads, but without NASA's night map, which comes with
+Live's regions: every street lamp is on, a little dimmer, out in the open country too.
 
 **In front of Live.** A mesh of your own, its relief fixed by hand around an airport, can replace
 Live's mesh on the squares you choose, with Live's photos laid on it: on Live's map, the squares of

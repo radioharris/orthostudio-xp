@@ -1,8 +1,8 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """AutoOrtho's roads, forests and buildings on Live's squares, where nothing else draws them: not on
-the pilot's own tiles, not under another overlay pack, not where simHeaven X-World is; listed
-below every other overlay pack, where Global Forests' exclusion hides their forests."""
+the pilot's own tiles, not under another overlay pack; listed below every other overlay pack, where
+the exclusions of simHeaven X-World and Global Forests hide what they replace."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def test_only_where_nothing_else_draws_them(tmp_path: Path) -> None:
     for square in (A, B, C, D, E):
         put(pack, square)
         put(scenery / "yAutoOrtho_Overlays", square, b"overlay")  # AutoOrtho's, switched off
-    put(scenery / "simHeaven_X-WORLD-Pro_Europe-13-net3-roads", B)
+    put(scenery / "simHeaven_X-WORLD-Pro_Europe-13-net3-roads", B)  # its exclusion hides the roads
     put(scenery / "yOrtho4XP_Overlays", C)
     put(scenery / "Global_Forests_v2", E)  # its exclusion hides the forests only: E keeps them
     sources = [scenery / "z_autoortho" / "scenery" / "z_ao_eur"]
@@ -54,10 +54,10 @@ def test_only_where_nothing_else_draws_them(tmp_path: Path) -> None:
     placed = overlays.build(
         xp, pack, out, sources, tmp_path / "live", {D: "zOrthoStudio"}, log=said.append
     )
-    assert placed == 2
-    assert sorted(overlays.squares_of(out)) == [A, E]  # B simHeaven's, C Ortho4XP's, D the pilot's
+    assert placed == 3
+    assert sorted(overlays.squares_of(out)) == [A, B, E]  # C Ortho4XP's, D the pilot's
     assert (overlays.squares_of(out)[A]).read_bytes() == b"overlay"
-    assert "simHeaven X-World" in said[0] or "yOrtho4XP_Overlays" in said[0]
+    assert "none where yOrtho4XP_Overlays draws them (1 squares)" in said[0]
     # switched off: none, and what was there goes
     assert overlays.build(xp, pack, out, sources, tmp_path / "live", {}, "off", said.append) == 0
     assert overlays.squares_of(out) == {}

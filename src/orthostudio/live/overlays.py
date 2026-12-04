@@ -19,17 +19,14 @@ A square gets no overlay from Live where something else already draws its roads 
 
 - the pilot's own tiles give the ground: they have their own overlays;
 - another overlay pack enabled has that square: AutoOrtho's own ``yAutoOrtho_Overlays``, Ortho4XP's,
-  OrthoStudio XP's. They carry no exclusion zone, and the same roads would be drawn twice;
-- simHeaven X-World or its kin has that square
-  (:data:`orthostudio.install.xplane.SCENERY_OF_ITS_OWN`). Its squares carry exclusion zones over
-  the whole square (``sim/exclude_net`` in its roads pack, ``sim/exclude_obj`` and
-  ``sim/exclude_fac`` in its scenery pack, read in a user's packs on 27 September). They would hide
-  AutoOrtho's roads and buildings, but X-Plane still loads a pack whose content is hidden: its
-  manual asks to disable what is not needed. It is looked for square by square: simHeaven X-World
-  Europe gives nothing over North Africa, where Live's overlays go.
+  OrthoStudio XP's. They carry no exclusion zone, and the same roads would be drawn twice.
 
-Global Forests needs nothing of the kind: its ``sim/exclude_for`` over the whole square hides the
-forests of every pack below it, Live's included, and leaves their roads and buildings.
+A pack that replaces some of them over the whole square needs nothing of the kind: listed above
+Live's overlays, its own exclusion zones hide what it replaces and keep the rest, as over X-Plane's
+own scenery. simHeaven X-World's roads pack carries ``sim/exclude_net``, its scenery pack
+``sim/exclude_obj`` and ``sim/exclude_fac``, its forests pack ``sim/exclude_for``, and Global
+Forests ``sim/exclude_for``: a pack of theirs switched off hides nothing, and X-Plane's roads,
+forests or buildings stay there.
 
 The setting ``overlays`` set to "off" leaves them out altogether.
 """
@@ -45,7 +42,7 @@ from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 
 from orthostudio.install.scenery_packs import SceneryPacks
-from orthostudio.install.xplane import SCENERY_OF_ITS_OWN, custom_scenery_dir
+from orthostudio.install.xplane import custom_scenery_dir
 
 from . import aoregions
 from .filesystem import place_file
@@ -118,12 +115,10 @@ def overlay_source(square: Square, folders: Sequence[Path]) -> Path | None:
 
 
 def other_overlays(xplane: Path) -> dict[Square, str]:
-    """The squares whose roads and buildings another enabled pack draws, {square: what it is}: an
-    overlay pack (``yAutoOrtho_Overlays``, ``yOrtho4XP_Overlays``, ``yOrthoStudio_Overlays``...), or
-    simHeaven X-World and its kin, listed above Live's line: X-Plane reads no overlay listed under
-    the ground it shows (2026-10-26), and a pack listed there first (Build's first overlays with
-    "Live everywhere") left Live's squares bare (the review of 2026-11-13)."""
-    own = dict(SCENERY_OF_ITS_OWN)
+    """The squares whose roads and buildings another enabled overlay pack draws, {square: its
+    name}: ``yAutoOrtho_Overlays``, ``yOrtho4XP_Overlays``, ``yOrthoStudio_Overlays``..., listed
+    above Live's line: X-Plane reads no overlay listed under the ground it shows, and a pack listed
+    there first (Build's first overlays with "Live everywhere") left Live's squares bare."""
     out: dict[Square, str] = {}
     with contextlib.suppress(OSError, ValueError):
         for entry in SceneryPacks.load(_ini(xplane)).entries:
@@ -131,13 +126,12 @@ def other_overlays(xplane: Path) -> dict[Square, str]:
                 break
             if not entry.enabled or entry.name == OVERLAY_LINK_NAME:
                 continue
-            kin = next((own[p] for p in own if entry.name.lower().startswith(p)), None)
-            if kin is None and not OVERLAY_PACK.match(entry.name):
+            if not OVERLAY_PACK.match(entry.name):
                 continue
             folder = Path(entry.path.replace("\\", "/"))
             folder = folder if folder.is_absolute() else xplane / folder
             for square in squares_of(folder):
-                out.setdefault(square, kin or entry.name)
+                out.setdefault(square, entry.name)
     return out
 
 
