@@ -446,10 +446,9 @@ X-Plane keeps them in the same file as its ground. Live brings them back as "ove
 own roads, forests and buildings cut out of X-Plane 12's scenery for every square of its mesh
 (18,232 squares; the 1,042 others, the far north, the Caspian Sea and a few islands, have no
 X-Plane scenery at all), except on your own tiles and where another overlay pack is on
-(AutoOrtho's, Ortho4XP's). simHeaven X-World and Global Forests need nothing: listed above Live,
-each of their packs hides what it replaces, as over X-Plane's own scenery, its roads, its forests or
-its buildings, and a pack of theirs switched off hides nothing, so X-Plane's stay there. "No"
-leaves the overlays out.
+(AutoOrtho's, Ortho4XP's). simHeaven X-World and Global Forests need nothing: each of their packs
+listed above Live hides what it replaces (roads, forests or buildings), as over X-Plane's own
+scenery; one switched off hides nothing, and X-Plane's stay. "No" leaves the overlays out.
 
 ## The mesh, by region
 

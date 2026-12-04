@@ -23,10 +23,9 @@ A square gets no overlay from Live where something else already draws its roads 
 
 A pack that replaces some of them over the whole square needs nothing of the kind: listed above
 Live's overlays, its own exclusion zones hide what it replaces and keep the rest, as over X-Plane's
-own scenery. simHeaven X-World's roads pack carries ``sim/exclude_net``, its scenery pack
-``sim/exclude_obj`` and ``sim/exclude_fac``, its forests pack ``sim/exclude_for``, and Global
-Forests ``sim/exclude_for``: a pack of theirs switched off hides nothing, and X-Plane's roads,
-forests or buildings stay there.
+own scenery. simHeaven X-World's roads pack carries ``sim/exclude_net`` and its scenery pack
+``sim/exclude_obj`` and ``sim/exclude_fac``; X-World Pro's forests pack and Global Forests carry
+``sim/exclude_for``. A pack of theirs switched off hides nothing, and X-Plane's stay there.
 
 The setting ``overlays`` set to "off" leaves them out altogether.
 """
@@ -124,9 +123,11 @@ def other_overlays(xplane: Path) -> dict[Square, str]:
         for entry in SceneryPacks.load(_ini(xplane)).entries:
             if entry.name == LINK_NAME:
                 break
-            if not entry.enabled or entry.name == OVERLAY_LINK_NAME:
-                continue
-            if not OVERLAY_PACK.match(entry.name):
+            if (
+                not entry.enabled
+                or entry.name == OVERLAY_LINK_NAME
+                or not OVERLAY_PACK.match(entry.name)
+            ):
                 continue
             folder = Path(entry.path.replace("\\", "/"))
             folder = folder if folder.is_absolute() else xplane / folder
@@ -190,9 +191,9 @@ def _prune(enav: Path, wanted: dict[Path, Path]) -> tuple[set[Path], int]:
 
 def gives(square: Square, covered: Collection[Square], drawn: Collection[Square]) -> bool:
     """Whether Live gives ``square`` its overlay (the module's docstring): not where the pilot's
-    own tile gives the ground, nor where another pack draws its roads and buildings (``drawn``,
-    :func:`other_overlays`). The one rule of a start (:func:`build`) and of a square made in
-    flight (``session._overlay_of``, ``names.Names.make``)."""
+    own tile gives the ground, nor where another overlay pack draws its roads and buildings
+    (``drawn``, :func:`other_overlays`). The one rule of a start (:func:`build`) and of a square
+    made in flight (``session._overlay_of``, ``names.Names.make``)."""
     return square not in covered and square not in drawn
 
 

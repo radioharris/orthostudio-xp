@@ -850,8 +850,8 @@ def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, in
     in Live's overlay pack), by the rules of a start (``overlays.gives``,
     ``overlays.overlay_source``: Live's overlay store first, where Live's own regions keep their
     squares' overlays, then AutoOrtho's and the other meshes'): None with them switched off,
-    where the pilot's own tile gives the ground or another pack draws its roads (read once), or
-    where none has one."""
+    where the pilot's own tile gives the ground or another overlay pack draws its roads (read
+    once), or where none has one."""
     from orthostudio.live import overlays
     from orthostudio.live.geo import dsf_rel_path
 
