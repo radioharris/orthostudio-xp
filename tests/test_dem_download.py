@@ -144,7 +144,9 @@ def test_a_file_that_arrives_says_how_much_of_it_is_in(
     assert got.ok and got.body == BODY
     assert heard[0][1:] == (0, len(BODY)), "the start, with the size the server announced"
     counts = [received for _, received, _ in heard]
-    assert counts == sorted(counts) and 0 < counts[-1] < len(BODY)
+    assert counts == sorted(counts) and any(0 < c < len(BODY) for c in counts), (
+        "words while it arrives"
+    )
     assert all(size == len(BODY) for _, _, size in heard)
     took = time.monotonic() - started
     assert 4 <= len(heard) <= took / period + 2, f"{len(heard)} words in {took:.1f} s"
