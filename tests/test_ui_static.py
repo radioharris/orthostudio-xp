@@ -3835,6 +3835,33 @@ def test_the_fade_in_three_steps_and_the_answers_that_go_with_it() -> None:
     assert got["list"] == [0, ".for", 22001]
 
 
+def test_the_lakes_question_is_greyed_while_lakes_fade_like_the_sea() -> None:
+    """Lakes and rivers faded like the sea have no fixed transparency: the photo's share on them
+    changes nothing then, and the question says why with its choices greyed. A fade in three steps
+    still takes that share for its middle step, so there it stays open."""
+    doc = _mock_json("settings")
+    got = _node_json(
+        "settings.js",
+        f"(() => {{ const d = {json.dumps(doc)}; const out = {{}};"
+        " const look = () => ({idle: m.questionIdleReason('lakes', d),"
+        "   greyed: m.questionChoices('lakes', d).map((c) => Boolean(c.disabled))});"
+        " out.plain = look();"
+        " d.advanced.use_masks_for_inland = true; out.faded = look();"
+        " m.applyThreeSteps(d, '100, 200, 100'); out.three = look();"
+        " return out; })()",
+    )
+    assert got["plain"] == {"idle": None, "greyed": [False, False, False]}
+    assert got["faded"]["idle"] and got["faded"]["greyed"] == [True, True, True]
+    assert got["three"] == {"idle": None, "greyed": [False, False, False]}
+    tables = _i18n_tables()
+    for lang in ("fr", "en"):
+        reason = tables[lang]["settings.q.lakes_idle"]
+        assert tables[lang]["settings.x.inland_masks"].split(" (")[0] in reason, lang
+        assert tables[lang]["settings.experts"] in reason, lang
+    body = _function_body((UI / "settings.js").read_text(encoding="utf-8"), "questionBox")
+    assert "questionIdleReason(id, view.draft)" in body and "question-detected" in body
+
+
 def test_the_plan_sums_up_the_settings_in_words() -> None:
     doc = _mock_json("settings")
     doc["essential"]["airports"]["mode"] = "icao"

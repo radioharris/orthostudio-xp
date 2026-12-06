@@ -473,7 +473,10 @@ over North America, Canada's lidar or the ANADEM terrain of South America over C
 own file), and whether OrthoStudio XP adds
 X-Plane's
 roads, forests and buildings. Three presets answer several questions at once; every other setting is
-under *For experts*, with its name in Ortho4XP. A new install, and *Default values*, start with the
+under *For experts*, with its name in Ortho4XP. While *Fade lakes and rivers like the sea* is
+ticked there, the photo on lakes and rivers is greyed and says why: lakes and rivers then fade
+as the sea does, with no fixed share of photo. With a coast in three steps it stays open, since
+that fade takes the share for its middle band. A new install, and *Default values*, start with the
 main airports made sharper, the answer the page recommends, where Ortho4XP leaves them as the rest.
 The Plan recalls the answers in one sentence before you build, and works out the cost by itself as you choose: disk space, download and time, with
 nothing to press first. *Build* waits only when the disk cannot hold the build, and says so.

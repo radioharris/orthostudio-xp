@@ -170,6 +170,29 @@ def test_three_steps_paints_a_decreasing_ladder() -> None:
     assert np.all(np.diff(profile.astype(int)) <= 0)
 
 
+@pytest.mark.parametrize(
+    ("mode", "width"), [("sand", 100), ("rocks", 100), ("soft", 100), ("3steps", [100, 200, 100])]
+)
+def test_on_land_and_water_alone_only_three_steps_reads_the_lakes_share(
+    mode: str, width: float | list[float]
+) -> None:
+    """Lakes faded like the sea leave a pre-mask of land and water only (255 and 0): there only
+    ``3steps`` reads the photo's share on lakes, which is why Settings grey that question under
+    the other profiles."""
+    pre = np.zeros((300, 300), dtype=np.uint8)
+    pre[:, :150] = 255
+    cell = cell_latitude(6000, ZL)
+
+    def faded(ratio: float) -> np.ndarray:
+        level = sea_level_for(ratio)
+        return blur_mask(
+            pre, masking_mode=mode, masks_width=width, lat=LAT, mask_zl=ZL, sea_level=level,
+            cell_lat=cell,
+        )  # fmt: skip
+
+    assert np.array_equal(faded(0.1), faded(0.5)) is (mode != "3steps")
+
+
 def test_unknown_mode_copies_the_pre_mask(three_level: np.ndarray) -> None:
     out = blur_mask(
         three_level, masking_mode="none", masks_width=100, lat=LAT, mask_zl=ZL, sea_level=99

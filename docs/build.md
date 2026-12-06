@@ -23,7 +23,8 @@ the disk is in [how-it-works.md](how-it-works.md). To fly without building tiles
   the memory its roads take is free. "Memory for building" sets how much of the computer a build
   may take (80, 70 or 60 %), never more than what the other apps leave free.
 - **Settings in plain words.** Questions about what you want to see in X-Plane, three presets, and
-  every Ortho4XP setting under "For experts" with a plain label.
+  every Ortho4XP setting under "For experts" with a plain label. The photo on lakes and rivers is
+  greyed, and says why, while an expert setting leaves it without effect.
 - **Settings profiles.** Keep a set of settings under a name ("Save as a new profile…"), then choose
   it in the Plan for each build: its source, detail level and every other setting come with it.
   Folders, X-Plane, the map data, SimBrief, the patches folder, the update check, the memory a

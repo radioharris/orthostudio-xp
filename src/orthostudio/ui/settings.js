@@ -262,6 +262,14 @@ export function questionShown(id, settings) {
   return id in QUESTION_PATHS;
 }
 
+/** Why a question changes nothing in the build as the settings stand, or null: its choices are
+ * then greyed. Lakes and rivers faded like the sea have no fixed transparency left; a fade in
+ * three steps still takes that value for its middle band. */
+export function questionIdleReason(id, settings) {
+  const idle = id === "lakes" && getPath(settings, "advanced.use_masks_for_inland") && getPath(settings, "essential.coast_transition.profile") !== "3steps";
+  return idle ? t("settings.q.lakes_idle") : null;
+}
+
 /** The choices of a question, in order: ``{value, label, note?, recommended?, disabled?}``. */
 export function questionChoices(id, settings, { providers = [], ownScenery = [] } = {}) {
   const value = (path) => getPath(settings, path);
@@ -334,7 +342,8 @@ export function questionChoices(id, settings, { providers = [], ownScenery = [] 
         { value: 50, label: t("settings.q.lakes_50") },
       ];
       const current = value("advanced.ratio_water_pct");
-      return withCurrent(choices, current, t("settings.q.lakes_other", { n: fmtNum(Number(current), 1) }));
+      const idle = Boolean(questionIdleReason(id, settings));
+      return withCurrent(choices, current, t("settings.q.lakes_other", { n: fmtNum(Number(current), 1) })).map((c) => ({ ...c, disabled: idle }));
     }
     case "colours":
       return [
@@ -889,9 +898,11 @@ function renderPresets(box, view) {
 function questionBox(view, id, ...body) {
   const { h } = view.dom;
   const [title, help] = QUESTION_TEXT[id];
+  const idle = questionIdleReason(id, view.draft);
   return h("fieldset", { class: "question", id: `q-${id}` },
     h("legend", { class: "question-title" }, title()),
     h("p", { class: "question-help" }, help()),
+    idle ? h("p", { class: "question-detected" }, idle) : null,
     ...body);
 }
 
