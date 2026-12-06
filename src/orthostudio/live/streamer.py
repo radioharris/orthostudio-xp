@@ -60,8 +60,21 @@ from . import dds, evict, machine, pools, profiler, writes, xpsquares
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
 from .flightplan import MOVING_MS, FlightPlan, last_plan
+from .gate import jump_state
 from .geo import bearing_deg, dsf_rel_path, haversine_m, parse_texture_name, tile_name
 from .ground import Ground
+from .jump import (
+    FT_PER_M,
+    PSEUDO_POINTS,
+    UNDER_WAY,
+    JumpRefusedError,
+    destination,
+    km_a_minute,
+    plan_here,
+    refusal,
+    tod_refusal,
+    too_low_for_ground,
+)
 from .look import DEFAULT_LOOKS, Look
 from .mapdata import route_points, shown
 from .meshmap import REGION_NAMES, REGION_NAMES_FR, region_of
@@ -105,7 +118,7 @@ from .rings import (
     shown_8192_m,
     top_level_for,
 )
-from .route import KM_PER_DEG, Route
+from .route import KM_PER_DEG, Route, ahead_km
 from .texture import (
     MIN_PHOTO_ZL,
     parent_keys,
@@ -306,11 +319,7 @@ def motion_from_positions(before: Fix | None, before_at: float, fix: Fix, at: fl
 
 def ahead(fix: Fix, minutes: float) -> tuple[float, float]:
     """Where the aircraft will be in ``minutes`` on its track at its ground speed."""
-    d = max(fix.gs_ms, 0.0) * minutes * 60.0 / 1000.0
-    t = math.radians(fix.trk_deg)
-    lat = fix.lat + d * math.cos(t) / KM_PER_DEG
-    lon = fix.lon + d * math.sin(t) / (KM_PER_DEG * max(0.01, math.cos(math.radians(fix.lat))))
-    return lat, lon
+    return ahead_km(fix.lat, fix.lon, fix.trk_deg, max(fix.gs_ms, 0.0) * minutes * 60.0 / 1000.0)
 
 
 def path_ahead(fix: Fix, minutes: float, turn_deg_s: float = 0.0) -> list[tuple[float, float]]:
@@ -589,6 +598,10 @@ class Streamer:
         # the pilot's last SimBrief plan, the path ahead while the aircraft is on it
         self.simbrief_user = simbrief_user.strip()
         self.flight_plan: FlightPlan | None = None
+        # a jump the window asked (orthostudio.live.jump): where it is, and whether one can be
+        # made now, as the plugin's last ASK said (None: no plugin that can jump spoke)
+        self.jump: dict = {"state": "idle"}
+        self.jump_can: dict | None = None
         self.on_route = False
         self._plan_asked = -math.inf
         # X-Plane's image, the last it said, from one run to the next: every ring scales with it
@@ -2370,11 +2383,73 @@ class Streamer:
                 "following": self.on_route,
                 "points": route_points(self.flight_plan.points),  # the window's map draws it
             },
+            # a jump: the window's ask and how it went, whether one can be made now and which,
+            # and the plan's points still ahead of the aircraft, the window's choices
+            "jump": {
+                **self.jump,
+                "can": self.jump_can,
+                **self.points_ahead(),
+                "open": self.jumps_open(),
+            },
             # X-Plane's image, and how far it reads 4096 px of a ZL16 texture there
             "screen": None
             if self.screen is None
             else {**self.screen, "scale": self.scale, "km_4096": ring_km(0, 16) * self.scale},
         }
+
+    def points_ahead(self) -> dict:
+        """A jump's choices (orthostudio.live.jump): the flight plan's points still ahead of the
+        aircraft, ``points`` [{"index", "ident", "min", "marker"}]: the minutes to each at the
+        ground speed (None too slow), and to the plan's end, ``minutes_left``, beyond which a jump
+        of minutes is refused; SimBrief's TOC and TOD only markers of where they lie (no
+        place an FMS knows; the top of descent has its own button, which ``tod_why`` says why it
+        cannot take, None when it can: "no-tod", "tod-near" or the plan's reason); none without a
+        position or a plan of this flight, and ``plan_why`` says why: "no-data" (no position from
+        X-Plane yet), "no-plan", or "off-plan" (another flight's, far or flown the other way)."""
+        here, fix = self._points.get("aircraft"), self.last_fix
+        if here is None or fix is None:
+            return {"points": [], "minutes_left": None, "tod_why": "no-data", "plan_why": "no-data"}
+        plan, why = plan_here(self.flight_plan, *here, fix.trk_deg, fix.gs_ms)
+        if plan is None:
+            return {"points": [], "minutes_left": None, "tod_why": why, "plan_why": why}
+        done = plan.km_at(*here)
+        ahead = [i for i in range(len(plan.points)) if plan.km_of(i) > done]
+        idents = [plan.idents[i] if i < len(plan.idents) else str(i) for i in ahead]
+        per_min = km_a_minute(fix.gs_ms)
+        return {
+            "points": [
+                {
+                    "index": i,
+                    "ident": ident,
+                    "min": None if per_min is None else round((plan.km_of(i) - done) / per_min),
+                    "marker": ident in PSEUDO_POINTS,
+                }
+                for i, ident in zip(ahead, idents, strict=True)
+            ],
+            "minutes_left": None
+            if per_min is None
+            else (plan.km_of(len(plan.points) - 1) - done) / per_min,
+            "tod_why": tod_refusal(plan, done),
+            "plan_why": None,
+        }
+
+    def jumps_open(self) -> list[str]:
+        """The jumps that can be made now (orthostudio.live.jump), which the window's buttons and
+        X-Plane's Plugins menu offer alike: none while the plugin says the aircraft cannot jump or
+        one is under way; else the top of descent where a jump to it can be made, a point where
+        one is ahead (:meth:`points_ahead`), the minutes fast enough to count them."""
+        if not (self.jump_can or {}).get("ok") or self.jump.get("state") in UNDER_WAY:
+            return []
+        ahead, fix = self.points_ahead(), self.last_fix
+        return [
+            kind
+            for kind, ok in (
+                ("tod", ahead["tod_why"] is None),
+                ("point", any(not p["marker"] for p in ahead["points"])),
+                ("minutes", fix is not None and km_a_minute(fix.gs_ms) is not None),
+            )
+            if ok
+        ]
 
     def status(self) -> str:
         s = self.snapshot()
@@ -2423,11 +2498,16 @@ class Arrival:
     lat: float
     lon: float
     name: str
-    # "from" (--from), "click" (Freeflight.prf), "plugin"
+    # "from" (--from), "click" (Freeflight.prf), "plugin", "jump" (Live's window, the plugin
+    # moving the aircraft once held: orthostudio.live.jump)
     how: str
     since: float
     ready_at: float | None = None  # when everything X-Plane will read there was built
     held: bool = False  # the plugin held X-Plane for it, once at least (may_have_read_early)
+    # a jump's: once Live's GO let the plugin move the aircraft, the time its turn's packets were
+    # read (math.inf during that turn: a packet X-Plane sent before the hold may wait in the
+    # socket); a packet after it is X-Plane at the destination
+    go_at: float | None = None
     released: bool = False  # the plugin or the pause let X-Plane go with everything built
     stalled: bool = False  # ... or because nothing downloaded any more
     told_wait: float = 0.0  # when Live last told X-Plane to wait for it, 0 once told to go
@@ -2523,10 +2603,11 @@ class Arrival:
         return started is None or started <= self.left_at
 
     def certain(self, now: float) -> bool:
-        """Said by X-Plane itself (a click just now) or by the user (``--from``): X-Plane goes
-        there,
-        even while it still runs where it was."""
-        return self.how == "from" or (self.how == "click" and now - self.since < LOADING_S)
+        """Said by X-Plane itself (a click just now), by ``--from`` or by Live (a jump, which the
+        plugin makes): X-Plane goes there, even while it still runs where it was."""
+        return self.how in ("from", "jump") or (
+            self.how == "click" and now - self.since < LOADING_S
+        )
 
 
 def longest_frame(said: str) -> int | None:
@@ -2618,6 +2699,7 @@ _EXPECTED = {
         "X-Plane's next start is {} (a new flight, or X-Plane quitting): building there"
     ),
     "plugin": "X-Plane is loading a flight at {}: building there",
+    "jump": "jumping to {}: X-Plane waits while the ground there is built",
 }
 
 
@@ -2674,6 +2756,7 @@ def progress_report(
     if arrival is not None:
         start = {
             "name": arrival.name,
+            "jump": arrival.how == "jump",  # a jump in flight (orthostudio.live.jump), not a start
             "held": arrival.holding(now),  # X-Plane waits on its loading screen
             **start_count(streamer, arrival, now),
             # ready once everything was (ready_at), the window's card gone for good
@@ -2720,6 +2803,7 @@ def run(
     season_for: Callable[..., tuple[str, str]] | None = None,
     between: Callable[[], None] = lambda: None,
     pauser=None,
+    jump: Callable[[], tuple[str, object] | None] = lambda: None,
 ) -> None:
     """Follow X-Plane over UDP until Ctrl-C (or ``should_stop``), planning every two seconds.
 
@@ -2749,6 +2833,7 @@ def run(
     last_plan = last_status = last_save = last_packet = last_subscribe = last_wait = 0.0
     last_writes = time.monotonic()
     last_pool = last_between = 0.0
+    wanted_jump: tuple[str, object] | None = None  # the window's jump, until the plugin asks
     before: tuple[Fix, float] | None = None  # the last position planned, and when X-Plane sent it
     last_report = 0.0
 
@@ -2768,8 +2853,50 @@ def run(
     if FROZEN_IN_FLIGHT:
         log("  a test flight's: Live builds nothing once the aircraft flies (frozen in flight)")
 
+    def ground_refused(name: str, lat: float, lon: float) -> bool:
+        """A jump's destination whose highest ground comes within GROUND_MARGIN_FT of the
+        aircraft: refused, said and logged. Checked as soon as its heights are known: at the click
+        where they are on the disk (a region of Live's mesh, a square made before), else once the
+        hold made its squares (orthostudio.live.jump)."""
+        highest = streamer.ground.highest_round_m(lat, lon)
+        if not too_low_for_ground(float(values.get("alt_m", 0.0)), highest):
+            return False
+        ground_ft = round((highest or 0.0) * FT_PER_M)
+        streamer.jump = {"state": "refused", "code": "ground", "to": name, "ground_ft": ground_ft}
+        log(f"  jump to {name} refused: the ground there reaches {ground_ft} ft; it stays")
+        return True
+
+    def jump_gone() -> None:
+        """A jump asked or held for, gone without the move (X-Plane on elsewhere, another start,
+        X-Plane quit before its ask): the window may ask again."""
+        nonlocal wanted_jump
+        wanted_jump = None
+        if streamer.jump.get("state") in UNDER_WAY:
+            streamer.jump = {"state": "refused", "code": "off"}
+
+    def take_jump(asked: tuple[str, object]) -> None:
+        """A jump the pilot asked, one at a time: the window's made at the plugin's next ASK, the
+        Plugins menu's in the answer to the ASK it comes with."""
+        nonlocal wanted_jump
+        if streamer.jump.get("state") in UNDER_WAY:
+            log(f"  jump {asked[0]} asked while one is under way: not made")
+            return
+        wanted_jump = asked
+        streamer.jump = {"state": "asked", "kind": asked[0]}
+
+    def start_season(how: str, lat: float, day: int | None) -> bool:
+        """A start's season, never one in flight, a jump's included: the date X-Plane saved at
+        the click, or the one the plugin gives as X-Plane holds; a flight X-Plane loads unclicked
+        (its web API, a situation) saves none, so its LOAD waits for the HOLD's date. Whether it
+        changed."""
+        if season_for is None or how == "jump" or (day is None and how == "plugin"):
+            return False
+        return streamer.choose_season(*season_for(lat, day))
+
     def expect(lat: float, lon: float, name: str, how: str, day: int | None = None) -> None:
         nonlocal arrival
+        if how != "jump":
+            jump_gone()
         # A click while X-Plane runs is a start only once X-Plane stops to load it: X-Plane also
         # writes Freeflight.prf when it quits.
         arrival = Arrival(
@@ -2785,15 +2912,12 @@ def run(
         )
         if gate is not None:  # the gate's word to a waiting X-Plane while this start is planned
             gate.hold_at(name, language())
-        # A start's season, never one in flight: the date X-Plane saved at the click, or the one
-        # the plugin gives as X-Plane holds; a flight X-Plane loads unclicked (its web API, a
-        # situation) saves none, so its LOAD waits for the HOLD's date
-        if season_for is not None and (day is not None or how != "plugin"):
-            streamer.choose_season(*season_for(lat, day))
+        start_season(how, lat, day)
         if streamer.night is not None:  # night at the start's time: its lights made first
             streamer.night.start(lat, lon, streamer.built_copy)
         streamer.plan(Fix(lat, lon), x_plane_there=False, starting=True)
-        streamer.refresh_flight_plan()  # a new flight may have a new plan
+        if how != "jump":
+            streamer.refresh_flight_plan()  # a new flight may have a new plan
         if streamer.covers(lat, lon):
             said = "click_running" if how == "click" and not arrival.loading else how
             log(_EXPECTED[said].format(name))
@@ -2835,6 +2959,9 @@ def run(
             ):  # its pause is for a flight X-Plane flies, the loads are the plugin's
                 pauser.flying = "lat" in values and now - last_packet < FRESH_S
             wanted = departure()  # the window's Prepare: a start before X-Plane loads it
+            asked_jump = jump()  # the window's jump
+            if asked_jump is not None:
+                take_jump(asked_jump)
             if wanted is not None:
                 expect(*wanted, "from")
             if gate is not None:
@@ -2857,9 +2984,66 @@ def run(
                                 f"  X-Plane stuttered: a frame of {frame} ms; Live was encoding "
                                 f"{streamer.encoding_now} textures, downloading {mbs:.1f} MB/s"
                             )
+                        state = jump_state(why)
+                        if state is None:
+                            streamer.jump_can = None
+                        else:
+                            code = refusal(
+                                values.get("alt_m"),
+                                not state["air"],
+                                state["paused"],
+                                state["replay"],
+                                state["net"],
+                            )
+                            streamer.jump_can = {"ok": code is None, "why": code}
+                            if state["dirto"] and streamer.jump.get("state") == "done":
+                                streamer.jump["fms"] = state["dirto"]  # its DIRECT TO, tried
+                            if state["want"] is not None:  # clicked in X-Plane's Plugins menu
+                                take_jump(state["want"])
+                        if wanted_jump is not None:
+                            kind_asked, value = wanted_jump
+                            wanted_jump = None
+                            code = "plugin" if state is None else streamer.jump_can["why"]
+                            try:
+                                if code is not None or "lat" not in values:
+                                    raise JumpRefusedError(code or "no-data")
+                                moving = streamer.last_fix  # track and speed as Live works
+                                # them out (motion_from_positions), as the window's points
+                                to = destination(
+                                    kind_asked,
+                                    value,
+                                    streamer.flight_plan,
+                                    values["lat"],
+                                    values["lon"],
+                                    moving.trk_deg if moving else values.get("trk_deg", 0.0),
+                                    moving.gs_ms if moving else values.get("gs_ms", 0.0),
+                                )
+                            except JumpRefusedError as e:
+                                streamer.jump = {"state": "refused", "code": e.code}
+                                log(f"  jump refused: {e.code}")
+                            else:
+                                if not ground_refused(to.name, to.lat, to.lon):
+                                    expect(to.lat, to.lon, to.name, "jump")
+                                    streamer.jump = {  # before the plugin hears it
+                                        "state": "holding",
+                                        "to": to.name,
+                                        "direct_to": to.direct_to,
+                                    }
+                                    gate.jump(addr, to.lat, to.lon, to.track_deg, to.direct_to)
+                                    continue
                         notice, lang = streamer.notice, language()
                         note = plugin_note(notice, lang) if notice else None
                         gate.note(addr, note, notice, lang=lang)
+                        if state is not None:  # a plugin with the menu, or one that ignores it
+                            left = streamer.points_ahead()["minutes_left"]
+                            gate.menu(addr, streamer.jumps_open(), left)
+                        continue
+                    if why == "jump" and (arrival is None or arrival.how != "jump"):
+                        # a jump's hold with no jump of Live's under way: called off (its ground),
+                        # or Live gone meanwhile. Each ask gets STAY again, as WAIT and GO are (the
+                        # plugin drops an answer that comes after its quarter of a second): never a
+                        # move without the ground Live built.
+                        gate.stay(addr, streamer.jump.get("code") or "off")
                         continue
                     if running and not (arrival is not None and arrival.certain(now)):
                         if kind == "HOLD":  # a livery changed in flight: nothing loads
@@ -2870,11 +3054,8 @@ def run(
                     # where X-Plane loads the flight (Arrival.holds_for)
                     if arrival is None or not arrival.holds_for(lat, lon):
                         expect(lat, lon, f"{lat:.3f} {lon:.3f}", "plugin", day)
-                    elif (
-                        season_for is not None
-                        and day is not None
-                        and streamer.choose_season(*season_for(arrival.lat, day))
-                    ):  # built in another season: planned again before X-Plane is answered (it
+                    elif day is not None and start_season(arrival.how, arrival.lat, day):
+                        # built in another season: planned again before X-Plane is answered (it
                         # went on after 1 s with every texture still summer's, 2026-10-13)
                         streamer.plan(
                             Fix(arrival.lat, arrival.lon), x_plane_there=False, starting=True
@@ -2911,6 +3092,22 @@ def run(
                         # which the plugin counts down once every texture is built)
                         squares, ready = shown["squares"], shown["ready"]
                         go = ready or stalled
+                        if go and arrival.how == "jump":  # the ground there, before the move
+                            if ground_refused(arrival.name, arrival.lat, arrival.lon):
+                                gate.stay(addr, "ground")
+                                streamer.arrived()
+                                arrival = None
+                                continue
+                            if arrival.go_at is None:
+                                arrival.go_at = math.inf
+                                streamer.jump = {
+                                    "state": "done",
+                                    "to": arrival.name,
+                                    "direct_to": streamer.jump.get("direct_to", ""),
+                                }
+                                log(
+                                    f"  jump to {arrival.name}: everything there is built, it moves"
+                                )
                         arrival.told_wait = 0.0 if go else time.time()  # after its plans
                         gate.answer(
                             addr,
@@ -3053,6 +3250,8 @@ def run(
                     if 0 <= idx < len(fields):
                         values[fields[idx]] = v
                 streamer.x_plane_loads(values.get("scenery_loading", 0.0) >= 0.5)
+            if arrival is not None and arrival.go_at == math.inf:  # the GO's turn, read
+                arrival.go_at = now
             if now - last_pool >= POOL_EVERY_S:
                 last_pool = now
                 streamer.x_plane_pool(pool_now() if streamer.flying else None)
@@ -3096,7 +3295,15 @@ def run(
                             fix
                         )  # a jump is a new start: X-Plane read it before it was built
                         streamer.follow_window(fix)
-                elif running and arrival.near(fix.lat, fix.lon):  # X-Plane is there
+                elif (  # X-Plane is there; for a jump, only by a position sent after Live's GO:
+                    # a position near the destination sent before GO is no arrival
+                    running
+                    and arrival.near(fix.lat, fix.lon)
+                    and (
+                        arrival.how != "jump"
+                        or (arrival.go_at is not None and arrival.go_at < last_packet)
+                    )
+                ):
                     if arrival.loading and may_have_read_early(arrival, xplane_started_at()):
                         streamer.read_early = True  # (never loading: X-Plane was there all along)
                     streamer.plan(fix, x_plane_there=False)
@@ -3108,6 +3315,8 @@ def run(
                     elif now - arrival.elsewhere_since > ELSEWHERE_S:
                         log(f"  X-Plane did not start at {arrival.name}")
                         streamer.arrived()
+                        if arrival.how == "jump":
+                            jump_gone()
                         arrival = None
                     if arrival is not None and arrival.certain(
                         now

@@ -167,6 +167,10 @@ export function headline(status) {
     // a start X-Plane loads where there is no mesh: its lead says why, as the flight's notice
     const missing = start && stream.data !== "fresh" && stream.notice && !stream.notice.installed
       ? noticeText(stream.notice, checks) : "";
+    // a jump in flight: X-Plane held still until the destination is built
+    if (start && start.jump && !start.ready) {
+      return [t("state.jump", { name: start.name }), missing || t("state.jump_lead"), "running"];
+    }
     if (start && start.held) {
       return [t("state.held", { name: start.name }), missing || t("state.held_lead"), "running"];
     }
@@ -385,7 +389,7 @@ export function flightView(status) {
   if (stream.camera_km != null && stream.camera_km > 0.5) {
     rows.push([t("flight.camera"), t("flight.camera_value", { km: number(stream.camera_km, 1) })]);
   }
-  if (stream.start) rows.push([t("flight.start"), stream.start.name]);
+  if (stream.start) rows.push([t(stream.start.jump ? "flight.jump" : "flight.start"), stream.start.name]);
   return { state, figures, rows };
 }
 
@@ -418,6 +422,115 @@ function drawFlight(status) {
   drawFigures($("flight-figures"), view.figures);
   kv($("flight"), view.rows);
   $("flight-head").classList.toggle("is-alone", !view.figures.length && !view.rows.length && !notice);
+}
+
+// --- a jump in flight (orthostudio/live/jump.py) -------------------------------------------------
+
+let jumpPointsDrawn = ""; // the plan's points the list shows: drawn again only when they change,
+// their minutes changed in place
+
+/** How the last jump goes, in words (the stream's report, ``jump``): once there, its DIRECT TO
+ * to the plan's next point (``direct_to``), made by the plugin in the FMS (``fms``: "ok"), or
+ * not (``stopped``, ``none``: an aircraft its direct_to.txt does not know), then the ground's. */
+export function jumpSaid(jump) {
+  if (jump.state === "asked") return t("jump.asked");
+  if (jump.state === "holding") return t("jump.holding", { name: jump.to });
+  if (jump.state === "done") {
+    const point = jump.direct_to;
+    const key = !point ? "jump.done" : jump.fms === "ok" ? "jump.done_fms"
+      : jump.fms === "stopped" ? "jump.done_fms_stopped" : "jump.done_to";
+    return `${t(key, { name: jump.to, point })} ${t("jump.sharpens")}`;
+  }
+  if (jump.state !== "refused") return "";
+  if (jump.code === "ground") return t("jump.why.ground", { name: jump.to, ft: number(jump.ground_ft) });
+  return t(`jump.why.${jump.code}`);
+}
+
+/** What the jump's block shows while Live runs, null when it does not: the jumps Live says can
+ * be made now (``open``: "tod", "point", "minutes"; X-Plane's Plugins menu greys its own by it), why
+ * not (the plugin's last ask: an older plugin says nothing), why not to the top of descent
+ * (``tod_why``) nor a point (``plan_why``: no plan of this flight), the plan's points ahead with
+ * TOC and TOD as markers, and how the last jump goes. */
+export function jumpView(status) {
+  const jump = status.state === "streaming" ? status.stream?.streamer?.jump : null;
+  if (!jump) return null;
+  return {
+    open: jump.open || [],
+    why: !jump.can ? t("jump.no_plugin") : jump.can.ok ? "" : t(`jump.why.${jump.can.why}`),
+    todWhy: jump.tod_why ? t(`jump.why.${jump.tod_why}`) : "",
+    planWhy: jump.plan_why ? t(`jump.why.${jump.plan_why}`) : "",
+    points: jump.points || [],
+    said: jumpSaid(jump),
+    refused: jump.state === "refused",
+  };
+}
+
+/** A point of the plan as the list shows it: its name and the minutes to it ("DDM · 4 min"); TOC
+ * and TOD between dashes, markers of where they lie, which cannot be chosen. */
+export function jumpPointLabel(point) {
+  const text = point.min == null ? point.ident : `${point.ident} · ${point.min} min`;
+  return point.marker ? `— ${text} —` : text;
+}
+
+function drawJump(status) {
+  const view = jumpView(status);
+  $("jump").hidden = !view;
+  if (!view) return;
+  const select = $("jump-point");
+  const shape = JSON.stringify(view.points.map((p) => [p.index, p.marker]));
+  if (shape !== jumpPointsDrawn) { // the pilot's choice kept while it is still ahead
+    jumpPointsDrawn = shape;
+    const chosen = select.value;
+    select.replaceChildren(...view.points.map((p) => {
+      const option = new Option(jumpPointLabel(p), String(p.index));
+      option.disabled = Boolean(p.marker);
+      return option;
+    }));
+    const kept = view.points.find((p) => !p.marker && String(p.index) === chosen);
+    const first = view.points.find((p) => !p.marker);
+    if (kept || first) select.value = String((kept || first).index);
+  } else { // the minutes going down, the list left as it is (open, perhaps)
+    view.points.forEach((p, i) => {
+      const label = jumpPointLabel(p);
+      if (select.options[i].text !== label) select.options[i].text = label;
+    });
+  }
+  $("jump-tod").disabled = !view.open.includes("tod");
+  $("jump-tod").title = view.todWhy;
+  $("jump-point-btn").disabled = !view.open.includes("point");
+  $("jump-point-btn").title = view.planWhy;
+  $("jump-amount-btn").disabled = !view.open.includes("minutes");
+  $("jump-why").hidden = !view.why;
+  $("jump-why").textContent = view.why;
+  $("jump-said").hidden = !view.said;
+  if ($("jump-said").textContent !== view.said) $("jump-said").textContent = view.said; // read aloud once
+  $("jump-said").classList.toggle("is-warn", view.refused);
+}
+
+async function askJump(kind, value) {
+  $("jump-error").hidden = true;
+  try {
+    await api("jump", { method: "POST", body: { kind, value } });
+  } catch (error) {
+    $("jump-error").hidden = false;
+    $("jump-error").textContent = error.status === 409 ? t("jump.busy") : error.message;
+  }
+  try {
+    draw(await api("status"));
+  } catch (_e) {
+    // the loop says it
+  }
+}
+
+/** Minutes along the route, straight ahead without a plan. */
+function jumpAhead() {
+  const amount = Number($("jump-amount").value.trim().replace(",", "."));
+  if (amount > 0) {
+    askJump("minutes", amount);
+    return;
+  }
+  $("jump-error").hidden = false;
+  $("jump-error").textContent = t("jump.why.amount");
 }
 
 /** What the textures' card shows while Live runs, null when it does not: their state as a pill,
@@ -1332,6 +1445,7 @@ function draw(status) {
   drawSimbrief();
   drawState(status);
   drawFlight(status);
+  drawJump(status);
   drawBuild(status);
   drawChecks(status);
   drawMemory();
@@ -2532,6 +2646,12 @@ function boot() {
   $("departure").addEventListener("input", drawDeparture);
   $("departure-load").addEventListener("click", loadDeparture);
   $("departure-check").addEventListener("click", checkDeparture);
+  $("jump-tod").addEventListener("click", () => askJump("tod", null));
+  $("jump-point-btn").addEventListener("click", () => askJump("point", Number($("jump-point").value)));
+  $("jump-amount-btn").addEventListener("click", jumpAhead);
+  $("jump-amount").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !$("jump-amount-btn").disabled) jumpAhead();
+  });
   // a new SimBrief plan: looked for when the pilot comes back to the window (from simbrief.com,
   // say), and every two minutes while it is shown
   window.addEventListener("focus", () => suggestDeparture({ fresh: true }));

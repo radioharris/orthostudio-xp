@@ -1,0 +1,12 @@
+# A jump refused for the ground (orthostudio.live.jump): FL120 at 250 kt west of the Mont Blanc,
+# eastward, Live asked for 8 minutes straight ahead (no SimBrief plan in a cold home), onto its
+# summit (4,808 m, above the aircraft); Live finds the ground there within 1,000 ft of the aircraft
+# and calls the jump off: the aircraft flies on where it was.
+title Saut refusé : 8 minutes droit devant, sur le sommet du Mont Blanc au FL120
+start 45.83260 6.06009 12000 90.0 250
+weather clear
+zulu 11 271
+camera 0 99999 chase 150 30 180
+leg 60 0 0 250
+jump 5 minutes 8
+screenshot 30

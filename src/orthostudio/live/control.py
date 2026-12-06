@@ -476,6 +476,7 @@ class LiveControl:
         self._resolve = resolve
         self._simbrief = simbrief
         self._departure: tuple[float, float, str] | None = None
+        self._jump: tuple[str, object] | None = None  # the window's jump, for the running stream
         self._suggested: tuple[float, str, dict[str, str]] = (0.0, "", {})
         # the running streamer, for the map: what it has built, from its memory
         self.streamer: Any = None
@@ -646,6 +647,26 @@ class LiveControl:
         """The departure the window asked for since the stream last looked, once."""
         with self._lock:
             wanted, self._departure = self._departure, None
+        return wanted
+
+    def ask_jump(self, kind: str, value: object = None) -> bool | Refusal:
+        """The window's jump (``orthostudio.live.jump``): made at the plugin's next ask, the
+        stream saying how it went in its report (``jump``). A Refusal (why: "unknown" or "busy")
+        where it cannot be asked."""
+        from orthostudio.live.jump import KINDS
+
+        if kind not in KINDS:
+            return Refusal("unknown", f"no jump of that kind: {kind}")
+        with self._lock:
+            if self._state != STREAMING:
+                return Refusal("busy", "Live is not streaming: start it, then fly")
+            self._jump = (kind, value)
+        return True
+
+    def _take_jump(self) -> tuple[str, object] | None:
+        """The jump the window asked for since the stream last looked, once."""
+        with self._lock:
+            wanted, self._jump = self._jump, None
         return wanted
 
     def departure_suggestion(self, fresh: bool = False, now: bool = False) -> dict[str, str]:
@@ -1315,6 +1336,7 @@ class LiveControl:
                     language=lambda: self.language,
                     attach=self._attach,
                     departure=self._take_departure,
+                    jump=self._take_jump,
                 )
         except session.RefusedError as e:
             self._error = str(e)

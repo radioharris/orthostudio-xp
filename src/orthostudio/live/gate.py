@@ -40,6 +40,20 @@ X-Plane reads the scenery. It sends one line per datagram over UDP on 127.0.0.1:
   ``LIVE1 NONE lang=en``. (It offered a reload of the scenery too, for the 8192 px textures built
   after a start, until a test showed X-Plane's reload does not read again the textures it holds,
   2026-09-27.)
+  A plugin that can jump says what it sees after its frames:
+  ``jump=1 air=1 paused=0 replay=0 net=0`` (in flight, X-Plane paused, in a replay, an online
+  network's client loaded; :func:`jump_state`), then ``dirto=ok`` (or ``stopped``, ``none``) once
+  it has tried the last jump's DIRECT TO in the aircraft's FMS, and ``want=tod`` (or
+  ``want=minutes:30``) once, for a jump clicked in X-Plane's Plugins menu. With the answer, the gate
+  says which jumps can be made now, as the window's buttons (``Streamer.jumps_open``), and the
+  minutes of route left where a plan bounds them: ``LIVE1 MENU tod point minutes=47`` (``LIVE1
+  MENU``: none); the menu greys its items otherwise.
+- A jump the pilot asked in Live's window or the menu (``orthostudio.live.jump``) answers an
+  ``ASK`` instead:
+  ``LIVE1 JUMP lat lon track [dir=POINT]``. The plugin then holds X-Plane with ``LIVE1 HOLD lat lon
+  jump ...`` for that destination, as at a start, moves the aircraft there on ``LIVE1 GO`` and makes
+  a DIRECT TO to POINT in its FMS where it knows the aircraft; on ``LIVE1 STAY code`` (the
+  destination's ground too high) it lets X-Plane go without moving it.
 
 Lines go out in UTF-8, never cut inside a character: the plugin shows French with its accents.
 
@@ -65,9 +79,10 @@ import re
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from .jump import KINDS
 from .xpudp import no_port_unreachable
 
 GATE_PORT = 49250
@@ -204,6 +219,22 @@ def _encoded(line: str, limit: int = 200) -> bytes:
     if len(data) <= limit:
         return data
     return data[:limit].decode("utf-8", "ignore").encode("utf-8")
+
+
+def jump_state(said: str) -> dict | None:
+    """What a plugin that can jump sees, from the rest of its ``ASK`` (``jump=1 air=1 paused=0
+    replay=0 net=0 [dirto=ok] [want=minutes:30]``): {"air", "paused", "replay", "net"}; "dirto",
+    what came of the last jump's DIRECT TO (None until it tried); and "want", the jump clicked in
+    X-Plane's Plugins menu as Live's window asks it, ("tod", None) or ("minutes", "30") (None
+    without one, or a kind Live does not know); None from a plugin that cannot jump."""
+    words = dict(w.split("=", 1) for w in said.split() if "=" in w)
+    if words.get("jump") != "1":
+        return None
+    seen: dict = {key: words.get(key) == "1" for key in ("air", "paused", "replay", "net")}
+    seen["dirto"] = words.get("dirto")
+    kind, _, amount = words.get("want", "").partition(":")
+    seen["want"] = (kind, amount or None) if kind in KINDS else None
+    return seen
 
 
 class Gate:
@@ -357,6 +388,30 @@ class Gate:
         else:
             line = f"LIVE1 NONE lang={lang}"
         self._send(line, addr)
+
+    def jump(
+        self, addr: tuple, lat: float, lon: float, track_deg: float, direct_to: str = ""
+    ) -> None:
+        """The answer to ``LIVE1 ASK`` that orders a jump, and the point of its DIRECT TO (the
+        module's docstring)."""
+        point = f" dir={direct_to}" if direct_to else ""
+        self._send(f"LIVE1 JUMP {lat:.6f} {lon:.6f} {track_deg % 360.0:.1f}{point}", addr)
+
+    def menu(self, addr: tuple, kinds: Iterable[str], minutes_left: float | None = None) -> None:
+        """With the answer to ``LIVE1 ASK``: which jumps can be made now, the minutes no further
+        than the plan's end where it has one (``LIVE1 MENU tod point minutes=47``), X-Plane's
+        Plugins menu greying the others."""
+        words = [  # half a minute kept: the click comes a second or two later, the aircraft on
+            f"minutes={int(max(0.0, minutes_left - 0.5))}"
+            if kind == "minutes" and minutes_left is not None
+            else kind
+            for kind in kinds
+        ]
+        self._send(" ".join(["LIVE1 MENU", *words]), addr)
+
+    def stay(self, addr: tuple, code: str) -> None:
+        """The answer to a jump's ``HOLD`` that lets X-Plane go without moving the aircraft."""
+        self._send(f"LIVE1 STAY {code}", addr)
 
     def close(self) -> None:
         self._closed.set()

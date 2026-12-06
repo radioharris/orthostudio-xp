@@ -22,6 +22,7 @@ from orthostudio.live.evict import (
     xplane_tiles,
 )
 from orthostudio.live.filesystem import allocated
+from orthostudio.live.flightplan import FlightPlan
 from orthostudio.live.geo import Texture, parse_texture_name
 from orthostudio.live.region import NEUTRAL_FILE, NEUTRAL_LEVEL
 from orthostudio.live.streamer import Fix, Streamer, camera_position
@@ -378,6 +379,56 @@ class StreamerTest(unittest.TestCase):
         s.reach_km = 400.0  # a window other than measured: the 256 px guard still holds
         s.last_fix = Fix(lat, lon - 3.6)
         self.assertFalse(s.may_coarsen(name))
+
+    def test_the_plan_s_points_ahead_for_a_jump_and_why_none(self):
+        """The window's jump choices (orthostudio.live.jump): the plan's points ahead, the minutes
+        to each, TOC and TOD markers; why none, why no top of descent; and the jumps that can be
+        made, the window's buttons and X-Plane's menu alike."""
+        s = self.streamer()
+        nothing = {"points": [], "minutes_left": None, "tod_why": "no-data", "plan_why": "no-data"}
+        self.assertEqual(s.points_ahead(), nothing)  # X-Plane off
+        s._points["aircraft"] = (46.5, 6.0)
+        s.last_fix = Fix(46.5, 6.0, gs_ms=230.0, trk_deg=0.0)  # due north
+        self.assertEqual(s.points_ahead(), {**nothing, "tod_why": "no-plan", "plan_why": "no-plan"})
+        s.flight_plan = FlightPlan(
+            "A-B", [(45.0, 6.0), (46.0, 6.0), (47.0, 6.0), (48.0, 6.0)], "1", ["A", "B", "TOD", "C"]
+        )
+        ahead = [  # 4 and 12 minutes on at 230 m/s; TOD a marker, its own button
+            {"index": 2, "ident": "TOD", "min": 4, "marker": True},
+            {"index": 3, "ident": "C", "min": 12, "marker": False},
+        ]
+        got = s.points_ahead()
+        self.assertAlmostEqual(got.pop("minutes_left"), 166.79 / 13.8, places=2)  # to C, the end
+        self.assertEqual(got, {"points": ahead, "tod_why": None, "plan_why": None})
+        self.assertEqual(s.jumps_open(), [])  # the plugin has not said the aircraft can jump
+        s.jump_can = {"ok": True, "why": None}
+        self.assertEqual(s.jumps_open(), ["tod", "point", "minutes"])
+        s.jump = {"state": "holding"}
+        self.assertEqual(s.jumps_open(), [])  # one at a time
+        s.jump = {}
+        s._points["aircraft"] = (46.9, 6.0)  # 6 NM before the TOD: no jump 10 NM before it
+        s.last_fix = Fix(46.9, 6.0, gs_ms=230.0, trk_deg=0.0)
+        self.assertEqual(s.points_ahead()["tod_why"], "tod-near")
+        self.assertEqual(s.jumps_open(), ["point", "minutes"])
+        s.last_fix = Fix(46.9, 6.0, gs_ms=20.0, trk_deg=0.0)  # too slow to count minutes
+        self.assertEqual([p["min"] for p in s.points_ahead()["points"]], [None, None])
+        self.assertEqual(s.jumps_open(), ["point"])  # no minutes to count
+        s.last_fix = Fix(46.9, 6.0, gs_ms=230.0, trk_deg=180.0)  # the plan flown the other way
+        self.assertEqual(s.points_ahead()["plan_why"], "off-plan")
+
+    def test_a_jump_keeps_its_destination_and_lets_the_place_left_go(self):
+        """Over the disk budget while X-Plane is held for a jump (or a start, the same hold):
+        the textures round the destination kept; those of the place the aircraft leaves may go
+        back to 256 px first."""
+        s = self.streamer()
+        name = f"{NAMES[0]}.dds"
+        lat, lon = parse_texture_name(name).center
+        s.plan(Fix(lat, lon, gs_ms=230.0, trk_deg=270.0))  # flying over it
+        self.assertFalse(s.may_coarsen(name))
+        s.plan(Fix(lat, lon - 3.6), x_plane_there=False, starting=True)  # held for 280 km west
+        self.assertTrue(s.may_coarsen(name))  # the place left
+        s.plan(Fix(lat, lon), x_plane_there=False, starting=True)  # held for a jump onto it
+        self.assertFalse(s.may_coarsen(name))  # the destination
 
     def test_a_start_s_end_ends_the_night_s_start_too(self):
         """The streamer's arrived tells the night (orthostudio.live.nightwork.NightWork.arrived):

@@ -320,6 +320,10 @@ static LRESULT CALLBACK window_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         return MA_NOACTIVATE; /* a click never takes X-Plane's keyboard */
     case WM_ERASEBKGND:
         return 1;
+    case WM_NCDESTROY: /* closed, by this thread or another program: its handle never used again */
+        if (w == panel) panel = NULL;
+        if (w == note) note = NULL;
+        break;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(w, &ps);

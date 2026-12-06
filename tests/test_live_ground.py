@@ -85,3 +85,18 @@ def test_a_dsf_that_does_not_read_skips_its_square_alone(tmp_path: Path) -> None
     assert ground.highest_m(45.5, 7.5) is None
     assert _known(ground, 45.5, 8.5) == 900.0
     assert ground.highest_m(45.5, 7.5) is None
+
+
+def test_a_jump_s_destination_reads_its_ground_at_once() -> None:
+    """A jump decided at once (orthostudio.live.jump): its cell and the eight round it, read now
+    where not kept yet, then kept."""
+    cells = np.zeros((CELLS, CELLS))
+    cells[5, 10] = 4000.0  # a summit of 4,000 m in one cell of square (46, 6)
+    ground = Ground(lambda square: None)
+    ground.read = {(46, 6): cells}.get  # its DSFs' highest cells
+    lat, lon = 46 + 5.5 / CELLS, 6 + 10.5 / CELLS
+    assert ground.highest_round_m(lat, lon) == 4000.0
+    assert ground.highest_round_m(lat + 0.04, lon) == 4000.0  # a cell away: still counted
+    assert ground.highest_round_m(46.9, 6.9) == 0.0
+    assert ground.highest_round_m(10.0, 10.0) is None  # no DSF there
+    assert ground.highest_m(lat, lon) == 4000.0  # kept, not read again

@@ -706,13 +706,15 @@ def follow(
     language: Callable[[], str] | None = None,
     attach: Callable[[Any], None] | None = None,
     departure: Callable[[], tuple[float, float, str] | None] | None = None,
+    jump: Callable[[], tuple[str, object] | None] | None = None,
 ) -> None:
     """Follow X-Plane and keep the textures ahead of the aircraft built, until ``should_stop``
     (or Ctrl-C). The pack stays installed: :func:`finish` takes it out. ``language``: the Live
     window's, asked each time the plugin is answered (``options.language`` by default).
     ``attach``: told of the streamer once it runs, and of None once it stops (the window's map
     reads what it builds from its memory). ``departure``: a start the window asks to prepare
-    before X-Plane loads it (``streamer.run``)."""
+    before X-Plane loads it (``streamer.run``); ``jump``: a jump it asks
+    (``orthostudio.live.jump``), taken once."""
     from orthostudio.live import aoregions, machine
     from orthostudio.live.cache import ChunkCache
     from orthostudio.live.downloader import DownloadProcess
@@ -821,6 +823,7 @@ def follow(
                         season_for=season_for,
                         between=rescan,
                         pauser=pauser,
+                        jump=jump or (lambda: None),
                     )
                 finally:
                     if pauser is not None:

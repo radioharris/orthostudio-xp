@@ -1,10 +1,11 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""The ground's highest point round a place, for the 8192 px photos (``Streamer.height_passing``):
-the elevation raster X-Plane 12's DSFs carry, which Live's own DSFs carry too (1,201 x 1,201 posts
-a square, about 90 m apart), read once a square in the background (``dem.xplane``, the one reader
-of that raster) and kept as the highest post of each cell of 1/CELLS degree (about 5.5 km
-north-south), as a minimum safe altitude does.
+"""The ground's highest point round a place, for the 8192 px photos (``Streamer.height_passing``)
+and a jump's destination (``orthostudio.live.jump``): the elevation raster X-Plane 12's DSFs
+carry, which Live's own DSFs carry too (1,201 x 1,201 posts a square, about 90 m apart), read once
+a square (``dem.xplane``, the one reader of that raster), in the background or, for a jump, at
+once (:meth:`Ground.highest_round_m`), and kept as the highest post of each cell of 1/CELLS degree
+(about 5.5 km north-south), as a minimum safe altitude does.
 """
 
 from __future__ import annotations
@@ -39,9 +40,18 @@ def highest_cells(posts: np.ndarray) -> np.ndarray:
     return np.stack([by_row[:, a : b + 1].max(axis=1) for a, b in itertools.pairwise(cols)], axis=1)
 
 
+def _cell(cells: np.ndarray, square: Square, lat: float, lon: float) -> float | None:
+    """The highest ground of the cell of ``square``'s ``cells`` round (lat, lon); None for voids."""
+    row = min(CELLS - 1, int((lat - square[0]) * CELLS))
+    col = min(CELLS - 1, int((lon - square[1]) * CELLS))
+    highest = float(cells[row, col])
+    return highest if math.isfinite(highest) else None
+
+
 class Ground:
-    """The squares' highest cells (:func:`highest_cells`), each read once in a background thread
-    at its first question, from the DSF ``dsf_of`` gives it (Live's own: the pack takes it);
+    """The squares' highest cells (:func:`highest_cells`), read in a background thread at their
+    first question, or at once for a jump (:meth:`highest_round_m`), and kept once read, from the
+    DSF ``dsf_of`` gives it (Live's own: the pack takes it);
     nothing meanwhile, nor for a square without one (another mesh, no elevation raster, a DSF
     that does not read), nor for a cell of voids alone."""
 
@@ -66,20 +76,40 @@ class Ground:
                     )
                     self._thread.start()
             return None
-        row = min(CELLS - 1, int((lat - square[0]) * CELLS))
-        col = min(CELLS - 1, int((lon - square[1]) * CELLS))
-        highest = float(cells[row, col])
-        return highest if math.isfinite(highest) else None
+        return _cell(cells, square, lat, lon)
+
+    def highest_round_m(self, lat: float, lon: float) -> float | None:
+        """The highest ground of the cell round (lat, lon) and of the eight round it, metres, read
+        now where not kept yet (a jump's destination, decided at once); None where no DSF says."""
+        step = 1.0 / CELLS
+        found, unknown = [], set()
+        for dlat, dlon in itertools.product((-step, 0.0, step), repeat=2):
+            y, x = lat + dlat, lon + dlon
+            square = (math.floor(y), math.floor(x))
+            cells = self._cells.get(square)
+            if cells is None and square not in unknown:
+                cells = self._read_now(square)
+            if cells is None:
+                unknown.add(square)  # read once a question
+                continue
+            if (value := _cell(cells, square, y, x)) is not None:
+                found.append(value)
+        return max(found, default=None)
 
     def _read_all(self) -> None:
         while True:
-            square = self._todo.get()
-            try:
-                cells = self.read(square)
-            except Exception:  # a DSF cut short or not one: that square skipped, the next read
-                cells = None
-            if cells is not None:
-                self._cells[square] = cells
+            self._read_now(self._todo.get())
+
+    def _read_now(self, square: Square) -> np.ndarray | None:
+        """``square``'s highest cells read now and kept; None without a DSF, or where it does not
+        read (cut short, not one: that square skipped)."""
+        try:
+            cells = self.read(square)
+        except Exception:
+            return None
+        if cells is not None:
+            self._cells[square] = cells
+        return cells
 
     def read(self, square: Square) -> np.ndarray | None:
         """``square``'s highest cells from its DSF, unpacked in memory; None without one. Raises

@@ -1,0 +1,15 @@
+# A jump in a ToLiss A320 along a SimBrief plan (LGAV-LGKL, the last of the SimBrief name in Live's
+# settings: fly.py --cold --keep-simbrief): FL200 just after its top of climb, a jump 10 NM before
+# its top of descent, then the DIRECT TO to the plan's next point (ASTOV) the plugin types in the
+# MCDU (direct_to.txt's ToLiss block); the plugin's Log.txt lines say what came of it.
+title Saut ToLiss A320 : 10 NM avant le TOD, DIRECT TO dans le MCDU
+aircraft Aircraft/ToLissA320_V1p3p3/a320.acf
+start 37.63036 23.43429 20000 228.4 420
+weather clear
+zulu 11 271
+camera 0 99999 chase 150 30 180
+leg 150 0 0 420
+jump 5 tod
+screenshot 3
+screenshot 30
+screenshot 90

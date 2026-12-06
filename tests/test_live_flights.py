@@ -356,6 +356,38 @@ def test_the_runner_waits_for_the_test_pilots_done(
     assert "flight_s" in times
 
 
+def test_a_scenarios_jump_is_asked_of_live_s_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The test pilot says the jump of its scenario at its time: the runner posts it to Live's
+    window, as a click on Jump ahead does (orthostudio.live.jump)."""
+    assert fly.jump_request("61.0 jump asked at 60.0 s of path: minutes 16") == {
+        "kind": "minutes",
+        "value": 16.0,
+    }
+    assert fly.jump_request("jump asked at 20.0 s of path: tod") == {"kind": "tod", "value": None}
+    assert fly.jump_request("jump asked at 20.0 s of path: point 4") == {
+        "kind": "point",
+        "value": 4,
+    }
+    assert fly.jump_request("jump asked at 20.0 s of path: minutes") is None
+    assert fly.jump_request("jump asked at 20.0 s of path: ") is None
+    box = fly.box(tmp_path)
+    box.mkdir(parents=True)
+    (box / "events.txt").write_text(
+        "0.0 scenario read\n3.0 flying the path: 1 legs, 60 s\n"
+        "33.0 jump asked at 30.0 s of path: minutes 10\n63.0 done\n"
+    )
+    posted = []
+    monkeypatch.setattr(fly, "POLL_S", 0.0)
+    monkeypatch.setattr(fly, "xplane_up", lambda: True)
+    monkeypatch.setattr(fly, "xplane_gone", lambda: False)
+    monkeypatch.setattr(fly, "_http", lambda url, body=None: posted.append((url, body)) or {})
+    sc = scenario.parse("start 60.5 10.4 30000 90 480\nleg 60 0 0\njump 30 minutes 10\n")
+    assert fly.wait_flight(tmp_path, sc, 0.0)[0] == "done"
+    assert posted == [(fly.LIVE_API + "jump", {"kind": "minutes", "value": 10.0})]
+
+
 def test_the_runner_says_when_xplane_went(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fly.box(tmp_path).mkdir(parents=True)
     monkeypatch.setattr(fly, "POLL_S", 0.0)

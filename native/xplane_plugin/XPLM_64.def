@@ -4,12 +4,29 @@
 ; (orthostudio/live/plugin.py).
 LIBRARY XPLM_64.dll
 EXPORTS
+    XPLMAppendMenuItem
+    XPLMCommandOnce
+    XPLMCreateMenu
     XPLMDebugString
+    XPLMDestroyMenu
     XPLMEnableFeature
+    XPLMEnableMenuItem
+    XPLMFindCommand
     XPLMFindDataRef
+    XPLMFindPluginBySignature
+    XPLMFindPluginsMenu
+    XPLMGetDatab
     XPLMGetDatad
-    XPLMGetDatai
     XPLMGetDataf
+    XPLMGetDatai
+    XPLMGetDatavf
     XPLMGetSystemPath
+    XPLMIsPluginEnabled
     XPLMRegisterFlightLoopCallback
+    XPLMRemoveMenuItem
+    XPLMSetDatad
+    XPLMSetDataf
+    XPLMSetDatavf
+    XPLMSetMenuItemName
     XPLMUnregisterFlightLoopCallback
+    XPLMWorldToLocal

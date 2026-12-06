@@ -273,6 +273,25 @@ class GateTest(unittest.TestCase):
         finally:
             gate.close()
 
+    def test_a_jump_names_its_direct_to(self):
+        gate = Gate(self.xplane, lambda icao: None, port=self.port)
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as p:
+                p.bind(("127.0.0.1", 0))
+                p.settimeout(2)
+                gate.jump(p.getsockname(), 37.4365, 22.7223, 264.0, "TRL")
+                self.assertEqual(p.recv(100), b"LIVE1 JUMP 37.436500 22.722300 264.0 dir=TRL")
+                gate.jump(p.getsockname(), 37.0683, 22.0253, 228.0)  # off the plan: none
+                self.assertEqual(p.recv(100), b"LIVE1 JUMP 37.068300 22.025300 228.0")
+                gate.menu(p.getsockname(), ["tod", "minutes"])  # X-Plane's menu: what works
+                self.assertEqual(p.recv(100), b"LIVE1 MENU tod minutes")
+                gate.menu(p.getsockname(), ["minutes"], 47.4)  # no further than the plan's end,
+                self.assertEqual(p.recv(100), b"LIVE1 MENU minutes=46")  # half a minute kept
+                gate.menu(p.getsockname(), [])
+                self.assertEqual(p.recv(100), b"LIVE1 MENU")
+        finally:
+            gate.close()
+
     def test_the_gate_answers_for_a_busy_loop(self):
         """The plugin lets X-Plane go when a HOLD gets no answer within a second. While the loop
         is late reading the plugin's lines, the gate answers for it with the loop's last WAIT,
@@ -363,10 +382,20 @@ class PluginTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def xplane(self, lat, lon, *messages, root=None):
-        """Run the fake X-Plane: {message: seconds it held X-Plane}, and what the plugin logged;
-        ``root``: its folder, which the plugin may look into as it starts."""
-        env = {**os.environ, "FAKE_XPLANE": str(root) if root else ""}
+    def xplane(self, lat, lon, *messages, root=None, plugins="", lacks="", locale=""):
+        """Run the fake X-Plane: {message: seconds it held X-Plane}, and what the plugin logged.
+        ``root``: its folder, which the plugin may look into as it starts; ``plugins``: the
+        signatures of its other plugins; ``lacks``: commands its aircraft has not; ``locale``:
+        locales with a decimal comma, ';' between them, the first one found set
+        (``self.locale_set``: whether one was). Kept: where the aircraft was at each "where"
+        (``self.at``), the commands run (``self.commands``), the menu items (``self.menus``)."""
+        env = {
+            **os.environ,
+            "FAKE_XPLANE": str(root) if root else "",
+            "FAKE_PLUGINS": plugins,
+            "FAKE_NO_COMMANDS": lacks,
+            "FAKE_LOCALE": locale,
+        }
         out = subprocess.run(
             [str(self.exe), str(lat), str(lon), *messages],
             capture_output=True,
@@ -374,15 +403,22 @@ class PluginTest(unittest.TestCase):
             timeout=30,
             env=env,
         )
-        took, logged, traced = {}, [], []
+        took, logged, traced, self.at, self.commands, self.menus = {}, [], [], [], [], []
+        self.locale_set = "LOCALE set" in out.stdout
         for line in out.stdout.splitlines():
             if line.startswith("MSG "):
                 _, msg, param, secs = line.split()
-                took[f"{msg}:{param}"] = float(secs)
+                took[f"{msg}:{param}"] = float(secs.replace(",", "."))  # the fake's own numbers
             elif line.startswith("LOG OrthoStudio XP Live: message "):
                 traced.append(line[len("LOG OrthoStudio XP Live: message ") :])
             elif line.startswith("LOG "):
                 logged.append(line[4:])
+            elif line.startswith("AT "):
+                self.at.append(tuple(float(v.replace(",", ".")) for v in line.split()[1:]))
+            elif line.startswith("COMMAND "):
+                self.commands.append(line[len("COMMAND ") :])
+            elif line.startswith("MENUITEM "):
+                self.menus.append(line[len("MENUITEM ") :])
         self.traced = traced
         return took, logged
 
@@ -581,13 +617,230 @@ class PluginTest(unittest.TestCase):
             let_go(sock)
         asks = [line for line in heard if line.startswith("LIVE1 ASK")]
         self.assertGreaterEqual(len(asks), 3)
-        # each ask says the second's frames, the longest in ms: what Live logs as a stutter
-        self.assertTrue(all(re.fullmatch(r"LIVE1 ASK max=\d+ n=\d+", a) for a in asks), asks)
+        # each ask says the second's frames, the longest in ms: what Live logs as a stutter; then
+        # what Live needs to know to jump: in flight, not paused, no replay, no online network
+        asked = r"LIVE1 ASK max=\d+ n=\d+ jump=1 air=1 paused=0 replay=0 net=0"
+        self.assertTrue(all(re.fullmatch(asked, a) for a in asks), asks)
         said = [line for line in logged if "no mesh here" in line]
         self.assertEqual(
             said,
             ["OrthoStudio XP Live: Live: no mesh here: install North America in the Live window"],
         )
+
+    def test_a_jump_called_off_keeps_the_aircraft(self):
+        """Live's jump answers an ask; X-Plane is held for the destination as at a start, and
+        Live's stay (the ground there too high) lets it go with the aircraft where it was. An
+        online network's client loaded is said in each ask."""
+        heard = []
+
+        def streamer(sock):
+            holds = 0
+            with contextlib.suppress(OSError):  # its socket let go of
+                while True:
+                    data, addr = read(sock)
+                    heard.append(data.decode())
+                    if data.startswith(b"LIVE1 ASK") and holds == 0:
+                        sock.sendto(b"LIVE1 JUMP 46.900000 7.400000 70.0", addr)
+                    elif data.startswith(b"LIVE1 HOLD"):
+                        holds += 1
+                        sock.sendto(
+                            b"LIVE1 WAIT n=5 at=TOD" if holds < 3 else b"LIVE1 STAY ground", addr
+                        )
+
+        with live_port(self.port) as sock:
+            threading.Thread(target=streamer, args=(sock,), daemon=True).start()
+            _, logged = self.xplane(
+                45.0,
+                6.0,
+                "102:0",
+                "loop",
+                "sleep:150",
+                "loop",
+                "where",
+                plugins="org.vatsim.xpilot",
+            )
+            let_go(sock)
+        holds = [h for h in heard if h.startswith("LIVE1 HOLD")]
+        self.assertEqual(set(holds), {"LIVE1 HOLD 46.900000 7.400000 jump day=0 utc=0"})
+        self.assertEqual(len(holds), 3)
+        self.assertEqual(self.at, [(45.0, 6.0)])  # not moved
+        self.assertIn("X-Plane waits at the jump until the ortho around TOD is built", logged[0])
+        self.assertIn(
+            "the jump is called off (the ground there is too high for its height)", logged[-1]
+        )
+        asks = [h for h in heard if h.startswith("LIVE1 ASK")]
+        self.assertTrue(all(a.endswith(" net=1") for a in asks), asks)
+
+    @staticmethod
+    def jumping_live(heard: list, *jumps: bytes):
+        """A fake Live: ``jumps`` in answer to the first ask, its go to each hold, every line it
+        hears kept in ``heard``."""
+
+        def streamer(sock):
+            sent = False
+            with contextlib.suppress(OSError):  # its socket let go of
+                while True:
+                    data, addr = read(sock)
+                    heard.append(data.decode())
+                    if data.startswith(b"LIVE1 ASK") and not sent:
+                        sent = True
+                        for jump in jumps:
+                            sock.sendto(jump, addr)
+                    elif data.startswith(b"LIVE1 HOLD"):
+                        sock.sendto(b"LIVE1 GO 0", addr)
+
+        return streamer
+
+    def jump_flight(self, *jumps: bytes, locale: str = "") -> list[str]:
+        """``jumps`` sent in answer to the first ask, Live's go to each hold: the holds heard."""
+        heard = []
+        streamer = self.jumping_live(heard, *jumps)
+        with live_port(self.port) as sock:
+            threading.Thread(target=streamer, args=(sock,), daemon=True).start()
+            self.xplane(45.0, 6.0, "102:0", "loop", "sleep:150", "loop", "where", locale=locale)
+            let_go(sock)
+        return [h for h in heard if h.startswith("LIVE1 HOLD")]
+
+    def test_a_jump_to_no_place_on_earth_is_not_made(self):
+        """A jump past a pole or the longitudes, with no number or a number cut short is not held
+        for nor made, nor does it change a good one sent before it: that one alone is made."""
+        holds = self.jump_flight(
+            b"LIVE1 JUMP 46.900000 7.400000 70.0",
+            b"LIVE1 JUMP 95.000000 7.400000 70.0",
+            b"LIVE1 JUMP 46.900000 190.000000 70.0",
+            b"LIVE1 JUMP nan inf 70.0",
+            b"LIVE1 JUMP 48.5 7.4",
+            b"LIVE1 JUMP 47.5x 7.4 70.0",
+            b"LIVE1 JUMP 10.0 7.4 70.0x",
+        )
+        self.assertEqual(set(holds), {"LIVE1 HOLD 46.900000 7.400000 jump day=0 utc=0"})
+        self.assertEqual(self.at, [(46.9, 7.4)])
+
+    def test_numbers_with_a_dot_whatever_the_locale(self):
+        """X-Plane's numbers set to a decimal comma by another plugin: the plugin still writes the
+        jump's position with a dot, reads Live's, and makes the jump."""
+        holds = self.jump_flight(
+            b"LIVE1 JUMP 46.900000 7.400000 70.0",
+            locale="fr_FR.UTF-8;fr_FR;de_DE.UTF-8;de_DE;French_France.1252;fr-FR",
+        )
+        if not self.locale_set:
+            self.skipTest("no locale with a decimal comma on this computer")
+        self.assertEqual(set(holds), {"LIVE1 HOLD 46.900000 7.400000 jump day=0 utc=0"})
+        self.assertEqual(self.at, [(46.9, 7.4)])
+
+    def direct_to_flight(
+        self, *screen: str, lacks: str = "", ms: int = 2000, profile: str = ""
+    ) -> list[str]:
+        """A jump naming its DIRECT TO (dir=TRL) in a fake X-Plane with the plugin's real
+        direct_to.txt where the streamer installs it (or ``profile``), its aircraft's FMS screen
+        saying ``screen`` ("NAME=TEXT"), its frames ``ms`` long after it: the asks heard after
+        it."""
+        root = Path(self.tmp.name) / f"X-Plane {time.monotonic_ns()}"
+        folder = root / "Resources" / "plugins" / plugin.NAME
+        folder.mkdir(parents=True)
+        if profile:
+            (folder / plugin.DIRECT_TO).write_text(profile, encoding="utf-8")
+        else:
+            shutil.copy(plugin.NATIVE / plugin.DIRECT_TO, folder / plugin.DIRECT_TO)
+        heard = []
+        streamer = self.jumping_live(heard, b"LIVE1 JUMP 46.900000 7.400000 70.0 dir=TRL")
+        with live_port(self.port) as sock:
+            threading.Thread(target=streamer, args=(sock,), daemon=True).start()
+            _, self.logged = self.xplane(
+                45.0,
+                6.0,
+                *(f"screen:{line}" for line in screen),
+                "102:0",
+                "loop",
+                "sleep:150",
+                "loop",  # the jump, then its DIRECT TO a key every 0.12 s
+                f"frames:{ms}",
+                "loop",
+                "sleep:150",
+                root=root,
+                lacks=lacks,
+            )
+            let_go(sock)
+        return [h for h in heard if h.startswith("LIVE1 ASK")]
+
+    def test_the_jumps_of_x_plane_s_plugins_menu(self):
+        """X-Plane's Plugins menu, "OrthoStudio XP Live": its jumps greyed until Live says which
+        can be made, in Live's language; one clicked, the next ask says it, once, the menu greyed
+        meanwhile and for MENU_QUIET_S, whatever Live says; a greyed one clicked says nothing."""
+        heard = []
+
+        def streamer(sock):
+            with contextlib.suppress(OSError):  # its socket let go of
+                while True:
+                    data, addr = read(sock)
+                    heard.append(data.decode())
+                    if data.startswith(b"LIVE1 ASK"):
+                        sock.sendto(b"LIVE1 NONE lang=fr", addr)
+                        sock.sendto(b"LIVE1 MENU minutes=45", addr)  # no TOD ahead, 45 min left
+                    elif data.startswith(b"LIVE1 HOLD"):
+                        sock.sendto(b"LIVE1 GO 0", addr)
+
+        with live_port(self.port) as sock:
+            threading.Thread(target=streamer, args=(sock,), daemon=True).start()
+            self.xplane(
+                45.0, 6.0, "102:0", "loop", "sleep:150", "loop", "menu:0", "menu:2", "loop",
+                "sleep:150", "loop",
+            )  # fmt: skip
+            let_go(sock)
+        self.assertIn("2 on Saut : 30 minutes en avant", self.menus)  # as Live said, in French
+        self.assertNotIn("0 on Saut : 10 NM avant le TOD", self.menus)  # no top of descent ahead
+        self.assertNotIn("3 on Saut : 60 minutes en avant", self.menus)  # past the plan's end
+        last = {}
+        for line in self.menus:
+            index, state = line.split(" ", 1)
+            last[int(index)] = state.split(" ", 1)[0]
+        self.assertEqual(last, {0: "off", 1: "off", 2: "off", 3: "off"})  # greyed once clicked
+        wants = [a for a in heard if a.startswith("LIVE1 ASK") and " want=" in a]
+        self.assertEqual(len(wants), 1, wants)  # once; the top of descent greyed: nothing
+        self.assertTrue(wants[0].endswith(" want=minutes:30"), wants[0])
+
+    def test_a_direct_to_in_a_tolisss_fms(self):
+        """Once there, the DIRECT TO to the point the jump names, typed in the FMS as
+        direct_to.txt says for a ToLiss Airbus: DIR, the point, line 1 left, then DIR TO INSERT
+        once the screen shows it; said in Log.txt and in the next ask."""
+        asks = self.direct_to_flight("AirbusFBW/MCDU1cont6a=DIR TO INSERT*")
+        mcdu = [c for c in self.commands if c.startswith("AirbusFBW/")]
+        self.assertEqual(
+            mcdu,
+            [
+                "AirbusFBW/MCDU1DirTo",
+                "AirbusFBW/MCDU1KeyT",
+                "AirbusFBW/MCDU1KeyR",
+                "AirbusFBW/MCDU1KeyL",
+                "AirbusFBW/MCDU1LSK1L",
+                "AirbusFBW/MCDU1LSK6R",
+            ],
+        )  # the scratchpad already empty: no CLR
+        self.assertIn(
+            "OrthoStudio XP Live: DIRECT TO TRL made in the FMS (ToLiss A319, A320, A321)",
+            [line.strip() for line in self.logged],
+        )
+        self.assertTrue(asks[-1].endswith(" dirto=ok"), asks[-1])
+
+    def test_a_direct_to_that_cannot_be_made(self):
+        """The screen never offering DIR TO INSERT: the DIRECT TO stops there, said; an aircraft
+        direct_to.txt does not know: none, the pilot's."""
+        # a scratchpad that never empties: 20 CLR at most, then a wait for DIR TO INSERT that
+        # never comes (0.3 s here, 3 s by default)
+        profile = (
+            "aircraft Test\nwhen AirbusFBW/MCDU1DirTo\n"
+            "press AirbusFBW/MCDU1KeyClear while AirbusFBW/MCDU1spw\n"
+            "wait AirbusFBW/MCDU1cont6a INSERT 0.3\npress AirbusFBW/MCDU1LSK6R\n"
+        )
+        asks = self.direct_to_flight("AirbusFBW/MCDU1spw=ABC", ms=4500, profile=profile)
+        self.assertEqual(self.commands.count("AirbusFBW/MCDU1KeyClear"), 20)
+        self.assertNotIn("AirbusFBW/MCDU1LSK6R", self.commands)
+        self.assertTrue(any("the DIRECT TO TRL stopped: no INSERT" in line for line in self.logged))
+        self.assertTrue(asks[-1].endswith(" dirto=stopped"), asks[-1])
+        asks = self.direct_to_flight(lacks="AirbusFBW/MCDU1DirTo", ms=1500)
+        self.assertFalse([c for c in self.commands if c.startswith("AirbusFBW/")])
+        self.assertTrue(any("no FMS of this aircraft" in line for line in self.logged))
+        self.assertTrue(asks[-1].endswith(" dirto=none"), asks[-1])
 
     def test_no_position_while_xplane_starts(self):
         with live_port(self.port) as sock:
@@ -701,6 +954,43 @@ class PanelWordsTest(unittest.TestCase):
         )
         waits = [line for line in logged if "X-Plane waits at" in line]
         self.assertIn(f"until the ortho around {fr} is built (36 squares to go)", waits[0])
+
+    def test_a_jump(self):
+        """Live's jump: the window names the destination as X-Plane waits, then on Live's go the
+        aircraft is there, its height kept."""
+
+        def streamer(sock):
+            holds = 0
+            with contextlib.suppress(OSError):  # its socket let go of
+                while True:
+                    data, addr = read(sock)
+                    if data.startswith(b"LIVE1 ASK") and holds == 0:
+                        sock.sendto(b"LIVE1 JUMP 46.900000 7.400000 70.0", addr)
+                    elif data.startswith(b"LIVE1 HOLD"):
+                        holds += 1
+                        lang = "fr" if holds < 3 else "en"
+                        wait = f"LIVE1 WAIT n=5 b=0 p=200 s=3 mbs=4.0 lang={lang} at=TOD"
+                        sock.sendto(wait.encode() if holds < 5 else b"LIVE1 GO 0", addr)
+
+        with live_port(self.port) as sock:
+            threading.Thread(target=streamer, args=(sock,), daemon=True).start()
+            out = subprocess.run(
+                [str(self.exe), "45.0", "6.0", "102:0", "loop", "sleep:150", "loop", "where"],
+                capture_output=True,
+                encoding="utf-8",
+                timeout=30,
+            )
+            let_go(sock)
+        lines = out.stdout.splitlines()
+        titles = list(
+            dict.fromkeys(ln[6:].split(" | ")[0] for ln in lines if ln.startswith("PANEL "))
+        )
+        self.assertEqual(
+            titles, ["Saut vers TOD : chargement de l'ortho", "Jump to TOD: loading the ortho"]
+        )
+        self.assertIn("AT 46.9000 7.4000", lines)
+        logged = [ln[4:] for ln in lines if ln.startswith("LOG ")]
+        self.assertIn("the aircraft jumped to 46.9000 7.4000, on a track of 70", logged[-1])
 
 
 @unittest.skipIf(Image is None, "needs numpy, Pillow and ispc_texcomp")
@@ -984,15 +1274,32 @@ class PrebuiltTest(unittest.TestCase):
         self.assertEqual(
             xplm,
             {
+                "XPLMAppendMenuItem",
+                "XPLMCommandOnce",
+                "XPLMCreateMenu",
                 "XPLMDebugString",
+                "XPLMDestroyMenu",
                 "XPLMEnableFeature",
+                "XPLMEnableMenuItem",
+                "XPLMFindCommand",
                 "XPLMFindDataRef",
+                "XPLMFindPluginBySignature",
+                "XPLMFindPluginsMenu",
+                "XPLMGetDatab",
                 "XPLMGetDatad",
                 "XPLMGetDataf",
                 "XPLMGetDatai",
+                "XPLMGetDatavf",
                 "XPLMGetSystemPath",
+                "XPLMIsPluginEnabled",
                 "XPLMRegisterFlightLoopCallback",
+                "XPLMRemoveMenuItem",
+                "XPLMSetDatad",
+                "XPLMSetDataf",
+                "XPLMSetDatavf",
+                "XPLMSetMenuItemName",
                 "XPLMUnregisterFlightLoopCallback",
+                "XPLMWorldToLocal",
             },
         )
         self.assertEqual(xplm, set(plugin.xplm_functions()))  # the Mac's stub lists the same

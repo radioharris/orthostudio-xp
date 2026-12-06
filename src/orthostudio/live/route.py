@@ -30,6 +30,26 @@ _RUNWAY_ENDS = {b"100": (9, 18), b"101": (4, 7), b"102": (2, 2)}
 _RUNWAY_ROWS = tuple(code + b" " for code in _RUNWAY_ENDS)
 
 
+def lon_diff(lon: float, lon0: float) -> float:
+    """How far east of ``lon0`` ``lon`` is, degrees from -180 to 180: across the 180th meridian
+    the short way (170 W is 20 degrees east of 170 E, not 340 west)."""
+    return (lon - lon0 + 180.0) % 360.0 - 180.0
+
+
+def wrap_lon(lon: float) -> float:
+    """A longitude brought back between -180 and 180 (180.5 is -179.5)."""
+    return (lon + 180.0) % 360.0 - 180.0
+
+
+def ahead_km(lat: float, lon: float, track_deg: float, km: float) -> tuple[float, float]:
+    """The point ``km`` straight ahead of (lat, lon) on ``track_deg``, flattened there."""
+    rad = math.radians(track_deg)
+    return (
+        max(-90.0, min(90.0, lat + km * math.cos(rad) / KM_PER_DEG)),
+        wrap_lon(lon + km * math.sin(rad) / (KM_PER_DEG * max(0.01, math.cos(math.radians(lat))))),
+    )
+
+
 def apt_dat(xplane: Path) -> Path:
     return xplane / "Global Scenery" / "Global Airports" / "Earth nav data" / "apt.dat"
 
@@ -253,7 +273,8 @@ class Route:
         """
         k = math.cos(math.radians(lat))
         pts = [
-            ((plon - lon) * k * KM_PER_DEG, (plat - lat) * KM_PER_DEG) for plat, plon in self.points
+            (lon_diff(plon, lon) * k * KM_PER_DEG, (plat - lat) * KM_PER_DEG)
+            for plat, plon in self.points
         ]
         if len(pts) == 1:
             return math.hypot(*pts[0]), 0.0, *self.points[0]
@@ -270,7 +291,7 @@ class Route:
                     d,
                     along + t * math.sqrt(seg2),
                     lat + y / KM_PER_DEG,
-                    lon + x / (k * KM_PER_DEG),
+                    wrap_lon(lon + x / (k * KM_PER_DEG)),
                 )
             along += math.sqrt(seg2)
         return best

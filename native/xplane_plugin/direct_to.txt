@@ -1,0 +1,36 @@
+# How OrthoStudio XP Live's X-Plane plugin makes a DIRECT TO in an aircraft's own FMS after a jump
+# in flight (orthostudio/live/jump.py, live_gate.c's direct_to_*): Live names the point, the
+# SimBrief plan's next real one past the jump's destination, and the plugin presses the aircraft's
+# own keys, as the pilot would. The streamer installs this file beside the plugin, in X-Plane's
+# Resources/plugins/OrthoStudio XP Live; an aircraft no block here knows gets no DIRECT TO, the
+# Live window then asking the pilot to make it.
+#
+# One block an aircraft family, from its "aircraft" line: the first block whose "when" lines all
+# hold is the one used. Each step at least a tenth of a second after the one before, the FMS's
+# screen having taken the key. '#' starts a comment.
+#
+#   aircraft NAME                 a family starts, NAME for X-Plane's Log.txt
+#   when COMMAND                  the aircraft has this X-Plane command (the family's own)
+#   press COMMAND                 the command once: a key of the FMS
+#   press COMMAND while DATAREF   again while the screen line DATAREF (a byte dataref) holds any
+#                                 text, 20 times at most: a scratchpad emptied
+#   type PATTERN                  the point's name, a key a character: PATTERN with %c the
+#                                 character (A to Z, 0 to 9)
+#   wait DATAREF TEXT [SECONDS]   until the screen line DATAREF holds TEXT, 3 s by default; else
+#                                 the DIRECT TO stops there, said in Log.txt and in the window
+#   pause SECONDS                 nothing for that long
+#
+# SECONDS from 0 to 60, with a dot ("0.5"); none, one past 60 or below 0: the default, 3 s for a
+# wait, a tenth of a second (one step) for a pause.
+
+aircraft ToLiss A319, A320, A321
+# The AirbusFBW MCDU: the scratchpad cleared, DIR, the point typed and put on line 1 left, then
+# DIR TO INSERT on line 6 right; the aircraft then reverts to NAV by itself
+when AirbusFBW/MCDU1DirTo
+press AirbusFBW/MCDU1KeyClear while AirbusFBW/MCDU1spa
+press AirbusFBW/MCDU1KeyClear while AirbusFBW/MCDU1spw
+press AirbusFBW/MCDU1DirTo
+type AirbusFBW/MCDU1Key%c
+press AirbusFBW/MCDU1LSK1L
+wait AirbusFBW/MCDU1cont6a INSERT
+press AirbusFBW/MCDU1LSK6R

@@ -48,6 +48,11 @@ by macOS from an app made for it (``app_bundle``), so that its web view's proces
 its own. ``--cold`` there: its home of its own too (OrthoStudio XP's settings and library empty),
 the zooms written in its Live settings. It quits as the installer of an update quits it.
 
+A scenario's ``jump`` statement (a jump in flight, ``orthostudio.live.jump``): when the test
+pilot says the jump is asked, at its time, the runner posts it to Live's window as its Jump ahead
+does (``--streamer app``, where the window runs); once Live's plugin has moved the aircraft, the
+pilot flies on from there.
+
 Results: ``build/flights/<date time>/<n>-<scenario>/``: ``report.md``, the scenario's part of
 X-Plane's ``Log.txt``, the test pilot's ``frames.csv`` and ``events.txt``, ``screenshots/``, the
 computer's ``system.csv`` (``sampler.py``); and the series' ``summary.md``.
@@ -1186,6 +1191,26 @@ def loads_done(lines: list[str]) -> int:
     return done
 
 
+def jump_request(said: str) -> dict | None:
+    """The jump a scenario asks of Live (its ``jump`` statement), from the test pilot's line ("jump
+    asked at 60.0 s of path: minutes 2"): the body of Live's ``POST /api/live/jump``, None when the
+    line says none."""
+    what = said.split(": ", 1)[1].split() if ": " in said else []
+    if not what:
+        return None
+    kind, rest = what[0], what[1:]
+    try:
+        if kind == "point":
+            value: object = int(rest[0])
+        elif kind == "minutes":
+            value = float(rest[0])
+        else:
+            value = None
+    except (IndexError, ValueError):
+        return None
+    return {"kind": kind, "value": value}
+
+
 def wait_flight(xp: Path, sc: scenarios.Scenario, sent_at: float) -> tuple[str, dict]:
     """Until the test pilot says "done"; what happened (``done``, or why not) and when. With
     ``--stop-after-loads N``, the path is ended AFTER_LOAD_S after X-Plane's Nth load in it (the
@@ -1209,6 +1234,12 @@ def wait_flight(xp: Path, sc: scenarios.Scenario, sent_at: float) -> tuple[str, 
             loaded_at = float("inf")  # asked once
         for line in lines[shown:]:
             say("  pilot: " + (line.split(" ", 1)[1] if " " in line else line))
+            if (
+                " jump asked at " in f" {line}"
+            ):  # its jump statement: Live's window asked, as a click
+                body = jump_request(line)
+                got = _http(LIVE_API + "jump", body) if body else None
+                say(f"  Live asked to jump {body}: {'taken' if got is not None else 'refused'}")
         shown = max(shown, len(lines))
         now = time.time()
         if any(line.endswith(" done") for line in lines):

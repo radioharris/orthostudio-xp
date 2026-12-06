@@ -3,12 +3,17 @@
    -DNO_MAIN, a main() that does what the command line says, in order:
    - "102:0": send it a message (PLANE_LOADED for the user's aircraft), and say how long it took;
    - "loop": call its flight loop, as X-Plane does every second of a flight;
+   - "where": say where the aircraft is ("AT 46.5000 6.1000");
+   - "move:46.5:3.4": put it there, as Live's plugin does at a jump;
+   - "screen:AirbusFBW/MCDU1cont6a=INSERT": a byte dataref's text (an FMS's screen line);
    - "frames:5000": call its flight loops every 10 ms for 5 s, as X-Plane's frames do;
    - "click": click the cross of its notice's panel (not built with -DNO_CLICK, for the pilot);
+   - "menu:1": click the second item of the last menu it made (the Plugins menu's own);
    - "sleep:100": wait 100 ms.
    Its datarefs keep what is set into them; X-Plane's running time is the wall clock's since the
    start, its position what XPLMPlaceUserAtLocation said. The commands run are printed
-   ("COMMAND sim/operation/quit"). */
+   ("COMMAND sim/operation/quit"), and the menu items made, named or greyed as they change
+   ("MENUITEM 0 on Jump: 10 NM before top of descent"). */
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -19,6 +24,7 @@
 #define EXPORT
 #define SEP "/"
 #endif
+#include <locale.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -106,13 +112,112 @@ EXPORT void XPLMSetDatavi(void *ref, int *values, int offset, int count) {
     if (count > 0 && offset == 0) XPLMSetDatad(ref, values[0]);
 }
 
-EXPORT void *XPLMFindCommand(const char *name) { return (void *)name; } /* only ever a literal */
+/* An array dataref holds its first value only: the rest read as 0. */
+EXPORT int XPLMGetDatavf(void *ref, float *values, int offset, int count) {
+    int i;
+    if (!values) return 1;
+    for (i = 0; i < count; i++) values[i] = 0.0f;
+    if (count > 0 && offset == 0) values[0] = XPLMGetDataf(ref);
+    return count;
+}
+
+/* The plugins loaded besides: those whose signatures $FAKE_PLUGINS lists, every one enabled. */
+EXPORT int XPLMFindPluginBySignature(const char *signature) {
+    const char *loaded = getenv("FAKE_PLUGINS");
+    return loaded && signature && *signature && strstr(loaded, signature) ? 7 : -1;
+}
+
+EXPORT int XPLMIsPluginEnabled(int id) { return id >= 0; }
+
+/* Every command there, but those $FAKE_NO_COMMANDS names: an aircraft without them. */
+EXPORT void *XPLMFindCommand(const char *name) {
+    const char *lacks = getenv("FAKE_NO_COMMANDS");
+    return lacks && *lacks && strstr(lacks, name) ? NULL : (void *)name; /* a literal, or a plugin's */
+}
+
+/* Byte datarefs (an FMS's screen lines): what "screen:NAME=TEXT" put there, else nothing. */
+#define TEXTS 16
+static char text_names[TEXTS][96], texts[TEXTS][128];
+
+static void set_text(const char *name, const char *text) {
+    int i;
+    for (i = 0; i < TEXTS && text_names[i][0] && strcmp(text_names[i], name) != 0; i++) {
+    }
+    if (i == TEXTS) return;
+    snprintf(text_names[i], sizeof text_names[i], "%s", name);
+    snprintf(texts[i], sizeof texts[i], "%s", text);
+}
+
+EXPORT int XPLMGetDatab(void *ref, void *out, int offset, int max) {
+    int i, n = 0;
+    double *slot = (double *)ref;
+    const char *name = slot >= slots && slot < slots + SLOTS ? slot_names[slot - slots] : "";
+    (void)offset;
+    for (i = 0; i < TEXTS; i++)
+        if (text_names[i][0] && strcmp(text_names[i], name) == 0) {
+            n = (int)strlen(texts[i]);
+            if (n > max) n = max;
+            memcpy(out, texts[i], (size_t)n);
+        }
+    return n;
+}
 
 EXPORT void XPLMCommandOnce(void *command) {
     const char *name = command ? (const char *)command : "?";
     if (strcmp(name, "sim/operation/quit") == 0) quit_asked = 1;
     printf("COMMAND %s\n", name);
     fflush(stdout);
+}
+
+/* Menus: X-Plane's Plugins menu (1), and the last menu a plugin made (2), its items' words,
+   references and whether they work. */
+typedef void (*fake_menu_handler)(void *, void *);
+#define MENU_ITEMS 16
+static int menu_items = 0, menu_on[MENU_ITEMS];
+static char menu_names[MENU_ITEMS][96];
+static void *menu_refs[MENU_ITEMS];
+static fake_menu_handler menu_handler = NULL;
+
+static void menu_said(int i) {
+    printf("MENUITEM %d %s %s\n", i, menu_on[i] ? "on" : "off", menu_names[i]);
+    fflush(stdout);
+}
+
+EXPORT void *XPLMFindPluginsMenu(void) { return (void *)1; }
+
+EXPORT void *XPLMCreateMenu(const char *name, void *parent, int item, fake_menu_handler handler, void *ref) {
+    (void)name, (void)parent, (void)item, (void)ref;
+    menu_items = 0;
+    menu_handler = handler;
+    return (void *)2;
+}
+
+EXPORT int XPLMAppendMenuItem(void *menu, const char *name, void *ref, int ignored) {
+    (void)ignored;
+    if (menu != (void *)2 || menu_items >= MENU_ITEMS) return 0; /* the Plugins menu's own item */
+    snprintf(menu_names[menu_items], sizeof menu_names[0], "%s", name);
+    menu_refs[menu_items] = ref;
+    menu_on[menu_items] = 1;
+    return menu_items++;
+}
+
+EXPORT void XPLMEnableMenuItem(void *menu, int i, int on) {
+    if (menu != (void *)2 || i < 0 || i >= menu_items || menu_on[i] == (on != 0)) return;
+    menu_on[i] = on != 0;
+    menu_said(i);
+}
+
+EXPORT void XPLMSetMenuItemName(void *menu, int i, const char *name, int ignored) {
+    (void)ignored;
+    if (menu != (void *)2 || i < 0 || i >= menu_items) return;
+    snprintf(menu_names[i], sizeof menu_names[0], "%s", name);
+    menu_said(i);
+}
+
+EXPORT void XPLMRemoveMenuItem(void *menu, int i) { (void)menu, (void)i; }
+
+EXPORT void XPLMDestroyMenu(void *menu) {
+    if (menu == (void *)2) menu_items = 0, menu_handler = NULL;
 }
 
 /* Metres east, up, south of the first place: enough for a path of a few minutes. */
@@ -266,6 +371,18 @@ int main(int argc, char **argv) {
     int i;
     if (argc < 3) return 2;
     fake_position(atof(argv[1]), atof(argv[2]));
+    { /* "FAKE_LOCALE": numbers with a decimal comma, as another plugin may set them: the first
+         locale of this ';'-separated list that the system has */
+        const char *names = getenv("FAKE_LOCALE");
+        char list[256], *one;
+        if (names && *names) {
+            int set = 0;
+            snprintf(list, sizeof list, "%s", names);
+            for (one = strtok(list, ";"); one && !set; one = strtok(NULL, ";"))
+                set = setlocale(LC_NUMERIC, one) != NULL;
+            printf("LOCALE %s\n", set ? "set" : "none");
+        }
+    }
     XPluginStart(name, sig, desc);
     XPluginEnable();
     printf("READY\n");
@@ -275,6 +392,22 @@ int main(int argc, char **argv) {
         double a, b;
         if (strcmp(argv[i], "loop") == 0) {
             printf("LOOP %s\n", fake_loops(i) ? "called" : "none");
+            fflush(stdout);
+            continue;
+        }
+        if (sscanf(argv[i], "move:%lf:%lf", &a, &b) == 2) { /* another plugin moves the aircraft */
+            fake_position(a, b);
+            continue;
+        }
+        if (strncmp(argv[i], "screen:", 7) == 0 && strchr(argv[i], '=')) { /* a screen line's text */
+            char name[96];
+            const char *eq = strchr(argv[i], '=');
+            snprintf(name, sizeof name, "%.*s", (int)(eq - argv[i] - 7), argv[i] + 7);
+            set_text(name, eq + 1);
+            continue;
+        }
+        if (strcmp(argv[i], "where") == 0) {
+            printf("AT %.4f %.4f\n", lat, lon);
             fflush(stdout);
             continue;
         }
@@ -288,6 +421,11 @@ int main(int argc, char **argv) {
                 usleep(10000);
 #endif
             }
+            continue;
+        }
+        if (sscanf(argv[i], "menu:%d", &param) == 1) { /* the pilot clicks an item */
+            if (menu_handler && param >= 0 && param < menu_items && menu_on[param])
+                menu_handler(NULL, menu_refs[param]); /* a greyed one does nothing */
             continue;
         }
 #ifndef NO_CLICK

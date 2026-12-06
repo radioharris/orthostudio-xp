@@ -1,0 +1,18 @@
+# A jump in cruise (orthostudio.live.jump): FL350 at 450 kt over the Loire, the jump asked 5 s
+# in: 16 minutes straight ahead, 120 NM (no SimBrief plan in a cold home). X-Plane held while the
+# ground there is built, then the aircraft moved there, the test pilot flying on from there.
+# frames.csv compares the aircraft before and after; the screenshots show it there.
+title Saut en croisière : 16 minutes droit devant au FL350
+start 47.50000 0.80000 35000 118.7 450
+weather clear
+zulu 11 271
+camera 0 99999 chase 150 30 180
+leg 150 0 0 450
+jump 5 minutes 16
+screenshot 4
+screenshot 9
+screenshot 11
+screenshot 14
+screenshot 20
+screenshot 40
+screenshot 90

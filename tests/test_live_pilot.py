@@ -138,6 +138,41 @@ class PilotFlightTest(unittest.TestCase):
         self.assertEqual(rows[0].split(",")[:3], ["run_s", "path_s", "frame_ms"])
         self.assertGreater(len(rows), 50)
 
+    def test_a_jump_flown_on_from_where_live_put_the_aircraft(self):
+        """A scenario's jump: at its time the pilot says what Live is asked, for the runner; once
+        Live's plugin has moved the aircraft, it flies on from there, straight and level at the
+        path's speed, its height held; so too after a jump no line asked, from X-Plane's Plugins
+        menu. Every frame says the attitude and the ground speed."""
+        box = self.box_of("jump")
+        (box / "scenario.txt").write_text(
+            "start 47.5 0.8 35000 90 450\nleg 10 0 0\njump 1 minutes 16\nend quit\n"
+        )
+        # the path begins READY_S (3 s) after the aircraft is placed; the jump asked 1 s in, the
+        # second move the menu's
+        self.xplane(
+            box.parents[1],
+            "frames:5500",
+            "move:46.5:3.4",
+            "frames:4000",
+            "move:45.0:5.0",
+            "frames:1000",
+        )
+        events = (box / "events.txt").read_text()
+        self.assertRegex(events, r"jump asked at 1\.\d s of path: minutes 16\n")
+        self.assertEqual(events.count("jump asked at "), 1)
+        self.assertIn("moved by Live's jump to 46.5000 3.4000: flown on from there", events)
+        self.assertIn("moved by Live's jump to 45.0000 5.0000: flown on from there", events)
+        rows = (box / "frames.csv").read_text().splitlines()
+        self.assertTrue(rows[0].endswith(",loading,hdg,pitch,roll,gs_ms"), rows[0])
+        flown = [r.split(",") for r in rows[1:] if r.split(",")[6] == "2"]  # state: flying
+        after = [
+            (float(r[3]), float(r[4]), float(r[5])) for r in flown if 46.0 < float(r[3]) < 47.0
+        ]
+        self.assertGreater(len(after), 20)
+        self.assertTrue(all(abs(lat - 46.5) < 0.01 for lat, _, _ in after))  # due east from there
+        self.assertGreater(after[-1][1], after[0][1] + 0.005)  # flown on: 450 kt, 0.003 deg a s
+        self.assertEqual({round(ele) for _, _, ele in after}, {round(after[0][2])})  # level
+
     def test_asked_to_stop(self):
         """A path ended where it is, as at its end: the runner asks once X-Plane has loaded what it
         waited for (fly.py --stop-after-loads)."""

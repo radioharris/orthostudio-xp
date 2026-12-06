@@ -1080,7 +1080,14 @@ For a flight:
    area.
 3. Fly. Live builds the textures ahead of the aircraft, and X-Plane never waits for it in flight.
    A new location chosen in flight from the Flight Configuration screen waits like a start: Live
-   pauses X-Plane there, with its own loading window, until the ground is built.
+   pauses X-Plane there, with its own loading window, until the ground is built. In cruise, Jump
+   ahead (the Flight card, or X-Plane's Plugins > OrthoStudio XP Live) moves the aircraft to 10 NM
+   before the plan's top of descent, a point of the plan (listed with the minutes to each), or
+   some minutes along the route (10, 30 or 60 in the menu): Live works the destination out from
+   the SimBrief plan, its X-Plane plugin holds X-Plane still there as at a start until the ground is
+   built, then moves the aircraft, its height, speeds and attitude kept, on the route's track,
+   and in a ToLiss Airbus makes the DIRECT TO to the plan's next point in its FMS (above 10,000 ft,
+   never while an online network's client is loaded; the guide's "A jump in flight").
 4. Quit X-Plane, then click Stop: Live unchecks its scenery in X-Plane's list, where it is. Its
    small plugin stays in X-Plane, idle without Live.
 

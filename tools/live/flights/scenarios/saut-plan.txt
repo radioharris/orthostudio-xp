@@ -1,0 +1,17 @@
+# Jumps along a SimBrief plan (orthostudio.live.jump), LGAV-LGKL (needs it as the last plan of the
+# SimBrief name in Live's settings: fly.py --cold --keep-simbrief): FL200 at 420 kt just after its
+# top of climb, then a jump to its point DDM, a minute along the route, and 10 NM before its top of
+# descent (TOD, a fix of SimBrief's navigation log); flown on straight and level from each arrival,
+# on the route's track there.
+title Sauts sur le plan SimBrief : un point, 1 minute, 10 NM avant le TOD
+start 37.63036 23.43429 20000 228.4 420
+weather clear
+zulu 11 271
+camera 0 99999 chase 150 30 180
+leg 150 0 0 420
+jump 5 point 4
+jump 70 minutes 1
+jump 85 tod
+screenshot 3
+screenshot 30
+screenshot 100

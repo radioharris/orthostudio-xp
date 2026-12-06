@@ -15,7 +15,9 @@ with the digest of the sources they were built from (:func:`sources_digest`, whi
 the installers' build check). The streamer installs it in ``Resources/plugins`` together with the
 pack, in X-Plane's folder for the system (``mac_x64``, ``win_x64``, ``lin_x64``), where it stays,
 idle in an X-Plane started without Live; :func:`uninstall` takes it out when the app is uninstalled
-(``python -m orthostudio.live uninstall``) or a start goes without it.
+(``python -m orthostudio.live uninstall``) or a start goes without it. Beside it in its folder goes
+:data:`DIRECT_TO`, how it makes a DIRECT TO in an aircraft's own FMS after a jump in flight, for
+each aircraft family it knows (``native/xplane_plugin/direct_to.txt``, shipped with it).
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ XPLM_DEF = (
     NATIVE / "XPLM_64.def"
 )  # the XPLM functions it calls: Windows' import library, the Mac's stub
 BUILD_DIR = NATIVE / "build"
+DIRECT_TO = "direct_to.txt"  # how the plugin makes a DIRECT TO in each aircraft family's FMS
 PREBUILT_DIR = NATIVE / "prebuilt"  # the Windows and Linux plugins, built ahead
 SOURCES = PREBUILT_DIR / "SOURCES"  # the digest of the sources they were built from
 NAME = "OrthoStudio XP Live"
@@ -172,13 +175,20 @@ def built() -> Path:
     return out
 
 
+def direct_to_file() -> Path:
+    """:data:`DIRECT_TO` as an installer shipped it, else the checkout's."""
+    shipped = PACKAGE_BIN / DIRECT_TO
+    return shipped if shipped.is_file() else NATIVE / DIRECT_TO
+
+
 def ship(bin_dir: Path, platform: str | None = None) -> Path:
     """The plugin an installer ships, into ``bin_dir`` (its ``orthostudio/bin``, where
     :data:`PREBUILT` is looked for), for ``platform`` (a ``sys.platform``, this one's by default):
     the Mac's built now; Windows' or Linux's, the one built ahead, provided it was built from these
-    very sources."""
+    very sources; :data:`DIRECT_TO` beside it."""
     platform = sys.platform if platform is None else platform
     dest = bin_dir / f"{NAME}.xpl"
+    shutil.copy2(NATIVE / DIRECT_TO, bin_dir / DIRECT_TO)
     if platform == "darwin":
         compile_plugin(dest)
         return dest
@@ -212,9 +222,10 @@ def install(xplane: Path, log: Callable[[str], None] = print) -> bool:
         return False
     dest = _xpl(plugin_dir(xplane))
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".tmp")
-    shutil.copy2(src, tmp)
-    replace_file(tmp, dest)
+    for source, target in ((src, dest), (direct_to_file(), plugin_dir(xplane) / DIRECT_TO)):
+        tmp = target.with_name(target.name + ".tmp")
+        shutil.copy2(source, tmp)
+        replace_file(tmp, target)
     return True
 
 
@@ -232,6 +243,8 @@ def uninstall(xplane: Path) -> bool:
             xpl.unlink()
         except PermissionError:
             return False
+    with contextlib.suppress(FileNotFoundError):
+        (folder / DIRECT_TO).unlink()
     for d in (xpl.parent, folder):  # only if nothing else is in them
         with contextlib.suppress(OSError):
             d.rmdir()

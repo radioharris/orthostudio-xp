@@ -19,11 +19,13 @@ the last plan and say when a new one came (``LiveControl.departure_suggestion``)
 
 from __future__ import annotations
 
+import bisect
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 
-from .route import KM_PER_DEG
+from .route import KM_PER_DEG, lon_diff, wrap_lon
 
 ROUTE_KM = 15.0  # the aircraft this near the route follows it
 WRONG_WAY_DEG = 100.0  # an aircraft flying this far from the route's way is not following it
@@ -33,20 +35,69 @@ LatLon = tuple[float, float]
 
 
 def _xy(p: LatLon, lat0: float, lon0: float) -> tuple[float, float]:
-    """``p`` in km east and north of (lat0, lon0), flattened there (equirectangular)."""
+    """``p`` in km east and north of (lat0, lon0), flattened there (equirectangular), across the
+    180th meridian the short way."""
     k = math.cos(math.radians(lat0))
-    return (p[1] - lon0) * k * KM_PER_DEG, (p[0] - lat0) * KM_PER_DEG
+    return lon_diff(p[1], lon0) * k * KM_PER_DEG, (p[0] - lat0) * KM_PER_DEG
+
+
+def _between(a: LatLon, b: LatLon, f: float) -> LatLon:
+    """The point ``f`` (0 to 1) of the way from ``a`` to ``b``, across the 180th meridian the
+    short way."""
+    return a[0] + f * (b[0] - a[0]), wrap_lon(a[1] + f * lon_diff(b[1], a[1]))
 
 
 @dataclass
 class FlightPlan:
-    """A route: its name (``LFLL-LSGG``) and its points, departure and arrival included; and the
-    briefing it comes from (SimBrief's number for it, or when it was made): another plan of the
-    same route is another briefing."""
+    """A route: its name (``LFLL-LSGG``) and its points, departure and arrival included, with their
+    names (``TOD``, ``LUMAV``... in SimBrief's navigation log); and the briefing it comes from
+    (SimBrief's number for it, or when it was made): another plan of the same route is another
+    briefing."""
 
     name: str
     points: list[LatLon]
     briefing: str = ""
+    idents: list[str] = field(default_factory=list)
+
+    def nearest(self, lat: float, lon: float) -> tuple[float, int, float]:
+        """The route's point nearest (lat, lon): how far it is (km), its leg (from point ``leg``
+        to the next) and how far along that leg (0 to 1)."""
+        return self._nearest([_xy(p, lat, lon) for p in self.points])
+
+    @staticmethod
+    def _nearest(pts: list[tuple[float, float]]) -> tuple[float, int, float]:
+        """:meth:`nearest`, from the points flattened round the place."""
+        best = (math.inf, 0, 0.0)
+        for i in range(len(pts) - 1):
+            (ax, ay), (bx, by) = pts[i], pts[i + 1]
+            dx, dy = bx - ax, by - ay
+            seg2 = dx * dx + dy * dy
+            t = 0.0 if seg2 == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / seg2))
+            d = math.hypot(ax + t * dx, ay + t * dy)
+            if d < best[0]:
+                best = (d, i, t)
+        return best
+
+    def _near(
+        self, pts: list[tuple[float, float]], within_km: float, track_deg: float | None
+    ) -> tuple[int, float] | None:
+        """The leg and how far along it (0 to 1) of the route's point nearest the place ``pts``
+        are flattened round, when within ``within_km`` of it and, given the aircraft's
+        ``track_deg``, going its way; None otherwise."""
+        d, leg, t = self._nearest(pts)
+        if d > within_km:
+            return None
+        (ax, ay), (bx, by) = pts[leg], pts[leg + 1]
+        if track_deg is not None and (bx, by) != (ax, ay):
+            way = math.degrees(math.atan2(bx - ax, by - ay))
+            if abs((track_deg - way + 180.0) % 360.0 - 180.0) > WRONG_WAY_DEG:
+                return None
+        return leg, t
+
+    def follows(self, lat: float, lon: float, within_km: float, track_deg: float | None) -> bool:
+        """Whether an aircraft at (lat, lon) is within ``within_km`` of the route and, given its
+        ``track_deg``, goes its way (:meth:`_near`, :meth:`ahead`'s rule)."""
+        return self._near([_xy(p, lat, lon) for p in self.points], within_km, track_deg) is not None
 
     def ahead(
         self, lat: float, lon: float, km: float, track_deg: float | None = None
@@ -56,25 +107,13 @@ class FlightPlan:
         if len(self.points) < 2:
             return None
         pts = [_xy(p, lat, lon) for p in self.points]
-        best = (math.inf, 0, 0.0)  # distance, leg, how far along it (0 to 1)
-        for i in range(len(pts) - 1):
-            (ax, ay), (bx, by) = pts[i], pts[i + 1]
-            dx, dy = bx - ax, by - ay
-            seg2 = dx * dx + dy * dy
-            t = 0.0 if seg2 == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / seg2))
-            d = math.hypot(ax + t * dx, ay + t * dy)
-            if d < best[0]:
-                best = (d, i, t)
-        d, leg, t = best
-        if d > ROUTE_KM:
+        near = self._near(pts, ROUTE_KM, track_deg)
+        if near is None:
             return None
+        leg, t = near
         (ax, ay), (bx, by) = pts[leg], pts[leg + 1]
-        if track_deg is not None and (bx, by) != (ax, ay):
-            way = math.degrees(math.atan2(bx - ax, by - ay))
-            if abs((track_deg - way + 180.0) % 360.0 - 180.0) > WRONG_WAY_DEG:
-                return None
         a, b = self.points[leg], self.points[leg + 1]
-        here = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        here = _between(a, b, t)
         out = [here]
         left = km
         prev, prev_xy = here, (ax + t * (bx - ax), ay + t * (by - ay))
@@ -82,12 +121,50 @@ class FlightPlan:
             step = math.hypot(p_xy[0] - prev_xy[0], p_xy[1] - prev_xy[1])
             if step >= left:  # the last point, part of the way along this leg
                 f = left / step if step else 0.0
-                out.append((prev[0] + f * (p[0] - prev[0]), prev[1] + f * (p[1] - prev[1])))
+                out.append(_between(prev, p, f))
                 return out
             out.append(p)
             left -= step
             prev, prev_xy = p, p_xy
         return out
+
+    def leg_km(self, leg: int) -> float:
+        """The length of leg ``leg`` (point ``leg`` to the next), km, flattened at its start."""
+        a, b = self.points[leg], self.points[leg + 1]
+        return math.hypot(*_xy(b, *a))
+
+    @cached_property
+    def _km(self) -> list[float]:
+        """How far along the route each point is, km from the first: summed once."""
+        out = [0.0]
+        for leg in range(len(self.points) - 1):
+            out.append(out[-1] + self.leg_km(leg))
+        return out
+
+    def km_at(self, lat: float, lon: float) -> float:
+        """How far along the route its point nearest (lat, lon) is, km from its first point."""
+        _, leg, t = self.nearest(lat, lon)
+        return self._km[leg] + t * self.leg_km(leg)
+
+    def km_of(self, index: int) -> float:
+        """How far along the route its point ``index`` is, km from its first point."""
+        return self._km[index]
+
+    def at_km(self, km: float) -> tuple[LatLon, float] | None:
+        """The route's point ``km`` from its first, and the route's track there (degrees true; at
+        one of its points, the leg leaving it, the last one's at its end); None past its end."""
+        km = max(km, 0.0)
+        last = len(self.points) - 2
+        leg = bisect.bisect_right(self._km, km + 1e-6) - 1  # a millimetre's rounding
+        if leg > last:  # its end, or past it
+            if km > self._km[-1] + 1e-6:
+                return None
+            leg = last
+        a, b = self.points[leg], self.points[leg + 1]
+        east, north = _xy(b, *a)
+        length = self.leg_km(leg)
+        f = min(1.0, max(0.0, (km - self._km[leg]) / length)) if length else 0.0
+        return _between(a, b, f), math.degrees(math.atan2(east, north)) % 360.0
 
 
 def plan_of(doc: dict) -> FlightPlan | None:
@@ -100,7 +177,8 @@ def plan_of(doc: dict) -> FlightPlan | None:
         return None
     params = doc.get("params") if isinstance(doc.get("params"), dict) else {}
     briefing = str(params.get("request_id") or params.get("time_generated") or "")
-    return FlightPlan(f"{route['from']}-{route['to']}", points, briefing)
+    idents = [p["ident"] for p in route["points"]]
+    return FlightPlan(f"{route['from']}-{route['to']}", points, briefing, idents)
 
 
 def last_plan(user: str) -> tuple[FlightPlan | None, str]:

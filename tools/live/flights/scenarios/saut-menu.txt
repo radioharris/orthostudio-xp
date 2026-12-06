@@ -1,0 +1,14 @@
+# Jumps from X-Plane's Plugins menu (Plugins > OrthoStudio XP Live, orthostudio.live.gate's MENU),
+# along a SimBrief plan LGAV-LGKL (the last of the SimBrief name in Live's settings: fly.py --cold
+# --keep-simbrief): FL200 at 420 kt just after its top of climb, about 17 minutes of route left. No
+# jump line: the jumps are clicked in the menu while the path is flown, the test pilot flying on
+# from each arrival. Expected: at the start "10 NM before top of descent" and "10 minutes ahead"
+# on, 30 and 60 greyed; after the TOD jump, the TOD greyed, 10 minutes still on; after it, every
+# item greyed.
+title Sauts depuis le menu Plugins de X-Plane : 10 NM avant le TOD, puis 10 minutes
+start 37.63036 23.43429 20000 228.4 420
+weather clear
+zulu 11 271
+camera 0 99999 chase 150 30 180
+leg 600 0 0 420
+screenshot 3

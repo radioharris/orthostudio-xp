@@ -30,7 +30,8 @@
  * - it points the camera where the scenario says (XPLMControlCamera), from the aircraft's own
  *   position each frame: the same views every run;
  * - it takes screenshots at the scenario's times, and writes every frame (time, duration,
- *   position, camera) to Output/osxp_test_pilot/frames.csv, and what it does to events.txt;
+ *   position, camera, attitude, ground speed) to Output/osxp_test_pilot/frames.csv, and what it
+ *   does to events.txt;
  * - at the end it pauses X-Plane, or quits it.
  *
  * The scenario, one statement a line ('#' starts a comment):
@@ -53,6 +54,13 @@
  *                                        again from its start when shorter than the path (a loop:
  *                                        the user's wish, 2026-09-29)
  *   screenshot T                         a screenshot at T seconds of path
+ *   jump T WHAT                          a jump asked of Live at T seconds of path (WHAT: tod,
+ *                                        point N or minutes N), which the runner posts to Live
+ *                                        (orthostudio/live/jump.py); one line a jump, in the order
+ *                                        of their times (MAX_JUMPS). Once Live's plugin has moved
+ *                                        the aircraft, for a jump line or from X-Plane's Plugins
+ *                                        menu, the pilot flies on from there, straight and level
+ *                                        at the path's speed then, the legs after unflown
  *   end quit|stay                        what then (stay: X-Plane stays up, paused, for the next)
  *   aircraft PATH                        for the runner, which starts X-Plane with it (--load_acf)
  *
@@ -177,13 +185,22 @@ static int n_track = 0;
 static char track_file[600];
 static double shots[MAX_SHOTS];
 static int n_shots = 0, next_shot = 0;
+#define MAX_JUMPS 8
+static double jump_ts[MAX_JUMPS];    /* the jumps' times (jump statements) */
+static char jump_whats[MAX_JUMPS][96]; /* what Live is asked at each */
+static int n_jumps = 0, jumps_asked = 0; /* jump lines, and those said to the runner */
+static double anchor[5];     /* where Live's last jump put the aircraft: lat, lon, metres, heading, path time */
+static int anchored = 0;     /* since then the path goes on from there */
+static double placed_lat, placed_lon; /* where the pilot put the aircraft last */
+#define MOVED_KM 5.0 /* farther from there at the next frame: Live's jump moved it, whoever asked */
 static double *path = NULL; /* lat, lon, metres, heading every STEP s */
 static int n_path = 0;
 static double run0 = 0.0, ready_since = -1.0, path_t = 0.0;
 static FILE *frames = NULL, *events = NULL;
 static double frame_flushed = 0.0;
 static XPLMDataRef r_lat, r_lon, r_ele, r_run, r_paused, r_x, r_y, r_z, r_vx, r_vy, r_vz, r_psi, r_theta, r_phi,
-    r_q, r_override, r_view_x, r_view_y, r_view_z, r_loading, r_ext, r_vhdg, r_vpitch, r_vroll, r_fov, r_head[6];
+    r_q, r_override, r_view_x, r_view_y, r_view_z, r_loading, r_ext, r_vhdg, r_vpitch, r_vroll, r_fov, r_head[6],
+    r_gs;
 static int loading = 0; /* X-Plane loading scenery, as the last frame saw it */
 static double load_began = 0.0; /* X-Plane's clock when that load began */
 
@@ -244,7 +261,7 @@ static int read_scenario(const char *file) {
     FILE *f = open_file(file, "r");
     if (!f) return 0;
     active = 0, end_quit = 0, weather_clear = 0, n_legs = 0, n_cameras = 0, n_shots = 0, next_shot = 0;
-    zulu_h = -1.0, day = -1.0, camera_record = 0, track_file[0] = 0;
+    zulu_h = -1.0, day = -1.0, camera_record = 0, track_file[0] = 0, n_jumps = 0;
     while (fgets(line, sizeof line, f)) {
         char *hash = strchr(line, '#');
         double a, b, c, d, e;
@@ -283,6 +300,15 @@ static int read_scenario(const char *file) {
             snprintf(track_file, sizeof track_file, "%s", from);
         } else if (strcmp(word, "screenshot") == 0 && n_shots < MAX_SHOTS && sscanf(line, "screenshot %lf", &a) == 1) {
             shots[n_shots++] = a;
+        } else if (strcmp(word, "jump") == 0 && n_jumps < MAX_JUMPS && sscanf(line, "jump %lf", &a) == 1) {
+            char *from = strstr(line, "jump") + strlen("jump"), *end;
+            while (*from == ' ' || *from == '\t') from++;
+            while (*from && *from != ' ' && *from != '\t') from++; /* past T */
+            while (*from == ' ' || *from == '\t') from++;
+            end = from + strlen(from);
+            while (end > from && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t')) *--end = 0;
+            jump_ts[n_jumps] = a; /* the rest of the line: WHAT */
+            snprintf(jump_whats[n_jumps++], sizeof jump_whats[0], "%s", from);
         } else if (strcmp(word, "end") == 0) {
             end_quit = strstr(line, "quit") != NULL;
         }
@@ -351,13 +377,32 @@ static void set_weather(void) {
     XPLMSetDatai(XPLMFindDataRef("sim/weather/region/update_immediately"), 1);
 }
 
+/* Where the aircraft is flown at t, and the cameras look: the path's point, or once Live's jump
+   has moved the aircraft, straight and level from where it put it, at the path's speed then. */
+static void aim(double t, double *lat, double *lon, double *alt, double *hdg) {
+    double lat0, lon0, alt0, hdg0, lat1, lon1, alt1, hdg1, v, d, h;
+    if (!anchored || t < anchor[4]) {
+        target(t, lat, lon, alt, hdg);
+        return;
+    }
+    target(anchor[4], &lat0, &lon0, &alt0, &hdg0);
+    target(anchor[4] + STEP, &lat1, &lon1, &alt1, &hdg1);
+    v = km(lat0, lon0, lat1, lon1) * 1000.0 / STEP; /* the path's speed, m/s */
+    d = v * (t - anchor[4]), h = anchor[3] * M_PI / 180.0;
+    *lat = anchor[0] + d * cos(h) / M_DEG;
+    *lon = anchor[1] + d * sin(h) / (M_DEG * cos(anchor[0] * M_PI / 180.0));
+    *alt = anchor[2];
+    *hdg = anchor[3];
+}
+
 /* The aircraft at the path's point for t, at the path's speed, from X-Plane's own frame. */
 static void place(double t) {
     double lat, lon, alt, hdg, x, y, z, lat2, lon2, alt2, hdg2, x2, y2, z2;
     float q[4];
     int one = 1;
-    target(t, &lat, &lon, &alt, &hdg);
-    target(t + 1.0, &lat2, &lon2, &alt2, &hdg2);
+    aim(t, &lat, &lon, &alt, &hdg);
+    aim(t + 1.0, &lat2, &lon2, &alt2, &hdg2);
+    placed_lat = lat, placed_lon = lon;
     XPLMWorldToLocal(lat, lon, alt, &x, &y, &z);
     XPLMWorldToLocal(lat2, lon2, alt2, &x2, &y2, &z2);
     XPLMSetDatavi(r_override, &one, 0, 1);
@@ -471,7 +516,7 @@ static int track_camera(XPLMCameraPosition_t *out, int losing, void *refcon) {
         camera_on = 0;
         return 0; /* inside: X-Plane's cockpit, the head set each frame (replay_camera) */
     }
-    target(path_t, &lat, &lon, &alt, &hdg);
+    aim(path_t, &lat, &lon, &alt, &hdg);
     XPLMWorldToLocal(lat, lon, alt, &x, &y, &z);
     rad = hdg * M_PI / 180.0;
     out->x = (float)(x + q.a * sin(rad) + q.b * cos(rad));
@@ -551,7 +596,7 @@ static int chase_camera(XPLMCameraPosition_t *out, int losing, void *refcon) {
         camera_on = 0;
         return 0; /* X-Plane's own view again */
     }
-    target(path_t, &lat, &lon, &alt, &hdg);
+    aim(path_t, &lat, &lon, &alt, &hdg);
     XPLMWorldToLocal(lat, lon, alt, &x, &y, &z);
     {
         double f = cam->moving && cam->t1 > cam->t0 ? (path_t - cam->t0) / (cam->t1 - cam->t0) : 0.0;
@@ -590,9 +635,10 @@ static void watch_loads(void) {
 static void record(float dt) {
     double t = XPLMGetDataf(r_run);
     if (!frames) return;
-    fprintf(frames, "%.4f,%.2f,%.4f,%.6f,%.6f,%.1f,%d,%.1f,%.1f,%.1f,%d\n", t, path_t, dt * 1000.0,
-            XPLMGetDatad(r_lat), XPLMGetDatad(r_lon), XPLMGetDatad(r_ele), state, XPLMGetDataf(r_view_x),
-            XPLMGetDataf(r_view_y), XPLMGetDataf(r_view_z), loading);
+    fprintf(frames, "%.4f,%.2f,%.4f,%.6f,%.6f,%.1f,%d,%.1f,%.1f,%.1f,%d,%.2f,%.2f,%.2f,%.2f\n", t, path_t,
+            dt * 1000.0, XPLMGetDatad(r_lat), XPLMGetDatad(r_lon), XPLMGetDatad(r_ele), state, XPLMGetDataf(r_view_x),
+            XPLMGetDataf(r_view_y), XPLMGetDataf(r_view_z), loading, XPLMGetDataf(r_psi), XPLMGetDataf(r_theta),
+            XPLMGetDataf(r_phi), XPLMGetDataf(r_gs));
     if (t - frame_flushed > 1.0 || t < frame_flushed) {
         fflush(frames);
         frame_flushed = t;
@@ -625,6 +671,7 @@ static void begin(void) {
     free(path);
     path = NULL;
     state = WAITING, placed_frames = 0, ready_since = -1.0, camera_on = 0, cockpit_set = -1, loading = 0;
+    jumps_asked = 0, anchored = 0, placed_lat = placed_lon = NAN; /* nothing placed yet */
     inside_set = 0, cam_last = -1.0, replaying = 0, head_frames = 0;
     if (camfile) fclose(camfile);
     camfile = NULL;
@@ -646,7 +693,7 @@ static void begin(void) {
     path_of(file, sizeof file, "frames.csv");
     frames = open_file(file, "wb");
     if (frames) {
-        fprintf(frames, "run_s,path_s,frame_ms,lat,lon,ele_m,state,view_x,view_y,view_z,loading\n");
+        fprintf(frames, "run_s,path_s,frame_ms,lat,lon,ele_m,state,view_x,view_y,view_z,loading,hdg,pitch,roll,gs_ms\n");
         fflush(frames);
     }
     say("scenario read: start %.4f %.4f, %d legs, %d cameras, %d screenshots", start_lat, start_lon, n_legs,
@@ -773,6 +820,15 @@ static float every_frame(float since_call, float since_loop, int counter, void *
         finish();
         return -1.0f;
     }
+    while (jumps_asked < n_jumps && path_t >= jump_ts[jumps_asked]) { /* for the runner, which asks Live */
+        say("jump asked at %.1f s of path: %s", path_t, jump_whats[jumps_asked]);
+        jumps_asked++;
+    }
+    if (km(placed_lat, placed_lon, lat, lon) > MOVED_KM) { /* a scenario's jump or the menu's */
+        anchor[0] = lat, anchor[1] = lon, anchor[2] = XPLMGetDatad(r_ele), anchor[3] = XPLMGetDataf(r_psi);
+        anchor[4] = path_t, anchored = 1;
+        say("moved by Live's jump to %.4f %.4f: flown on from there, straight and level", lat, lon);
+    }
     place(path_t);
     replaying = n_track > 0;
     if (camera_record) {
@@ -813,6 +869,7 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc) {
     r_vy = XPLMFindDataRef("sim/flightmodel/position/local_vy");
     r_vz = XPLMFindDataRef("sim/flightmodel/position/local_vz");
     r_psi = XPLMFindDataRef("sim/flightmodel/position/psi");
+    r_gs = XPLMFindDataRef("sim/flightmodel/position/groundspeed");
     r_theta = XPLMFindDataRef("sim/flightmodel/position/theta");
     r_phi = XPLMFindDataRef("sim/flightmodel/position/phi");
     r_q = XPLMFindDataRef("sim/flightmodel/position/q");

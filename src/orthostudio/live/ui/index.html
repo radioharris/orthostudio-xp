@@ -185,6 +185,26 @@
         <div class="live-figures is-flight" id="flight-figures" hidden></div>
         <dl class="kv" id="flight"></dl>
         <p class="question-help is-warn" id="flight-notice" hidden></p>
+        <!-- a jump in flight (live.js drawJump, orthostudio/live/jump.py): the plan's top of
+             descent, a point of it, or minutes along the route; X-Plane held still while the
+             ground there is built, then the aircraft is there -->
+        <div class="sub-question live-jump" id="jump" hidden>
+          <span class="sub-question-title" data-i18n="jump.title">Jump ahead</span>
+          <div class="path-row">
+            <button type="button" class="btn" id="jump-tod" data-i18n="jump.tod">10 NM before top of descent</button>
+            <select id="jump-point" class="question-select" data-i18n-aria-label="jump.point" aria-label="A point of your plan"></select>
+            <button type="button" class="btn" id="jump-point-btn" data-i18n="jump.go">Jump</button>
+          </div>
+          <div class="path-row">
+            <input type="text" inputmode="decimal" id="jump-amount" class="question-path live-jump-amount" value="10" autocomplete="off"
+                   data-i18n-aria-label="jump.amount" aria-label="How many minutes">
+            <span data-i18n="jump.minutes">minutes</span>
+            <button type="button" class="btn" id="jump-amount-btn" data-i18n="jump.go">Jump</button>
+          </div>
+          <p class="question-help is-warn" id="jump-why" hidden></p>
+          <p class="question-help" id="jump-said" role="status" hidden></p>
+          <p class="error-inline" id="jump-error" role="alert" hidden></p>
+        </div>
       </section>
       <!-- the textures, under the flight (the user, 2026-10-09): their state beside the title and
            the rate on the right, as a job's head in OrthoStudio XP's Works, four figures in boxes

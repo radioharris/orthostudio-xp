@@ -194,6 +194,10 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
 
 - **X-Plane never waits in flight.** It waits only on its loading screen at a flight's start; with
   "Prepare my departure before starting the flight", not even there.
+- **Jump ahead in flight**, from Live's window or X-Plane's Plugins menu: to 10 NM before your
+  SimBrief plan's top of descent, a point of it, or some minutes along the route. X-Plane waits
+  while the ground there is built, then the aircraft is there, at the same height and speed; in
+  a ToLiss Airbus, Live makes the DIRECT TO to the plan's next point in its FMS.
 - **If Live stops, X-Plane flies on** over what is on the disk.
 - **Measured on the same flight**: the ground ready about twice as fast as with XPME and five times
   as fast as with AutoOrtho, for a third of a processor core.

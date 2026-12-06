@@ -261,7 +261,10 @@ static int ready(void) {
     }
 
     dpi = X.GetDefault(dpy, "Xft", "dpi"); /* the desktop's scale, as Xft programs take it */
-    if (dpi && atof(dpi) > 96.0) scale = atof(dpi) / 96.0;
+    if (dpi) { /* 4 at most: sizes X takes */
+        double d = atof(dpi);
+        if (d > 96.0 && d <= 384.0) scale = d / 96.0;
+    }
     for (i = 0; i < COLOURS; i++) {
         XColor c;
         RenderColor r;

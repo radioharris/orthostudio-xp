@@ -266,9 +266,11 @@ class FakeStream:
         language,
         attach,
         departure=lambda: None,
+        jump=lambda: None,
     ) -> None:
         self.language = language
         self.departure = departure  # what the window asks to prepare, taken by the loop
+        self.jump = jump  # the window's jump, taken by the loop
         report(self.report)
         if self.crash:
             raise RuntimeError(self.crash)
@@ -713,6 +715,25 @@ def test_a_departure_prepared_before_x_plane_loads_it(
     assert c.prepare_departure("LFMN") == (43.6584, 7.2159)  # streaming: the loop takes it, once
     assert stream.departure() == (43.6584, 7.2159, "LFMN")
     assert stream.departure() is None
+    c.stop()
+    assert c.wait_idle(5.0)
+
+
+def test_a_jump_asked_while_streaming_is_taken_once(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window's jump (orthostudio.live.jump): refused while Live does not stream or for a
+    kind it does not know; handed to the loop once while it streams."""
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    stream = FakeStream()
+    c = control_for(stream)
+    assert c.ask_jump("tod")[0] == "busy"  # idle
+    assert c.start()
+    wait_for(lambda: c.state == STREAMING)
+    assert c.ask_jump("warp")[0] == "unknown"
+    assert c.ask_jump("minutes", 16) is True
+    assert stream.jump() == ("minutes", 16)
+    assert stream.jump() is None
     c.stop()
     assert c.wait_idle(5.0)
 
@@ -2702,3 +2723,157 @@ def test_the_zooms_offer_16_16_airports_as_the_rest() -> None:
     assert (
         "16/16" in words["en"]["zoom.choices_help"] and "16/16" in words["fr"]["zoom.choices_help"]
     )
+
+
+def _jump_page(statuses: list[dict]) -> dict:
+    """live.js jumpView and headline of each status, in English and in French, and the list's
+    words for each point of the last status's (jumpPointLabel); their spaces plain."""
+    live = json.dumps((UI_DIR / "live.js").as_uri())
+    script = (
+        f"import {{ jumpView, jumpPointLabel, headline }} from {live};"
+        f"import {{ setLanguage }} from {json.dumps((UI_DIR / 'strings.js').as_uri())};"
+        f"const statuses = {json.dumps(statuses)}; const out = {{}};"
+        "for (const lang of ['en', 'fr']) { setLanguage(lang);"
+        " out[lang] = statuses.map((s) => ({ view: jumpView(s), title: headline(s)[0] })); }"
+        "out.labels = statuses.at(-1).stream.streamer.jump.points.map(jumpPointLabel);"
+        "console.log(JSON.stringify(out));"
+    )
+    out = subprocess.run(
+        [NODE or "node", "--input-type=module", "-e", script],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return json.loads(re.sub(r"\\u00a0|\\u202f|\u00a0|\u202f", " ", out.stdout))
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_jump_s_block() -> None:
+    """The window's jump (orthostudio.live.jump): its buttons as Live says which jumps can be
+    made (``open``, X-Plane's menu's too); why not in words, and how the last jump goes; X-Plane
+    held still for it said as a jump, not a start."""
+    points = [  # the plan's points ahead, its TOD a marker
+        {"index": 3, "ident": "LUMAV", "min": 9, "marker": False},
+        {"index": 4, "ident": "TOD", "min": 15, "marker": True},
+    ]
+    every = ["tod", "point", "minutes"]
+    statuses = [
+        {"state": "idle", "checks": {}},
+        _streaming(jump={"state": "idle", "can": None, "points": points, "open": []}),
+        _streaming(
+            jump={
+                "state": "idle",
+                "can": {"ok": True, "why": None},
+                "points": points,
+                "open": every,
+            }
+        ),
+        _streaming(
+            jump={
+                "state": "idle",
+                "can": {"ok": False, "why": "low"},
+                "points": [],
+                "open": [],
+                "tod_why": "off-plan",
+                "plan_why": "off-plan",
+            }
+        ),
+        _streaming(
+            jump={
+                "state": "holding",
+                "to": "TOD",
+                "can": {"ok": True},
+                "points": points,
+                "open": [],
+            }
+        ),
+        _streaming(
+            jump={
+                "state": "refused",
+                "code": "ground",
+                "to": "LSGG",
+                "ground_ft": 13123,
+                "can": {"ok": True},
+                "points": points[:1],
+                "open": ["point", "minutes"],
+                "tod_why": "no-tod",
+            }
+        ),
+    ]
+    done = {
+        "state": "done",
+        "to": "TOD -10 NM",
+        "can": {"ok": True},
+        "points": points,
+        "open": every,
+    }
+    statuses += [
+        _streaming(jump={**done, "direct_to": "TRL", "fms": "ok"}),
+        _streaming(jump={**done, "direct_to": "TRL", "fms": "stopped"}),
+        _streaming(jump={**done, "direct_to": "TRL"}),  # the plugin's word not in yet, or none
+    ]
+    listed = [  # the list's points: their minutes, TOD a marker, one too slow to count
+        {"index": 3, "ident": "DDM", "min": 4, "marker": False},
+        {"index": 4, "ident": "TOD", "min": 22, "marker": True},
+        {"index": 5, "ident": "TRL", "min": None, "marker": False},
+    ]
+    statuses.append(_streaming(jump={**done, "points": listed}))
+    statuses[4]["stream"]["data"] = "stale"  # X-Plane held still
+    statuses[4]["stream"]["start"] = {"name": "TOD", "jump": True, "held": True, "ready": False}
+    page = _jump_page(statuses)
+    en, fr = page["en"], page["fr"]
+    assert en[0]["view"] is None  # Live not running: no block
+    assert en[1]["view"]["why"].startswith("Jumps are made in flight.")
+    assert en[2]["view"] == {
+        "open": every,
+        "why": "",
+        "todWhy": "",
+        "planWhy": "",
+        "points": points,
+        "said": "",
+        "refused": False,
+    }
+    assert en[3]["view"]["why"] == "Below 10,000 ft: jumps are made higher, far from the ground."
+    assert fr[3]["view"]["why"] == "Sous 10 000 ft : les sauts se font plus haut, loin du sol."
+    assert en[3]["view"]["planWhy"] == (
+        "Your SimBrief plan is not this flight's: it is far from the aircraft (over 54 NM), or"
+        " flown the other way."
+    )
+    assert en[3]["view"]["todWhy"] == en[3]["view"]["planWhy"]
+    assert en[5]["view"]["planWhy"] == ""  # a plan of this flight, its top of descent behind
+    assert en[4]["view"]["said"] == "Jumping to TOD: X-Plane waits while the ground there is built."
+    assert (en[4]["title"], fr[4]["title"]) == ("Jumping to TOD", "Saut vers TOD")
+    assert en[5]["view"]["refused"] is True
+    assert en[5]["view"]["todWhy"] == "No top of descent ahead in your plan."
+    assert en[5]["view"]["said"] == (
+        "No jump to LSGG: the ground there reaches 13,123 ft, too close below the aircraft."
+    )
+    assert fr[5]["view"]["said"] == (
+        "Pas de saut vers LSGG : le sol y monte à 13 123 ft, trop près sous l'avion."
+    )
+    sharpens = " The ground sharpens within 15 to 45 s, as X-Plane reads its textures again."
+    assert en[6]["view"]["said"] == (
+        "The aircraft is at TOD -10 NM, and Live made the DIRECT TO TRL in its FMS." + sharpens
+    )
+    assert en[7]["view"]["said"].startswith(
+        "The aircraft is at TOD -10 NM. Live could not make the DIRECT TO TRL in its FMS"
+    )
+    assert en[8]["view"]["said"] == (
+        "The aircraft is at TOD -10 NM. Make a DIRECT TO TRL in your FMS." + sharpens
+    )
+    assert fr[6]["view"]["said"].startswith("L'avion est à TOD -10 NM, et Live a fait le DIRECT TO")
+    assert page["labels"] == ["DDM · 4 min", "— TOD · 22 min —", "TRL"]
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_every_refusal_of_a_jump_has_its_words() -> None:
+    """Each code Live refuses a jump with (orthostudio.live.jump, and the stream's own) is worded
+    in both languages."""
+    source = (Path(api_module.__file__).parent / "jump.py").read_text(encoding="utf-8")
+    codes = set(re.findall(r'JumpRefusedError\("([\w-]+)"\)', source))
+    codes |= set(re.findall(r'return "([\w-]+)"', source))
+    codes |= {"plugin", "no-data", "ground", "off"}  # the stream's (streamer.run)
+    assert {"beyond", "behind", "low", "network", "ground-start"} <= codes
+    words = _strings()
+    for lang in ("en", "fr"):
+        assert not [c for c in sorted(codes) if f"jump.why.{c}" not in words[lang]], lang

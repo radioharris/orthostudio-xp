@@ -20,6 +20,13 @@
 /* the departure's box as wide as what it takes, an ICAO code or "lat,lon", its button beside it
    (the user, 2026-10-09: far too wide) */
 .path-row .live-departure-input { flex: 0 1 16ch; }
+
+/* the jump's rows (live.js drawJump): the plan's points take what their buttons leave, the
+   minutes a few digits wide, each row's Jump at its end */
+.live-jump .path-row select { flex: 1 1 auto; min-width: 0; }
+.path-row .live-jump-amount { flex: 0 1 8ch; }
+.live-jump .path-row .btn:last-child { margin-left: auto; }
+.live-jump .path-row + .path-row { margin-top: 6px; }
 /* a box and its words, as OrthoStudio XP's plain checkboxes (.disk-check), not its wide .switch */
 .live-check { display: inline-flex; align-items: center; gap: 6px; height: 28px; cursor: pointer; }
 .live-departure-update { margin-top: var(--help-gap); }

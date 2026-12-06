@@ -13,6 +13,7 @@ This guide is for pilots: what Live does, what you do, and why it asks for so fe
 - [Compared with XPME and AutoOrtho](#compared-with-xpme-and-autoortho)
 - [Getting started](#getting-started)
 - [A flight, step by step](#a-flight-step-by-step)
+- [A jump in flight](#a-jump-in-flight)
 - [The window](#the-window)
 - [The zoom](#the-zoom)
 - [The season](#the-season)
@@ -143,11 +144,56 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
    chosen in flight from the Flight Configuration screen waits too: X-Plane stays paused on that
    screen, with Live's own loading window over it, the same as the plugin's, and goes on by itself
    once the ground there is built. On a Mac the pointer over X-Plane may turn into the spinning
-   wheel meanwhile; on Windows X-Plane is not greyed.
+   wheel meanwhile; on Windows X-Plane is not greyed. To skip a long cruise, jump ahead: see
+   [A jump in flight](#a-jump-in-flight).
 5. **Quit X-Plane, then Stop.** Live unchecks its scenery in X-Plane's list, where it is. Its small
    plugin stays in X-Plane, idle without Live. Stopped
    while X-Plane still runs, Live waits for X-Plane to quit first ("Leave it installed" stops
    waiting).
+
+## A jump in flight
+
+In cruise, **Jump ahead**, in the Flight card, moves the aircraft further on in one click: to 10 NM
+before the top of descent of your SimBrief plan (time to set the descent up), to a point of the
+plan, or some minutes along the route (at your ground speed). The list of points gives the
+minutes to each ("DDM · 4 min"), with the top of climb and top of descent greyed in their place:
+you see which points come before the descent and which after. Without a plan, the minutes go
+straight ahead on your track; so they do with a plan of another flight, more than 54 NM from the
+aircraft or flown the other way (its points greyed).
+
+From X-Plane itself, without leaving the cockpit: **Plugins > OrthoStudio XP Live**, "Jump: 10 NM
+before top of descent", "Jump: 10 minutes ahead", 30 or 60 minutes. Its items are greyed where
+the window's buttons are, and so are the minutes that would go past your plan's destination; in
+the window's language.
+
+X-Plane then waits, still, as at a flight's start: Live builds the ground at the destination, and
+the plugin's panel over X-Plane and Live's window count the textures left ("Jump to TOD: loading
+the ortho"). Then the aircraft is there, at the same height and speed, its vertical speed, pitch
+and bank kept, on the route's track. The wait is a start's: a minute or two the first time in an
+area, a few seconds where you have flown.
+
+- The **DIRECT TO**: in a ToLiss A319, A320 or A321, Live makes it itself in the MCDU, as you would
+  (DIR, the point, then DIR TO INSERT), to your plan's next point past the jump's destination, not
+  its top of climb or top of descent; the aircraft then reverts to NAV. The window says when it is
+  made, or that it could not be. In other aircraft make it yourself: with NAV or LNAV on, the
+  aircraft would turn back toward the leg it left. The keys Live presses are in the plugin's
+  `direct_to.txt`, one block an aircraft family: another aircraft can be added there. Fuel and time
+  do not change: it is a jump, not a flight.
+- The ground under the aircraft **sharpens within 15 to 45 s** after the jump, as X-Plane reads
+  its textures again; they are all built before the move.
+- A jump is made **above 10,000 ft**, in flight, X-Plane neither paused nor in a replay; the window
+  says why its buttons are greyed.
+- Live checks the destination's **ground**: where its highest ground comes within 1,000 ft of the
+  aircraft, the jump is refused and the aircraft stays where it is. With Live's mesh the refusal
+  comes at once; on X-Plane's mesh it may come once the ground there is built. Where Live has
+  neither a region of its mesh nor a square it makes from X-Plane's scenery, the ground is not
+  checked.
+- Never while an **online network's client** is loaded (xPilot, swift): moving the aircraft breaks
+  the networks' rules.
+- A point behind you, or past your plan's destination, is refused.
+- It needs the X-Plane plugin of this version of Live, which Live puts in X-Plane as it starts
+  with X-Plane closed: if X-Plane was running then, quit X-Plane, stop and start Live, then start
+  X-Plane.
 
 ## The window
 
@@ -166,7 +212,8 @@ and on the right:
   buttons: Start Live, Start X-Plane, Stop, and a trash at their end to delete what Live keeps.
 - **Flight**: whether X-Plane sends its position; the altitude, the ground speed and the position;
   how far X-Plane's image is sharp (from your screen's width and field of view), the SimBrief plan
-  while the aircraft follows it, the camera when it is away from the aircraft, and the departure.
+  while the aircraft follows it, the camera when it is away from the aircraft, and the departure;
+  then **Jump ahead** ([A jump in flight](#a-jump-in-flight)).
 - **Textures**: what they are doing (all built, building, late: some X-Plane may be showing on
   the squares it holds are not built yet, queued or on their way, downloads refused or failing)
   and the download rate; four boxes, a texture's steps: to download (not begun), downloading

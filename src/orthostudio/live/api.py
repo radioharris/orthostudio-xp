@@ -9,6 +9,8 @@ can include as it is the day Live comes into its window (``app.include_router``)
 - ``GET  /api/live/log?after=N``: the log's lines after the N-th;
 - ``POST /api/live/start``: start streaming (409 while a stream is on);
 - ``POST /api/live/stop``: stop it; the pack comes out once X-Plane has quit;
+- ``POST /api/live/jump`` ``{"kind", "value"}``: a jump in flight (:mod:`.jump`), made at the
+  plugin's next ask; the status's stream says how it goes (409 while Live does not stream);
 - ``POST /api/live/leave``: stop waiting for X-Plane: the pack stays installed;
 - ``POST /api/live/quit`` ``{"force": bool}``: the window goes, for the app's update or removal
   (409 while a stream feeds a running X-Plane, unless ``force``);
@@ -115,6 +117,11 @@ class PrepareBody(BaseModel):
     departure: str = Field("", max_length=40)  # an airport's ICAO code, or lat,lon
 
 
+class JumpBody(BaseModel):
+    kind: str = Field(max_length=10)  # orthostudio.live.jump.KINDS
+    value: int | float | None = None  # a point's index in the plan, or minutes
+
+
 class FrontBody(BaseModel):
     square: str = Field(max_length=16)  # "+45+006": in front of Live, or back behind it
 
@@ -181,6 +188,16 @@ def live_router(
         if isinstance(got, Refusal):
             raise HTTPException(409 if got.why == "busy" else 404, got.what)
         return {"state": control.state, "at": list(got)}
+
+    @router.post("/jump", status_code=202)
+    def jump(body: JumpBody) -> dict[str, Any]:
+        """A jump in flight, made at the plugin's next ask (``orthostudio.live.jump``): the
+        stream's report says how it goes (``jump``). 404: no jump of that kind; 409: Live is not
+        streaming."""
+        got = control.ask_jump(body.kind, body.value)
+        if isinstance(got, Refusal):
+            raise HTTPException(409 if got.why == "busy" else 404, got.what)
+        return {"state": control.state}
 
     @router.post("/stop", status_code=202)
     def stop() -> dict[str, Any]:
