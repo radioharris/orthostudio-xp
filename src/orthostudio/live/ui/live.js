@@ -1163,6 +1163,66 @@ const downloadCancelled = (progress) => progress?.phase === "cancelled";
 const downloadRunning = (progress) =>
   Boolean(progress) && !["done", "waiting", "failed", "cancelled"].includes(progress.phase);
 
+/** Whether a region on the disk has every file of its list and some from a world before: its one
+ * download is then an update (control.py _row: `update` all of `download`), else an install. */
+export function regionUpdating(mine, r) {
+  return Boolean(mine) && !r?.unread && r?.download > 0 && r.update === r.download;
+}
+
+/** The regions on the disk whose Update is to click, in the regions' order: an update
+ * (regionUpdating), neither queued nor downloading already. Settings' « Update all » and the
+ * window's banner queue them (updateAll), which the banner offers (meshUpdateView). */
+export function regionsDue(regions) {
+  const ours = new Map((regions?.ours || []).map((r) => [r.id, r]));
+  const rows = new Map((regions?.list || []).map((r) => [r.id, r]));
+  const progress = regions?.progress;
+  return REGION_ORDER.filter((id) => regionUpdating(ours.get(id), rows.get(id))
+    && !rows.get(id).queued && !(downloadRunning(progress) && progress.region === id));
+}
+
+/** A download's progress in words: its bytes, its pace once it has one, its squares. */
+function progressWords(progress) {
+  const pace = progress.mbs >= 0.05 ? progress.mbs : 0;
+  return t(pace ? "regions.progress_pace" : "regions.progress", { done: amount(progress.done_bytes),
+    total: amount(progress.total_bytes), mbs: number(pace, 1), squares_done: progress.squares_done, squares: progress.squares });
+}
+
+/** What the window's top says of a newer mesh for the regions on the disk: the regions due and how
+ * much to download, with the Update that queues them (`ids`), greyed while Live runs (`off`, said
+ * beside it), and why the last one stopped (r.failed); else the update downloading, its progress
+ * once its size is known; else updates queued behind another download; else the newer files
+ * waiting for Live's next start. Nothing where Live's folder is unfit, which Settings say.
+ * {text, ids, off} or null. */
+export function meshUpdateView(status) {
+  const regions = status.regions;
+  if (!regions || status.checks?.folder_problem) return null;
+  const rows = new Map((regions.list || []).map((r) => [r.id, r]));
+  const ours = new Set((regions.ours || []).map((r) => r.id));
+  const names = (ids) => listed(ids.map(regionName));
+  const due = regionsDue(regions);
+  if (due.length) {
+    const size = due.reduce((sum, id) => sum + rows.get(id).update, 0);
+    const ready = t("mesh_update.ready", { names: names(due), size: amount(size) });
+    const failed = due.map((id) => rows.get(id).failed).find(Boolean);
+    const why = failed ? ` ${t("regions.failed", { error: failed, button: t("regions.update") })}` : "";
+    const off = status.state !== "idle";
+    return { text: ready + why + (off ? ` ${t("mesh_update.in_flight")}` : ""), ids: due, off };
+  }
+  const progress = regions.progress;
+  const id = downloadRunning(progress) ? progress.region : null;
+  if (id && regionUpdating(ours.has(id), rows.get(id))) {
+    const text = progress.total_bytes
+      ? t("mesh_update.running", { names: names([id]), progress: progressWords(progress) })
+      : t("mesh_update.starting", { names: names([id]) });
+    return { text, ids: [], off: false };
+  }
+  const queued = REGION_ORDER.filter((region) => regionUpdating(ours.has(region), rows.get(region))
+    && rows.get(region).queued);
+  if (queued.length) return { text: t("mesh_update.queued", { names: names(queued) }), ids: [], off: false };
+  const waiting = REGION_ORDER.filter((region) => ours.has(region) && rows.get(region)?.waiting);
+  return waiting.length ? { text: t("mesh_update.waiting", { names: names(waiting) }), ids: [], off: false } : null;
+}
+
 /**
  * What the regions' title says beside it, folded or open, and what needs the pilot there, a word
  * each, which opens the list by itself (foldOpen): a download running, stopped or failed
@@ -1172,12 +1232,6 @@ const downloadRunning = (progress) =>
  * download failed.
  * {badges: [{text, kind}], needs, known}
  */
-/** Whether a region on the disk has every file of its list and some from a world before: its one
- * download is then an update (control.py _row: `update` all of `download`), else an install. */
-export function regionUpdating(mine, r) {
-  return Boolean(mine) && !r?.unread && r?.download > 0 && r.update === r.download;
-}
-
 export function regionsSummary(regions) {
   const progress = regions?.progress;
   // what the pilot has to do: a list that did not come, a download, an update of the host's mesh
@@ -1267,11 +1321,10 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
   return { id, size, state, buttons, line, bar: busy && running, sure };
 }
 
-let regionsToUpdate = [];
-
-/** « Update all »: every region with an update queued, one after the other, as its Update does. */
+/** « Update all », and the window's banner's Update: every region due (regionsDue) queued, one
+ * after the other, as its Update does. */
 async function updateAll() {
-  for (const id of regionsToUpdate) await regionAct(`regions/${id}/download`);
+  for (const id of regionsDue(last?.regions)) await regionAct(`regions/${id}/download`);
 }
 
 function regionAction(id, act) {
@@ -1301,6 +1354,19 @@ function regionSubLine(id, { text, button: b }) {
   return line;
 }
 
+/** A newer mesh, at the top of the window (meshUpdateView): its Update shown while regions are due,
+ * greyed while Live runs; the map's top measured again, as for the new version's banner, its
+ * height changing with its words and its button. */
+function drawMeshUpdate(status) {
+  const view = meshUpdateView(status);
+  $("mesh-update").hidden = !view;
+  const text = view ? view.text : "";
+  if ($("mesh-update-text").textContent !== text) $("mesh-update-text").textContent = text;
+  $("mesh-update-btn").hidden = !view?.ids.length;
+  $("mesh-update-btn").disabled = Boolean(view?.off);
+  measureMapTop(); // written only when it changed
+}
+
 /** OrthoStudio XP's regions: each with what it downloads and takes on the disk, its squares on the
  * disk, and the download under way with its bar. */
 function drawRegions(status) {
@@ -1321,12 +1387,9 @@ function drawRegions(status) {
   const anyQueued = [...listed.values()].some((r) => r.queued);
   const rows = ids.map((id) => regionRow(id, ours.get(id), listed.get(id) || { id, installed: ours.has(id) },
     progress, running, idle, xplane, folder, anyQueued));
-  // « Update all » where two regions or more have an update and none of them waits already: each
-  // queued as its own Update would queue it (control.py download_region)
-  const updating = ids.filter((id) => regionUpdating(ours.get(id), listed.get(id) || {})
-    && !listed.get(id)?.queued && !(running && progress?.region === id));
-  $("regions-update-all").hidden = updating.length < 2 || folder;
-  regionsToUpdate = updating;
+  // « Update all » where two regions or more are due (regionsDue): each queued as its own Update
+  // would queue it (control.py download_region)
+  $("regions-update-all").hidden = regionsDue(regions).length < 2 || folder;
   // where they are, folder by folder: one may sit on another disk, linked from Live's folder
   const byFolder = new Map();
   for (const r of ours.values()) {
@@ -1402,10 +1465,7 @@ function drawRegions(status) {
   if ($("regions-why").textContent !== why) $("regions-why").textContent = why;
   $("regions-why").hidden = !why;
   if (running && $("region-progress")) { // the download under way's progress, its end said by its row
-    const line = $("region-progress");
-    const pace = progress.mbs >= 0.05 ? progress.mbs : 0;
-    line.textContent = t(pace ? "regions.progress_pace" : "regions.progress", { done: amount(progress.done_bytes),
-      total: amount(progress.total_bytes), mbs: number(pace, 1), squares_done: progress.squares_done, squares: progress.squares });
+    $("region-progress").textContent = progressWords(progress);
     if ($("region-bar")) {
       const share = progress.total_bytes ? progress.done_bytes / progress.total_bytes : 0;
       $("region-bar").style.width = `${Math.round(share * 1000) / 10}%`;
@@ -1454,6 +1514,7 @@ function draw(status) {
   drawXplane(status);
   drawLogFile(status);
   drawRegions(status);
+  drawMeshUpdate(status);
   drawMesh(status);
   drawRivers(status);
   liveMap?.update({ ...status, providers });
@@ -2693,6 +2754,7 @@ function boot() {
   $("settings-form").addEventListener("submit", saveSettings);
   bindSeason();
   $("regions-update-all").addEventListener("click", () => { updateAll(); });
+  $("mesh-update-btn").addEventListener("click", () => { updateAll(); });
   $("settings-undo").addEventListener("click", () => {
     if (saved) fillSettings(saved);
     $("set-xplane").value = namedXplane;

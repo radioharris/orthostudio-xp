@@ -217,7 +217,8 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
   for the mesh. Or on its own mesh, by region: install the regions you fly over before flying
   (« Install »); nothing of the mesh is downloaded in flight, and a square no region on your disk
   has takes another mesh you have, else X-Plane's own ground. When the server's mesh changes,
-  « Update » downloads only the squares made again, « Delete » frees a region's room.
+  the top of Live's window says so, and « Update » downloads only the squares made again;
+  « Delete » frees a region's room.
   To keep AutoOrtho's mesh, add its folder under « Other meshes », then « All in front ».
 - **Regions in a queue**: click the next region while one downloads: each starts as the one
   before ends.

@@ -2605,6 +2605,94 @@ def test_a_region_s_row() -> None:
     assert rows[14]["state"] == "< 1 MB left for the whole region"
 
 
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_a_newer_mesh_is_offered_on_live_s_screen() -> None:
+    """The window's top offers the regions on the disk whose Update is to click, in the regions'
+    order, their sizes summed, its button queuing them (``ids``), greyed while Live runs and saying
+    why, why the last try stopped beside it; else the update downloading, its progress once its
+    size is known, another region due before it; else updates queued behind another download;
+    else the newer files waiting for Live's next start. Nothing for an Install, a region not on the
+    disk, a released Live's, nor where Live's folder is unfit."""
+    eur = {"id": "eur", "download": 2e9, "update": 2e9}
+    na = {"id": "na", "download": 1e9, "update": 1e9}
+    mine = [{"id": "eur"}, {"id": "na"}]
+    running = {
+        "region": "eur",
+        "phase": "downloading",
+        "done_bytes": 5e8,
+        "total_bytes": 2e9,
+        "squares_done": 40,
+        "squares": 120,
+    }
+
+    def status(ours, listed, progress=None, folder_problem=None, state="idle"):
+        regions = {"ours": ours, "list": listed, "progress": progress}
+        return [{"state": state, "regions": regions, "checks": {"folder_problem": folder_problem}}]
+
+    cases = [
+        status(mine, [eur]),
+        status(mine, [na, eur]),  # the regions' order, whatever the list's
+        status(mine, [{**eur, "update": 5e8}]),  # squares lacking too: an Install
+        status([], [eur]),  # not on the disk
+        status(mine, [{**eur, "queued": 1}]),
+        status(mine, [{**eur, "unread": True}]),
+        status(mine, [eur], folder_problem="no room"),
+        status(mine, [eur], running),
+        status(mine, [eur, na], running),  # another region due first
+        status(mine, [{"id": "eur", "download": 0, "update": 0, "waiting": True}]),
+        status(mine, [{"id": "eur", "download": 0, "update": 0}]),  # up to date
+        [{"checks": {}}],  # the regions not read yet
+        status(mine, [eur], {**running, "phase": "starting", "total_bytes": 0}),
+        status(mine, [eur], {**running, "phase": "cancelled"}),  # its Stop: offered again
+        status(mine, [{**eur, "failed": "the disk is full"}], {**running, "phase": "failed"}),
+        status(mine, [{**eur, "queued": 1}], {**running, "region": "afr"}),  # behind an Install
+        status(mine, [eur], state="streaming"),  # in flight: greyed, saying why
+    ]
+    views = _page("meshUpdateView", cases)
+    assert views[0] == {
+        "text": "A newer mesh is ready: Europe, 2.00 GB to download.",
+        "ids": ["eur"],
+        "off": False,
+    }
+    assert views[1] == {
+        "text": "A newer mesh is ready: Europe and North America, 3.00 GB to download.",
+        "ids": ["eur", "na"],
+        "off": False,
+    }
+    assert views[2:4] == [None] * 2 and views[5:7] == [None] * 2
+    queued = {"text": "The newer mesh waits its turn: Europe.", "ids": [], "off": False}
+    assert views[4] == queued
+    assert views[7] == {
+        "text": "Downloading the newer mesh: Europe, 500 MB of 2.00 GB downloaded,"
+        " 40 of 120 squares.",
+        "ids": [],
+        "off": False,
+    }
+    assert views[8]["ids"] == ["na"]
+    assert views[9] == {
+        "text": "The newer mesh is downloaded: Europe, in place at Live's next start,"
+        " X-Plane closed.",
+        "ids": [],
+        "off": False,
+    }
+    assert views[10] is None and views[11] is None
+    assert views[12]["text"] == "Downloading the newer mesh: Europe…"
+    assert views[13] == views[0]
+    assert views[14] == {
+        "text": "A newer mesh is ready: Europe, 2.00 GB to download."
+        " Stopped: the disk is full. Click Update to go on from there.",
+        "ids": ["eur"],
+        "off": False,
+    }
+    assert views[15] == queued
+    assert views[16] == {
+        "text": "A newer mesh is ready: Europe, 2.00 GB to download."
+        " Update once Live is stopped: in flight, the download would slow the photos.",
+        "ids": ["eur"],
+        "off": True,
+    }
+
+
 def test_the_window_puts_back_a_region_a_power_cut_left_aside(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

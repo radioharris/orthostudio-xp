@@ -47,6 +47,14 @@
 </header>
 
 <main id="main" class="main live">
+  <!-- a newer mesh for the regions on the disk, at the top of the window over both screens, under
+       the new version's banner (static/update.js, put before it) and in its look (styles.css
+       .update-note), its words from live.js meshUpdateView: its Update queues them as Settings'
+       « Update all » does -->
+  <div class="window-note update-note" id="mesh-update" role="status" hidden>
+    <span id="mesh-update-text"></span>
+    <button type="button" class="btn btn-primary" id="mesh-update-btn" data-i18n="regions.update">Update</button>
+  </div>
 <section id="screen-live" class="screen" aria-labelledby="state-title">
   <!-- OrthoStudio XP's Plan layout (.plan-flow): the map on the left, large, and on the right the
        state with what to choose and do, then the flight and the textures; under them the checks

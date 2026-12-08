@@ -557,7 +557,15 @@ mesh leaves the squares put in front to it.
 server's latest: **Update** downloads only the squares made again, the region's line saying how
 much that is. A square X-Plane may be reading is never replaced while it runs: its new file waits,
 the panel saying « Update ready », and takes its place at Live's next start with X-Plane closed
-(one found damaged then is deleted, and the region offers **Update** again). When the meshes Live streams onto changed since its last start (squares put in place
+(one found damaged then is deleted, and the region offers **Update** again). The top of the
+window says it too, over both screens (under the new version's banner when there is one), with
+no need to open the Settings: « A newer mesh is ready: Europe, 2.00 GB to download. », its
+**Update** queuing every region due as **Update all** does (greyed while Live runs: in flight the
+download would slow the photos), and beside it why the last try stopped (a full disk). Once no
+region waits for its Update, it shows the download's progress while it runs, « The newer mesh
+waits its turn: Europe. » while it is queued, then « The newer mesh is downloaded: Europe, in
+place at Live's next start, X-Plane closed. » until that start.
+When the meshes Live streams onto changed since its last start (squares put in place
 again, a region deleted, another tool's mesh or an AutoOrtho region changed, a disk holding a
 mesh not connected, the first start after an update that lays Live's scenery out anew, river masks
 come for squares already there), Live does not start while X-Plane is open, which may be reading
