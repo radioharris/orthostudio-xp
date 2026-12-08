@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from live_helpers import set_up
+from live_helpers import decode_bc1, set_up
 from orthostudio.live import night
 
 
@@ -353,30 +353,6 @@ class PackTest(unittest.TestCase):
 
 
 # --- the worker: a night texture made from the day texture on the disk
-
-
-def decode_bc1(blob: bytes, side: int) -> np.ndarray:
-    """The RGB uint8 pixels of one BC1 level ``side`` px wide (at least 4)."""
-    blocks = max(1, side // 4)
-    b = np.frombuffer(blob, dtype="<u2", count=blocks * blocks * 4).reshape(blocks, blocks, 4)
-    c0, c1 = b[..., 0].astype(np.int32), b[..., 1].astype(np.int32)
-    idx = b[..., 2].astype(np.uint32) | (b[..., 3].astype(np.uint32) << 16)
-
-    def rgb565(c):
-        return np.stack(
-            [((c >> 11) & 31) * 255 // 31, ((c >> 5) & 63) * 255 // 63, (c & 31) * 255 // 31],
-            axis=-1,
-        )
-
-    p0, p1 = rgb565(c0), rgb565(c1)
-    four = (c0 > c1)[..., None]
-    p2 = np.where(four, (2 * p0 + p1) // 3, (p0 + p1) // 2)
-    p3 = np.where(four, (p0 + 2 * p1) // 3, 0)
-    palette = np.stack([p0, p1, p2, p3], axis=2)
-    which = ((idx[..., None] >> (np.arange(16, dtype=np.uint32) * 2)) & 3).astype(np.intp)
-    pixels = np.take_along_axis(palette, which[..., None], axis=2)
-    out = pixels.reshape(blocks, blocks, 4, 4, 3).transpose(0, 2, 1, 3, 4)
-    return out.reshape(blocks * 4, blocks * 4, 3)[:side, :side].astype(np.uint8)
 
 
 class ResetNightTest(unittest.TestCase):

@@ -509,6 +509,28 @@ class StreamerTest(unittest.TestCase):
         self.assertEqual(s.built, {name: 4})
         self.assertEqual(told, [("black", name)])
 
+    def test_a_texture_made_coarser_stays_to_be_built_again(self):
+        """A texture built without some of the source's photos (the backup's, or the zoom
+        below's), made coarser by the disk budget: still to be built again, so that its next
+        sharper build writes it whole, none of those photos kept in its coarser levels; made
+        neutral, nothing left to build again."""
+        from unittest import mock
+
+        from orthostudio.live import streamer as streamer_module
+
+        name = f"{NAMES[0]}.dds"
+        write_sparse(self.pack / "textures" / name, 0, levels_from(0))
+        s = self.streamer()
+        s.built, s.seen = {name: 0}, {name: 1.0}
+        s.patchy = {name: (time.time() + 60, 1)}
+        with mock.patch.object(streamer_module, "pick", return_value=[(name, 3)]):
+            s.evict()
+        self.assertEqual(s.built, {name: 3})
+        self.assertIn(name, s.patchy)
+        with mock.patch.object(streamer_module, "pick", return_value=[(name, NEUTRAL_LEVEL)]):
+            s.evict()
+        self.assertNotIn(name, s.patchy)
+
     def test_a_night_counted_on_its_own_made_black_only(self):
         """A night texture counted on its own, picked by the disk budget: made black, its
         texture's file and the textures built untouched."""

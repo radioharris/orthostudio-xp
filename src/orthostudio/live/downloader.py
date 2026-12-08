@@ -28,6 +28,14 @@ piece outside its bounds is asked of Bing only, and a piece it has no imagery fo
 next. A source whose server has a ceiling of its own (``server_req_per_s``, a country's service
 that many people share) is never asked more often than that.
 
+Every source but Bing has Bing as its backup (:func:`.providers.backup_for`): a piece the source
+failed every try is asked of Bing, and while the source is down (it refuses this computer, or
+answers nothing at all) every piece is; the source is asked again for the last of its pieces every
+PROBE_S, whether anything is asked meanwhile or not, until it answers. A piece Bing gives so comes
+as BACKUP: its texture uses it, Live never keeps it, and builds the texture again later, from the
+source once it answers. Where a source of the whole world has no imagery, its coarser photos stand
+in: no colours of another source for that.
+
 Live runs it in a process of its own (:class:`DownloadProcess`), away from the other threads of
 Live's process that run Python.
 """
@@ -47,10 +55,11 @@ from typing import Any
 
 from . import profiler
 from .cache import IMAGE, NO_IMAGERY, Key
-from .providers import Provider, covers, fallback_for, no_imagery, tile_url
+from .providers import Provider, backup_for, covers, fallback_for, no_imagery, tile_url
 from .providers import provider as provider_named
 
 FAILED = 3
+BACKUP = 4  # a photo of the backup source (Bing) where the chosen one failed: used, never kept
 HEDGE_S = 2.0
 # a source's server answering 403 this many times in a row refuses this computer (Esri's edge
 # answered « Access Denied » to a user's address, 2026-10-07); a 403 now and then among its images
@@ -60,12 +69,18 @@ REFUSED_IN_A_ROW = 32
 DEAD_S = 20.0  # requests on their way and no answer for this long: the connections are dead
 WATCH_S = 2.0  # how often that is looked at
 FAILING_S = 60.0  # a piece failed within this and none came: downloads fail (Downloader.failing)
+PROBE_S = 30.0  # the chosen source down: asked again this often (Downloader._probe_if_down)
 # test flights only (OSXP_LIVE_PROFILE, orthostudio.live.profiler): every MEASURE_S the loop's own
 # lateness at a nap of TICK_S, the requests on their way, and how long those answered took, in the
 # log: a stall with answers late is the servers', one with the loop late is Live's
 MEASURE = bool(os.environ.get(profiler.ENV))
 MEASURE_S = 10.0
 TICK_S = 0.1
+
+
+def _name(p: Provider) -> str:
+    """A source's name, as the window and the log say it."""
+    return p.name or p.code
 
 
 class Downloader:
@@ -77,19 +92,28 @@ class Downloader:
         timeout_s: float = 8.0,
         attempts: int = 4,
         fallback: Provider | bool | None = True,
+        backup: Provider | bool | None = True,
         log: Callable[[str], None] | None = None,
     ):
         """``provider``: a code of ``orthostudio.live.providers``, or a Provider. ``on_piece(key,
         status, body)``
         is called from the downloader's thread for every piece asked for. ``fallback``: the
-        source beyond a country's (True: Bing Maps, :func:`.providers.fallback_for`). ``log``:
-        told once of each kind of unexpected error."""
+        source beyond a country's (True: Bing Maps, :func:`.providers.fallback_for`). ``backup``:
+        the source where the chosen one fails (True: Bing Maps but for Bing,
+        :func:`.providers.backup_for`). ``log``: told once of each kind of unexpected error."""
         self.log = log
         self._said: set[str] = set()
         self.p: Provider = provider_named(provider) if isinstance(provider, str) else provider
         self.fallback: Provider | None = (
             fallback_for(self.p) if fallback is True else (fallback or None)
         )
+        self.backup: Provider | None = backup_for(self.p) if backup is True else (backup or None)
+        # the chosen source down: when it was last probed, the probe on its way, and the last of
+        # its pieces asked for, what a probe asks for (_probe_if_down)
+        self._probed_at = -float("inf")
+        self._probe_task: asyncio.Future | None = None
+        self._last_key: Key | None = None
+        self._backup_answers = False  # the backup's last answer since the source fell not a failure
         self._next_request: dict[str, float] = {}  # per source, when its ceiling allows the next
         self.on_piece = on_piece
         # the most requests the source's servers took at once, as OrthoStudio XP measured them
@@ -100,13 +124,14 @@ class Downloader:
         self.downloaded = self.bytes = self.no_imagery = self.failed = self.retries = (
             self.hedged
         ) = 0
+        self.backups = 0  # pieces the backup gave where the chosen source failed
         self.in_flight = 0
-        # how the last request failed, in curl's words, until a piece comes: the reason when
-        # nothing downloads any more (Streamer, STALL_S)
+        # how the last request failed, in curl's words or the source's « HTTP 503 », until a photo
+        # not the backup's comes: the reason when nothing downloads any more (Streamer, STALL_S)
         self.last_error = ""
         # by source, the 403s in a row since its server last answered otherwise (refusing)
         self._refusals: dict[str, int] = {}
-        self._paused_until = 0.0
+        self._paused_until: dict[str, float] = {}  # by source, its 429 or 503's Retry-After
         # the last answer of the source's servers, and since when requests are on their way: no
         # answer for DEAD_S while some are, the connections are renewed (_watch)
         self._last_answer = self._busy_since = time.monotonic()
@@ -159,14 +184,61 @@ class Downloader:
 
     def refusing(self) -> list[str]:
         """The sources whose server refuses this computer, by name: REFUSED_IN_A_ROW answers 403
-        and no other answer since. The Live window says so, until the server answers otherwise:
-        before, a refusal read as « is the internet there? » in the log (2026-10-08)."""
-        return [name for name, n in tuple(self._refusals.items()) if n >= REFUSED_IN_A_ROW]
+        and no other answer since, among those the photos need now (:meth:`_in_use`). The Live
+        window says so until the server answers otherwise."""
+        return [
+            name
+            for name, n in tuple(self._refusals.items())
+            if n >= REFUSED_IN_A_ROW and self._in_use(name)
+        ]
+
+    def _in_use(self, name: str) -> bool:
+        """Whether the photos need the source ``name`` now: the chosen one, Bing completing a
+        country's, or the backup while the chosen one is down; else the backup is asked only for
+        the few pieces a source that answers fails, nothing to act on."""
+        used = {_name(self.p)}
+        if self.fallback is not None:
+            used.add(_name(self.fallback))
+        return name in used or self.down()
 
     def unanswered(self) -> str | None:
         """The chosen source's name while it answers nothing at all (:meth:`_silent`, as
         :meth:`_watch` last found it): the Live window says so."""
-        return (self.p.name or self.p.code) if self._silent_now else None
+        return _name(self.p) if self._silent_now else None
+
+    def backing(self) -> str | None:
+        """The backup's name while the chosen source is down (:meth:`down`) and the backup's last
+        answer since was not a failure: the photos come from it, the Live window says so, however
+        long nothing is asked. Not while it refuses this computer too, or nothing answers at all:
+        the words without a backup then."""
+        if self.backup is None or not self.down() or not self._backup_answers:
+            return None
+        return _name(self.backup)
+
+    def down(self) -> bool:
+        """Whether the chosen source refuses this computer, or answers nothing at all (as
+        :meth:`_watch` last found it): its pieces are the backup's, if any, the textures to build
+        again wait (``Streamer.plan``), and it is probed every PROBE_S (:meth:`_probe_if_down`)."""
+        refused = self._refusals.get(_name(self.p), 0) >= REFUSED_IN_A_ROW
+        return refused or self._silent_now
+
+    def _meanwhile(self, p: Provider, otherwise: str) -> str:
+        """What happens while ``p`` is down, for the log: for the chosen source, its photos asked
+        of the backup; for a backup the photos do not need now (:meth:`_in_use`), nothing to do;
+        else ``otherwise``, what to do."""
+        if self.backup is None:
+            return otherwise
+        if p is self.p:
+            return (
+                f"its photos are asked of {_name(self.backup)} meanwhile, and "
+                f"of it again as soon as it answers (asked every {PROBE_S:.0f} s)"
+            )
+        if not self._in_use(_name(p)):
+            return (
+                f"it is asked only for the pieces {_name(self.p)} fails, made from "
+                "the zoom below meanwhile"
+            )
+        return otherwise
 
     def failing(self) -> bool:
         """Whether downloads fail now: the chosen source answers nothing at all, or a piece failed
@@ -199,6 +271,8 @@ class Downloader:
         tasks = [*workers, watch] + ([asyncio.create_task(self._measure())] if MEASURE else [])
         self._ready.set()
         await self._stop.wait()
+        if self._probe_task is not None:
+            tasks.append(self._probe_task)
         for w in tasks:
             w.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -219,13 +293,16 @@ class Downloader:
         )
 
     async def _watch(self) -> None:
-        """Requests on their way and no answer for DEAD_S: the session's connections are dead
-        (open, asked on, never answering), and a new session opens new ones. The requests on the
-        old one fail as it closes and are asked again on the new one."""
+        """Every WATCH_S: the chosen source's silence followed (:meth:`_follow`), the source down
+        probed (:meth:`_probe_if_down`); and requests on their way with no answer for DEAD_S: the
+        session's connections are dead (open, asked on, never answering), and a new session opens
+        new ones. The requests on the old one fail as it closes and are asked again on the new
+        one."""
         while True:
             await asyncio.sleep(WATCH_S)
             now = time.monotonic()
             self._follow(now)
+            self._probe_if_down(now)
             if self.in_flight == 0 or now - max(self._last_answer, self._busy_since) < DEAD_S:
                 continue
             old, self._session = self._session, self._new_session()
@@ -267,24 +344,30 @@ class Downloader:
 
     def _silent(self, now: float) -> bool:
         """Whether the chosen source answers nothing at all: REFUSED_IN_A_ROW requests in a row
-        timed out or refused, and no answer from it for DEAD_S, counted from the first ask after a
-        quiet time (:meth:`_get`); a 403 is :meth:`refusing`'s."""
+        timed out, refused, or answered a server error or « too many requests », and no other
+        answer from it for DEAD_S, counted from the first ask after a quiet time (:meth:`_get`); a
+        403 is :meth:`refusing`'s."""
         return self._unanswered >= REFUSED_IN_A_ROW and now - self._heard >= DEAD_S
 
     def _follow(self, now: float) -> None:
-        """The chosen source answering nothing, or answering again, said in the log once each."""
-        silent, name = self._silent(now), self.p.name or self.p.code
+        """The chosen source answering nothing, or answering again, said in the log once each; the
+        source falling so from working, the backup's earlier answer forgotten (backing)."""
+        silent, name = self._silent(now), _name(self.p)
         if silent == self._silent_now:
             return
+        fell = silent and not self.down()
         self._silent_now = silent
+        if fell:
+            self._backup_answers = False  # unknown until the backup answers in this time
         if self.log is None:
             return
         if not silent:
             self.log(f"  {name} answers again")
         else:
+            advice = "if the internet works, stop Live and choose another source"
             self.log(
-                f"  {name} does not answer ({self.last_error or 'no answer'}): if the internet "
-                "works, stop Live and choose another source"
+                f"  {name} does not answer ({self.last_error or 'no answer'}): "
+                + self._meanwhile(self.p, advice)
             )
 
     async def _worker(self) -> None:
@@ -324,7 +407,8 @@ class Downloader:
         if turn > now:
             await asyncio.sleep(turn - now)
 
-    async def _get(self, p: Provider, url: str):
+    async def _get(self, p: Provider, url: str, session=None):
+        """``url`` asked of ``p``'s server on ``session`` (the downloader's own, else a probe's)."""
         await self._paced(p)
         if self.in_flight == 0:
             self._busy_since = time.monotonic()
@@ -338,7 +422,7 @@ class Downloader:
             self._asked = now
         began = time.monotonic()
         try:
-            r = await self._session.get(url, headers=dict(p.headers))
+            r = await (session or self._session).get(url, headers=dict(p.headers))
         except asyncio.CancelledError:
             raise
         except Exception as e:  # timeout, refused connection, reset...
@@ -351,7 +435,10 @@ class Downloader:
             if MEASURE:
                 self._took.append(time.monotonic() - began)
         self._last_answer = time.monotonic()
-        if chosen and r.status_code != 403:  # a 403 is the refusal's (_answered)
+        if chosen and (r.status_code == 429 or r.status_code >= 500):
+            self._unanswered += 1  # a server error or « too many requests »: no answer, as down
+            self.last_error = f"HTTP {r.status_code}"  # the reason, for the log
+        elif chosen and r.status_code != 403:  # a 403 is the refusal's (_answered)
             self._heard, self._unanswered = self._last_answer, 0
         return r
 
@@ -371,30 +458,40 @@ class Downloader:
 
     def _answered(self, p: Provider, status: int) -> None:
         """The source's server answered: a 403 counts towards a refusal, said once in the log when
-        it is one; an image or a "no imagery here" ends it."""
-        name = p.name or p.code
+        it is one, the backup's earlier answer forgotten as the chosen source falls so from working
+        (backing); an image or a "no imagery here" ends it, said once the source is back (silent
+        still: :meth:`_follow` says it as the silence ends)."""
+        name = _name(p)
         if status != 403:
-            self._refusals.pop(name, None)
+            ended = self._refusals.pop(name, 0) >= REFUSED_IN_A_ROW
+            if ended and self.log is not None and not (p is self.p and self.down()):
+                self.log(f"  {name} answers again")
             return
+        fell = p is self.p and not self.down()
         n = self._refusals.get(name, 0) + 1
         self._refusals[name] = n
-        if n == REFUSED_IN_A_ROW and self.log is not None:
+        if n != REFUSED_IN_A_ROW:
+            return
+        if fell:
+            self._backup_answers = False  # unknown until the backup answers in this time
+        if self.log is not None:
             self.log(
                 f"  {name} refuses this computer (HTTP 403, access denied): nothing comes from it "
-                "until it answers again; stop Live and choose another source meanwhile"
+                f"until it answers again; "
+                + self._meanwhile(p, "stop Live and choose another source meanwhile")
             )
 
-    async def _hedged(self, p: Provider, x: int, y: int, z: int, attempt: int):
+    async def _hedged(self, p: Provider, x: int, y: int, z: int, attempt: int, session=None):
         """One request, and the same of another server if the first is slow: the first good answer
         (or the last bad one)."""
-        first = asyncio.ensure_future(self._get(p, tile_url(p, x, y, z, 2 * attempt)))
+        first = asyncio.ensure_future(self._get(p, tile_url(p, x, y, z, 2 * attempt), session))
         done, _ = await asyncio.wait({first}, timeout=HEDGE_S)
         if done:
             return first.result()
         self.hedged += 1
         pending = {
             first,
-            asyncio.ensure_future(self._get(p, tile_url(p, x, y, z, 2 * attempt + 1))),
+            asyncio.ensure_future(self._get(p, tile_url(p, x, y, z, 2 * attempt + 1), session)),
         }
         answer = None
         try:
@@ -413,24 +510,83 @@ class Downloader:
                 await asyncio.gather(*pending, return_exceptions=True)
 
     async def _fetch(self, key: Key):
-        """The piece from the source, or from Bing beyond a country's source."""
+        """The piece from the source; from Bing beyond a country's source, or where it has no
+        imagery; from the backup where the source failed it, or while the source is down, which is
+        probed apart (:meth:`_probe_if_down`; the module's docstring)."""
         z, x, y = key
-        if self.fallback is not None and not covers(self.p, x, y, z):
-            return await self._fetch_from(self.fallback, key)
-        status, body = await self._fetch_from(self.p, key)
-        if status == NO_IMAGERY and self.fallback is not None:
-            return await self._fetch_from(self.fallback, key)
+        inside = covers(self.p, x, y, z)
+        mine = inside and z <= self.p.max_zl  # a piece the source may have
+        if mine:
+            self._last_key = key
+        if self.fallback is not None and not inside:
+            status, body = await self._fetch_from(self.fallback, key)
+        elif mine and self.backup is not None and self.down():
+            status, body = await self._from_backup(key)
+        else:
+            status, body = await self._fetch_from(self.p, key)
+            if status == NO_IMAGERY and self.fallback is not None:
+                status, body = await self._fetch_from(self.fallback, key)
+            elif status == FAILED and self.backup is not None:
+                status, body = await self._from_backup(key)
+        if status == IMAGE:
+            self.last_error = ""  # the source's own photo: its reason, if any, is past
+        elif status == FAILED:
+            self._failed_piece()
         return status, body
 
+    def _probe_if_down(self, now: float) -> None:
+        """The chosen source down: the last of its pieces asked for asked of it again every
+        PROBE_S, one try, whether anything is asked meanwhile or not, on connections of its own
+        (those of the source may be dead, and the backup's answers keep :meth:`_watch` from
+        renewing them); its answer ends the refusal or the silence (:meth:`_answered`,
+        :meth:`_get`)."""
+        probing = self._probe_task is not None and not self._probe_task.done()
+        if probing or self._last_key is None or now - self._probed_at < PROBE_S:
+            return
+        if not self.down():
+            return
+        self._probed_at = now
+        self._probe_task = asyncio.ensure_future(self._probe(self._last_key))
+
+    async def _probe(self, key: Key) -> None:
+        session = self._new_session()
+        try:
+            await self._ask(self.p, key, 1, session)
+        except Exception:  # the piece is no one's: its answer alone counts
+            pass
+        finally:
+            with contextlib.suppress(Exception):
+                await session.close()
+
+    async def _from_backup(self, key: Key):
+        """The piece from the backup, as BACKUP; anything else than a photo is the chosen source's
+        failure, never its « no imagery here »."""
+        status, body = await self._fetch_from(self.backup, key)
+        if status != IMAGE:
+            return FAILED, None
+        self.backups += 1
+        return BACKUP, body
+
     async def _fetch_from(self, p: Provider, key: Key):
+        """The piece from ``p`` (:meth:`_ask`); the backup's answer kept (backing), whether as the
+        backup or completing a country's source: the same server."""
+        status, body = await self._ask(p, key)
+        if p is self.backup:
+            self._backup_answers = status != FAILED
+        return status, body
+
+    async def _ask(self, p: Provider, key: Key, attempts: int | None = None, session=None):
+        """The piece from ``p``: IMAGE, NO_IMAGERY or FAILED (counted by the caller), asked up to
+        ``attempts`` times (the downloader's own if None, once for a probe), on ``session`` (a
+        probe's) or the downloader's own."""
         z, x, y = key
         if z > p.max_zl:
             return NO_IMAGERY, None
-        for attempt in range(self.attempts):
-            wait = self._paused_until - time.monotonic()
+        for attempt in range(attempts or self.attempts):
+            wait = self._paused_until.get(p.code, 0.0) - time.monotonic()
             if wait > 0:
                 await asyncio.sleep(wait)
-            r = await self._hedged(p, x, y, z, attempt)
+            r = await self._hedged(p, x, y, z, attempt, session)
             if r is not None and r.status_code in (200, 204, 403, 404):
                 self._answered(p, r.status_code)
             if r is not None:
@@ -440,7 +596,6 @@ class Downloader:
                         return NO_IMAGERY, None
                     self.downloaded += 1
                     self.bytes += len(r.content)
-                    self.last_error = ""
                     self._came_at = time.monotonic()
                     return IMAGE, r.content
                 if r.status_code in (204, 404):
@@ -449,12 +604,12 @@ class Downloader:
                 if r.status_code in (429, 503):
                     after = r.headers.get("retry-after", "")
                     delay = float(after) if after.strip().isdigit() else 5.0
-                    self._paused_until = max(
-                        self._paused_until, time.monotonic() + min(delay, 60.0)
+                    self._paused_until[p.code] = max(
+                        self._paused_until.get(p.code, 0.0), time.monotonic() + min(delay, 60.0)
                     )
             self.retries += 1
             await asyncio.sleep(0.5 * 2**attempt)
-        return self._failed_piece()
+        return FAILED, None
 
     def _failed_piece(self) -> tuple[int, None]:
         """A piece that failed every try, counted."""
@@ -468,16 +623,16 @@ class Downloader:
 SEND_S = 0.02  # how often each side sends what it has: the asks one way, the pieces the other
 STATE_S = 0.5  # the counters sent this often at least
 # what Live reads of the downloader (Streamer.snapshot, why_nothing_comes), sent with the pieces
-COUNTERS = ("downloaded", "bytes", "failed", "last_error")
+COUNTERS = ("downloaded", "bytes", "failed", "backups", "last_error")
 
 
 class DownloadProcess:
     """A :class:`Downloader` in a process of its own (the fork server's, as the encoders':
     :func:`.pools.context`), with its face: ``submit``, ``submit_many``, ``hold_above``, its
-    counters, ``refusing``, ``unanswered``, ``failing``, ``close``. The asks go to it, and the
-    threshold of :attr:`hold_above` when it changes, every SEND_S at most; the pieces come back
-    as often, in one message with the log's lines and the counters, and ``on_piece`` is called for
-    each from a thread of this process."""
+    counters, ``refusing``, ``unanswered``, ``down``, ``backing``, ``failing``, ``close``. The
+    asks go to it, and the threshold of :attr:`hold_above` when it changes, every SEND_S at most;
+    the pieces come back as often, in one message with the log's lines and the counters, and
+    ``on_piece`` is called for each from a thread of this process."""
 
     def __init__(self, provider, on_piece: Callable[[Key, int, bytes | None], None], **options):
         from .pools import context
@@ -485,9 +640,15 @@ class DownloadProcess:
         self.on_piece = on_piece
         self.log: Callable[[str], None] | None = options.pop("log", None)
         self.hold_above: Callable[[], float] = lambda: math.inf
-        self.downloaded = self.bytes = self.failed = 0
+        self.downloaded = self.bytes = self.failed = self.backups = 0
         self.last_error = ""
-        self._said: dict[str, Any] = {"refusing": [], "unanswered": None, "failing": False}
+        self._said: dict[str, Any] = {
+            "refusing": [],
+            "unanswered": None,
+            "down": False,
+            "backing": None,
+            "failing": False,
+        }
         self._asks: list[tuple[Key, float]] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -523,6 +684,12 @@ class DownloadProcess:
 
     def unanswered(self) -> str | None:
         return self._said["unanswered"]
+
+    def down(self) -> bool:
+        return not self._gone and bool(self._said["down"])
+
+    def backing(self) -> str | None:
+        return None if self._gone else self._said["backing"]
 
     def failing(self) -> bool:
         return self._gone or bool(self._said["failing"])
@@ -621,7 +788,7 @@ def serve(provider, options: dict, asks, back) -> None:
             if got or said or last or now - sent >= STATE_S:
                 counters = {name: getattr(d, name) for name in COUNTERS}
                 counters.update(refusing=d.refusing(), unanswered=d.unanswered())
-                counters.update(failing=d.failing())
+                counters.update(down=d.down(), backing=d.backing(), failing=d.failing())
                 with contextlib.suppress(OSError):
                     back.send((got, said, counters))
                 sent = now

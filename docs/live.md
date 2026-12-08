@@ -215,7 +215,8 @@ and on the right:
   while the aircraft follows it, the camera when it is away from the aircraft, and the departure;
   then **Jump ahead** ([A jump in flight](#a-jump-in-flight)).
 - **Textures**: what they are doing (all built, building, late: some X-Plane may be showing on
-  the squares it holds are not built yet, queued or on their way, downloads refused or failing)
+  the squares it holds are not built yet, queued or on their way, downloads refused or failing,
+  photos from Bing Maps while your source fails)
   and the download rate; four boxes, a texture's steps: to download (not begun), downloading
   (the pieces awaited and what was received), to encode (and how many are being encoded), ready
   since the start;
@@ -444,8 +445,14 @@ applications. A country's source has nothing past its border: there, and whereve
 imagery, Live takes Bing Maps. A piece the source sends fully or partly see-through, as USGS does
 at sea and over some military bases, counts as no imagery. The source's credit and licence are at
 the foot of the map.
-Textures already built keep their photos: deleting them (the trash after Live's buttons, the photos
-kept) builds them all again with a new source.
+Bing Maps is also every other source's backup: a photo your source fails to give after every try,
+and every photo while its server refuses your connection or does not answer, comes from Bing Maps,
+so that the ground does not stay the plain green-grey in flight. Live goes back to your source as
+soon as it answers; a texture built with Bing's photos shows Bing's colours until Live builds it
+again from your source. Bing's photos are never kept. Where a source of the whole world has no photo
+(the sea, a zoom it does not have), its own coarser photos stand in, not Bing's. Bing Maps itself
+has no backup. Textures already built keep their photos: deleting them (the trash after Live's
+buttons, the photos kept) builds them all again with a new source.
 
 **Your own tiles first, or Live everywhere.** Where you built a tile with OrthoStudio XP (or
 imported one from Ortho4XP), Settings, "Your own tiles", chooses what X-Plane shows:
@@ -768,7 +775,7 @@ airport finds them sharp.
 
 **The plugin.** To make X-Plane wait at a start, Live puts a small plugin in X-Plane, where it
 stays. It holds X-Plane on its loading screen as long as the ortho keeps arriving, and lets it go when everything there is built, when nothing has downloaded for a minute
-(no internet, or a source refusing every request: `LogLive.txt` says why), or when you click Stop.
+(no internet, or every source refusing, Bing Maps too: `LogLive.txt` says why), or when you click Stop.
 It never holds X-Plane in flight. In an X-Plane started without Live it stays idle, with one
 exception: Live's line left checked (Live crashed, or was left installed), it takes Live's scenery
 out of that X-Plane, which would show neutral textures, and the line loses its place. A new
@@ -865,11 +872,11 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
 - If the computer stopped while Live was saving the list of the textures it built (a power cut,
   a crash), Live starts with no list: `LogLive.txt` says so, and the textures around the aircraft
   are built again as X-Plane needs them. Nothing to delete by hand.
-- If the photo source refuses your connection (access denied), Live says so under the source and
-  the textures read "Downloads refused": stop Live, choose another source, start it again.
-- If the photo source does not answer, Live says so under the source and, while nothing comes,
-  the textures read "Downloads failing": if your internet connection works, stop Live, choose
-  another source, start it again.
+- If the photo source refuses your connection (access denied) or does not answer, Live says so under
+  the source, takes the photos from Bing Maps meanwhile (the textures read "Photos from Bing
+  Maps") and goes back to your source as soon as it answers: nothing to do.
+- If Bing Maps is the source, or fails too, the textures read "Downloads refused" or "Downloads
+  failing": if your internet connection works, stop Live, choose another source, start it again.
 - Quit X-Plane before Stop: Live unchecks its scenery when it stops, and waits for X-Plane to quit
   first.
 - Quitting the app while Live streams asks first, in the window.

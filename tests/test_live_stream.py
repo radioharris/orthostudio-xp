@@ -2,6 +2,7 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """The region pack and the streamer's loop, with stand-ins for the imagery and X-Plane."""
 
+import io
 import json
 import math
 import tempfile
@@ -14,6 +15,7 @@ from live_helpers import (
     NAMES,
     FakeDownloader,
     Image,
+    decode_bc1,
     disk_clones,
     jpeg_body,
     make_source,
@@ -22,6 +24,7 @@ from live_helpers import (
 )
 from orthostudio.live import dds
 from orthostudio.live.cache import ChunkCache
+from orthostudio.live.downloader import BACKUP
 from orthostudio.live.filesystem import allocated
 from orthostudio.live.geo import parse_texture_name
 from orthostudio.live.region import NEUTRAL_FILE, REGION_MARKER, REGION_VERSION
@@ -311,6 +314,26 @@ class FailingDownloader(FakeDownloader):
         super().submit(key, priority)
 
 
+class BackupDownloader(FailingDownloader):
+    """Pieces in ``backup`` come once from the backup source, the chosen one having failed them
+    (BACKUP), then as a FailingDownloader's."""
+
+    def __init__(self, on_piece, backup=(), fail=()):
+        super().__init__(on_piece, fail=fail)
+        self.backup = set(backup)
+        buf = io.BytesIO()
+        Image.new("RGB", (256, 256), (40, 60, 200)).save(buf, "JPEG")
+        self.backup_body = buf.getvalue()  # blue, where the source's photos are red
+
+    def submit(self, key, priority):
+        if key in self.backup:
+            self.backup.discard(key)
+            self.asked.append(key)
+            self.on_piece(key, BACKUP, self.backup_body)
+            return
+        super().submit(key, priority)
+
+
 @unittest.skipIf(Image is None, "needs numpy, Pillow and ispc_texcomp")
 class MissingPieceTest(unittest.TestCase):
     """A piece that does not come: the texture is built without it, from the zoom below, and
@@ -412,6 +435,110 @@ class MissingPieceTest(unittest.TestCase):
             self.assertEqual(made[0].asked.count(failing), 2)  # failed, then asked again
             s.close()
             s.cache.close()
+
+    def test_no_texture_is_built_again_while_the_source_is_down(self):
+        """A texture to build again, its time come, while the chosen source is down: it waits, as
+        it would take the backup's photos again, or fail them again; built again once the source
+        answers."""
+        from unittest import mock
+
+        from orthostudio.live import streamer as streamer_module
+
+        tex = parse_texture_name(f"{NAMES[0]}.dds")
+        name = f"{NAMES[0]}.dds"
+        made = []
+
+        def factory(on_piece):
+            made.append(FailingDownloader(on_piece, fail=[piece_keys(tex, 0)[0]]))
+            return made[-1]
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(streamer_module, "PATCH_RETRY_S", 0.2),
+        ):
+            s = self.streamer(Path(tmp), factory)
+            try:
+                s.plan(Fix(*tex.center), x_plane_there=False, starting=True)
+                s.start()
+                self.assertTrue(self.wait(lambda: name in s.patchy))
+                self.assertTrue(self.wait(lambda: s.patchy[name][0] <= time.time()))
+                made[0].down = lambda: True
+                self.assertNotIn(name, s.plan(Fix(*tex.center), x_plane_there=False))
+                made[0].down = lambda: False
+                self.assertEqual(s.plan(Fix(*tex.center), x_plane_there=False)[name], (1.0, 0))
+            finally:
+                s.close()
+                s.cache.close()
+
+    def test_a_backup_photo_is_used_never_kept_and_its_texture_built_again(self):
+        """A piece the backup gave where the chosen source failed it: the texture built with it at
+        once, the piece never kept in the cache (its other pieces are), the texture built again
+        later with the piece asked of the source anew (which fails it again here: nothing can
+        have taken the backup's place in the cache). Built 0.3 degrees away, at 2048 px: its own
+        pieces are kept there (UNCACHED_FROM)."""
+        from unittest import mock
+
+        from orthostudio.live import streamer as streamer_module
+
+        tex = parse_texture_name(f"{NAMES[0]}.dds")
+        name = f"{NAMES[0]}.dds"
+        fix = Fix(tex.center[0], tex.center[1] + 0.3)
+        backed, *kept = piece_keys(tex, 1)
+        made = []
+
+        def factory(on_piece):
+            made.append(BackupDownloader(on_piece, backup=[backed], fail=[backed]))
+            return made[-1]
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(streamer_module, "PATCH_RETRY_S", 0.2),
+        ):
+            s = self.streamer(Path(tmp), factory)
+            try:
+                self.assertEqual(s.plan(fix, x_plane_there=False, starting=True)[name][1], 1)
+                s.start()
+                self.assertTrue(self.wait(lambda: name in s.patchy))
+                self.assertEqual(s.built.get(name), 1)  # built at once, with the backup's photo
+                self.assertTrue(self.wait(lambda: s.patchy[name][0] <= time.time()))
+                s.plan(fix, x_plane_there=False)
+                self.assertTrue(self.wait(lambda: s.patchy.get(name, (0, 0))[1] == 2))
+                self.assertEqual(made[0].asked.count(backed), 2)  # the backup's, then the source's
+            finally:
+                s.close()
+            cached = s.cache.get_many(s.provider, [backed, *kept])
+            s.cache.close()
+        self.assertNotIn(backed, cached)
+        self.assertEqual(set(cached), set(kept))
+
+    def test_a_sharper_build_writes_a_backup_built_texture_whole(self):
+        """A texture built with a backup photo, then sharper before it is built again: every level
+        written from the source's photos, none of the backup's left in its coarser ones, which a
+        sharper build keeps otherwise; the texture no longer to be built again."""
+        tex = parse_texture_name(f"{NAMES[0]}.dds")
+        name = f"{NAMES[0]}.dds"
+        backed = piece_keys(tex, 1)[0]
+
+        def blue_at_2048(s) -> int:
+            data = (s.pack_dir / "textures" / name).read_bytes()
+            offset, length = dds.level_layout(s.top_of(name))[1 - s.top_of(name)]
+            pixels = decode_bc1(data[offset : offset + length], dds.size_of(1)).astype(int)
+            return int((pixels[..., 2] > pixels[..., 0] + 40).sum())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            s = self.streamer(Path(tmp), lambda on: BackupDownloader(on, backup=[backed]))
+            try:
+                s.plan(Fix(tex.center[0], tex.center[1] + 0.3), x_plane_there=False, starting=True)
+                s.start()
+                self.assertTrue(self.wait(lambda: name in s.patchy))
+                self.assertGreater(blue_at_2048(s), 0)  # the backup's photo in its 2048 px level
+                s.plan(Fix(*tex.center), x_plane_there=False)  # nearer, before its retry
+                self.assertTrue(self.wait(lambda: s.built.get(name) == 0))
+                self.assertNotIn(name, s.patchy)
+                self.assertEqual(blue_at_2048(s), 0)
+            finally:
+                s.close()
+                s.cache.close()
 
     def test_a_save_refused_never_stops_live(self):
         """The textures' record held by another program past Live's tries: that save is skipped
@@ -553,7 +680,9 @@ class DownloaderTest(unittest.TestCase):
             max_zl=19,
         )
         got = queue.Queue()
-        d = Downloader(p, lambda k, st, b: got.put((time.time(), k, st, b)), max_in_flight=8)
+        d = Downloader(
+            p, lambda k, st, b: got.put((time.time(), k, st, b)), max_in_flight=8, backup=None
+        )
         try:
             t0 = time.time()
             keys = [(15, 3, 3), (15, 1, 1), (15, 2, 2)] + [(15, 10 + i, 10) for i in range(20)]
@@ -651,7 +780,13 @@ class DownloaderTest(unittest.TestCase):
 
         got, logged = queue.Queue(), []
         with mock.patch.object(downloader_module, "tile_url", tile_url):
-            d = Downloader(p, lambda k, st, b: got.put((k, st)), max_in_flight=1, log=logged.append)
+            d = Downloader(
+                p,
+                lambda k, st, b: got.put((k, st)),
+                max_in_flight=1,
+                backup=None,
+                log=logged.append,
+            )
             try:
                 for i, k in enumerate([(15, 7, 7), (15, 8, 8), (15, 9, 9)]):
                     d.submit(k, float(i))
@@ -687,6 +822,7 @@ class DownloaderTest(unittest.TestCase):
             max_in_flight=4,
             attempts=1,
             fallback=None,
+            backup=None,
             log=logged.append,
         )
         try:
@@ -729,6 +865,7 @@ class DownloaderTest(unittest.TestCase):
             max_in_flight=8,
             attempts=1,
             fallback=None,
+            backup=None,
             log=logged.append,
         )
         try:
@@ -764,6 +901,7 @@ class DownloaderTest(unittest.TestCase):
             max_in_flight=8,
             attempts=1,
             fallback=None,
+            backup=None,
             log=logged.append,
         )
         try:
@@ -792,7 +930,7 @@ class DownloaderTest(unittest.TestCase):
             max_zl=19,
         )
         got = queue.Queue()
-        d = Downloader(p, lambda k, st, b: got.put(st), max_in_flight=1, fallback=None)
+        d = Downloader(p, lambda k, st, b: got.put(st), max_in_flight=1, fallback=None, backup=None)
         try:
             d.last_error = "RequestsError: curl: (28) timed out"  # an earlier request's
             d.submit((15, 40, 40), 0.0)
@@ -820,7 +958,7 @@ class DownloaderTest(unittest.TestCase):
         got = queue.Queue()
         with mock.patch.object(downloader, "HEDGE_S", 0.5):
             d = downloader.Downloader(
-                p, lambda k, st, b: got.put((time.time(), st)), max_in_flight=4
+                p, lambda k, st, b: got.put((time.time(), st)), max_in_flight=4, backup=None
             )
             try:
                 t0 = time.time()
@@ -859,7 +997,11 @@ class DownloaderTest(unittest.TestCase):
         )
         got = queue.Queue()
         d = Downloader(
-            inside, lambda k, st, b: got.put((k, st)), max_in_flight=4, fallback=elsewhere
+            inside,
+            lambda k, st, b: got.put((k, st)),
+            max_in_flight=4,
+            fallback=elsewhere,
+            backup=None,
         )
         try:
             keys = [(15, 1, 1), (15, 5, 5), (15, 20, 20)]  # no imagery, inside, outside
@@ -888,7 +1030,7 @@ class DownloaderTest(unittest.TestCase):
             server_req_per_s=20,
         )
         got = queue.Queue()
-        d = Downloader(p, lambda k, st, b: got.put(k), max_in_flight=8, fallback=None)
+        d = Downloader(p, lambda k, st, b: got.put(k), max_in_flight=8, fallback=None, backup=None)
         try:
             t0 = time.time()
             for i in range(10):

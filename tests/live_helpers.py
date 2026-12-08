@@ -191,6 +191,13 @@ def jpeg_body():
     return buf.getvalue()
 
 
+def decode_bc1(blob: bytes, side: int):
+    """The RGB uint8 pixels of one BC1 level ``side`` px wide (at least 4)."""
+    from orthostudio.textures.bcdecode import decode_blocks
+
+    return decode_blocks(blob, side, side, "bc1")[..., :3]
+
+
 class FakeDownloader:
     """Answers every piece from a thread of its own; pieces in ``slow`` after ``delay`` seconds,
     or once ``released`` is set (a threading.Event): when the test says, whatever the machine's

@@ -7,15 +7,20 @@ The sources are OrthoStudio XP's own (:mod:`orthostudio.imagery.providers`): the
 Bing Maps first, and the sources a user added in its Plan (``sources.toml``), with their URL
 grammar, their answers for "no imagery here" and their limits. Between the two come Live's own
 (``registry.toml`` here, in the same grammar): sources AutoOrtho offers that OrthoStudio XP does
-not ship. Live adds two things a stream needs:
+not ship. Live adds three things a stream needs:
 
 - **Bing Maps beyond a country's source.** A source that covers one country (Spain's PNOA, the
   Netherlands' PDOK...) has nothing past its border, and a flight crosses borders: a texture
   without imagery would stay the neutral colour, green-grey. Outside the source's bounds, and
   wherever it answers "no imagery", the piece is Bing's (:func:`fallback_for`). A piece it sends
   see-through counts as "no imagery" (:func:`no_imagery`).
+- **Bing Maps when the source fails.** A photo the source failed to give after every try, and every
+  photo while its server refuses this computer or answers nothing at all, is Bing's
+  (:func:`backup_for`): a texture keeps its photos in flight, in Bing's colours, and is built again
+  from the source once it answers. For every source but Bing itself.
 - **Its own place in the imagery cache** (:func:`cache_key`): the source's, which a source of the
-  user's makes out of its address, and Bing's beside it for a country's source (``SP+BI``).
+  user's makes out of its address, and Bing's beside it for a country's source (``SP+BI``). A
+  photo Bing gave as a backup is never kept there, nor anywhere.
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ from orthostudio.imagery.providers import tile_url as _tile_url
 __all__ = [
     "FALLBACK",
     "Provider",
+    "backup_for",
     "cache_key",
     "covers",
     "fallback_for",
@@ -125,6 +131,12 @@ def fallback_for(p: Provider) -> Provider | None:
     if p.extent_bounds is None or p.code == FALLBACK:
         return None
     return provider(FALLBACK)
+
+
+def backup_for(p: Provider) -> Provider | None:
+    """Bing Maps for every source but Bing itself: where the source fails (the module's
+    docstring)."""
+    return None if p.code == FALLBACK else provider(FALLBACK)
 
 
 def cache_key(code: str) -> str:

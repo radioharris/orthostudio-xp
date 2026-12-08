@@ -13,8 +13,8 @@ from typing import ClassVar
 import pytest
 
 from orthostudio.live import downloader as downloader_module
-from orthostudio.live.cache import IMAGE
-from orthostudio.live.downloader import Downloader
+from orthostudio.live.cache import IMAGE, NO_IMAGERY
+from orthostudio.live.downloader import BACKUP, FAILED, Downloader
 
 
 class Answer:
@@ -163,7 +163,15 @@ def test_a_source_that_answers_nothing_is_said_until_it_answers(
     monkeypatch.setattr(LiveSession, "up", False)
     lines: list[str] = []
     on_piece, wait = _answers()
-    d = Sessions(_source(), on_piece, max_in_flight=8, attempts=1, fallback=None, log=lines.append)
+    d = Sessions(
+        _source(),
+        on_piece,
+        max_in_flight=8,
+        attempts=1,
+        fallback=None,
+        backup=None,
+        log=lines.append,
+    )
     try:
         for x in range(6):
             d.submit((16, x, 7), float(x))
@@ -190,7 +198,7 @@ def test_a_quiet_time_then_a_moment_the_line_stops_is_not_said(
     DEAD_S 1 s: a failed try waits 0.5 s before its piece counts as failed."""
     _on_good_sessions(monkeypatch, DEAD_S=1.0, REFUSED_IN_A_ROW=4)
     on_piece, wait = _answers()
-    d = Sessions(_source(), on_piece, max_in_flight=8, attempts=1, fallback=None)
+    d = Sessions(_source(), on_piece, max_in_flight=8, attempts=1, fallback=None, backup=None)
     try:
         d.submit((16, 0, 7), 0.0)
         wait(1)  # an answer
@@ -218,7 +226,15 @@ def test_silent_through_a_quiet_time(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(LiveSession, "up", False)
     lines: list[str] = []
     on_piece, wait = _answers()
-    d = Sessions(_source(), on_piece, max_in_flight=8, attempts=1, fallback=None, log=lines.append)
+    d = Sessions(
+        _source(),
+        on_piece,
+        max_in_flight=8,
+        attempts=1,
+        fallback=None,
+        backup=None,
+        log=lines.append,
+    )
     try:
         x, t0 = 0, time.monotonic()
         while time.monotonic() - t0 < 1.3:
@@ -244,7 +260,15 @@ def test_a_refusal_is_the_refusal_s_rule(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(LiveSession, "answer", Refused)
     lines: list[str] = []
     on_piece, wait = _answers()
-    d = Sessions(_source(), on_piece, max_in_flight=64, attempts=1, fallback=None, log=lines.append)
+    d = Sessions(
+        _source(),
+        on_piece,
+        max_in_flight=64,
+        attempts=1,
+        fallback=None,
+        backup=None,
+        log=lines.append,
+    )
     try:
         n = downloader_module.REFUSED_IN_A_ROW + 8
         for x in range(n):
@@ -261,7 +285,7 @@ def test_downloads_failing_now_whatever_came_before(monkeypatch: pytest.MonkeyPa
     """Failing: a piece failed within FAILING_S and none came in it, whatever came before."""
     _on_good_sessions(monkeypatch, FAILING_S=0.3)
     on_piece, wait = _answers()
-    d = Sessions(_source(), on_piece, max_in_flight=2, attempts=1, fallback=None)
+    d = Sessions(_source(), on_piece, max_in_flight=2, attempts=1, fallback=None, backup=None)
     try:
         assert not d.failing()
         d.submit((16, 1, 7), 0.0)
@@ -291,3 +315,392 @@ def test_not_failing_while_pieces_come() -> None:
         assert not d.failing()
     finally:
         d.close()
+
+
+# --- Bing as the backup where the chosen source fails (orthostudio.live.providers.backup_for)
+
+
+class BackupPhoto(Answer):
+    content = b"\xff\xd8 a photo of the backup"
+
+
+class ServerError(Answer):
+    status_code = 500
+    content = b""
+
+
+class NoImagery(Answer):
+    status_code = 404
+    content = b""
+
+
+Hang = object()  # a server that never answers within a test
+
+
+class Routed:
+    """Each server as the test says: the chosen source's answer (None: no answer at all, the
+    connection refused; Hang: none for a long while), and the backup's; every address asked
+    kept."""
+
+    source: ClassVar = Answer
+    backup: ClassVar = BackupPhoto
+    asked: ClassVar[list] = []
+
+    async def get(self, url, headers=None):
+        Routed.asked.append(url)
+        answer = Routed.backup if url.startswith("http://backup/") else Routed.source
+        if answer is Hang:
+            await asyncio.sleep(60)
+        if answer is None or answer is Hang:
+            raise ConnectionError("curl: (7) Failed to connect: Connection refused")
+        return answer()
+
+    async def close(self) -> None:
+        pass
+
+
+class RoutedDownloader(Downloader):
+    """Its sessions all Routed, each one made counted (a probe's own)."""
+
+    made: ClassVar[list] = []
+
+    def _new_session(self):
+        RoutedDownloader.made.append(Routed())
+        return RoutedDownloader.made[-1]
+
+
+def _backup():
+    from orthostudio.live.providers import Provider
+
+    return Provider(code="BK", name="Backup", url_template="http://backup/{zoom}/{x}/{y}",
+                    max_zl=19)  # fmt: skip
+
+
+def _routed(monkeypatch: pytest.MonkeyPatch, source, **limits: float) -> None:
+    for name, value in {"WATCH_S": 0.05, **limits}.items():
+        monkeypatch.setattr(downloader_module, name, value)
+    monkeypatch.setattr(Routed, "source", source)
+    monkeypatch.setattr(Routed, "backup", BackupPhoto)
+    Routed.asked = []
+    RoutedDownloader.made = []
+
+
+def _asked_of_source() -> int:
+    return sum(url.startswith("http://source/") for url in Routed.asked)
+
+
+def test_a_piece_the_source_fails_comes_from_the_backup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The source failing a piece every try: the backup's photo, as BACKUP, counted; no piece
+    failed, downloads not failing, the source not taken for down."""
+    _routed(monkeypatch, ServerError)
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=2, attempts=1, fallback=None, backup=_backup()
+    )
+    try:
+        d.submit((16, 1, 7), 0.0)
+        assert wait(1) == [((16, 1, 7), BACKUP, BackupPhoto.content)]
+        assert _asked_of_source() == 1  # its every try first
+        assert d.backups == 1 and d.failed == 0 and not d.failing()
+        assert d.backing() is None
+    finally:
+        d.close()
+
+
+def test_no_imagery_is_never_the_backups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No imagery from a source of the whole world: its coarser photos stand in, never another
+    source's colours; the backup is not asked."""
+    _routed(monkeypatch, NoImagery)
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=2, attempts=1, fallback=None, backup=_backup()
+    )
+    try:
+        d.submit((16, 1, 7), 0.0)
+        assert wait(1) == [((16, 1, 7), NO_IMAGERY, None)]
+        assert Routed.asked and not [url for url in Routed.asked if "backup" in url]
+    finally:
+        d.close()
+
+
+def test_a_backup_without_the_piece_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The source failing a piece and the backup without it: a failure, never no imagery, which
+    Live would keep as the source's own answer."""
+    _routed(monkeypatch, ServerError)
+    monkeypatch.setattr(Routed, "backup", NoImagery)
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=2, attempts=1, fallback=None, backup=_backup()
+    )
+    try:
+        d.submit((16, 1, 7), 0.0)
+        assert wait(1) == [((16, 1, 7), FAILED, None)]
+        assert d.failed == 1 and d.backups == 0
+    finally:
+        d.close()
+
+
+def test_while_the_source_refuses_this_computer_every_piece_is_the_backups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """REFUSED_IN_A_ROW refusals: every piece from the backup at once, said in the log and to the
+    window (backing); the source probed every PROBE_S on connections of its own, nothing asked
+    meanwhile; letting this computer in again, it is back with nothing asked, its own photos
+    again, said."""
+    _routed(monkeypatch, Refused, PROBE_S=0.4)
+    lines: list[str] = []
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=64, attempts=1, fallback=None, backup=_backup(),
+        log=lines.append,
+    )  # fmt: skip
+    try:
+        n = downloader_module.REFUSED_IN_A_ROW + 8
+        for x in range(n):
+            d.submit((16, x, 7), float(x))
+        assert {status for _, status, _ in wait(n)} == {BACKUP}
+        assert d.refusing() == ["Source"] and d.backing() == "Backup"
+        said = [line for line in lines if "refuses this computer" in line]
+        assert len(said) == 1 and "its photos are asked of Backup meanwhile" in said[0]
+        before, sessions = _asked_of_source(), len(RoutedDownloader.made)
+        for x in range(10):
+            d.submit((16, 100 + x, 7), float(x))
+        assert {status for _, status, _ in wait(10)} == {BACKUP}
+        time.sleep(1.0)  # nothing asked: the probes go on, every PROBE_S
+        probes = _asked_of_source() - before
+        assert probes >= 1  # never a piece asked of it, but the probes
+        # each probe on connections of its own (the source's may be dead): one more if a probe
+        # began between the two counts
+        assert probes <= len(RoutedDownloader.made) - sessions <= probes + 1
+        monkeypatch.setattr(Routed, "source", Answer)  # this computer let in again
+        assert _until(lambda: not d.down())  # by a probe, nothing asked
+        assert d.refusing() == [] and d.backing() is None
+        assert "  Source answers again" in lines
+        d.submit((16, 201, 7), 0.0)
+        assert wait(1)[0][1] == IMAGE
+    finally:
+        d.close()
+
+
+@pytest.mark.parametrize(
+    ("down", "reason"), [(None, "curl: (7)"), (ServerError, "HTTP 500")], ids=["silent", "errors"]
+)
+def test_while_the_source_answers_nothing_every_piece_is_the_backups(
+    monkeypatch: pytest.MonkeyPatch, down, reason: str
+) -> None:
+    """The source answering nothing at all, or nothing but server errors as one down does: once
+    said, every piece from the backup at once but a probe every PROBE_S; downloads not failing,
+    the source's reason kept; the backup's photos said however long nothing is asked; the source
+    answering again, its photos again."""
+    _routed(monkeypatch, down, DEAD_S=0.3, REFUSED_IN_A_ROW=4, PROBE_S=0.4, FAILING_S=0.2)
+    lines: list[str] = []
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=8, attempts=1, fallback=None, backup=_backup(),
+        log=lines.append,
+    )  # fmt: skip
+    try:
+        x, t0 = 0, time.monotonic()
+        while d.backing() is None and time.monotonic() - t0 < 5:
+            d.submit((16, x, 7), float(x))
+            assert wait(1)[0][1] == BACKUP  # each failed piece the backup's already
+            x += 1
+        assert d.unanswered() == "Source" and d.backing() == "Backup" and not d.failing()
+        assert reason in d.last_error  # the source's reason, kept through the backup's photos
+        time.sleep(0.3)  # nothing asked for longer than FAILING_S
+        assert d.backing() == "Backup" and d.down()
+        said = [line for line in lines if "does not answer" in line]
+        assert len(said) == 1 and "its photos are asked of Backup meanwhile" in said[0]
+        before = _asked_of_source()
+        for i in range(10):
+            d.submit((16, 100 + i, 7), float(i))
+        assert {status for _, status, _ in wait(10)} == {BACKUP}
+        assert _asked_of_source() - before <= 2  # the probes only
+        monkeypatch.setattr(Routed, "source", Answer)
+        assert _until(lambda: not d.down())  # by a probe, nothing asked
+        assert d.backing() is None and d.unanswered() is None
+        assert "  Source answers again" in lines
+        d.submit((16, 200, 7), 0.0)
+        assert wait(1)[0][1] == IMAGE
+    finally:
+        d.close()
+
+
+def test_with_no_internet_at_all_no_backup_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The source and the backup answering nothing: downloads failing, no backup said (backing
+    None)."""
+    _routed(monkeypatch, None, DEAD_S=0.3, REFUSED_IN_A_ROW=4, FAILING_S=0.3)
+    monkeypatch.setattr(Routed, "backup", None)
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=8, attempts=1, fallback=None, backup=_backup()
+    )
+    try:
+        x, t0 = 0, time.monotonic()
+        while d.unanswered() is None and time.monotonic() - t0 < 5:
+            d.submit((16, x, 7), float(x))
+            assert wait(1)[0][1] == FAILED
+            x += 1
+        assert _until(lambda: d.failing())
+        assert d.unanswered() == "Source" and d.backing() is None
+    finally:
+        d.close()
+
+
+def test_the_backup_refusing_beside_a_working_source_is_not_said(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The backup refusing this computer while asked only for the pieces a working source fails:
+    said in the log as nothing to act on, nothing in the window."""
+    _routed(monkeypatch, ServerError)
+    monkeypatch.setattr(Routed, "backup", Refused)
+    lines: list[str] = []
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=64, attempts=1, fallback=None, backup=_backup(),
+        log=lines.append,
+    )  # fmt: skip
+    try:
+        n = downloader_module.REFUSED_IN_A_ROW + 8
+        for x in range(n):
+            d.submit((16, x, 7), float(x))
+        assert {status for _, status, _ in wait(n)} == {FAILED}
+        assert d._refusals["Backup"] >= downloader_module.REFUSED_IN_A_ROW
+        assert d.refusing() == [] and d.backing() is None
+        said = [line for line in lines if "Backup refuses this computer" in line]
+        assert len(said) == 1 and "asked only for the pieces Source fails" in said[0]
+        assert "choose another source" not in said[0]
+    finally:
+        d.close()
+
+
+class Busy(Answer):
+    status_code = 503
+    content = b""
+    headers: ClassVar[dict] = {"retry-after": "30"}
+
+
+def test_a_source_s_pause_never_holds_the_backup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The source answering 503 with a long Retry-After: its own requests wait, never the
+    backup's."""
+    _routed(monkeypatch, Busy)
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=2, attempts=1, fallback=None, backup=_backup()
+    )
+    try:
+        t0 = time.monotonic()
+        d.submit((16, 1, 7), 0.0)
+        assert wait(1)[0][1] == BACKUP
+        assert time.monotonic() - t0 < 5  # never the source's 30 s
+    finally:
+        d.close()
+
+
+def test_a_piece_beyond_the_source_s_zoom_stays_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The source down, a piece deeper than its zoom: no imagery as always, nothing asked of
+    anyone, and never the piece a probe asks the source for."""
+    _routed(monkeypatch, Refused)
+    d = RoutedDownloader(
+        _source(), lambda *a: None, max_in_flight=2, attempts=1, fallback=None, backup=_backup()
+    )
+    try:
+        d._refusals["Source"] = downloader_module.REFUSED_IN_A_ROW  # down
+        assert asyncio.run_coroutine_threadsafe(d._fetch((20, 1, 7)), d._loop).result(5) == (
+            NO_IMAGERY, None,
+        )  # fmt: skip
+        assert d._last_key is None and not Routed.asked
+    finally:
+        d.close()
+
+
+@pytest.mark.parametrize("first, then", [("refused", "silent"), ("silent", "refused")])
+def test_the_backup_s_answer_counts_only_since_the_source_fell(
+    monkeypatch: pytest.MonkeyPatch, first: str, then: str
+) -> None:
+    """The backup's photo for a piece the working source failed, then the source falling (refusing,
+    or answering nothing) before the backup answers again: its earlier answer counts for nothing
+    (backing None). The backup answering since, the source falling the other way too keeps it
+    (backing kept); back, said once."""
+    _routed(monkeypatch, ServerError, REFUSED_IN_A_ROW=4, PROBE_S=0.1)
+    lines: list[str] = []
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        _source(), on_piece, max_in_flight=64, attempts=1, fallback=None, backup=_backup(),
+        log=lines.append,
+    )  # fmt: skip
+
+    def fall(how: str) -> None:
+        if how == "silent":  # nothing heard for long, as _get counts it
+            dead = time.monotonic() - 2 * downloader_module.DEAD_S
+            d._unanswered, d._heard = downloader_module.REFUSED_IN_A_ROW, dead
+            assert _until(lambda: d.unanswered() == "Source")
+        else:  # refusing the pieces asked of it, or its probes once it is down
+            monkeypatch.setattr(Routed, "source", Refused)
+            for x in range(downloader_module.REFUSED_IN_A_ROW):
+                d.submit((16, 100 + x, 7), float(x))
+            assert _until(lambda: d.refusing() == ["Source"])
+
+    try:
+        d.submit((16, 1, 7), 0.0)
+        assert wait(1)[0][1] == BACKUP and d._backup_answers  # the backup answered
+        monkeypatch.setattr(Routed, "backup", Hang)  # its answers do not come in time
+        fall(first)
+        assert d.backing() is None  # the backup's answer from before the fall: nothing
+        d._backup_answers = True  # the backup answers meanwhile
+        fall(then)
+        assert d.backing() == "Backup"
+        monkeypatch.setattr(Routed, "source", Answer)  # back, by a probe
+        assert _until(lambda: not d.down())
+        assert _until(lambda: "  Source answers again" in lines)
+        time.sleep(0.2)
+        assert lines.count("  Source answers again") == 1
+    finally:
+        d.close()
+
+
+def test_bing_backs_up_every_source_but_itself() -> None:
+    from orthostudio.live.providers import backup_for, provider
+
+    assert backup_for(provider("BI")) is None
+    for code in ("Arc", "NL"):  # a source of the whole world, one of a country
+        assert backup_for(provider(code)).code == "BI"
+
+
+def test_the_window_hears_of_the_backup_from_the_downloads_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The downloads' process (downloader.serve) passes BACKUP pieces on, and with its counters
+    the backup's name while the photos come from it, and their count."""
+    import multiprocessing
+
+    from orthostudio.live import texture
+
+    _routed(monkeypatch, Refused, PROBE_S=60.0)
+    monkeypatch.setattr(downloader_module.Downloader, "_new_session", lambda self: Routed())
+    # its own process's signals, which a thread may not set: served here in a thread
+    monkeypatch.setattr(texture, "worker_ignores_ctrl_c", lambda lower=True: None)
+    asks_in, asks_out = multiprocessing.Pipe(duplex=False)
+    back_in, back_out = multiprocessing.Pipe(duplex=False)
+    options = {"max_in_flight": 64, "attempts": 1, "fallback": None, "backup": _backup()}
+    served = threading.Thread(
+        target=downloader_module.serve, args=(_source(), options, asks_in, back_out), daemon=True
+    )
+    served.start()
+    try:
+        assert back_in.poll(10) and back_in.recv() == ("ready", None)
+        n = downloader_module.REFUSED_IN_A_ROW + 8
+        asks_out.send(("asks", [((16, x, 7), float(x)) for x in range(n)]))
+        statuses: list[int] = []
+        counters: dict = {}
+        end = time.monotonic() + 10
+        while (len(statuses) < n or not counters.get("backing")) and time.monotonic() < end:
+            if back_in.poll(0.1):
+                pieces, _lines, counters = back_in.recv()
+                statuses += [status for _, status, _ in pieces]
+        assert statuses == [BACKUP] * n
+        assert counters["backing"] == "Backup" and counters["backups"] == n
+        assert counters["down"] is True
+    finally:
+        asks_out.send(("stop", None))
+        served.join(timeout=10)

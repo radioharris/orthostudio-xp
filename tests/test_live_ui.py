@@ -1427,10 +1427,15 @@ def test_the_window_says_what_goes_wrong_with_the_source() -> None:
     """While Live runs: a source whose server refuses this computer (403, access denied) is said
     under the source, in OrthoStudio XP's words for its map, with what to do, the textures' label
     saying their downloads are refused; the chosen source answering nothing at all is said too,
-    with what to do, and downloads failing. Nothing is said otherwise, or once Live stops."""
+    with what to do, and downloads failing. With Bing as the backup, its photos meanwhile are said
+    instead, the textures' label saying where they come from. Nothing is said otherwise, or once
+    Live stops."""
     statuses = [
         _streaming(refused_by=["Esri World Imagery"]),
         _streaming(unanswered="Esri World Imagery", failing=True),
+        _streaming(refused_by=["Esri World Imagery"], backing="Bing Maps"),
+        _streaming(unanswered="Esri World Imagery", backing="Bing Maps"),
+        _streaming(unanswered="Esri World Imagery", refused_by=["Bing Maps"], failing=True),
         _streaming(),
     ]
     stopped = {"state": "idle", "checks": {"xplane_running": False}}
@@ -1462,10 +1467,26 @@ def test_the_window_says_what_goes_wrong_with_the_source() -> None:
             "and choose another source.",
             ["Downloads failing", "fail"],
         ],
+        [
+            "Esri World Imagery refuses your connection (access denied): the photos come from "
+            "Bing Maps meanwhile; Live goes back to Esri World Imagery as soon as it answers.",
+            ["Photos from Bing Maps", "warn"],
+        ],
+        [
+            "Esri World Imagery does not answer: the photos come from Bing Maps meanwhile; Live "
+            "goes back to Esri World Imagery as soon as it answers.",
+            ["Photos from Bing Maps", "warn"],
+        ],
+        [
+            "Bing Maps refuses your connection (access denied): stop Live and choose another "
+            "source meanwhile. Esri World Imagery does not answer: if your internet connection "
+            "works, stop Live and choose another source.",
+            ["Downloads refused", "fail"],
+        ],
         ["", ["Building", "running"]],
         ["", None],
     ]
-    assert said["fr"][:2] == [
+    assert said["fr"][:4] == [
         [
             "Esri World Imagery refuse votre connexion (accès refusé) : arrêtez Live et "
             "choisissez une autre source en attendant.",
@@ -1475,6 +1496,16 @@ def test_the_window_says_what_goes_wrong_with_the_source() -> None:
             "Esri World Imagery ne répond pas : si votre connexion internet fonctionne, arrêtez "
             "Live et choisissez une autre source.",
             ["Téléchargements en échec", "fail"],
+        ],
+        [
+            "Esri World Imagery refuse votre connexion (accès refusé) : les photos viennent de "
+            "Bing Maps en attendant ; Live revient sur Esri World Imagery dès qu'il répond.",
+            ["Photos de Bing Maps", "warn"],
+        ],
+        [
+            "Esri World Imagery ne répond pas : les photos viennent de Bing Maps en attendant ; "
+            "Live revient sur Esri World Imagery dès qu'il répond.",
+            ["Photos de Bing Maps", "warn"],
         ],
     ]
     html = (UI_DIR / "index.html").read_text()

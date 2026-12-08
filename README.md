@@ -199,6 +199,9 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
   while the ground there is built, then the aircraft is there, at the same height and speed; in
   a ToLiss Airbus, Live makes the DIRECT TO to the plan's next point in its FMS.
 - **If Live stops, X-Plane flies on** over what is on the disk.
+- **If your photo source fails, Bing Maps takes over**: a source that refuses your connection or
+  does not answer, Esri's or any other, gives way to Bing Maps until it answers again, and Live
+  goes back to it by itself; the ground does not stay empty in flight while Bing answers.
 - **Measured on the same flight**: the ground ready about twice as fast as with XPME and five times
   as fast as with AutoOrtho, for a third of a processor core.
 - **Your own tiles come first**: Live downloads nothing where you built one.

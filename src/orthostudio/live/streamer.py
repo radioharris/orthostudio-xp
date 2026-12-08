@@ -58,6 +58,7 @@ from pathlib import Path
 
 from . import dds, evict, machine, pools, profiler, writes, xpsquares
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
+from .downloader import BACKUP, FAILED
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
 from .flightplan import MOVING_MS, FlightPlan, last_plan
 from .gate import jump_state
@@ -362,7 +363,8 @@ class _Job:
     parents: dict[Key, bytes | None] = field(default_factory=dict)
     parents_missing: set[Key] = field(default_factory=set)
     stage: str = "pieces"
-    patched: set[Key] = field(default_factory=set)  # pieces that did not come: the zoom below's
+    # pieces not the source's: the zoom below's where they did not come, or the backup's
+    patched: set[Key] = field(default_factory=set)
     gen: int = 0  # the season it was encoded in (Streamer.look_gen)
     top: int = 0  # its file's sharpest level, and the level it held when sent (writes.py)
     built: int | None = None
@@ -498,7 +500,8 @@ class Streamer:
         }
         self._water_said = False  # a water photo that could not be made, said once
         self.built_version = 0  # one more at each change of built: the window's map
-        # built without pieces that did not come: when to build them again, and how many times
+        # built without some of the source's photos (the zoom below's, or the backup's): when to
+        # build them again, and how many times
         self.patchy: dict[str, tuple[float, int]] = {
             n: (0.0, 0) for n in self.meta.get("patchy", []) if n in self.built
         }
@@ -1313,6 +1316,10 @@ class Streamer:
         late: list[str] = []  # 8192 px levels to copy the 4096 px one into now (copied_up)
         block = self._airport_block(fix.lat, fix.lon) if starting else set()
         night = self.night
+        # the chosen source down: a texture built again now would take the backup's photos again,
+        # or fail them again; it waits for the source to answer
+        dl = self.downloader
+        source_down = bool(dl is not None and hasattr(dl, "down") and dl.down())
         for name, lat, lon, zoom, *_ in self.index.around(fix.lat, fix.lon, PLACEHOLDER_KM):
             if name in self.theirs:  # X-Plane shows the user's own tile there
                 continue
@@ -1365,9 +1372,9 @@ class Streamer:
                 self.seen[name] = now  # X-Plane will read it as sharp as it is: still needed so
             if self.level_of(name) <= level:
                 patch = self.patchy.get(name)
-                if patch is None or patch[0] > now:
+                if patch is None or patch[0] > now or source_down:
                     continue
-                # built without pieces that did not come: again, as sharp, never waited for
+                # built without some of the source's photos: again, as sharp, never waited for
                 level, urgency = self.level_of(name), max(urgency, 1.0)
             jobs[name] = (urgency, level)
         # the queue and the read-early flag together: the builder must not see one without the other
@@ -1822,7 +1829,10 @@ class Streamer:
                 top = self.top_of(job.name)
                 with self.lock:
                     look, job.gen = self.look, self.look_gen
-                    built = self.built.get(job.name)  # its levels kept below a sharper build
+                    # its levels kept below a sharper build, but for a texture built without
+                    # some of its photos (patchy: the zoom below's, or the backup's): written
+                    # whole with them
+                    built = None if job.name in self.patchy else self.built.get(job.name)
                 job.top, job.built = top, built
                 job.read_now = job.urgency <= 0
                 fut = (
@@ -1902,17 +1912,19 @@ class Streamer:
         def answer(key: Key, status: int, body: bytes | None, pool) -> None:
             asked_with.pop(key, None)
             asked_at.pop(key, None)
-            value = body if status == IMAGE else None
-            failed = status not in (IMAGE, NO_IMAGERY)  # every try failed: not "no imagery here"
+            value = body if status in (IMAGE, BACKUP) else None
+            # not the source's own answer: every try failed, or the backup's photo stands in for
+            # it (never kept); the texture is built again later
+            again = status not in (IMAGE, NO_IMAGERY)
             names = waiting.pop(key, set())
-            if not failed:
-                if status != IMAGE or not baked_in(key, names):
-                    to_cache.append((key, status, value))
+            if not again and (status != IMAGE or not baked_in(key, names)):
+                to_cache.append((key, status, value))
+            if status != FAILED:
                 self.last_progress = time.monotonic()
             for name in names:
                 job = jobs.get(name)
                 if job is not None:
-                    without(job, key, value, failed, pool)
+                    without(job, key, value, again, pool)
 
         def baked_in(key: Key, names: set[str]) -> bool:
             """A photo only textures built to UNCACHED_FROM or sharper asked for, as one of their
@@ -1923,15 +1935,16 @@ class Streamer:
                 for job in wanting
             )
 
-        def without(job: _Job, key: Key, value: bytes | None, failed: bool, pool) -> None:
-            """The piece's answer to the job, or its absence (``failed``: built again later)."""
+        def without(job: _Job, key: Key, value: bytes | None, again: bool, pool) -> None:
+            """The piece's answer to the job, or its absence; ``again``: not the source's own
+            answer (none, or the backup's photo), the texture built again later."""
             if key in job.missing:
                 job.missing.discard(key)
                 job.pieces[key] = value
             if key in job.parents_missing:
                 job.parents_missing.discard(key)
                 job.parents[key] = value
-            if failed:
+            if again:
                 job.patched.add(key)
             advance(job, pool)
 
@@ -2223,12 +2236,12 @@ class Streamer:
                 continue
             with self.lock:
                 self.built_version += 1
-                self.patchy.pop(name, None)
                 self.copied_up.discard(name)
                 if level >= NEUTRAL_LEVEL:
                     self.built.pop(name, None)
                     self.seen.pop(name, None)
-                else:
+                    self.patchy.pop(name, None)
+                else:  # its coarser levels still made without some photos: built again later
                     self.built[name] = level
             self.evicted += 1
         if picks:
@@ -2359,12 +2372,15 @@ class Streamer:
             "downloaded_bytes": getattr(dl, "bytes", 0),
             "from_cache": self.from_cache,
             "failed": getattr(dl, "failed", 0),
+            "backups": getattr(dl, "backups", 0),  # pieces from the backup where the source failed
             "patched": patched,  # of the built, those without some pieces: built again later
             # the sources whose server refuses this computer (Downloader.refusing), the chosen one
             # while it answers nothing (unanswered), and whether downloads fail now (failing):
             # the window says so
             "refused_by": dl.refusing() if hasattr(dl, "refusing") else [],
             "unanswered": dl.unanswered() if hasattr(dl, "unanswered") else None,
+            # the backup's name while the photos come from it, the chosen source down
+            "backing": dl.backing() if hasattr(dl, "backing") else None,
             "failing": dl.failing() if hasattr(dl, "failing") else False,
             "disk_bytes": self.disk_used(built),
             "disk_budget": self.texture_budget(),
@@ -2468,6 +2484,7 @@ class Streamer:
             f"pieces {s['downloaded']} downloaded ({s['downloaded_bytes'] / 1e6:.0f} MB), "
             f"{s['from_cache']} from cache"
             + (f", {s['failed']} failed" if s["failed"] else "")
+            + (f", {s['backups']} from the backup source" if s["backups"] else "")
             + (f" | built without some pieces: {s['patched']}" if s["patched"] else "")
             + f" | disk {s['disk_bytes'] / 1e9:.1f}/{s['disk_budget'] / 1e9:.0f} GB"
             + (" | X-Plane read early" if s["read_early"] else "")

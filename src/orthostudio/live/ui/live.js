@@ -328,13 +328,24 @@ function drawState(status) {
 
 /** While Live runs, what goes wrong with the photos' sources, and what to do: the sources whose
  * server refuses this computer (Downloader.refusing), in OrthoStudio XP's words for its map
- * (map.base_refused), or the chosen source answering nothing at all (Downloader.unanswered); ""
- * otherwise. */
+ * (map.base_refused), or the chosen source answering nothing at all (Downloader.unanswered); the
+ * photos coming from the backup meanwhile (Downloader.backing); "" otherwise. */
 export function sourceText(status) {
   const s = status.state === "streaming" ? status.stream?.streamer : null;
   const refused = s?.refused_by || [];
-  if (refused.length) return t("source.refused", { provider: refused.join(", ") });
-  return s?.unanswered ? t("source.silent", { provider: s.unanswered }) : "";
+  // the chosen source down, the backup giving the photos: the chosen one's name, never the
+  // backup's; it may be absent from the status, read a moment apart from `backing`
+  const chosen = refused.find((name) => name !== s?.backing) || s?.unanswered;
+  if (s?.backing && chosen) {
+    const key = refused.includes(chosen) ? "source.refused_backup" : "source.silent_backup";
+    return t(key, { provider: chosen, backup: s.backing });
+  }
+  const said = refused.length ? [t("source.refused", { provider: refused.join(", ") })] : [];
+  // the chosen source silent, the backup refusing too: both said
+  if (s?.unanswered && !refused.includes(s.unanswered)) {
+    said.push(t("source.silent", { provider: s.unanswered }));
+  }
+  return said.join(" ");
 }
 
 let noticeDrawn = ""; // what the flight's notice says
@@ -546,7 +557,9 @@ export function buildView(status) {
   const starting = Boolean(stream.start && !stream.start.ready);
   const urgent = !starting && status.checks?.xplane_running ? s.urgent || 0 : 0;
   let state = [t("build.state_nothing"), ""];
-  if (s.refused_by?.length) state = [t("build.state_refused"), "fail"]; // said under the source
+  // both said under the source (sourceText)
+  if (s.backing) state = [t("build.state_backup", { backup: s.backing }), "warn"];
+  else if (s.refused_by?.length) state = [t("build.state_refused"), "fail"];
   else if (s.failing) state = [t("build.state_failed"), "fail"];
   else if (urgent) state = [t("build.state_late", { n: number(urgent) }), "warn"];
   else if (queued || s.building) state = [t("build.state_building"), "running"];
