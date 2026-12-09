@@ -20,7 +20,9 @@ now. On a simulated 16 GB computer Live's bursts (1.5 GB and 5 cores in 2 s) had
 and swap while X-Plane stalled, up to 370 ms (2026-09-28).
 
 ``OSXP_LIVE_MACHINE="8,16"`` makes Live take the share of a computer with 8 cores and 16 GB, to try
-a smaller one's on a larger one: X-Plane keeps the whole computer, only Live's own share changes.
+a smaller one's on a larger one: X-Plane keeps the whole computer, only Live's own share changes,
+and on a Mac whether the fork server starts without macOS's cache of large blocks
+(:func:`small_ram`, ``pools.SERVER_ENV``).
 
 On a hot Mac in flight, X-Plane loads a column of scenery only once its 7 background workers have
 done what they were doing, placing trees above all; and the Mac gives X-Plane and Live together
@@ -53,6 +55,7 @@ GB_PER_FLIGHT_ENCODE = 8.0
 GB_PER_SHARP_BUILD = 12.0
 SHARP_RAM_GB = 32  # the memory ZL17 and ZL19 want
 UNKNOWN_RAM_GB = 16.0  # a computer whose memory cannot be read: counted as a small one
+SMALL_RAM_GB = 16  # a Mac with this much or less: the fork server's processes without the cache
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 MEMINFO = "/proc/meminfo"  # Linux
@@ -389,6 +392,12 @@ def sharp_builds(ram_gb: float) -> int:
 def short_for_sharp(ram_gb: float) -> bool:
     """Whether this computer has less memory than ZL17 and ZL19 want."""
     return ram_gb < SHARP_RAM_GB
+
+
+def small_ram(ram_gb: float) -> bool:
+    """Whether this computer is small enough that, on a Mac, Live's encoders give back their
+    memory at once, for a little speed (``pools.SERVER_ENV``)."""
+    return ram_gb <= SMALL_RAM_GB
 
 
 def sharp_zooms(max_zoom: int, max_zoom_airports: int) -> bool:

@@ -372,3 +372,14 @@ def test_x_plane_s_workers_read_on_windows() -> None:
     assert machine.windows_pool_in(buffer, 42, lambda pid, tid: names[tid]) == (2, 3)
     assert machine.windows_pool_in(buffer, 4, lambda pid, tid: "") == (0, 0)
     assert machine.windows_pool_in(buffer, 43, lambda pid, tid: "") is None
+
+
+def test_only_a_small_computer_counts_as_small():
+    """16 GB or less: a Mac's encoders give back their memory at once (pools.SERVER_ENV)."""
+    assert [machine.small_ram(gb) for gb in (8, 16, 17, 18, 32)] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]

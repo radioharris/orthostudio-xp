@@ -23,11 +23,11 @@ def test_the_encoders_are_forked_by_a_fork_server():
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS's allocator")
-def test_the_fork_server_s_processes_start_without_macos_s_cache():
-    """The fork server's processes start without macOS's cache of large blocks, a fork server a
-    pool's start brings up again after it died included; a new Python started from Live's process
-    keeps Live's environment, before and after. In a Python of its own: a fork server
-    started by another test would be found running."""
+def test_on_a_small_mac_the_fork_server_s_processes_start_without_macos_s_cache():
+    """On a Mac of 16 GB (:func:`machine.small_ram`) the fork server's processes start without
+    macOS's cache of large blocks, a fork server a pool's start brings up again after it died
+    included; a new Python started from Live's process keeps Live's environment, before and after.
+    In a Python of its own: a fork server started by another test would be found running."""
     script = (
         "import os, signal, time\n"
         "from concurrent.futures import ProcessPoolExecutor\n"
@@ -46,6 +46,7 @@ def test_the_fork_server_s_processes_start_without_macos_s_cache():
         "    print(ex.submit(os.getenv, key).result(timeout=60))\n"
     )
     env = {k: v for k, v in os.environ.items() if k != "MallocLargeCache"}
+    env["OSXP_LIVE_MACHINE"] = "8,16"  # this many cores and GB, whatever this Mac has
     out = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, env=env, timeout=120
     )

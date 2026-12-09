@@ -20,10 +20,11 @@ Every process started from here leaves as soon as the one that started it is gon
 workers do (orthostudio.parentwatch): neither its pool's queue nor the fork server's pipe tells it
 that Live was killed.
 
-On a Mac the fork server starts in :data:`SERVER_ENV`, without macOS's cache of large blocks,
-and so does every process it forks: an encoder gives back a texture's big buffers once it is built
-instead of keeping its largest one, for a little more processor time, as X-Plane's square makers
-do.
+On a Mac with little memory (``machine.SMALL_RAM_GB``) the fork server starts in
+:data:`SERVER_ENV`, without macOS's cache of large blocks, and so does every process it forks: an
+encoder gives back a texture's big buffers once it is built instead of keeping its largest one, for
+a little more processor time, as X-Plane's square makers do. A larger Mac, short of nothing, keeps
+the cache.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from multiprocessing import forkserver
 from multiprocessing.context import BaseContext, SpawnContext, SpawnProcess
 from typing import Any
 
+from orthostudio.live import machine
 from orthostudio.parentwatch import leave_with_parent
 
 RENEW_WINDOW_S = 60.0
@@ -74,7 +76,11 @@ if sys.platform != "win32":
         Process = _ForkServerProcess
 
 
-SERVER_ENV = {"MallocLargeCache": "0"} if sys.platform == "darwin" else {}
+SERVER_ENV = (
+    {"MallocLargeCache": "0"}
+    if sys.platform == "darwin" and machine.small_ram(machine.machine()[1])
+    else {}
+)
 """The fork server's environment beside Live's own, read by macOS's allocator as a process starts
 (the module's docstring); put in the C environment while each of its processes starts (one may
 bring the server up again), never in ``os.environ``: a program another thread starts at that
