@@ -249,12 +249,20 @@ function streamersRunning(given) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-/** A text saying there is no mesh: a folder of another tool's mesh gone when one is, as the
- *  start says it; another tool's mesh offered only when none is chosen. */
+/** The key of the words saying there is no mesh: a folder of another tool's mesh gone when one
+ *  is, as the start says it; another tool's mesh offered only when none is chosen nor listed. */
 function noMesh(key, checks) {
   const other = checks?.other_meshes;
   if (other?.folders.some((f) => f.unused === "gone") && key === "checks.mesh_missing") return "checks.other_mesh_gone";
-  return other ? key : `${key}_other`;
+  return other || checks?.chosen_mesh ? key : `${key}_other`;
+}
+
+/** Another tool's mesh chosen in Settings that a start refuses (control._chosen_said's `unused`),
+ *  in words with its folder, or null. */
+function chosenRefused(checks) {
+  const chosen = checks?.chosen_mesh;
+  const key = { unnamed: "checks.chosen_unnamed", gone: "checks.chosen_gone", no_mesh: "checks.chosen_no_mesh" }[chosen?.unused];
+  return key ? t(key, { path: chosen.folder }) : null;
 }
 
 /** What keeps a stream from starting, in words, or null. */
@@ -263,6 +271,8 @@ function blocking(checks) {
   if (!checks.xplane) return t("checks.xplane_missing", { problem: checks.xplane_problem || "" });
   if (checks.folder_problem) return t("checks.folder_problem", { problem: checks.folder_problem });
   if (checks.ortho_streamers?.length) return streamersRunning(checks.ortho_streamers);
+  const chosen = chosenRefused(checks);
+  if (chosen) return chosen;
   if (!checks.mesh_found && !checks.region_ready) return t(noMesh("checks.mesh_missing", checks), { path: checks.mesh });
   if (checks.xplane_running && !checks.installed) return t("checks.xplane_running_late");
   return null;
@@ -330,10 +340,14 @@ function drawState(status) {
   const error = status.state === "idle" && status.error;
   $("state-error").hidden = !error;
   $("state-error").textContent = error ? t("state.error", { error: status.error }) : "";
-  const trouble = sourceText(status);
-  $("source-trouble").hidden = !trouble;
+  const source = sourceView(status);
+  $("source-trouble").hidden = !source.text;
   // written when it changes only: an alert is read aloud again each time it is written
-  if ($("source-trouble").textContent !== trouble) $("source-trouble").textContent = trouble;
+  if ($("source-trouble").textContent !== source.text) {
+    $("source-trouble").className = source.note ? "question-help" : "error-inline";
+    $("source-trouble").setAttribute("role", source.note ? "status" : "alert");
+    $("source-trouble").textContent = source.text;
+  }
 
   const { state, checks } = status;
   const idle = state === "idle";
@@ -360,26 +374,27 @@ function drawState(status) {
   $("departure-btn").disabled = !(state === "streaming" || (idle && !blocking(checks)));
 }
 
-/** While Live runs, what goes wrong with the photos' sources, and what to do: the sources whose
- * server refuses this computer (Downloader.refusing), in OrthoStudio XP's words for its map
+/** While Live runs, what goes wrong with the photos' sources, and what to do (`text`): the sources
+ * whose server refuses this computer (Downloader.refusing), in OrthoStudio XP's words for its map
  * (map.base_refused), or the chosen source answering nothing at all (Downloader.unanswered); the
- * photos coming from the backup meanwhile (Downloader.backing); "" otherwise. */
-export function sourceText(status) {
+ * photos coming from the backup meanwhile (Downloader.backing), a `note`, not an error; its text
+ * empty when all goes well. */
+export function sourceView(status) {
   const s = status.state === "streaming" ? status.stream?.streamer : null;
   const refused = s?.refused_by || [];
   // the chosen source down, the backup giving the photos: the chosen one's name, never the
-  // backup's; it may be absent from the status, read a moment apart from `backing`
+  // backup's; it may be absent from the status, read a moment apart from `backing`; a note
   const chosen = refused.find((name) => name !== s?.backing) || s?.unanswered;
   if (s?.backing && chosen) {
     const key = refused.includes(chosen) ? "source.refused_backup" : "source.silent_backup";
-    return t(key, { provider: chosen, backup: s.backing });
+    return { text: t(key, { provider: chosen, backup: s.backing }), note: true };
   }
   const said = refused.length ? [t("source.refused", { provider: refused.join(", ") })] : [];
   // the chosen source silent, the backup refusing too: both said
   if (s?.unanswered && !refused.includes(s.unanswered)) {
     said.push(t("source.silent", { provider: s.unanswered }));
   }
-  return said.join(" ");
+  return { text: said.join(" "), note: false };
 }
 
 let noticeDrawn = ""; // what the flight's notice says
@@ -591,7 +606,7 @@ export function buildView(status) {
   const starting = Boolean(stream.start && !stream.start.ready);
   const urgent = !starting && status.checks?.xplane_running ? s.urgent || 0 : 0;
   let state = [t("build.state_nothing"), ""];
-  // both said under the source (sourceText); nothing downloaded while Live is paused
+  // both said under the source (sourceView); nothing downloaded while Live is paused
   if (s.standby?.state === "paused") state = [t("build.state_paused"), ""];
   else if (s.backing) state = [t("build.state_backup", { backup: s.backing }), "warn"];
   else if (s.refused_by?.length) state = [t("build.state_refused"), "fail"];
@@ -696,7 +711,9 @@ function drawChecks(status) {
   } else {
     add("done", t("checks.xplane_stopped"));
   }
-  if (c.mesh) {
+  const refused = chosenRefused(c);
+  if (refused) add("failed", refused, true);
+  else if (c.mesh) {
     const names = (c.mesh_regions || []).map(regionName).join(", ") || c.mesh;
     add(c.mesh_found || c.region_ready ? "done" : "failed",
       t(c.mesh_found ? "checks.mesh" : noMesh("checks.mesh_missing", c), { path: names }), !c.mesh_found);

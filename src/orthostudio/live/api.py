@@ -145,6 +145,17 @@ class OtherAllBody(OtherFolderBody):
     front: bool  # every square of it in front of Live, or back behind it
 
 
+def refused_words(e: ValidationError) -> str:
+    """A value refused, in the window's words: a validator's own sentence, capitalised; a built-in
+    check with the field it is about."""
+    first = e.errors()[0]
+    msg = str(first.get("msg", "invalid"))
+    if msg.startswith("Value error, "):
+        said = msg.removeprefix("Value error, ")
+        return said[:1].upper() + said[1:]
+    return f"{'.'.join(str(p) for p in first.get('loc', ()))}: {msg}"
+
+
 def live_router(
     control: LiveControl,
     *,
@@ -385,7 +396,7 @@ def live_router(
         except AlreadyListedError as e:
             raise HTTPException(409, str(e)) from e
         except ValidationError as e:  # a square's name refused: its own words
-            raise HTTPException(422, e.errors()[0].get("msg", "invalid")) from e
+            raise HTTPException(422, refused_words(e)) from e
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
         except (OSError, SettingsFileError) as e:
@@ -549,20 +560,18 @@ def live_router(
             try:
                 return LiveSettings.model_validate({**now.model_dump(), **body})
             except ValidationError as e:
-                first = e.errors()[0]
-                where = ".".join(str(p) for p in first.get("loc", ()))
-                raise HTTPException(422, f"{where}: {first.get('msg', 'invalid')}") from e
+                raise HTTPException(422, refused_words(e)) from e
 
         # Live's folder checked on the disk before the settings' lock, which every save waits for
         base = load_settings()  # as saved now: only what the page changes from them is saved
         wanted = validated(base)
         if wanted.mesh == "folder" and not wanted.mesh_folder:  # each value is read alone
-            raise HTTPException(422, "mesh_folder: another tool's mesh chosen: choose its folder")
+            raise HTTPException(422, "Another tool's mesh chosen: choose its folder")
         folder = wanted.folder
         if folder:
             problem = folder_problem(Path(folder), session.xplane_or_none())
             if problem is not None:
-                raise HTTPException(422, f"folder: {problem}")
+                raise HTTPException(422, problem)
         before = LiveSettings()
 
         def change(now: LiveSettings) -> dict[str, Any] | None:

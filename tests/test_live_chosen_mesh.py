@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import struct
+import sys
 from pathlib import Path
 
 import pytest
@@ -255,11 +256,21 @@ def test_a_start_refuses_the_mesh_chosen_missing(tmp_path: Path, monkeypatch, th
         session.prepare(options, log=lambda _: None)
 
 
+@pytest.mark.parametrize(
+    ("platform", "example"),
+    [("win32", "D:\\Mesh"), ("darwin", "/Volumes/Disk/Mesh"), ("linux", "/mnt/disk/Mesh")],
+)
+def test_a_relative_folder_is_refused_with_this_system_s_example(monkeypatch, platform, example):
+    """The words of the refusal give a full path as this system writes one."""
+    monkeypatch.setattr(sys, "platform", platform)
+    with pytest.raises(ValidationError) as refused:
+        LiveSettings(mesh="folder", mesh_folder="XPME")
+    assert refused.value.errors()[0]["msg"].endswith(f"a full path is needed, such as {example}")
+
+
 def test_the_setting_and_what_the_window_says(tmp_path: Path, monkeypatch) -> None:
     """A relative folder: refused. Chosen, the Settings say what Live takes there; on Live's
     mesh, nothing."""
-    with pytest.raises(ValidationError, match="full path"):
-        LiveSettings(mesh="folder", mesh_folder="XPME")
     folder = tmp_path / "XPME"
     xpme(folder / "XPME_Europe")
     put(folder / "XPME_Overlays", SQUARE, overlay_dsf())

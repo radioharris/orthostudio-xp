@@ -445,8 +445,8 @@ own photo, so the bank keeps its colours and the season's, and it counts in Live
 
 **Rivers and lakes** (the Settings tab): how the photo meets their water.
 
-- **Even (recommended)**: the photo lies evenly see-through over rivers and lakes, as with
-  AutoOrtho and XPME: no mask, no water photo for them.
+- **Even (recommended)**: the photo lies evenly see-through over rivers and lakes: no mask, no
+  water photo for them.
 - **Soft banks**: the photo fades into the water near their banks, as on the sea. For that Live
   adds one more image on every river and lake: graphics memory goes up, by up to 0.7 GB over
   regions full of water (measured over Stockholm, against Even).

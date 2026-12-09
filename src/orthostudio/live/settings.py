@@ -11,6 +11,7 @@ they were read.
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import tomllib
 from collections.abc import Callable, Collection
@@ -247,8 +248,11 @@ class LiveSettings(BaseModel):
             return ""
         path = folder_path(value)
         if not path.is_absolute():
-            example = "Mesh" if info.field_name == "mesh_folder" else "Live"
-            raise ValueError(f"a full path is needed, such as /Volumes/Disk/{example}")
+            name = "Mesh" if info.field_name == "mesh_folder" else "Live"
+            example = {"win32": f"D:\\{name}", "darwin": f"/Volumes/Disk/{name}"}.get(
+                sys.platform, f"/mnt/disk/{name}"
+            )
+            raise ValueError(f"a full path is needed, such as {example}")
         return str(path)
 
     @field_validator("simbrief_user")

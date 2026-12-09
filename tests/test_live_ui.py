@@ -638,10 +638,14 @@ async def test_the_page_and_its_api(home: Path, monkeypatch: pytest.MonkeyPatch)
         assert saved.status_code == 200 and saved.json()["disk_gb"] == 60
         assert tomllib.loads(settings_file().read_text())["enabled"] is True
         wrong = await client.put("/api/live/settings", json={"disk_gb": 0})
-        assert wrong.status_code == 422 and "disk_gb" in wrong.json()["detail"]
+        assert wrong.status_code == 422 and wrong.json()["detail"].startswith("disk_gb: ")
         assert load_settings().disk_gb == 60
         relative = await client.put("/api/live/settings", json={"folder": "Live"})
-        assert relative.status_code == 422 and "full path" in relative.json()["detail"]
+        said = relative.json()["detail"]  # the validator's own words, no field name nor prefix
+        assert relative.status_code == 422 and said.startswith("A full path is needed, such as ")
+        empty = await client.put("/api/live/settings", json={"mesh": "folder", "mesh_folder": ""})
+        assert empty.status_code == 422
+        assert empty.json()["detail"] == "Another tool's mesh chosen: choose its folder"
         away = await client.put("/api/live/settings", json={"folder": str(home / "no" / "disk")})
         assert away.status_code == 422 and "plugged in" in away.json()["detail"]
         chosen = await client.put("/api/live/settings", json={"folder": str(home / "Live")})
@@ -1488,13 +1492,14 @@ def test_the_window_says_what_goes_wrong_with_the_source() -> None:
     ]
     stopped = {"state": "idle", "checks": {"xplane_running": False}}
     script = (
-        f"import {{ sourceText, buildView }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
+        f"import {{ sourceView, buildView }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
         f"import {{ setLanguage }} from {json.dumps((UI_DIR / 'strings.js').as_uri())};"
         f"const all = {json.dumps(statuses)}; const stopped = {json.dumps(stopped)};"
         " const out = {};"
         "for (const lang of ['en', 'fr']) { setLanguage(lang);"
-        " out[lang] = [...all.map((s) => [sourceText(s), buildView(s).state]),"
-        " [sourceText(stopped), buildView(stopped)]]; }"
+        " out[lang] = [...all.map((s) => [sourceView(s).text, buildView(s).state]),"
+        " [sourceView(stopped).text, buildView(stopped)]]; }"
+        " out.notes = all.map((s) => sourceView(s).note);"
         "console.log(JSON.stringify(out));"
     )
     out = subprocess.run(
@@ -1504,6 +1509,8 @@ def test_the_window_says_what_goes_wrong_with_the_source() -> None:
         check=True,
     )
     said = json.loads(out.stdout)
+    # the backup giving the photos: a note under the source, not an error
+    assert said["notes"] == [False, False, True, True, False, False]
     assert said["en"] == [
         [
             "Esri World Imagery refuses your connection (access denied): stop Live and choose "
@@ -3035,6 +3042,42 @@ def test_the_jump_s_block() -> None:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
+def test_another_tool_s_mesh_chosen_and_refused_blocks_the_start_with_its_folder() -> None:
+    """Another tool's mesh chosen but not there, holding no mesh, or without its folder: the start
+    is blocked with words naming its folder, Live's own regions installed or not; a usable one,
+    a square without mesh in flight never offers to choose another tool's mesh."""
+    from test_live_front import _said_in_both_languages
+
+    def chosen(unused):
+        return {"folder": "/Volumes/T7/XPME", "squares": 0, "overlays": [], "unused": unused}
+
+    statuses = [
+        {"state": "idle", "checks": checks(chosen_mesh=chosen("gone"))()},
+        {"state": "idle", "checks": checks(chosen_mesh=chosen("no_mesh"), mesh_found=False)()},
+        {"state": "idle", "checks": checks(chosen_mesh=chosen("unnamed"))()},
+        {
+            "state": "streaming",
+            "checks": checks(chosen_mesh=chosen(None))(),
+            "stream": {
+                "data": "stale",
+                "start": {"held": True, "name": "FAOR"},
+                "notice": {"region": "afr"},
+            },
+        },
+    ]
+    heads = _said_in_both_languages("headline", statuses)
+    assert heads["en"][0] == [
+        "Not ready",
+        "The mesh chosen in Settings is not there (/Volumes/T7/XPME): is its disk unplugged?",
+        "failed",
+    ]
+    assert heads["fr"][0][1].startswith("Le mesh choisi dans les Réglages est introuvable")
+    assert heads["en"][1][1].startswith("No mesh Live can use in the folder chosen in Settings")
+    assert heads["en"][2][1].startswith("Another tool's mesh is chosen in Settings without")
+    assert heads["en"][3][1] == "No mesh here: X-Plane shows its own scenery. Install Africa."
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_pause_in_the_window() -> None:
     """Live's pause (Streamer.begin_standby): « Pause » while Live follows the aircraft, greyed
     otherwise; « Resume » once asked, whatever its phase; what is left to finish, then paused, in
@@ -3138,6 +3181,7 @@ def test_another_tool_s_mesh_chosen_with_its_folder() -> None:
         "1 square. No roads, forests or buildings in this folder: Live's where its regions are "
         "installed.",
         "This folder is not there: is its disk unplugged? Live does not start without it.",
-        "No mesh Live can use in this folder: choose the one that holds its packs.",
+        "No mesh Live can use in this folder: choose the one that holds its packs, or check its "
+        "files.",
     ]
     assert said["fr"][0] == "2554 carrés. Routes, forêts et bâtiments : XPME_Overlays."
