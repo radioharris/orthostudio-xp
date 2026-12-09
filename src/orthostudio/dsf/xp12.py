@@ -4,23 +4,27 @@
 
 Port of ``extract_elevation_and_bathymetry_data`` (``O4_DSF_Utils.py:360-453``) with ``py7zr``
 in memory instead of the ``7z`` binary. Also the one reader of a DSF's rasters
-(:func:`read_rasters`, :meth:`Raster.values`, :func:`raster_height`), used by Build's relief and
-by Live's X-Plane mesh.
+(:func:`read_rasters`, from a file by pieces :func:`read_dsf_rasters`, :meth:`Raster.values`,
+:func:`raster_height`), used by Build's relief and by Live's X-Plane mesh and ground.
 """
 
 from __future__ import annotations
 
 import io
+import lzma
 import struct
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
+from zlib import crc32
 
 import numpy as np
 import py7zr
 from py7zr.io import Py7zIO, WriterFactory
+from py7zr.properties import COMPRESSION_METHOD
 
-from orthostudio.dsf.container import DsfFormatError, parse_dsf, strings
+from orthostudio.dsf.container import DsfFormatError, parse_atoms, parse_dsf, read_atoms, strings
 from orthostudio.errors import OsxpError
 from orthostudio.model import TileRef
 
@@ -34,6 +38,7 @@ __all__ = [
     "global_scenery_dsf",
     "raster_height",
     "rasters_from_dsf",
+    "read_dsf_rasters",
     "read_global_scenery_dsf",
     "read_rasters",
 ]
@@ -140,6 +145,140 @@ def read_global_scenery_dsf(path: Path, tile: TileRef) -> bytes:
     return members[0].buffer.getvalue()
 
 
+PIECE = 1 << 16
+"""Bytes a DSF is read and unpacked by (:func:`read_dsf_rasters`): a whole DSF is never in memory
+at once."""
+
+
+def read_dsf_rasters(path: Path, tile: TileRef) -> dict[str, Raster]:
+    """The rasters of the DSF file at ``path`` (:func:`read_rasters`), plain or 7z, read by pieces
+    (:data:`PIECE`) keeping its ``DEFN`` and ``DEMS`` atoms alone.
+
+    Raises ``DSF_GLOBAL_SCENERY_MISSING``, ``DSF_GLOBAL_SCENERY_COPY_FAILED`` or
+    ``DSF_SOURCE_DECOMPRESS_FAILED``, ``DsfFormatError`` where it is not a DSF with them.
+    """
+    size, pieces = _dsf_pieces(Path(path), tile)
+    try:
+        atoms = read_atoms(pieces, size, ("DEFN", "DEMS"))
+    finally:
+        pieces.close()
+    defn, dems = bytes(atoms.get("DEFN", b"")), atoms.get("DEMS")
+    demn = next((a for a in parse_atoms(defn, 0, len(defn), 1) if a.name == "DEMN"), None)
+    if demn is None or dems is None:
+        raise DsfFormatError("no DEMN or DEMS atom")
+    return read_rasters(demn.payload(defn), cast(bytes, dems))  # read as bytes, not copied
+
+
+def _failed(code: str, context: dict[str, str], exc: BaseException) -> OsxpError:
+    """The error ``code`` for ``context``, ``exc`` its reason."""
+    return OsxpError(code, context={**context, "reason": str(exc)})
+
+
+def _dsf_pieces(path: Path, tile: TileRef) -> tuple[int, Generator[bytes, None, None]]:
+    """The size of the DSF file at ``path`` and its bytes by pieces: a plain file's as they are, a
+    7z archive's of one file in one LZMA stream unpacked (:func:`_unpacked`), any other archive's
+    at once (:func:`read_global_scenery_dsf`). Raises as :func:`read_dsf_rasters` does."""
+    context = {"tile": tile.name, "path": str(path)}
+    if not path.is_file():
+        raise OsxpError("DSF_GLOBAL_SCENERY_MISSING", context=context)
+    try:
+        with path.open("rb") as f:
+            plain = f.read(len(SEVENZIP_MAGIC)) != SEVENZIP_MAGIC
+        size = path.stat().st_size
+        if plain:
+            return size, _read(path, size, context)
+        with py7zr.SevenZipFile(path, "r") as archive:
+            stream = _one_lzma_stream(archive)
+        if stream is not None:
+            return stream[3], _unpacked(path, *stream, context)
+    except OSError as exc:
+        raise _failed("DSF_GLOBAL_SCENERY_COPY_FAILED", context, exc) from exc
+    except Exception as exc:  # py7zr raises many types (Bad7zFile, ...)
+        raise _failed("DSF_SOURCE_DECOMPRESS_FAILED", context, exc) from exc
+    data = read_global_scenery_dsf(path, tile)  # any other archive, never seen in a DSF: at once
+    return len(data), (piece for piece in (data,))
+
+
+def _one_lzma_stream(archive: py7zr.SevenZipFile) -> tuple[int, int, bytes, int, int | None] | None:
+    """Where the one file of a 7z ``archive`` held in one LZMA stream lies: the stream's start and
+    size, its coder's properties, the file's size and CRC-32; None for any other archive, or one
+    whose header py7zr does not give as expected."""
+    try:
+        files = [f for f in archive.list() if not f.is_directory and f.uncompressed]
+        streams = archive.header.main_streams
+        folders = streams.unpackinfo.folders if streams is not None else []
+        coders = folders[0].coders if len(files) == len(folders) == 1 else []
+        if len(coders) != 1 or coders[0]["method"] != COMPRESSION_METHOD.LZMA:
+            return None
+        properties = coders[0]["properties"]
+        if not isinstance(properties, bytes) or len(properties) != 5:
+            return None
+        start = archive.afterheader + streams.packinfo.packpos
+        return (
+            start,
+            streams.packinfo.packsizes[0],
+            properties,
+            files[0].uncompressed,
+            files[0].crc32,
+        )
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return None
+
+
+def _read(path: Path, size: int, context: dict[str, str]) -> Generator[bytes, None, None]:
+    """The ``size`` bytes of the plain file at ``path``, :data:`PIECE` at a time."""
+    try:
+        with path.open("rb") as f:
+            while size:
+                piece = f.read(min(PIECE, size))
+                if not piece:
+                    raise OSError(f"cut short, {size} bytes missing")
+                size -= len(piece)
+                yield piece
+    except OSError as exc:
+        raise _failed("DSF_GLOBAL_SCENERY_COPY_FAILED", context, exc) from exc
+
+
+def _unpacked(
+    path: Path,
+    start: int,
+    packed: int,
+    properties: bytes,
+    size: int,
+    crc: int | None,
+    context: dict[str, str],
+) -> Generator[bytes, None, None]:
+    """What the raw LZMA stream of ``packed`` bytes at ``start`` in the 7z archive at ``path``
+    unpacks to, its one file of ``size`` bytes, :data:`PIECE` at a time, its input taken only as
+    the decoder asks for it; the file's CRC-32 ``crc`` checked as its last piece comes out.
+    ``properties``: the coder's, lc, lp and pb in their first byte, then the dictionary's size."""
+    try:
+        first = properties[0]
+        lzma1 = {"id": lzma.FILTER_LZMA1, "dict_size": int.from_bytes(properties[1:5], "little")}
+        lzma1 |= {"lc": first % 9, "lp": first // 9 % 5, "pb": first // 45}
+        decoder = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[lzma1])
+        digest = 0
+        with path.open("rb") as f:
+            f.seek(start)
+            while size:
+                data = b""
+                if decoder.needs_input:
+                    data = f.read(min(PIECE, packed))
+                    if not data:
+                        raise EOFError(f"cut short, {size} bytes missing")
+                    packed -= len(data)
+                piece = decoder.decompress(data, max_length=min(PIECE, size))
+                size -= len(piece)
+                digest = crc32(piece, digest)
+                if not size and crc is not None and digest != crc:
+                    raise EOFError(f"checksum {digest:#010x}, not {crc:#010x}")
+                yield piece
+    except OSError as exc:
+        raise _failed("DSF_GLOBAL_SCENERY_COPY_FAILED", context, exc) from exc
+    except (EOFError, IndexError, ValueError, lzma.LZMAError) as exc:
+        raise _failed("DSF_SOURCE_DECOMPRESS_FAILED", context, exc) from exc
+
+
 _DEM_INFO = struct.Struct("<BBHIIff")
 """A ``DEMI`` atom: version, bytes per post, flags, width, height, scale, offset."""
 
@@ -191,7 +330,9 @@ class Raster:
                 f"a raster of {len(self.data)} bytes for {self.width}x{self.height}"
             )
         raw = np.frombuffer(self.data, dtype=dtype).reshape(self.height, self.width)
-        out = raw.astype(np.float64) * self.scale + self.offset
+        out = raw.astype(np.float64)
+        out *= self.scale  # in place: one array, not three
+        out += self.offset
         if raw.dtype.kind == "i":
             out[raw == np.iinfo(raw.dtype).min] = np.nan
         return out

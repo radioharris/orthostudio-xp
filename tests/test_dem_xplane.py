@@ -28,7 +28,7 @@ from orthostudio.dem.sources import (
     elevation_path,
     no_download,
 )
-from orthostudio.dem.xplane import XP12_INPUTS, XP12_SOURCE, elevation_posts, read_elevation_posts
+from orthostudio.dem.xplane import XP12_INPUTS, XP12_SOURCE, read_elevation_posts
 from orthostudio.dsf.xp12 import global_scenery_dsf
 from orthostudio.errors import OsxpError
 from orthostudio.graph import Executor, Node, Source, Store, key_for
@@ -105,16 +105,23 @@ def _opts(tmp_path: Path, gs: Path | None) -> EnsureOptions:
 # -- reading ------------------------------------------------------------------------------
 
 
-def test_the_reader_turns_the_south_up_posts_north_up() -> None:
+def _read(tmp_path: Path, dsf: bytes) -> np.ndarray:
+    """:func:`read_elevation_posts` of ``dsf`` written to a file of GERMANY's."""
+    path = tmp_path / "+50+010.dsf"
+    path.write_bytes(dsf)
+    return read_elevation_posts(path, GERMANY.lat, GERMANY.lon)
+
+
+def test_the_reader_turns_the_south_up_posts_north_up(tmp_path: Path) -> None:
     south_up = np.arange(12, dtype=np.int16).reshape(3, 4)
-    alt = elevation_posts(xp12_dsf(south_up), tile=GERMANY)
+    alt = _read(tmp_path, xp12_dsf(south_up))
     assert alt.dtype == np.float32
     assert np.array_equal(alt, south_up[::-1].astype(np.float32))
 
 
-def test_the_reader_applies_scale_and_offset_and_keeps_voids() -> None:
+def test_the_reader_applies_scale_and_offset_and_keeps_voids(tmp_path: Path) -> None:
     south_up = np.array([[0, 10], [-32768, 20]], dtype=np.int16)
-    alt = elevation_posts(xp12_dsf(south_up, scale=0.5, offset=100.0), tile=GERMANY)
+    alt = _read(tmp_path, xp12_dsf(south_up, scale=0.5, offset=100.0))
     assert alt.tolist() == [[NODATA, 110.0], [100.0, 105.0]]
 
 
@@ -126,20 +133,22 @@ def test_the_reader_applies_scale_and_offset_and_keeps_voids() -> None:
         ({"names": b"elevation\0"}, "1 raster names, 2 DEMI"),
     ],
 )
-def test_a_dsf_without_a_usable_elevation_raster_is_corrupted(kw: Any, reason: str) -> None:
+def test_a_dsf_without_a_usable_elevation_raster_is_corrupted(
+    tmp_path: Path, kw: Any, reason: str
+) -> None:
     with pytest.raises(OsxpError) as excinfo:
-        elevation_posts(xp12_dsf(np.zeros((3, 3), np.int16), **kw), tile=GERMANY)
+        _read(tmp_path, xp12_dsf(np.zeros((3, 3), np.int16), **kw))
     assert excinfo.value.code == "DSF_SOURCE_CORRUPTED"
     assert reason in excinfo.value.context["reason"]
 
 
-def test_a_name_without_its_raster_leaves_the_others_theirs() -> None:
+def test_a_name_without_its_raster_leaves_the_others_theirs(tmp_path: Path) -> None:
     """A user's +32+012 named three rasters, the third "bathymetry", and held two: his X-Plane
     draws it, and the relief was refused, every square of his built on it stopping (issue 17,
     2026-10-23). The rasters keep the order of the names: the elevation is still the first."""
     south_up = np.arange(12, dtype=np.int16).reshape(3, 4)
     dsf = xp12_dsf(south_up, names=b"elevation\0sea_level\0bathymetry\0")
-    assert np.array_equal(elevation_posts(dsf, tile=GERMANY), south_up[::-1].astype(np.float32))
+    assert np.array_equal(_read(tmp_path, dsf), south_up[::-1].astype(np.float32))
 
 
 def test_other_post_counts_are_bilinear_on_the_same_square() -> None:

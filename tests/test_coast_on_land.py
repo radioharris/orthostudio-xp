@@ -66,7 +66,7 @@ def test_a_coast_across_the_tile_never_asks() -> None:
 def test_x_planes_land_is_what_stands_above_its_sea(monkeypatch: pytest.MonkeyPatch) -> None:
     """Land above 0.5 m, X-Plane's sea at 0 m; a sea below it (the Caspian at -28 m) is no land,
     and a post without a value counts for nothing. The posts come north to south
-    (``elevation_posts``): read the other way, Jeju's island fell in our sea and its sea on the
+    (``read_elevation_posts``): read the other way, Jeju's island fell in our sea and its sea on the
     island (+33+126, 2026-10-13)."""
     z = np.zeros((1201, 1201), dtype=np.float32)
     z[:, :600] = 1100.0  # the west half is Tehran's plateau

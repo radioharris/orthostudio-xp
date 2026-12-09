@@ -871,7 +871,7 @@ set it. Live has no wait to manage, and X-Plane itself says how sharp it wants e
 |---|---|
 | Minimum zoom | Not needed: the far view is the 256 px level X-Plane reads when it loads an area. |
 | Maximum zoom, zoom near airports | One list on Live's tab beside the photo source: 15/17, 16/16, 16/18, 16/19 or 17/19. Below 15 is not offered, nor 18 away from airports (16,384 px textures). |
-| Zoom by flight level | Not needed: X-Plane already reads less sharp when the ground is farther away, and Live follows it. Only the 8192 px photos stop where the aircraft passes too high for the screen to show them (about 13,000 ft over the ground for ZL17 photos in the Alps). |
+| Zoom by flight level | Not needed: X-Plane already reads less sharp when the ground is farther away, and Live follows it, counting the aircraft's height above an airport's textures (right over an airport in cruise, it builds them no sharper than X-Plane reads them from there, 1024 px at 16/18, and sharper as you descend). The 8192 px photos stop where the aircraft passes too high for the screen to show them (about 13,000 ft over the ground for ZL17 photos in the Alps). |
 | Prefetch radius, look-ahead, interval | Built in and measured: 300 km around, two minutes ahead along the track (along a SimBrief route while you fly it), bent with a turn, the rings with an 11 % margin, at a start, in flight and standing alike, and nothing for external views (X-Plane takes the textures for the aircraft alone). |
 | Maximum wait, time budget, fallbacks | Not needed: X-Plane waits only while a flight loads, until everything it reads there is built. In flight it never waits. |
 | Cache sizes, workers, pipelines | Internal. |

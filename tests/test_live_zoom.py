@@ -797,13 +797,72 @@ def test_the_height_is_over_the_highest_ground_round(tmp_path: Path) -> None:
     valley = at(0, alt_m=6_200.0, agl_m=5_700.0, **west)
     assert sharp(s.plan(valley, x_plane_there=False)) == []
 
-    class Summits:
-        def highest_m(self, lat: float, lon: float) -> float:
-            return 2_500.0
-
-    s.ground = Summits()
+    s.ground = _Ground(2_500.0)
     assert sharp(s.plan(valley, x_plane_there=False)) == [0, 1, 2]
     s.cache.close()
+
+
+# ZL18 textures in a row eastwards from AIRPORT, one every 1.7 km: an airport's
+AIRPORT_ROW = tuple(f"93184_{132608 + 16 * k}_BI18" for k in range(12))
+
+
+class _Ground:
+    """The ground at ``height_m`` everywhere, None: not known."""
+
+    def __init__(self, height_m: float | None) -> None:
+        self.height_m = height_m
+
+    def highest_m(self, lat: float, lon: float) -> float | None:
+        return self.height_m
+
+
+def airport_level(
+    tmp_path: Path, ground_m: float | None, west_km: float = 0.0, airports: int = 18, **fix
+) -> int:
+    """The level planned for AIRPORT_ROW[0] at 16/``airports``, from ``west_km`` west of it
+    heading east at 200 m/s, every texture of the row built at 512 px."""
+    where = tmp_path / str(len(list(tmp_path.iterdir())))  # a pack for each call
+    pack = region(where, Zooms(16, airports), textures=AIRPORT_ROW)
+    cache = ChunkCache(pack.parent / "c.sqlite")
+    s = Streamer(pack, cache, FakeDownloader, max_zoom=16, max_zoom_airports=airports, log=quiet)
+    s.ground = _Ground(ground_m)
+    for name in AIRPORT_ROW:
+        s.built[f"{name}.dds"] = 3
+    lat, lon = parse_texture_name(f"{AIRPORT_ROW[0]}.dds").center
+    lon -= west_km / (111.32 * math.cos(math.radians(lat)))
+    jobs = s.plan(Fix(lat, lon, gs_ms=200.0, trk_deg=90.0, **fix), x_plane_there=False)
+    s.cache.close()
+    return jobs[f"{AIRPORT_ROW[0]}.dds"][1]
+
+
+def test_an_airport_s_textures_are_counted_from_the_height_above_them(tmp_path: Path) -> None:
+    """X-Plane reads a texture's levels at the aircraft's distance in three dimensions: an
+    airport's are counted so, above their own ground (Streamer.airport_km). Right over one
+    in cruise, 1024 px, as X-Plane reads it, not 4096; at 1,000 m, 4096; 500 m over an altiport
+    at 2,000 m, 4096; its ground not known yet, 4096 as along the ground."""
+    cruise = {"alt_m": 10_700.0, "agl_m": 10_700.0}
+    assert airport_level(tmp_path, 0.0, **cruise) == 2
+    assert airport_level(tmp_path, 0.0, alt_m=1_000.0, agl_m=1_000.0) == 0
+    assert airport_level(tmp_path, 2_000.0, alt_m=2_500.0, agl_m=500.0) == 0
+    assert airport_level(tmp_path, None, **cruise) == 0
+
+
+def test_an_airport_ahead_is_counted_at_the_height_the_descent_brings(tmp_path: Path) -> None:
+    """Where the aircraft will pass: 20 km out at 4,000 m, 2048 px; descending at 10 m/s, 3,000 m
+    over it 100 s later, 4096 px from now on."""
+    level = {"alt_m": 4_000.0, "agl_m": 4_000.0, "west_km": 20.0}
+    assert airport_level(tmp_path, 0.0, **level) == 1
+    assert airport_level(tmp_path, 0.0, vs_ms=-10.0, **level) == 0
+
+
+def test_an_airport_s_8192_px_level_waits_for_its_ground_from_high_up(tmp_path: Path) -> None:
+    """At 16/19, right over an airport in cruise: its ground known, 2048 px (an 8192 px file reads
+    each level a ring earlier); not known yet, its 4096 px level along the ground, and its 8192 px
+    one by the aircraft's height above the ground under it (height_passing), as before: not from
+    up there."""
+    cruise = {"alt_m": 10_700.0, "agl_m": 10_700.0, "airports": 19}
+    assert airport_level(tmp_path, 0.0, **cruise) == 1
+    assert airport_level(tmp_path, None, **cruise) == 0
 
 
 def test_the_route_says_where_its_nearest_point_lies() -> None:

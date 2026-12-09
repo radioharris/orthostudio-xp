@@ -1,10 +1,11 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""The ground's highest point round a place, for the 8192 px photos (``Streamer.height_passing``)
-and a jump's destination (``orthostudio.live.jump``): the elevation raster X-Plane 12's DSFs
-carry, which Live's own DSFs carry too (1,201 x 1,201 posts a square, about 90 m apart), read once
-a square (``dem.xplane``, the one reader of that raster), in the background or, for a jump, at
-once (:meth:`Ground.highest_round_m`), and kept as the highest post of each cell of 1/CELLS degree
+"""The ground's highest point round a place, for the 8192 px photos (``Streamer.height_passing``),
+an airport's textures (``Streamer.airport_km``) and a jump's destination
+(``orthostudio.live.jump``): the elevation raster X-Plane 12's DSFs carry, which Live's own DSFs
+carry too (1,201 x 1,201 posts a square, about 90 m apart), read once a square (``dem.xplane``, the
+one reader of that raster), in the background or, for a jump, at once
+(:meth:`Ground.highest_round_m`), and kept as the highest post of each cell of 1/CELLS degree
 (about 5.5 km north-south), as a minimum safe altitude does.
 """
 
@@ -28,7 +29,7 @@ Square = tuple[int, int]
 
 def highest_cells(posts: np.ndarray) -> np.ndarray:
     """The highest post of each cell (rows from the south), metres, of a square's elevation posts
-    as ``dem.xplane.elevation_posts`` gives them (rows from the north, a void
+    as ``dem.xplane.read_elevation_posts`` gives them (rows from the north, a void
     :data:`NODATA_I16`); -inf for a cell of voids alone. A post on a cell's edge counts for both
     cells."""
     south = posts[::-1]
@@ -61,20 +62,22 @@ class Ground:
         self._asked: set[Square] = set()
         self._todo: queue.Queue[Square] = queue.Queue()
         self._thread: threading.Thread | None = None
+        self._asking = threading.Lock()  # the plan's thread and the test flights' audit ask
 
     def highest_m(self, lat: float, lon: float) -> float | None:
         """The highest ground of the cell round (lat, lon), metres; None while unknown."""
         square = (math.floor(lat), math.floor(lon))
         cells = self._cells.get(square)
         if cells is None:
-            if square not in self._asked:
-                self._asked.add(square)
-                self._todo.put(square)
-                if self._thread is None:
-                    self._thread = threading.Thread(
-                        target=self._read_all, name="live-ground", daemon=True
-                    )
-                    self._thread.start()
+            with self._asking:
+                if square not in self._asked:
+                    self._asked.add(square)
+                    self._todo.put(square)
+                    if self._thread is None:
+                        self._thread = threading.Thread(
+                            target=self._read_all, name="live-ground", daemon=True
+                        )
+                        self._thread.start()
             return None
         return _cell(cells, square, lat, lon)
 
@@ -112,7 +115,7 @@ class Ground:
         return cells
 
     def read(self, square: Square) -> np.ndarray | None:
-        """``square``'s highest cells from its DSF, unpacked in memory; None without one. Raises
+        """``square``'s highest cells from its DSF, read by pieces; None without one. Raises
         where the DSF does not read."""
         path = self._dsf_of(square)
         if path is None:

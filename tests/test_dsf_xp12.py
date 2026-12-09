@@ -13,9 +13,16 @@ import numpy as np
 import py7zr
 import pytest
 
-from orthostudio.dsf import Xp12Rasters, extract_xp12_rasters, rasters_from_dsf
-from orthostudio.dsf.container import Atom, DsfFile, parse_dsf
-from orthostudio.dsf.xp12 import DEMO_AREAS, clamp_bathymetry, global_scenery_dsf
+from orthostudio.dsf import Xp12Rasters, extract_xp12_rasters, rasters_from_dsf, xp12
+from orthostudio.dsf.container import Atom, DsfFile, DsfFormatError, parse_dsf
+from orthostudio.dsf.xp12 import (
+    DEMO_AREAS,
+    Raster,
+    clamp_bathymetry,
+    global_scenery_dsf,
+    read_dsf_rasters,
+    read_rasters,
+)
 from orthostudio.errors import OsxpError
 from orthostudio.model import TileRef
 from orthostudio.overlays.source import overlay_source_path
@@ -200,3 +207,65 @@ def test_errors_are_coded(tmp_path: Path, rasters_pair) -> None:
     with pytest.raises(OsxpError) as exc:
         rasters_from_dsf(synthetic_dsf(elev, bathy, names=b"sea_level\0elevation\0"), tile=TILE)
     assert exc.value.code == "DSF_SOURCE_CORRUPTED"
+
+
+def _rasters(data: bytes) -> dict[str, Raster]:
+    dsf = parse_dsf(data)
+    return read_rasters(_find(dsf, "DEFN/DEMN").payload(data), _find(dsf, "DEMS").payload(data))
+
+
+@pytest.mark.parametrize("piece", [7, 1 << 16])
+def test_rasters_are_read_by_pieces_from_plain_and_7z_files(
+    tmp_path: Path, rasters_pair, monkeypatch: pytest.MonkeyPatch, piece: int
+) -> None:
+    """read_dsf_rasters reads a DSF by pieces of PIECE bytes, never more, keeping its DEFN and
+    DEMS alone. The same rasters from a plain file and a 7z of one LZMA stream (X-Plane 12's and
+    Live's mesh's), both by pieces, and from any other 7z (LZMA2 here), unpacked at once; pieces of
+    7 bytes cut every atom and header across two."""
+    monkeypatch.setattr(xp12, "PIECE", piece)
+    data = synthetic_dsf(*rasters_pair, names=b"elevation\0sea_level\0third\0")
+    path = tmp_path / "+43+005.dsf"
+    for packing in ("plain", py7zr.FILTER_LZMA, py7zr.FILTER_LZMA2):
+        if packing == "plain":
+            path.write_bytes(data)
+        else:
+            with py7zr.SevenZipFile(path, "w", filters=[{"id": packing}]) as z:
+                z.writestr(data, path.name)
+        assert read_dsf_rasters(path, TILE) == _rasters(data)
+        size, pieces = xp12._dsf_pieces(path, TILE)
+        sizes = [len(p) for p in pieces]
+        assert sum(sizes) == size == len(data)
+        assert max(sizes) <= piece or packing == py7zr.FILTER_LZMA2  # the LZMA2 one at once
+
+
+def test_a_dsf_cut_short_or_its_7z_is_refused(
+    tmp_path: Path, rasters_pair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """read_dsf_rasters: a missing file, a DSF cut short, its LZMA stream corrupted or unpacked to
+    other bytes than its checksum says, each refused with its code, as when unpacked whole."""
+    data = synthetic_dsf(*rasters_pair, names=b"elevation\0sea_level\0third\0")
+    path = tmp_path / "+43+005.dsf"
+    with pytest.raises(OsxpError) as exc:
+        read_dsf_rasters(path, TILE)
+    assert exc.value.code == "DSF_GLOBAL_SCENERY_MISSING"
+    path.write_bytes(data[:-200])
+    with pytest.raises(DsfFormatError):
+        read_dsf_rasters(path, TILE)
+    with py7zr.SevenZipFile(path, "w", filters=[{"id": py7zr.FILTER_LZMA}]) as z:
+        z.writestr(data, path.name)
+    packed = path.read_bytes()
+    with py7zr.SevenZipFile(path) as z:
+        start = z.afterheader + z.header.main_streams.packinfo.packpos
+        size = z.header.main_streams.packinfo.packsizes[0]
+    path.write_bytes(
+        packed[: start + size // 2] + b"\0" * (size - size // 2) + packed[start + size :]
+    )
+    with pytest.raises(OsxpError) as exc:
+        read_dsf_rasters(path, TILE)
+    assert exc.value.code == "DSF_SOURCE_DECOMPRESS_FAILED"
+    monkeypatch.setattr(xp12, "crc32", lambda piece, crc: 0)  # bytes the decoder let pass
+    path.write_bytes(packed)
+    with pytest.raises(OsxpError) as exc:
+        read_dsf_rasters(path, TILE)
+    assert exc.value.code == "DSF_SOURCE_DECOMPRESS_FAILED"
+    assert "checksum" in exc.value.context["reason"]

@@ -12,7 +12,7 @@ the path Ortho4XP uses for one (void fill, 3x bilinear refinement to 3601) and t
 3x3 assembly as ``View``.
 
 This module only *reads* the raster, with the DSF's one reader of rasters
-(:func:`orthostudio.dsf.xp12.read_rasters`); it does not import :mod:`orthostudio.dem.raster`
+(:func:`orthostudio.dsf.xp12.read_dsf_rasters`); it does not import :mod:`orthostudio.dem.raster`
 (which imports it), so there is no cycle.
 """
 
@@ -23,8 +23,8 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from orthostudio.dsf.container import DsfFormatError, parse_dsf
-from orthostudio.dsf.xp12 import read_global_scenery_dsf, read_rasters
+from orthostudio.dsf.container import DsfFormatError
+from orthostudio.dsf.xp12 import read_dsf_rasters
 from orthostudio.errors import OsxpError
 from orthostudio.model import TileRef
 
@@ -32,7 +32,6 @@ __all__ = [
     "ELEVATION_RASTER",
     "XP12_INPUTS",
     "XP12_SOURCE",
-    "elevation_posts",
     "read_elevation_posts",
     "xp12_squares",
 ]
@@ -76,17 +75,18 @@ NODATA_I16 = -32768
 """The void post of a signed 16-bit raster; OrthoStudio XP's ``NODATA`` has the same value."""
 
 
-def elevation_posts(data: bytes, *, tile: TileRef) -> F32:
-    """The elevation raster of an in-memory Global Scenery DSF (``dsf.xp12.read_rasters``):
-    float32 metres, north to south, its holes ``-32768``. Raises ``DSF_SOURCE_CORRUPTED`` when the
-    DSF has no usable elevation raster."""
+def read_elevation_posts(path: Path, lat: int, lon: int) -> F32:
+    """The elevation raster of the DSF file at ``path`` (plain or 7z, read by pieces:
+    ``dsf.xp12.read_dsf_rasters``) for cell ``(lat, lon)``: float32 metres, north to south, its
+    holes ``-32768``.
+
+    Raises ``DSF_GLOBAL_SCENERY_MISSING``, ``DSF_GLOBAL_SCENERY_COPY_FAILED``,
+    ``DSF_SOURCE_DECOMPRESS_FAILED``, or ``DSF_SOURCE_CORRUPTED`` when the DSF has no usable
+    elevation raster.
+    """
+    tile = TileRef(lat, lon)
     try:
-        dsf = parse_dsf(data)
-        demn = dsf.find("DEFN/DEMN")
-        dems = dsf.find("DEMS")
-        if demn is None or dems is None:
-            raise DsfFormatError("no DEMN or DEMS atom")
-        rasters = read_rasters(demn.payload(data), dems.payload(data))
+        rasters = read_dsf_rasters(path, tile)
         if ELEVATION_RASTER not in rasters:
             raise DsfFormatError(f"no {ELEVATION_RASTER!r} raster among {sorted(rasters)}")
         elevation = rasters[ELEVATION_RASTER]
@@ -99,14 +99,5 @@ def elevation_posts(data: bytes, *, tile: TileRef) -> F32:
         raise OsxpError(
             "DSF_SOURCE_CORRUPTED", context={"tile": tile.name, "reason": str(exc)}
         ) from exc
-    return np.where(np.isnan(alt), NODATA_I16, alt)[::-1].astype(np.float32)
-
-
-def read_elevation_posts(path: Path, lat: int, lon: int) -> F32:
-    """:func:`elevation_posts` of the DSF file at ``path`` (plain or 7z), for cell ``(lat, lon)``.
-
-    Raises ``DSF_GLOBAL_SCENERY_MISSING``, ``DSF_GLOBAL_SCENERY_COPY_FAILED``,
-    ``DSF_SOURCE_DECOMPRESS_FAILED`` or ``DSF_SOURCE_CORRUPTED``.
-    """
-    tile = TileRef(lat, lon)
-    return elevation_posts(read_global_scenery_dsf(path, tile), tile=tile)
+    alt[np.isnan(alt)] = NODATA_I16
+    return alt[::-1].astype(np.float32)

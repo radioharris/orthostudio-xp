@@ -589,7 +589,8 @@ class Streamer:
             else None
         )
         self.region = region
-        # the ground's highest point near the path, for the 8192 px photos (height_passing)
+        # the ground's highest point near the path and round an airport's textures, for the
+        # 8192 px photos (height_passing) and an airport's every level (airport_km)
         self.ground = Ground(self._dsf_for)
         # a start's longest step where a disk is slow: its time, for the log (session.follow)
         self.region_note: str | None = None
@@ -1269,24 +1270,46 @@ class Streamer:
                         todo.append(key)
         return {near[key] for key in block}
 
-    def height_passing(
-        self, fix: Fix, path: Route, route: Route | None, lat: float, lon: float
-    ) -> float:
-        """The aircraft's height above the ground, metres, where it passes closest to (lat, lon)
-        on the path ahead, or on the flight plan it follows: its altitude with its vertical speed
-        over the time it takes to get there, above the ground's highest point round that place
-        (:class:`Ground`, as a minimum safe altitude), or the ground under it now where that is
-        not known; 0 at least. The aircraft's, never a camera's: X-Plane takes the levels for the
-        aircraft."""
+    @staticmethod
+    def passing(
+        fix: Fix, path: Route, route: Route | None, lat: float, lon: float
+    ) -> tuple[float, float, float]:
+        """Where the aircraft passes closest to (lat, lon), on the path ahead or on the flight
+        plan it follows where nearer, and in how long: (seconds, lat, lon)."""
         d, along, plat, plon = path.nearest(lat, lon)
         if route is not None:
             on_route = route.nearest(lat, lon)
             if on_route[0] < d:
                 _, along, plat, plon = on_route
-        t = along * 1000.0 / fix.gs_ms if fix.gs_ms > MOVING_MS else 0.0
-        ground = self.ground.highest_m(plat, plon)
-        height = fix.alt_m + fix.vs_ms * t - (fix.alt_m - fix.agl_m if ground is None else ground)
-        return max(0.0, height)  # in a valley under its cell's summits: on the ground, no nearer
+        return (along * 1000.0 / fix.gs_ms if fix.gs_ms > MOVING_MS else 0.0), plat, plon
+
+    def height_passing(
+        self, fix: Fix, path: Route, route: Route | None, lat: float, lon: float
+    ) -> float:
+        """The aircraft's height above the ground, metres, where it passes closest to (lat, lon)
+        (:meth:`passing`, :meth:`height_over`), or above the ground under it now where that place's
+        is not known; 0 at least. The aircraft's, never a camera's: X-Plane takes the levels for
+        the aircraft."""
+        t, plat, plon = self.passing(fix, path, route, lat, lon)
+        height = self.height_over(fix, plat, plon, t)
+        return max(0.0, fix.agl_m + fix.vs_ms * t) if height is None else height
+
+    def height_over(self, fix: Fix, lat: float, lon: float, t: float = 0.0) -> float | None:
+        """The aircraft's height, metres, ``t`` seconds from now with its vertical speed, above the
+        ground's highest point round (lat, lon) (:class:`Ground`, as a minimum safe altitude: no
+        more than above the place itself), 0 at least; None while that is not known."""
+        ground = self.ground.highest_m(lat, lon)
+        return None if ground is None else max(0.0, fix.alt_m + fix.vs_ms * t - ground)
+
+    def airport_km(
+        self, fix: Fix, lat: float, lon: float, d: float, t: float = 0.0
+    ) -> tuple[float, float | None]:
+        """An airport's texture at (lat, lon), ``d`` km away along the ground: its distance in
+        three dimensions, as X-Plane measures, at the aircraft's height above its own ground ``t``
+        seconds from now (:meth:`height_over`), and that height; along the ground, None, while
+        that ground is not known."""
+        above = self.height_over(fix, lat, lon, t)
+        return (d if above is None else math.hypot(d, above / 1000.0)), above
 
     def _dsf_for(self, square: tuple[int, int]) -> Path | None:
         """The DSF the pack takes for ``square``, whose elevation raster gives :class:`Ground`."""
@@ -1389,14 +1412,26 @@ class Streamer:
             # the ground, a moment after the cockpit, so the rings are widened by it, along the
             # ground
             level, read_km = self._level(max(0.0, d - reach) / self.scale, zoom, top, finest)
+            far, far_now, above = d, d_now, None
+            if zoom == AIRPORT_ZOOM and level < LOAD_LEVEL:
+                # an airport's in three dimensions, as X-Plane reads it, above its own ground
+                # (airport_km): where the aircraft passes, its descent counted, and now
+                t = self.passing(fix, path, route, lat, lon)[0]
+                far, above = self.airport_km(fix, lat, lon, d, t)
+                far_now = self.airport_km(fix, lat, lon, d_now)[0]
+                far = min(far, far_now)  # climbing: the path's no farther than the aircraft now
+                level, read_km = self._level(max(0.0, far - reach) / self.scale, zoom, top, finest)
             ring = LOAD_KM if level == LOAD_LEVEL else read_km * self.scale + reach
-            urgency = d_now - ring
+            urgency = far_now - ring
             if name in block and level > max(finest, 0):  # the airport's, all at 4096 px
                 level, urgency = max(finest, 0), min(urgency, 0.0)
             if level == 0 and self.zooms.top(zoom) == MIN_LEVEL:  # built in an 8192 px file
-                above = self.height_passing(fix, path, route, lat, lon)
-                # the same in three dimensions: from the path at that height, from the aircraft now
-                s, s_now = math.hypot(d, above / 1000.0), math.hypot(d_now, h)
+                s, s_now = far, far_now
+                if above is None:  # the others', and an airport's while its ground is not known:
+                    # that level alone in three dimensions, from the path at that height, from the
+                    # aircraft now
+                    above = self.height_passing(fix, path, route, lat, lon)
+                    s, s_now = math.hypot(d, above / 1000.0), math.hypot(d_now, h)
                 sharp = self._sharpest(zoom, s, s_now, starting)
                 if sharp is not None:
                     # higher, the copy alone: the screen cannot show that level from there
@@ -1418,11 +1453,11 @@ class Streamer:
                 # the one X-Plane reads at the aircraft's distance now, if not built yet, is built
                 # now, up to it
                 read_now, now_km = self._level(
-                    max(0.0, d_now - reach) / self.scale, zoom, top, finest
+                    max(0.0, far_now - reach) / self.scale, zoom, top, finest
                 )
                 if self.level_of(name) > read_now:
                     ring_now = LOAD_KM if read_now == LOAD_LEVEL else now_km * self.scale + reach
-                    level, urgency = read_now, d_now - ring_now
+                    level, urgency = read_now, far_now - ring_now
             if night is not None:  # its night texture at that level, at night (NightWork.want)
                 night.want(name, level)
             if name in self.built and level <= self.built[name]:
@@ -1733,9 +1768,9 @@ class Streamer:
 
     def _audit_late(self) -> str:
         """Test flights' (the profiler on): the textures X-Plane reads sharper than they are built
-        now, by the rings alone (the aircraft's distance on the ground, no margin, no reach), and
-        of those the ones Late does not count, by why: the plan gives them another urgency or
-        another level, or none."""
+        now, by the rings alone (the aircraft's distance on the ground, in three dimensions for an
+        airport's as the plan counts them, no margin, no reach), and of those the ones Late does
+        not count, by why: the plan gives them another urgency or another level, or none."""
         fix = self.last_fix
         if fix is None:
             return "  audit: no position yet"
@@ -1753,6 +1788,9 @@ class Streamer:
                 continue
             top = self.top_of(name)
             needed = top_level_for(d / self.scale, zoom, max(top, 0), 1.0)
+            if zoom == AIRPORT_ZOOM and needed < LOAD_LEVEL:
+                d = self.airport_km(fix, lat, lon, d)[0]
+                needed = top_level_for(d / self.scale, zoom, max(top, 0), 1.0)
             if needed == LOAD_LEVEL and d > LOAD_KM:
                 continue  # read at the DSF's load, as the planner counts it
             have = built.get(name, NEUTRAL_LEVEL)
