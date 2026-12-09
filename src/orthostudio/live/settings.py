@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from orthostudio.config.store import toml_dumps
 from orthostudio.decals import DECALS
@@ -39,7 +39,7 @@ DISK_MIN_SHARP_GB = 20.0  # ZL17 or ZL19: 8192 px textures
 
 
 SEASON_CHOICES = ("auto", "spring", "summer", "autumn", "winter")
-Mesh = Literal["live", "xplane"]  # the ground under Live's photos (LiveSettings.mesh)
+Mesh = Literal["live", "xplane", "folder"]  # the ground under Live's photos (LiveSettings.mesh)
 
 
 class LookValues(BaseModel):
@@ -117,8 +117,9 @@ class LiveSettings(BaseModel):
     """Live's folder, for its pack and its imagery: empty for ``$OSXP_HOME/live``
     (:func:`orthostudio.live.pack.live_root`)."""
     other_meshes: list[str] = Field(default_factory=list)
-    """Folders holding other tools' meshes in AutoOrtho's format, chosen in the Settings, top
-    first: a region copied by another streamer, AutoOrtho's moved elsewhere, a pilot's own. Live
+    """Folders holding other tools' meshes, chosen in the Settings, top first: a region copied by
+    another streamer, AutoOrtho's moved elsewhere, a pilot's own, in AutoOrtho's format or naming
+    their terrain files in their DSFs alone (``names.named_in_dsfs``, XPME's). Live
     streams onto them after its own mesh and AutoOrtho's in X-Plane, but on the squares of
     :attr:`other_mesh_front`, and takes their roads, forests and buildings too; between them the
     first in the list that has a square gives it, in front of Live or behind
@@ -168,11 +169,17 @@ class LiveSettings(BaseModel):
     """The ground under Live's photos: "live", Live's own mesh, downloaded by region; "xplane",
     X-Plane's own, each square made on this computer from the scenery X-Plane has, nothing
     downloaded for it (:mod:`orthostudio.live.xpsquares`), Live's regions on the disk giving the
-    squares X-Plane has none of. Taken at the next start with X-Plane not running, as every change
-    of the mesh. Where ``live.toml`` names none, or none this version knows, decided once and
-    written by Live's first save that can (:func:`saved_with`), a start's at the latest
-    (:func:`settings_at_start`); "live" where such a file is read before, or while it cannot be
-    decided (:func:`_decided_mesh`)."""
+    squares X-Plane has none of; "folder", another tool's mesh covering a continent or the
+    world, in :attr:`mesh_folder`, first wherever it has a square, Live's regions on the disk
+    giving those it has none of (``scenery.default_meshes``). Taken at the next start with
+    X-Plane not running, as every change of the mesh. Where ``live.toml`` names none, or none
+    this version knows, decided once and written by Live's first save that can
+    (:func:`saved_with`), a start's at the latest (:func:`settings_at_start`); "live" where such
+    a file is read before, or while it cannot be decided (:func:`_decided_mesh`)."""
+    mesh_folder: str = ""
+    """The folder of another tool's mesh chosen as the ground (:attr:`mesh` "folder"): its packs,
+    in it or down to three folders below, as a folder of :attr:`other_meshes` is read
+    (``scenery.read_packs``). Kept when another mesh is chosen, for the choice back."""
     night: bool = True
     """The towns' lights at night on Live's squares (:mod:`orthostudio.live.night`): a night
     texture beside each land texture, made from two hours before sunset in X-Plane to sunrise,
@@ -230,15 +237,18 @@ class LiveSettings(BaseModel):
         """The downloaded imagery's part of Live's disk space."""
         return self.disk_gb - self.textures_gb
 
-    @field_validator("folder")
+    @field_validator("folder", "mesh_folder")
     @classmethod
-    def _full_path(cls, value: str) -> str:
+    def _full_path(cls, value: str, info: ValidationInfo) -> str:
+        """A folder written as Live reads it (``~`` expanded, no slash at its end): the Settings
+        tell it from another typed, the line under the mesh chosen said for the folder saved."""
         value = value.strip()
         if not value:
             return ""
-        path = Path(value).expanduser()
+        path = folder_path(value)
         if not path.is_absolute():
-            raise ValueError("a full path is needed, such as /Volumes/Disk/Live")
+            example = "Mesh" if info.field_name == "mesh_folder" else "Live"
+            raise ValueError(f"a full path is needed, such as /Volumes/Disk/{example}")
         return str(path)
 
     @field_validator("simbrief_user")
@@ -291,8 +301,8 @@ class LiveSettings(BaseModel):
 
 
 def folder_path(text: str) -> Path:
-    """A folder of the list of other tools' meshes as a path: ``~`` the home folder; a
-    ``~someone`` with no such user as typed (not there)."""
+    """A folder of the Settings as a path (Live's, the mesh chosen's, those of other tools'
+    meshes): ``~`` the home folder; a ``~someone`` with no such user as typed (not there)."""
     try:
         return Path(text).expanduser()
     except RuntimeError:

@@ -19,7 +19,8 @@ A square gets no overlay from Live where something else already draws its roads 
 
 - the pilot's own tiles give the ground: they have their own overlays;
 - another overlay pack enabled has that square: AutoOrtho's own ``yAutoOrtho_Overlays``, Ortho4XP's,
-  OrthoStudio XP's. They carry no exclusion zone, and the same roads would be drawn twice.
+  OrthoStudio XP's, or one Live takes from a mesh's folder left checked above it (XPME's
+  overlays). They carry no exclusion zone, and the same roads would be drawn twice.
 
 A pack that replaces some of them over the whole square needs nothing of the kind: listed above
 Live's overlays, its own exclusion zones hide what it replaces and keep the rest, as over X-Plane's
@@ -44,7 +45,7 @@ from orthostudio.install.scenery_packs import SceneryPacks
 from orthostudio.install.xplane import custom_scenery_dir
 
 from . import aoregions
-from .filesystem import place_file
+from .filesystem import folder_identity, place_file
 from .geo import dsf_rel_path, dsf_tile_of
 from .meshstore import OVERLAYS
 from .pack import LINK_NAME, OVERLAY_LINK_NAME
@@ -72,10 +73,16 @@ def squares_of(folder: Path) -> dict[Square, Path]:
 
 
 def overlay_folders(
-    xplane: Path, sources: Sequence[Path], root: Path, others: Sequence[Path] = ()
+    xplane: Path,
+    sources: Sequence[Path],
+    root: Path,
+    others: Sequence[Path] = (),
+    first: Sequence[Path] = (),
 ) -> list[Path]:
-    """Where the overlays of Live's squares are, the first that has a square giving it: X-Plane's
-    own mesh's first where Live streams onto it (``regions/y_xplane_overlays``, each square's cut
+    """Where the overlays of Live's squares are, the first that has a square giving it: those of
+    another tool's mesh chosen as the ground first (``first``,
+    :attr:`orthostudio.live.scenery.OtherMeshes.chosen_overlays`), as its mesh is; then X-Plane's
+    own mesh's where Live streams onto it (``regions/y_xplane_overlays``, each square's cut
     as its ground is made, :mod:`orthostudio.live.xpsquares`); then Live's own
     (``regions/y_osxp_overlays``, X-Plane's roads, forests and buildings of every square of
     OrthoStudio XP's mesh), then AutoOrtho's where a pilot has
@@ -96,9 +103,9 @@ def overlay_folders(
     from .xpsquares import is_mesh, overlays_of
 
     mine = [overlays_of(source) for source in sources if is_mesh(source)]
-    return [*mine, aoregions.regions_dir(root) / OSXP_OVERLAYS] + [
-        f for f in out if (f / "Earth nav data").is_dir()
-    ]
+    there = [f for f in (*first, *out) if (f / "Earth nav data").is_dir()]
+    chosen, theirs = there[: len(first)], there[len(first) :]
+    return [*chosen, *mine, aoregions.regions_dir(root) / OSXP_OVERLAYS, *theirs]
 
 
 def overlay_source(square: Square, folders: Sequence[Path]) -> Path | None:
@@ -113,24 +120,26 @@ def overlay_source(square: Square, folders: Sequence[Path]) -> Path | None:
     return None
 
 
-def other_overlays(xplane: Path) -> dict[Square, str]:
+def other_overlays(xplane: Path, taken: Collection[Path] = ()) -> dict[Square, str]:
     """The squares whose roads and buildings another enabled overlay pack draws, {square: its
-    name}: ``yAutoOrtho_Overlays``, ``yOrtho4XP_Overlays``, ``yOrthoStudio_Overlays``..., listed
-    above Live's line: X-Plane reads no overlay listed under the ground it shows, and a pack listed
-    there first (Build's first overlays with "Live everywhere") left Live's squares bare."""
+    name}, listed above Live's line: ``yAutoOrtho_Overlays``, ``yOrtho4XP_Overlays``,
+    ``yOrthoStudio_Overlays``... by their name (:data:`OVERLAY_PACK`), and one of those Live takes
+    from a mesh's folder (``taken``: the mesh chosen's and the other meshes', the same folder on
+    the disk, ``filesystem.folder_identity``; XPME's « Road/Building Overlays » left checked),
+    never placed a second time. Any other name ending so (an airport's « ..._Overlay ») draws its
+    own things only."""
+    mine = {folder_identity(pack) for pack in taken} - {None}
     out: dict[Square, str] = {}
     with contextlib.suppress(OSError, ValueError):
         for entry in SceneryPacks.load(_ini(xplane)).entries:
             if entry.name == LINK_NAME:
                 break
-            if (
-                not entry.enabled
-                or entry.name == OVERLAY_LINK_NAME
-                or not OVERLAY_PACK.match(entry.name)
-            ):
+            if not entry.enabled or entry.name == OVERLAY_LINK_NAME:
                 continue
             folder = Path(entry.path.replace("\\", "/"))
             folder = folder if folder.is_absolute() else xplane / folder
+            if not OVERLAY_PACK.match(entry.name) and folder_identity(folder) not in mine:
+                continue
             for square in squares_of(folder):
                 out.setdefault(square, entry.name)
     return out
@@ -207,6 +216,7 @@ def build(
     setting: str = "auto",
     log: Log = print,
     others: Sequence[Path] = (),
+    first: Sequence[Path] = (),
 ) -> int:
     """Live's overlay pack brought up to date at a start, an overlay going in with its square's
     ground (``names.Names.make``, ``session._overlay_of``): those of the squares whose DSF is in
@@ -218,8 +228,8 @@ def build(
         _prune(enav, {})
         log("roads, forests and buildings: none from Live (switched off in its settings)")
         return 0
-    drawn = other_overlays(xplane)
-    folders = overlay_folders(xplane, sources, root, others)
+    drawn = other_overlays(xplane, [*first, *others])
+    folders = overlay_folders(xplane, sources, root, others, first)
     wanted: dict[Path, Path] = {}  # place in the pack: its overlay
     for square in sorted(squares_of(pack_dir)):
         found = overlay_source(square, folders) if gives(square, covered, drawn) else None

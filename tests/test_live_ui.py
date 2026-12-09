@@ -977,10 +977,11 @@ def test_the_settings_form_follows_the_settings_saved_outside_it() -> None:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
-def test_the_mesh_x_plane_s_recommended_or_live_s_with_how_much_x_plane_has() -> None:
+def test_the_mesh_x_plane_s_recommended_live_s_or_another_tool_s() -> None:
     """In « The mesh, by region », above its folded list: X-Plane's mesh first, recommended, then
-    Live's, side by side each in its box, a note under each; under them, how much of the world
-    X-Plane's scenery covers on this computer; the regions' list in a line."""
+    Live's, then another tool's, side by side each in its box, a note under each; under them, on
+    X-Plane's mesh alone, what X-Plane's scenery lacks on this computer; the regions' list in a
+    line."""
     from test_live_front import _said_in_both_languages
 
     html = (UI_DIR / "index.html").read_text()
@@ -990,22 +991,27 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_how_much_x_plane_has() ->
         assert f'data-i18n="mesh.{key}"' in choice, key
     assert choice.index('value="xplane"') < choice.index('value="live"')
     assert choice.index('value="live"') < choice.index('id="mesh-scenery"')
-    assert 'data-i18n="mesh.xplane">X-Plane (recommended)</span>' in choice
+    assert 'data-i18n="mesh.xplane">X-Plane</span>' in choice
     words = _strings()
     assert [words["en"]["mesh.xplane"], words["en"]["mesh.live"]] == [
-        "X-Plane (recommended)",
+        "X-Plane",
         "Live",
     ]
     assert [words["fr"]["mesh.xplane"], words["fr"]["mesh.live"]] == [
-        "X-Plane (recommandé)",
+        "X-Plane",
         "Live",
     ]
-    # each mesh's relief, its grid as fine as its source's
-    assert (
-        "(90 m)" in words["en"]["mesh.xplane_note"] and "(90 m)" in words["fr"]["mesh.xplane_note"]
-    )
-    assert "30 m where it exists" in words["en"]["mesh.live_note"]
-    assert "30 m là où il existe" in words["fr"]["mesh.live_note"]
+    # each choice in a few words, as short as the three boxes on one line need
+    kinds = ("xplane", "live", "folder")
+    notes = [words[lang][f"mesh.{key}_note"] for key in kinds for lang in ("en", "fr")]
+    assert notes == [
+        "Recommended.\nNo download.",  # a line each (pre-line)
+        "Recommandé.\nRien à télécharger.",
+        "Finer: 30\u00a0m.\nDownload by region.",  # the number and its unit never cut apart
+        "Plus fin : 30\u00a0m.\nPar région.",
+        "A mesh already on your computer.",
+        "Un mesh déjà sur votre ordinateur.",
+    ]
     assert (words["en"]["regions.help"], words["fr"]["regions.help"]) == (
         "Install the regions you fly over before flying.",
         "Installez avant de voler les régions que vous survolerez.",
@@ -1029,17 +1035,19 @@ def test_the_mesh_x_plane_s_recommended_or_live_s_with_how_much_x_plane_has() ->
     ]
     said = _said_in_both_languages("sceneryText", cases)
     assert said["en"] == [
-        "X-Plane's scenery: every continent.",
-        "X-Plane's scenery: part of the world. The map shows in red where there is no mesh.",
-        "X-Plane's scenery: part of the world.",  # no red on Live's mesh's map
-        "X-Plane's scenery is not installed: add it with X-Plane's installer, or install Live's "
-        "regions.",
+        "",  # every continent: nothing to say
+        "X-Plane's own scenery is installed for some continents only: the map shows in red where "
+        "there is no mesh.",
+        "",  # on Live's mesh, nothing of X-Plane's scenery
+        "X-Plane's own scenery is not installed: add it with X-Plane's installer, or choose Live's "
+        "mesh.",
         "",  # X-Plane not found
     ]
     assert said["fr"][:3] == [
-        "Scène d'X-Plane : tous les continents.",
-        "Scène d'X-Plane : une partie du monde. La carte montre en rouge où il n'y a aucun mesh.",
-        "Scène d'X-Plane : une partie du monde.",
+        "",
+        "La scène d'X-Plane n'est installée que pour certains continents : la carte montre en "
+        "rouge où il n'y a pas de mesh.",
+        "",
     ]
 
 
@@ -2290,10 +2298,9 @@ def test_a_region_whole_with_squares_made_again_is_an_update(home: Path) -> None
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
-def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> None:
+def test_the_delete_and_the_other_meshes_help_in_plain_words() -> None:
     """A region's Delete, clicked once, says X-Plane shows its own scenery there until the region
-    is installed again; Other meshes says how to keep AutoOrtho's mesh where Live has its own:
-    its folder added, all in front."""
+    is installed again; Other meshes' help names its All in front button, and no tool."""
     keys = ["regions.confirm_remove", "other_mesh.help", "other_mesh.all_front"]
     script = (
         "globalThis.document = { documentElement: {} };"
@@ -2320,9 +2327,11 @@ def test_the_delete_and_the_way_to_keep_autoortho_s_mesh_in_plain_words() -> Non
         "Cliquez sur Sûr ? pour supprimer Europe : X-Plane y affichera sa propre scène jusqu'à ce "
         "que vous l'installiez à nouveau."
     )
-    for words in (en, fr):  # the folder to add and the button, in the page's own words
-        assert "Custom Scenery/z_autoortho/scenery" in words["other_mesh.help"]
+    for words in (en, fr):  # the button in the page's own words; no tool named
         assert words["other_mesh.all_front"] in words["other_mesh.help"]
+        assert (
+            "AutoOrtho" not in words["other_mesh.help"] and "XPME" not in words["other_mesh.help"]
+        )
 
 
 def _folds(regions: list, others: list, kept: list, seen: list | None = None) -> dict:
@@ -2499,7 +2508,7 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
     assert "regions.ours_source" in between
     assert between.count("<div") == between.count("</div>"), "the regions' body closed before"
     assert others < html.index('id="others-head"')
-    assert re.findall(r'name="mesh" value="(\w+)"', html) == ["xplane", "live"]
+    assert re.findall(r'name="mesh" value="(\w+)"', html) == ["xplane", "live", "folder"]
     assert html.index('id="regions-head"') < html.index('name="mesh"') < body
     title = '<span data-i18n="regions.title">The mesh, by region</span>'
     assert title in html  # applyStatic writes the title's words alone, not over its chevron
@@ -2520,7 +2529,8 @@ def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
     assert 'folds.regions?.choose(mesh === "live", false);' in js[start : js.index("\n}\n", start)]
     fill = js[js.index("function fillSettings(") :]
     assert "showMesh(mesh);" in fill[: fill.index("\n}\n")]
-    assert 'input.addEventListener("change", () => showMesh(input.value));' in js
+    listen = js.index("""input.addEventListener("change", () => {""")
+    assert "showMesh(input.value);" in js[listen : js.index("});", listen)]
 
 
 def _page(call: str, cases: list) -> list:
@@ -2996,3 +3006,37 @@ def test_every_refusal_of_a_jump_has_its_words() -> None:
     words = _strings()
     for lang in ("en", "fr"):
         assert not [c for c in sorted(codes) if f"jump.why.{c}" not in words[lang]], lang
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_another_tool_s_mesh_chosen_with_its_folder() -> None:
+    """The third choice of the mesh: its folder's row under the choices, typed or chosen, saved
+    with the rest at Save; under it what Live takes there, the engine's facts, no tool named."""
+    from test_live_front import _said_in_both_languages
+
+    html = (UI_DIR / "index.html").read_text()
+    row = html.index('id="mesh-folder-row"')
+    assert html.index('name="mesh" value="folder"') < row < html.index('id="mesh-folder-said"')
+    assert 'id="mesh-folder-choose"' in html[row : html.index("</div>", row)]
+    js = (UI_DIR / "live.js").read_text()
+    assert 'mesh_folder: $("set-mesh-folder").value.trim(),' in js  # formSettings
+    assert '$("set-mesh-folder").value = settings.mesh_folder || "";' in js  # fillSettings
+    for words in _strings().values():
+        for key in ("mesh.folder", "mesh.folder_note", "mesh.folder_gone", "mesh.folder_no_mesh"):
+            assert "AutoOrtho" not in words[key] and "XPME" not in words[key], key
+    one = {"unused": None, "squares": 2554, "overlays": []}
+    cases = [
+        {**one, "overlays": ["XPME_Overlays"]},
+        {**one, "squares": 1},
+        {**one, "unused": "gone"},
+        {**one, "unused": "no_mesh"},
+    ]
+    said = _said_in_both_languages("chosenText", cases)
+    assert said["en"] == [
+        "2554 squares. Roads, forests and buildings: XPME_Overlays.",
+        "1 square. No roads, forests or buildings in this folder: Live's where its regions are "
+        "installed.",
+        "This folder is not there: is its disk unplugged? Live does not start without it.",
+        "No mesh Live can use in this folder: choose the one that holds its packs.",
+    ]
+    assert said["fr"][0] == "2554 carrés. Routes, forêts et bâtiments : XPME_Overlays."

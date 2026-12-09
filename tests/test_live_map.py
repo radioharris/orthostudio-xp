@@ -249,7 +249,9 @@ def test_on_x_plane_s_mesh_the_map_shades_its_scenery_and_where_no_mesh_is() -> 
     )
     update = js[js.index("    update(status) {") :]
     assert 'const others = (status.settings?.other_meshes || []).join("|");' in update
-    assert "const xplaneNow = `${status.mesh}|${regionsNow}|${others}`;" in update
+    # drawn again when the chosen mesh's folder or its squares change too
+    assert "const xplaneNow = `${status.mesh}|${regionsNow}|${others}|${chosen}`;" in update
+    assert "status.settings?.mesh_folder" in update and "chosen_mesh?.squares" in update
     show = js[js.index("  function showRegions() {") :]
     show = show[: show.index("\n  }\n")]
     assert '["xplane", xplane], ["xplane-missing", missing]' in show and "REGIONS_MAX_ZOOM" in show

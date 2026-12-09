@@ -23,7 +23,7 @@ This guide is for pilots: what Live does, what you do, and why it asks for so fe
 - [The sea, rivers and lakes](#the-sea-rivers-and-lakes)
 - [Imagery sources, your own tiles, roads and forests](#imagery-sources-your-own-tiles-roads-and-forests)
 - [The mesh, by region](#the-mesh-by-region)
-- [Live's mesh or X-Plane's](#lives-mesh-or-x-planes)
+- [Live's mesh, X-Plane's or another tool's](#lives-mesh-x-planes-or-another-tools)
 - [What happens while you fly](#what-happens-while-you-fly)
 - [Why there are no zoom by flight level, prefetch or waiting settings](#why-there-are-no-zoom-by-flight-level-prefetch-or-waiting-settings)
 - [Where everything is, and the disk](#where-everything-is-and-the-disk)
@@ -101,9 +101,9 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 1. **The mesh, the ground's shape under the photos.** A new install flies on X-Plane's own
    mesh: nothing to download, Live makes each square from X-Plane's scenery as you fly. If you
    already have a mesh installed, Live's regions or AutoOrtho's, Live keeps flying on it. You can
-   switch at any time in Settings, The mesh, by region (see [Live's mesh or
-   X-Plane's](#lives-mesh-or-x-planes)); to fly on Live's own mesh, choose Live there, then
-   install the regions you fly over before flying (**Install**).
+   switch at any time in Settings, The mesh, by region (see [Live's mesh, X-Plane's or another
+   tool's](#lives-mesh-x-planes-or-another-tools)); to fly on Live's own mesh, choose Live there,
+   then install the regions you fly over before flying (**Install**).
 2. **Choose the photos and the zoom**, at the top of Live's tab: the photo source (Bing Maps by
    default), the zoom away from airports and the zoom around them (ZL16 and ZL18 by default).
 3. **Optionally, your SimBrief name** (Settings, Flight plan): Live then follows your plan in
@@ -471,11 +471,11 @@ Another photo scenery listed above Live's line (Orbx TrueEarth, a regional one) 
 squares with either setting, and Live downloads nothing there. To see Live's photos there instead,
 move Live's line above it, by hand or with xOrganizer: it stays there.
 
-A mesh in AutoOrtho's format checked in X-Plane's scenery list above Live, AutoOrtho not running,
-shows nothing: its terrain files name photos only AutoOrtho makes, and X-Plane stops when it reads
-it. Live leaves its squares alone there too, and its checks, its map and `LogLive.txt` say so:
-uncheck it or move it out of `Custom Scenery`, and add its folder under "Other meshes" (below),
-where Live lays its photos on it.
+Another tool's mesh checked in X-Plane's scenery list above Live, its tool not running, shows
+nothing: its terrain files name photos only that tool provides, and X-Plane stops when it reads
+it. Live leaves its squares alone there too, and its checks, its map and
+`LogLive.txt` say so: uncheck it or move it out of `Custom Scenery`, and choose its folder under
+**Mesh** or "Other meshes" (below), where Live lays its photos on it.
 
 **Live's place in X-Plane's scenery list.** The first time, Live lists its scenery at the bottom,
 right above the first mesh: under your tiles, simHeaven X-World, the airports and any other photo
@@ -506,8 +506,9 @@ scenery; one switched off hides nothing, and X-Plane's stay. "No" leaves the ove
 
 ## The mesh, by region
 
-The Settings' « The mesh, by region » starts with **Mesh**: X-Plane's own, recommended ([Live's
-mesh or X-Plane's](#lives-mesh-or-x-planes)), or Live's own, described here.
+The Settings' « The mesh, by region » starts with **Mesh**: X-Plane's own, recommended, another
+tool's ([Live's mesh, X-Plane's or another tool's](#lives-mesh-x-planes-or-another-tools)), or
+Live's own, described here.
 
 Live lays its photos on OrthoStudio XP's mesh: the ground's shape and the textures' outlines, made
 by OrthoStudio XP's engine with the relief of viewfinderpanoramas.org (Jonathan de Ferranti), in
@@ -555,10 +556,11 @@ once you chose Soft banks.
 
 **Delete** (click twice, with Live stopped and X-Plane closed: X-Plane reads its roads, forests and
 buildings) deletes the region's squares and their roads, forests and buildings, freeing their room;
-X-Plane shows its own ground on them until you install the region again. To keep AutoOrtho's mesh,
-or another tool's, where Live has its own, add its folder under « Other meshes » (for AutoOrtho,
-`Custom Scenery/z_autoortho/scenery` in X-Plane's folder), then **All in front** (below): Live's
-mesh leaves the squares put in front to it.
+X-Plane shows its own ground on them until you install the region again. To fly on AutoOrtho's
+mesh, or another tool's, rather than Live's, choose « Another tool's » under **Mesh** and its
+folder (for AutoOrtho, `Custom Scenery/z_autoortho/scenery` in X-Plane's folder): that mesh then
+comes first wherever it has a square ([Live's mesh, X-Plane's or another
+tool's](#lives-mesh-x-planes-or-another-tools)).
 
 **Updates.** When squares are made again on the server (a new world), Live always takes the
 server's latest: **Update** downloads only the squares made again, the region's line saying how
@@ -597,20 +599,26 @@ A region AutoOrtho installed on its own is still recognised, and left as it is; 
 offers to install AutoOrtho's. In a terminal, `python -m orthostudio.live regions list`,
 `regions install eur` and `regions remove eur` still handle AutoOrtho's regions.
 
-**Other meshes.** A mesh in AutoOrtho's format kept outside X-Plane, the copy another
-streamer downloads or AutoOrtho's own pack moved out of `Custom Scenery`, can stand in where Live
-has no other mesh: under "Other meshes", type its folder then Enter, or click **Choose…**.
+**Other meshes.** Live takes several mesh formats, AutoOrtho's and XPME's alike. A mesh of a
+continent or of the world is chosen as **Mesh** ([Live's mesh, X-Plane's or another
+tool's](#lives-mesh-x-planes-or-another-tools)); "Other meshes" is for a few squares: your own
+patch (an airport's valley), the copy another streamer downloads or AutoOrtho's own pack moved
+out of `Custom Scenery`, standing in where Live has no other mesh, or put in front of the mesh
+chosen on their squares. Under "Other meshes", type its folder then Enter, or click **Choose…**.
 It goes at the bottom of the list, saved at once; add as many folders as you have. The list folds
 away under its title as the regions' does, saying how many folders and squares in front of Live
 (« 1 folder · 1 in front »), and opens by itself for a folder not there or with no mesh, or a pack
 left aside you may have meant. Live looks at the
 packs in each, down to three folders below, whatever their names, and tells ground from overlays as
-X-Plane does. Ground whose terrain files name photos is a mesh; Live leaves aside a tile that has
+X-Plane does. Ground whose terrain files name photos is a mesh, and so is ground naming them in
+its DSFs alone with its water masks in `_textures` (XPME's); Live leaves aside a tile that has
 its own photos, ground with no photos to lay (X-Plane's own scenery, HD Mesh's land classes, Live's
 own regions), and a copy of a region it already has (AutoOrtho's Europe in X-Plane and another copy
 of it there). As its roads, forests and buildings it takes X-Plane's own, the overlays AutoOrtho's
-pack holds: of those packs, the one that covers most of the folder's mesh, copies included. An
-airport, simHeaven, a Landmark or Global Forests lying in the same folder is not taken, and a mesh
+pack holds, or another tool's overlay pack named « …Overlays » (XPME's): of those packs, the one
+that covers most of the folder's mesh, copies included. An
+airport, simHeaven, a Landmark or Global Forests lying in the same folder is not taken (one whose
+name ends in « Overlays » or « Overlay » is weighed as the others), and a mesh
 moved without its roads has none from there. Each folder has a box in the list: its name, how many
 squares it gives (not those a folder higher in the list has) and how many of them are in front of
 Live ("37 squares · 1 in front"), **↑** and **↓**; its path under them; then only what calls for
@@ -625,33 +633,34 @@ same folder is not added twice: written another way (with `~`, a slash more), re
 link, or, on a Mac, in other capitals; a folder whose disk is unplugged is told apart by how it is
 written alone.
 
-Live's regions come first, then AutoOrtho's in X-Plane, then these
-folders in the list's order, for the mesh and for the roads alike; only the mesh of the squares you
-put in front of Live comes first (below). Where two folders have the same square, the higher one in
-the list gives it, in front of Live or behind: **↑** and **↓** move a folder up or down. A folder
-that is not there (its disk unplugged) does not stop Live: its line says so, and its squares come
-from the next folder that has them, else from Live's mesh. **Remove** puts the squares a folder
-gives back behind Live, as **All behind** does (below), then makes Live forget the folder; its files
-stay where they are. A folder that is not there gives no square, so Live cannot know which of the
-squares in front were its own: its **Remove** leaves them in front of Live, and the text under the
-list says so while one of the squares in front comes from no folder there; plug its disk in first to
-put them back behind Live. Nothing in those folders is changed. Their meshes and their roads are
-taken at Live's start, and kept until the next one: pointing at the folder's name says "Used from
-Live's next start" until then. Each start says in Live's log what each folder's box says, and a
-little more: the squares it gives, none included, what it takes there or why it takes nothing, the
-folder not there included, and every pack it leaves aside, by name, whatever the case; when they are
-the only mesh, the window and the start then say so. On Windows, the ground and the roads of a
+Live's regions come first (after another tool's mesh chosen under **Mesh**), then AutoOrtho's in
+X-Plane, then these folders in the list's order, for the mesh and for the roads alike; only the mesh
+of the squares you put in front of Live comes first (below). Where two folders have the same square,
+the higher one in the list gives it, in front of Live or behind: **↑** and **↓** move a folder up or
+down. A folder that is not there (its disk unplugged) does not stop Live: its line says so, and its
+squares come from the next folder that has them, else from Live's mesh. **Remove** puts the squares
+a folder gives back behind Live, as **All behind** does (below), then makes Live forget the folder;
+its files stay where they are. A folder that is not there gives no square, so Live cannot know which
+of the squares in front were its own: its **Remove** leaves them in front of Live, and the text
+under the list says so while one of the squares in front comes from no folder there; plug its disk
+in first to put them back behind Live. Nothing in those folders is changed. Their meshes and their
+roads are taken at Live's start, and kept until the next one: pointing at the folder's name says
+"Used from Live's next start" until then. Each start says in Live's log what each folder's box says,
+and a little more: the squares it gives, none included, what it takes there or why it takes nothing,
+the folder not there included, and every pack it leaves aside, by name, whatever the case; when they
+are the only mesh, the window and the start then say so. On Windows, the ground and the roads of a
 square from a folder on another disk or a network drive are copied as the square is made. At night
 their towns are lit too, along X-Plane's own roads, but without NASA's night map, which comes with
 Live's regions: every street lamp is on, a little dimmer, out in the open country too.
 
 **In front of Live.** A mesh of your own, its relief fixed by hand around an airport, can replace
-Live's mesh on the squares you choose, with Live's photos laid on it: on Live's map, the squares of
+the mesh chosen (Live's, X-Plane's or another tool's) on the squares you choose, with Live's photos
+laid on it: on Live's map, the squares of
 the folders are drawn in their own colour, dashed while they come behind Live, framed and shaded
 once in front of it, and pointing at one names the folder it comes from; click one to put it in
 front of Live, click it again to put it back (a double-click only zooms in).
 **All in front** and **All behind** do it at once for every square a folder gives: not those a
-folder higher in the list has, which stay as they are. Live's own mesh stays everywhere else, and
+folder higher in the list has, which stay as they are. The mesh chosen stays everywhere else, and
 the roads, forests and buildings do not change. While every square a folder gives is behind Live,
 its box says so; a folder whose squares a folder higher in the list has all says it gives none,
 its two buttons greyed out. A change
@@ -669,7 +678,7 @@ where no region has any mesh, Live says nothing. The map shades the squares of L
 of a region an older Live installed whole, until Live's next start with X-Plane closed reads it by
 square).
 
-## Live's mesh or X-Plane's
+## Live's mesh, X-Plane's or another tool's
 
 At the top of « The mesh, by region », in the Settings, **Mesh** chooses the ground under Live's
 photos:
@@ -681,6 +690,15 @@ photos:
 - **Live**: Live's mesh, its relief finer, a point every 30 m where viewfinderpanoramas has it,
   else every 90 m; downloaded by region before you fly ([The mesh, by
   region](#the-mesh-by-region)).
+- **Another tool's**: a mesh of a continent or of the world you already have on your disk, from
+  another tool, in AutoOrtho's format or in XPME's. Type its folder or click **Choose…**: the
+  folder of its packs, or one above them, down to three folders below (XPME's data folder holds
+  `XPME_Europe` and the others). Nothing is downloaded for it. Below the folder, a line says what
+  Live takes there: how many squares, and the roads, forests and buildings it holds (an overlay
+  pack named « …Overlays », such as XPME's « Road/Building Overlays », lying in the same folder),
+  or that it holds none. Live takes every pack in the folder, whatever the other tool shows of
+  them: to fly only one (`XPME_Europe`), choose a folder that holds that pack and its overlays
+  alone.
 
 **Which one at first.** A new install starts on X-Plane's mesh: nothing to download before your
 first flight. If a mesh is already installed, regions of Live's or of AutoOrtho's, Live's meshes
@@ -693,6 +711,25 @@ them.
 The choice applies at Live's next start with X-Plane closed, as any change of the mesh: after a
 switch, Live does not start while X-Plane is open.
 
+**What changes with another tool's mesh.**
+
+- Its mesh comes first wherever it has a square; where it has none, Live's regions on your disk
+  give the square, else X-Plane shows its own scenery there, without Live's photos. Its squares
+  show on Live's map (« The mesh chosen »).
+- Nothing is written in the other tool's folder: Live makes the files the mesh needs in its own
+  folder, as for its own mesh, and takes the mesh's water masks as they are. The first start after
+  choosing it reads the mesh's squares once, later starts only those an update of the mesh
+  changed.
+- Its roads, forests and buildings come first, those it holds; then Live's where its regions are
+  installed. Without either, the mesh's squares have none, as in the other tool without its
+  overlays; simHeaven, listed above Live in X-Plane, draws its own over any mesh as usual.
+- The sea is the mesh's, with its own masks; its rivers and lakes are evenly see-through, as in
+  the other tool: Soft banks does not apply on its squares (it has no river masks).
+- The other tool must not run at the same time: Live does not start beside another program
+  streaming ortho.
+- Its folder not there (its disk unplugged), or holding no mesh Live can use, Live does not start
+  and says why, rather than flying on another mesh without a word.
+
 **What changes with X-Plane's mesh.**
 
 - The hills, the valleys and the airports are X-Plane's, the same as without Live: its flattened
@@ -704,12 +741,13 @@ switch, Live does not start while X-Plane is open.
 - A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads
   the flight, as it builds their textures.
 
-**How much X-Plane has.** Under the choice, a line says how much of the world X-Plane's scenery
-covers on your computer: every continent (« X-Plane's scenery: every continent. »), part of it
-(« X-Plane's scenery: part of the world. », and on X-Plane's mesh « The map shows in red where there
-is no mesh. »), or none, with what to do. A continent counts once X-Plane has most of its land. To add scenery, run X-Plane's
-installer, choose **Add or remove scenery** and tick the areas; or install Live's region there: on
-X-Plane's mesh, a region of Live's fills the squares X-Plane's scenery lacks.
+**How much X-Plane has.** With X-Plane's mesh, a line under the choice says when X-Plane's own
+scenery lacks continents on your computer: some of them (« X-Plane's own scenery is installed for
+some continents only: the map shows in red where there is no mesh. »), or all, with what to do;
+nothing when every continent is there. A continent counts once X-Plane has most of its land. To add
+scenery, run X-Plane's installer, choose **Add or remove scenery** and tick the areas; or install
+Live's region there: on X-Plane's mesh, a region of Live's fills the squares X-Plane's scenery
+lacks.
 
 **Where neither is there.** A square with neither X-Plane's scenery nor a region of Live's has no
 mesh: Live says so in its window, under its state when a start lands there, naming both ways to fill

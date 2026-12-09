@@ -55,6 +55,7 @@ from orthostudio.live.scenery import (
     OtherMeshes,
     autoortho_mounted,
     autoortho_scenery,
+    chosen_unused,
     default_meshes,
     is_installed,
     launch_xplane,
@@ -268,6 +269,7 @@ def gather_checks() -> dict[str, Any]:
         "folder_default": str(default_live_root()),
         # the folders of other tools' meshes chosen in the Settings, what Live takes there and not
         "other_meshes": None,  # said below with X-Plane's folder, once it is found
+        "chosen_mesh": None,  # another tool's mesh chosen as the ground: what Live takes there
         "folder_problem": None,
         "textures_bytes": _textures_bytes(default_pack_dir()),
         # the SimBrief name OrthoStudio XP has, which the window offers to take: never asked of
@@ -282,12 +284,14 @@ def gather_checks() -> dict[str, Any]:
     except session.RefusedError as e:
         out["xplane_problem"] = str(e)
         out["other_meshes"] = _other_meshes_said(None)
+        out["chosen_mesh"] = _chosen_said(None)
         out["folder_problem"] = folder_problem(live_root(), None)
         return out
     out["folder_problem"] = folder_problem(live_root(), xp)
     meshes = stream_meshes(xp)
     sources = meshes.sources
     out["other_meshes"] = _other_meshes_said(xp)
+    out["chosen_mesh"] = _chosen_said(xp)
     out.update(
         xplane=str(xp),
         xplane_quality=xplane_texture_quality(xp),
@@ -332,6 +336,22 @@ def _other_meshes_said(xp: Path | None) -> dict[str, Any] | None:
     return {
         "folders": folders,
         "front_unseen": len(other_mesh_front(load_settings()).difference(found.front)),
+    }
+
+
+def _chosen_said(xp: Path | None) -> dict[str, Any] | None:
+    """Another tool's mesh chosen as the ground, as the Settings say it under its choice, every
+    fact decided here: its folder, how many squares its ground has, its roads by name, and why it
+    gives nothing (``unused``, :func:`chosen_unused`), on which a start refuses it; None on Live's
+    or X-Plane's mesh."""
+    one = other_mesh_found(xp, live_root(), pack=default_pack_dir()).chosen
+    if one is None:
+        return None
+    return {
+        "folder": str(one.folder),
+        "squares": len(one.found.ground),
+        "overlays": [p.name for p in one.found.overlays],
+        "unused": chosen_unused(one),
     }
 
 
@@ -432,6 +452,7 @@ class LiveControl:
         self._settings = settings
         self._echo = echo
         self._starting_with: session.Options | None = None  # the start under way's
+        self._started_mesh = "live"  # the mesh setting the stream's start read (mesh())
         self.log_file = log_file  # where the log is kept as a file too (orthostudio.live.logfile)
         self._lock = threading.Lock()
         self._state = IDLE
@@ -559,12 +580,16 @@ class LiveControl:
         }
 
     def mesh(self) -> str:
-        """The ground under Live's photos as the window and its map show it, "live" or "xplane":
-        while Live streams, the mesh its start took (a change of the setting waits for the next
-        start); else as saved."""
+        """The ground under Live's photos as the window and its map show it, "live", "xplane" or
+        "folder" (``LiveSettings.mesh``): while Live streams, the mesh its start took (a change of
+        the setting waits for the next start), X-Plane's as its pack was set up, another tool's as
+        its start read the setting (its meshes are regions of the pack as any other's); else as
+        saved."""
         streamer = self.streamer
         if self._state == STREAMING and streamer is not None:
-            return "xplane" if streamer.on_xplane_mesh else "live"
+            if streamer.on_xplane_mesh:
+                return "xplane"
+            return "folder" if self._started_mesh == "folder" else "live"
         return self._settings().mesh
 
     def _starting(self, due: Callable[[session.Options], bool]) -> bool:
@@ -601,12 +626,14 @@ class LiveControl:
         out). A region's download goes on meanwhile: it only adds files, its replacements waiting
         for a start with X-Plane not running (``meshstore``); the stream takes its squares from its
         next start, as a start sets the pack up from the regions on the disk."""
-        options = options_for(self._settings())
+        settings = self._settings()
+        options = options_for(settings)
         if departure:
             options.start = departure
         with self._lock:
             if self._state != IDLE:
                 return False
+            self._started_mesh = settings.mesh
             if self._download_thread is None:  # a download over ends with this start, and the
                 self._download = None  # line of one stopped with it
             self._failed.clear()

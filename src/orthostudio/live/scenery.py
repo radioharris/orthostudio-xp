@@ -2,9 +2,9 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """X-Plane's side for OrthoStudio XP Live: the mesh it streams onto, and its pack in Custom Scenery.
 
-The mesh is Live's own first: X-Plane's own made on this computer where the pilot chose it
-(``LiveSettings.mesh``, :mod:`orthostudio.live.xpsquares`), then its regions downloaded before
-flying (:func:`own_sources`); then AutoOrtho's
+The mesh is the one the pilot chose first (``LiveSettings.mesh``): another tool's from its folder
+(:func:`chosen_mesh`), or X-Plane's own made on this computer (:mod:`orthostudio.live.xpsquares`);
+then Live's regions downloaded before flying (:func:`own_sources`); then AutoOrtho's
 (``z_ao_eur``: DSFs, ``.ter`` files, water masks), read only: the regions AutoOrtho installed, and
 those Live installed itself the same way (:mod:`orthostudio.live.aoregions`); then other tools'
 from folders chosen in the Settings, in their order, on the squares the others lack, and on those
@@ -33,7 +33,12 @@ from orthostudio.errors import OsxpError
 from orthostudio.fsutil import NO_CONSOLE_WINDOW
 from orthostudio.install import chosen_xplane, is_xplane_dir
 from orthostudio.install.library import tile_from_name
-from orthostudio.install.scenery_packs import PackKind, SceneryPackEntry, SceneryPacks
+from orthostudio.install.scenery_packs import (
+    OTHER_OVERLAYS,
+    PackKind,
+    SceneryPackEntry,
+    SceneryPacks,
+)
 from orthostudio.install.xplane import XPLANE_EXECUTABLES, custom_scenery_dir, linux_name
 from orthostudio.install.xplane import xplane_running as _xplane_running
 from orthostudio.live.filesystem import folder_link, is_folder_link, remove_folder_link
@@ -121,7 +126,8 @@ def osxp_sources(root: Path) -> list[Path]:
 
 def own_sources(root: Path) -> list[Path]:
     """Live's own meshes as a start streams onto them: where the setting ``LiveSettings.mesh``
-    is "xplane" (the one place a start reads it; the window shows it, ``LiveControl.mesh``),
+    is "xplane" (where a start reads it for Live's own meshes, :func:`chosen_mesh` for another
+    tool's; the window shows it, ``LiveControl.mesh``),
     X-Plane's own made on this computer first, which holds every square X-Plane has a DSF of
     (:mod:`orthostudio.live.xpsquares`), there or not yet; then Live's regions on the disk
     (:func:`osxp_sources`), which give the squares X-Plane has none of. The one rule of which of
@@ -155,7 +161,7 @@ NO_OTHER_MESH = OtherMesh([], [], [], {})
 PACK_DEPTH = 3  # AutoOrtho's own, moved: <folder>/z_autoortho/scenery/z_ao_<region>
 
 GROUND = "ground"  # a pack of ground whose terrain files name photos Live makes
-ROADS = "roads"  # one of X-Plane's own overlay packs
+ROADS = "roads"  # an overlay pack that goes with a mesh (_roads_pack)
 
 
 class FolderPack(NamedTuple):
@@ -174,8 +180,10 @@ def read_packs(folder: Path) -> list[FolderPack]:
     the disk, the one slow part (:func:`other_mesh_found` keeps it): its packs (``Earth nav
     data``, in it or down to :data:`PACK_DEPTH` folders below), whatever their names, each ground
     or overlays as X-Plane tells them (``sim/overlay 1``, its first DSF's head); of the overlays,
-    X-Plane's own alone (:data:`XPLANE_OVERLAYS`): an airport, a Landmark, simHeaven or Global
-    Forests lying there are not taken. Nothing for a folder that cannot be read (its disk away)."""
+    X-Plane's own (:data:`XPLANE_OVERLAYS`) and those named as another tool's
+    (``scenery_packs.OTHER_OVERLAYS``: XPME's are made from OpenStreetMap): an airport, a Landmark,
+    simHeaven or Global Forests lying there are not taken, but one whose name ends in « Overlays »
+    (or « Overlay »). Nothing for a folder that cannot be read (its disk away)."""
     from orthostudio.install.dsf_head import dsf_properties
     from orthostudio.live.overlays import squares_of
 
@@ -191,12 +199,20 @@ def read_packs(folder: Path) -> list[FolderPack]:
         head = dsf_properties(dsfs[min(dsfs)])
         if head.get("sim/overlay") != "1":
             kind = _why_not_streamed(pack) or GROUND
-        elif head.get("sim/creation_agent", "").startswith(XPLANE_OVERLAYS):
+        elif _roads_pack(pack, head):
             kind = ROADS
         else:
             continue
         out.append(FolderPack(pack, frozenset(dsfs), kind))
     return out
+
+
+def _roads_pack(pack: Path, head: dict[str, str]) -> bool:
+    """Whether an overlay pack is roads, forests and buildings that go with a mesh: X-Plane's own
+    (:data:`XPLANE_OVERLAYS`), or another tool's by its name (``scenery_packs.OTHER_OVERLAYS``,
+    XPME's made otherwise)."""
+    agent = head.get("sim/creation_agent", "")
+    return agent.startswith(XPLANE_OVERLAYS) or OTHER_OVERLAYS.search(pack.name) is not None
 
 
 def _regions_squares(
@@ -221,7 +237,8 @@ def _taken(
       regions and of the meshes of the folders above it) has, nor a mesh of the folder kept before
       it (``already``: a copy of one), or it is the first to have one of ``front``, the squares put
       in front of Live no folder above it has, whose DSF it then gives;
-    - of X-Plane's own overlay packs, the one with most squares of the folder's ground naming
+    - of the overlay packs that go with a mesh (:func:`_roads_pack`), the one with most squares
+      of the folder's ground naming
       photos, copies included, is the roads, forests and buildings of its meshes
       (:func:`_roads_of`).
     X-Plane's folder or Live's chosen give nothing: their ground has no terrain files, names no
@@ -275,7 +292,8 @@ cover as many of its squares."""
 
 
 def _roads_of(ground: set, overlays: Sequence[tuple[Path, frozenset]]) -> list[Path]:
-    """Of X-Plane's own overlay packs, the one with most squares of ``ground`` (the folder's ground
+    """Of the overlay packs that go with a mesh, the one with most squares of ``ground`` (the
+    folder's ground
     naming photos, copies left aside included: the one pack of every region is theirs too); none
     with no square of it."""
     best: list[Path] = []
@@ -293,9 +311,13 @@ def _why_not_streamed(pack: Path) -> str | None:
     pack's ``textures`` (a tile of the pilot's, Live's own pack); ``no_photos``, it names no photo
     in Ortho4XP's names, which Live makes (HD Mesh's land classes); ``no_terrain``, no terrain
     file at all (X-Plane's own scenery, Live's regions, a virtual disk's empty mount point);
-    ``unreadable``."""
+    ``unreadable``. A pack naming its terrain files in its DSFs alone (``names.named_in_dsfs``,
+    XPME's): by its DSFs (:func:`_why_not_named`)."""
     from orthostudio.live.geo import _TEXTURE_RE
+    from orthostudio.live.names import named_in_dsfs
 
+    if named_in_dsfs(pack):
+        return _why_not_named(pack)
     try:
         with os.scandir(pack / "terrain") as entries:
             first = next((e.path for e in entries if e.name.endswith(".ter")), None)
@@ -313,6 +335,37 @@ def _why_not_streamed(pack: Path) -> str | None:
             if name.endswith(".dds") and _TEXTURE_RE.match(name):
                 return "photos" if (pack / "textures" / name).is_file() else None
     return "no_photos"
+
+
+def _why_not_named(pack: Path) -> str | None:
+    """:func:`_why_not_streamed` for a pack naming its terrain files in its DSFs alone, by the first
+    of its DSFs that names one at all (those of the open sea name X-Plane's water alone): None
+    where it names one in Ortho4XP's names, which Live makes; ``no_terrain`` for a pack without a
+    DSF, ``no_photos`` for one naming none, ``unreadable``."""
+    from orthostudio.live.geo import _TEXTURE_RE
+    from orthostudio.live.names import terrain_files
+    from orthostudio.live.overlays import squares_of
+
+    dsfs = squares_of(pack)
+    if not dsfs:
+        return "no_terrain"
+    for square in sorted(dsfs):
+        try:
+            names = terrain_files(dsfs[square])
+        except OSError:
+            return "unreadable"
+        if names:
+            return None if any(_TEXTURE_RE.match(name) for name in names) else "no_photos"
+    return "no_photos"
+
+
+def chosen_mesh(settings: LiveSettings | None = None) -> Path | None:
+    """The folder of another tool's mesh chosen as the ground under Live's photos
+    (``LiveSettings.mesh`` "folder", ``settings`` else those saved), None on Live's or X-Plane's."""
+    from orthostudio.live.settings import folder_path, load_settings
+
+    settings = settings or load_settings()
+    return folder_path(settings.mesh_folder) if settings.mesh == "folder" else None
 
 
 def other_mesh_folders(settings: LiveSettings | None = None) -> list[Path]:
@@ -351,6 +404,10 @@ class OtherMeshes:
     front: dict[Square, Path]
     """The squares put in front of Live, each with the mesh whose DSF wins there, of the first
     folder that has it."""
+    chosen: OtherFolder | None = None
+    """Another tool's mesh chosen as the ground (``LiveSettings.mesh`` "folder",
+    :func:`chosen_mesh`) and what Live takes there, before every region and folder; None on Live's
+    or X-Plane's."""
 
     def named(self, folder: str) -> OtherFolder | None:
         """The folder of the list the page names (``settings.folder_key``), None for one not in
@@ -375,6 +432,18 @@ class OtherMeshes:
         """Their roads, forests and buildings, folder after folder."""
         return [pack for one in self.folders for pack in one.found.overlays]
 
+    @property
+    def chosen_meshes(self) -> list[Path]:
+        """The meshes of the mesh chosen as the ground (:attr:`chosen`), none on Live's or
+        X-Plane's."""
+        return list(self.chosen.found.meshes) if self.chosen is not None else []
+
+    @property
+    def chosen_overlays(self) -> list[Path]:
+        """The roads, forests and buildings of the mesh chosen as the ground: before Live's own,
+        as its mesh is (``overlays.overlay_folders``)."""
+        return list(self.chosen.found.overlays) if self.chosen is not None else []
+
 
 NO_OTHER_MESHES = OtherMeshes([], {}, {})
 
@@ -388,17 +457,28 @@ class FoldersRead(NamedTuple):
     """Each folder's packs (:func:`read_packs`), None for a folder not there."""
     regions: frozenset[Square]
     """The squares of the regions before them (:func:`_regions_squares`)."""
+    chosen: list[FolderPack] | None = None
+    """The packs of another tool's mesh chosen as the ground (:func:`chosen_mesh`), None for none
+    or a folder not there."""
 
 
 NOTHING_READ = FoldersRead([], frozenset())
 
 
-def read_folders(folders: Sequence[Path], given: Sequence[Path], held: dict) -> FoldersRead:
-    """The folders of other tools' meshes and the regions before them (``given``) read on the
-    disk: a folder not there (its disk unplugged, :func:`other_mesh_there`) is not looked into.
-    ``held``: what Live's own regions hold for the start (:func:`live_held`)."""
-    packs = [read_packs(folder) if other_mesh_there(folder) else None for folder in folders]
-    return FoldersRead(packs, _regions_squares(given, packs, held))
+def read_folders(
+    folders: Sequence[Path], given: Sequence[Path], held: dict, chosen: Path | None = None
+) -> FoldersRead:
+    """The folders of other tools' meshes, another tool's mesh chosen as the ground (``chosen``)
+    and the regions before them (``given``) read on the disk: a folder not there (its disk
+    unplugged, :func:`other_mesh_there`) is not looked into. ``held``: what Live's own regions hold
+    for the start (:func:`live_held`)."""
+
+    def read(folder: Path | None) -> list[FolderPack] | None:
+        return read_packs(folder) if folder is not None and other_mesh_there(folder) else None
+
+    packs = [read(folder) for folder in folders]
+    first = read(chosen)
+    return FoldersRead(packs, _regions_squares(given, packs, held), first)  # the folders' alone
 
 
 def live_held(root: Path, pack_dir: Path) -> dict:
@@ -410,19 +490,32 @@ def live_held(root: Path, pack_dir: Path) -> dict:
     return start_held(own_sources(root), pack_dir, xplane_running())
 
 
-def _given_by(folders: Sequence[Path], read: FoldersRead, front: Collection[Square]) -> OtherMeshes:
+def _given_by(
+    folders: Sequence[Path],
+    read: FoldersRead,
+    front: Collection[Square],
+    chosen: Path | None = None,
+) -> OtherMeshes:
     """The folders of other tools' meshes, top first, as read (:func:`read_folders`): the one rule
     of their order, which decides between them alone, nothing read on the disk. Each folder's
     meshes come after the regions and the folders above it, a copy of theirs left aside
     (:func:`_taken`), so that a square Live and AutoOrtho lack takes the DSF of the first folder
     that has it; a square put in front of Live (``front``) takes the DSF of the first folder that
     has it too. A folder not there (its disk unplugged) gives nothing: its squares come from the
-    next folder that has them, else from Live's mesh."""
+    next folder that has them, else from Live's mesh. Another tool's mesh chosen as the ground
+    (``chosen``, read first) comes before them all: the folders' squares it has are behind it."""
     have = set(read.regions)  # the squares of the regions and of the folders' meshes so far
     ahead = set(front)  # the squares put in front of Live no folder so far has
     out: list[OtherFolder] = []
     ground: dict[Square, Path] = {}
     wins: dict[Square, Path] = {}
+    first = None
+    if chosen is not None:
+        packs = read.chosen
+        found = NO_OTHER_MESH if packs is None else _taken(packs, frozenset(), frozenset())
+        first = OtherFolder(chosen, packs is not None, found)
+        taken = set(found.meshes)
+        have.update(*(pack.squares for pack in packs or () if pack.path in taken))
     for folder, packs in zip(folders, read.packs, strict=True):
         found = NO_OTHER_MESH if packs is None else _taken(packs, have, ahead)
         out.append(OtherFolder(folder, packs is not None, found))
@@ -433,7 +526,19 @@ def _given_by(folders: Sequence[Path], read: FoldersRead, front: Collection[Squa
         wins.update(mine)
         for square in found.ground:
             ground.setdefault(square, folder)
-    return OtherMeshes(out, ground, wins)
+    return OtherMeshes(out, ground, wins, first)
+
+
+def chosen_unused(chosen: OtherFolder) -> str | None:
+    """Why another tool's mesh chosen as the ground gives nothing, the one fact a start refuses
+    on (``session._chosen_or_refuse``) and the Settings say (``control._chosen_said``): "unnamed",
+    no folder named (a settings file written by hand); "gone", the folder is not there; "no_mesh",
+    no mesh Live can use in it; None when it gives one."""
+    if chosen.folder == Path("."):  # an empty setting read as a path
+        return "unnamed"
+    if not chosen.there:
+        return "gone"
+    return None if chosen.found.meshes else "no_mesh"
 
 
 def other_mesh_said(one: OtherFolder, every: OtherMeshes) -> dict:
@@ -495,18 +600,20 @@ def other_mesh_found(
     global _found
     settings = load_settings()
     folders = other_mesh_folders(settings)
+    chosen = chosen_mesh(settings)
     # a disk plugged in again, a folder added or moved, Live's own meshes changed: read at once
-    there = tuple(other_mesh_there(folder) for folder in folders)
-    key = (tuple(folders), there, xplane, root, pack, tuple(own_sources(root)))
+    there = tuple(other_mesh_there(folder) for folder in [*folders, *filter(None, [chosen])])
+    key = (tuple(folders), chosen, there, xplane, root, pack, tuple(own_sources(root)))
     at, was, read = _found
     if held is not None or was != key or time.monotonic() - at >= OTHER_MESH_S:
         # the regions before them listed only for a folder to look into
-        given = base_sources(xplane, root) if any(there) and xplane is not None else []
+        listed = any(there[: len(folders)])  # the folders behind the regions, not the mesh chosen
+        given = base_sources(xplane, root) if listed and xplane is not None else []
         if held is None:
             held = live_held(root, pack) if given else {}
-        read = read_folders(folders, given, held)
+        read = read_folders(folders, given, held, chosen)
         _found = (time.monotonic(), key, read)
-    return _given_by(folders, read, other_mesh_front(settings))
+    return _given_by(folders, read, other_mesh_front(settings), chosen)
 
 
 def base_sources(xplane: Path, root: Path) -> list[Path]:
@@ -539,7 +646,8 @@ class Meshes(NamedTuple):
 def default_meshes(
     xplane: Path, root: Path | None = None, other: OtherMeshes | None = None
 ) -> Meshes:
-    """The meshes Live streams onto: :func:`base_sources`, then those of the folders of other
+    """The meshes Live streams onto: another tool's mesh chosen as the ground first where it is
+    (``OtherMeshes.chosen_meshes``), then :func:`base_sources`, then those of the folders of other
     tools' meshes chosen in the Settings, in their order (``other``, as found at a start; else as
     last looked at, :func:`other_mesh_found`), whose DSF wins on the squares put in front of Live
     alone, the first folder's that has it (:func:`_given_by`). A folder's mesh that is one of the
@@ -560,7 +668,8 @@ def default_meshes(
     def one(mesh: Path) -> Path:
         return known.get(folder_identity(mesh), mesh)
 
-    sources = list(dict.fromkeys([*base, *(one(mesh) for mesh in other.meshes)]))
+    meshes = [*other.chosen_meshes, *base, *other.meshes]
+    sources = list(dict.fromkeys(one(mesh) for mesh in meshes))
     return Meshes(sources, {square: one(mesh) for square, mesh in other.front.items()})
 
 

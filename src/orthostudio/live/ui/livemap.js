@@ -139,8 +139,8 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   const regions = L.layerGroup().addTo(map);
   const xplane = L.layerGroup().addTo(map);
   const missing = L.layerGroup().addTo(map);
-  let xplaneKey = null; // the mesh, the regions on the disk and the other meshes, as last drawn
-  let xplaneHas = { covered: false, missing: false }; // what the legend lists of them
+  let xplaneKey = null; // the mesh, the regions, the other meshes and the mesh chosen, as last drawn
+  let xplaneHas = { covered: false, missing: false, chosen: false }; // what the legend lists of them
   const built = L.layerGroup().addTo(map);
   const own = L.layerGroup().addTo(map);
   const other = L.layerGroup().addTo(map);
@@ -225,7 +225,8 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   }
 
   /** On X-Plane's own mesh, the squares its scenery covers on this computer and those with no
-   * mesh at all (orthostudio/live/mapdata.py xplane_mesh_squares); nothing on Live's own. */
+   * mesh at all (orthostudio/live/mapdata.py xplane_mesh_squares); on another tool's mesh chosen
+   * as the ground, its squares, in the same colour; nothing on Live's own. */
   async function drawXplane() {
     let got;
     try {
@@ -244,8 +245,8 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     };
     shade(xplane, got.covered, XPLANE_COLOUR, xplaneCanvas);
     shade(missing, got.missing, MISSING_COLOUR, missingCanvas);
-    xplaneHas = { covered: Boolean(got.covered?.length), missing: Boolean(got.missing?.length) };
-    renderLegend(); // a line for each, only on X-Plane's mesh
+    xplaneHas = { covered: Boolean(got.covered?.length), missing: Boolean(got.missing?.length), chosen: Boolean(got.chosen) };
+    renderLegend(); // a line for each, only on X-Plane's mesh or another tool's
   }
 
   function drawRoute(points) {
@@ -449,7 +450,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     });
     const far = zoom > REGIONS_MAX_ZOOM ? t("map.zoom_out") : null;
     const lines = [toggle("regions", "legend-region", t("map.legend_region"), far)];
-    if (xplaneHas.covered) lines.push(toggle("xplane", "legend-xplane", t("map.legend_xplane"), far));
+    if (xplaneHas.covered) lines.push(toggle("xplane", "legend-xplane", t(xplaneHas.chosen ? "map.legend_chosen" : "map.legend_xplane"), far));
     if (xplaneHas.missing) lines.push(toggle("xplane-missing", "legend-xplane-missing", t("map.legend_xplane_missing"), far));
     if (owned.has("osxp")) lines.push(toggle("own-osxp", "legend-installed", t("map.legend_own_osxp")));
     if (owned.has("ortho4xp")) lines.push(toggle("own-ortho4xp", "legend-ortho4xp", t("map.legend_own_ortho4xp")));
@@ -577,10 +578,12 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
         regionsKey = regionsNow;
         drawRegions();
       }
-      // X-Plane's scenery, on its own mesh (the running stream's, else as saved): drawn again as
-      // the mesh, the regions or the folders of other meshes change
+      // X-Plane's scenery, on its own mesh (the running stream's, else as saved), or the mesh
+      // chosen's squares: drawn again as the mesh, the regions, the folders of other meshes, the
+      // mesh chosen's folder or what it gives (a disk plugged in again) change
       const others = (status.settings?.other_meshes || []).join("|");
-      const xplaneNow = `${status.mesh}|${regionsNow}|${others}`;
+      const chosen = `${status.settings?.mesh_folder}:${status.checks?.chosen_mesh?.squares}`;
+      const xplaneNow = `${status.mesh}|${regionsNow}|${others}|${chosen}`;
       if (xplaneNow !== xplaneKey) {
         xplaneKey = xplaneNow;
         drawXplane();

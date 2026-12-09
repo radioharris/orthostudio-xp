@@ -250,6 +250,14 @@
 .choices-side .choice-text { align-self: stretch; }  /* the pictures level at the foot */
 .choices-side .choice-note { margin-bottom: 6px; }
 .choices-side .choice-shot { margin-top: auto; }
+/* the mesh's three choices, no picture: on one line in a Settings column, under one another only
+   in a very narrow window */
+#mesh-choice .choices-side { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+/* its note under the radio button too, the box's whole width */
+#mesh-choice .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; }
+#mesh-choice .choice-text { display: contents; }
+#mesh-choice .choice-note { grid-column: 1 / -1; white-space: pre-line; }  /* a line each */
+#mesh-folder-row { margin-top: 10px; }
 /* each choice in a box of its own, a shade darker than its panel */
 .choices-boxed .choice { background: var(--bg); border: 1px solid var(--line); padding: 10px 12px; }
 .choices-boxed .choice:hover { background: var(--bg-3); }

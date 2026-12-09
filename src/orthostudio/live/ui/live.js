@@ -1486,21 +1486,22 @@ function drawRegions(status) {
   }
 }
 
-/** How much X-Plane's scenery covers on this computer (orthostudio/live/xpsquares.py
- * scenery_cover), in words: every continent, part of the world, or none, with what to do; on
- * X-Plane's mesh (the map's, orthostudio/live/control.py mesh), part of it says that the map shows
- * where no mesh is; "" before X-Plane is found. */
+/** What X-Plane's own scenery lacks on this computer (orthostudio/live/xpsquares.py
+ * scenery_cover), on X-Plane's mesh alone (the map's, orthostudio/live/control.py mesh), the one
+ * it matters to: some continents only, the map showing where no mesh is, or none, with what to do;
+ * "" with every continent, before X-Plane is found and on another mesh. */
 export function sceneryText({ cover, mesh }) {
-  if (!cover) return "";
-  const said = t({ all: "mesh.scenery_all", part: "mesh.scenery_part", none: "mesh.scenery_none" }[cover]);
-  return cover === "part" && mesh === "xplane" ? `${said} ${t("mesh.scenery_map")}` : said;
+  if (mesh !== "xplane" || !["part", "none"].includes(cover)) return "";
+  return t(cover === "part" ? "mesh.scenery_part" : "mesh.scenery_none");
 }
 
-/** Under the mesh's choice, how much X-Plane's scenery covers here. */
+/** Under the mesh's choice, what X-Plane's scenery lacks here (sceneryText); on another tool's
+ * mesh, what Live takes in its folder (drawMeshFolder). */
 function drawMesh(status) {
   const text = sceneryText({ cover: status.checks?.xplane_scenery, mesh: status.mesh });
   if ($("mesh-scenery").textContent !== text) $("mesh-scenery").textContent = text;
   $("mesh-scenery").hidden = !text;
+  drawMeshFolder();
 }
 
 /** The « Soft banks » answer, with what it downloads for the regions installed: their river masks
@@ -1949,7 +1950,9 @@ function fillSettings(settings) {
   for (const input of document.querySelectorAll('input[name="mesh"]')) {
     input.checked = input.value === mesh;
   }
+  $("set-mesh-folder").value = settings.mesh_folder || "";
   showMesh(mesh);
+  drawMeshFolder();
   for (const input of document.querySelectorAll('input[name="night"]')) {
     input.checked = input.value === nightChoice(settings);
   }
@@ -1970,6 +1973,31 @@ function showMesh(mesh) {
   if (mesh === meshShown) return;
   meshShown = mesh;
   folds.regions?.choose(mesh === "live", false);
+}
+
+/** The folder of another tool's mesh, its row shown while that mesh is the one chosen in the
+ * form; what Live takes there under it, as the checks last said (orthostudio/live/control.py
+ * _chosen_said), for the folder saved only: one typed and not saved yet is not read. */
+function drawMeshFolder() {
+  const chosen = document.querySelector('input[name="mesh"]:checked')?.value === "folder";
+  $("mesh-folder-row").hidden = !chosen;
+  const said = last?.checks?.chosen_mesh;
+  const same = said && said.folder === $("set-mesh-folder").value.trim();
+  const text = chosen && same ? chosenText(said) : "";
+  const warn = Boolean(said?.unused);
+  if ($("mesh-folder-said").textContent !== text) $("mesh-folder-said").textContent = text;
+  $("mesh-folder-said").classList.toggle("is-warn", warn);
+  $("mesh-folder-said").hidden = !text;
+}
+
+/** Another tool's mesh chosen, in words, by the engine's case (orthostudio/live/scenery.py
+ * chosen_unused): not there, no mesh Live can use, or its squares and where its roads come from. */
+export function chosenText(said) {
+  if (said.unused === "gone") return t("mesh.folder_gone");
+  if (said.unused === "no_mesh") return t("mesh.folder_no_mesh");
+  const roads = said.overlays.length ? t("mesh.folder_roads", { names: said.overlays.join(", ") }) : t("mesh.folder_no_roads");
+  const squares = t(said.squares === 1 ? "mesh.folder_squares_one" : "mesh.folder_squares", { count: said.squares });
+  return `${squares} ${roads}`;
 }
 
 /** The "Night lights" answer of settings saved: off, or how bright. */
@@ -1993,6 +2021,7 @@ function formSettings() {
     overlays: document.querySelector('input[name="overlays"]:checked')?.value || saved?.overlays || "auto",
     own_tiles: document.querySelector('input[name="own_tiles"]:checked')?.value || saved?.own_tiles || "first",
     mesh: document.querySelector('input[name="mesh"]:checked')?.value || saved?.mesh || "live",
+    mesh_folder: $("set-mesh-folder").value.trim(),
     night: nightChosen() !== "off",
     night_light: nightChosen() === "off" ? (saved?.night_light || "normal") : nightChosen(),
     rivers_fade: (document.querySelector('input[name="rivers_fade"]:checked')?.value
@@ -2697,8 +2726,12 @@ function boot() {
   folds.regions = foldSection("regions", () => ({ show: t("regions.fold_show"), hide: t("regions.fold_hide") }));
   folds.others = foldSection("others", () => ({ show: t("other_mesh.fold_show"), hide: t("other_mesh.fold_hide") }));
   for (const input of document.querySelectorAll('input[name="mesh"]')) {
-    input.addEventListener("change", () => showMesh(input.value));
+    input.addEventListener("change", () => {
+      showMesh(input.value);
+      drawMeshFolder();
+    });
   }
+  $("set-mesh-folder").addEventListener("input", drawMeshFolder);
   loadShared().then(showFolds); // as the viewer left them
   renderZooms();
   drawMemory();
@@ -2761,6 +2794,10 @@ function boot() {
     if (chosen) addOtherMesh(chosen);
   });
   $("xplane-choose").addEventListener("click", () => chooseFolder($("set-xplane"), t("xplane.prompt"), last?.checks.xplane));
+  $("mesh-folder-choose").addEventListener("click", async () => {
+    await chooseFolder($("set-mesh-folder"), t("mesh.folder_prompt"), last?.checks.chosen_mesh?.folder);
+    drawMeshFolder();
+  });
   $("delete-btn").addEventListener("click", openDelete);
   $("delete-here").addEventListener("click", openDelete);
   $("delete-dialog").addEventListener("close", deleteClosed);

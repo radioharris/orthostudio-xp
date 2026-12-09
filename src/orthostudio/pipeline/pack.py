@@ -20,7 +20,6 @@ import contextlib
 import filecmp
 import json
 import os
-import re
 import shutil
 import threading
 import tomllib
@@ -50,6 +49,7 @@ from orthostudio.install.packs import SCENERY_PACKS_INI
 from orthostudio.install.scenery_packs import (
     IMPORTED_PACK_PREFIX,
     ORTHO_PREFIXES,
+    OTHER_OVERLAYS,
     OVERLAY_LINK_NAME,
     SceneryPackEntry,
     SceneryPacks,
@@ -131,9 +131,6 @@ LEFT_OVERLAY = "osxp-overlay.dsf.left"
 """The overlay DSF of a tile whose roads, forests and buildings the user left to another pack's
 overlays (AutoOrtho's, XPME's, Ortho4XP's): X-Plane does not read it here, and it stays through an
 uninstall, an install and a rebuild until the user takes the overlay back."""
-_OTHER_OVERLAYS = re.compile(r"(?i)overlays?$")
-"""An overlay pack of another tool (``yAutoOrtho_Overlays``, ``XPME_Overlays``,
-``yOrtho4XP_Overlays``)."""
 TILE_SETTINGS_NAME = "tile_settings.cfg"
 """The tile variables a pack was built with, one ``name=value`` per line."""
 WATER_TRANSITION_PNG = "water_transition.png"
@@ -1249,7 +1246,7 @@ def overlay_states(custom_scenery: Path) -> dict[str, OverlayState]:
     others = [
         (e.name, _entry_dir(e, cs))
         for e in active
-        if not OVERLAY_LINK_NAME.fullmatch(e.name) and _OTHER_OVERLAYS.search(e.name)
+        if not OVERLAY_LINK_NAME.fullmatch(e.name) and OTHER_OVERLAYS.search(e.name)
     ]
     shared_links: dict[Path, Path | None] = {}
     out: dict[str, OverlayState] = {}

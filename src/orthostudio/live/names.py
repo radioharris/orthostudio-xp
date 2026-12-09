@@ -133,9 +133,26 @@ LIVE_TER = TerParams(imprint_masks_to_dds=False, mask_zl=14, use_decal_on_terrai
 of Europe's 698,351 made again from its name by :func:`made_ter` the same, byte for byte."""
 
 
+NAMED_MASKS = "_textures"
+"""Where a mesh naming its terrain files in its DSFs alone keeps its water masks
+(:func:`named_in_dsfs`)."""
+
+
+def named_in_dsfs(source: Path) -> bool:
+    """Whether a region names its terrain files in its DSFs alone, holding none, its water masks
+    in :data:`NAMED_MASKS`: XPME's packs, whose streamer serves their terrain files from a virtual
+    disk while it runs (its ``terrain`` folder empty, or none). Their names are Live's own mesh's
+    (``Y_X_BI16_sea_overlay.ter``): Live makes each from its name (:func:`made_ter`) and lists
+    them from the DSFs (:func:`_listed`)."""
+    return (source / NAMED_MASKS).is_dir()
+
+
 def terrain_folder(source: Path) -> Path:
-    """The folder that says a region's terrain: its ``terrain`` folder (AutoOrtho's regions, Live's
-    of before), else its :data:`TERRAIN_LISTS`."""
+    """The folder that says a region's terrain: its DSFs' (``Earth nav data``) for a region naming
+    its terrain files there alone (:func:`named_in_dsfs`), its ``terrain`` folder (AutoOrtho's
+    regions, Live's of before), else its :data:`TERRAIN_LISTS`."""
+    if named_in_dsfs(source):
+        return source / "Earth nav data"
     folder = source / "terrain"
     return folder if folder.is_dir() else source / TERRAIN_LISTS
 
@@ -143,8 +160,25 @@ def terrain_folder(source: Path) -> Path:
 def own_mesh(source: Path) -> bool:
     """Whether a region is of Live's own mesh, naming its terrain files in its lists, each made
     from its name (:func:`made_ter`); else they are copied from its ``terrain`` folder
-    (AutoOrtho's regions, Live's of before, another tool's mesh)."""
+    (AutoOrtho's regions, Live's of before, another tool's mesh), or made from the names its DSFs
+    give (:func:`named_in_dsfs`)."""
     return terrain_folder(source).name == TERRAIN_LISTS
+
+
+def made_terrain(source: Path) -> bool:
+    """Whether Live makes a region's terrain files from their names (:func:`made_ter`): Live's own
+    mesh's (:func:`own_mesh`), and those of a mesh naming them in its DSFs alone
+    (:func:`named_in_dsfs`)."""
+    return own_mesh(source) or named_in_dsfs(source)
+
+
+def region_textures(source: Path) -> list[Path]:
+    """The folders a region's water masks and ``water_transition.png`` come from, the first that
+    has a file giving it: its ``textures``; a region naming its terrain in its DSFs
+    (:func:`named_in_dsfs`), :data:`NAMED_MASKS` first, then the ``textures`` an older version of
+    its pack left, which may hold masks found nowhere else."""
+    textures = source / "textures"
+    return [source / NAMED_MASKS, textures] if named_in_dsfs(source) else [textures]
 
 
 def _water_rank(kinds: int) -> int:
@@ -167,7 +201,19 @@ def made_ter(name: str) -> bytes:
 def folder_now(source: Path) -> list[int] | None:
     """The folder that says a region's terrain (:func:`terrain_folder`) as it is now, None where it
     has none: a file added or taken away there changes its time, a folder put in its place its
-    identity too."""
+    identity too. A region naming its terrain files in its DSFs (:func:`named_in_dsfs`): its DSFs
+    as they are, how many and a digest of their times and sizes, a DSF unpacked over the one of
+    before by an update of its pack changing neither its folder's time nor its name."""
+    if named_in_dsfs(source):
+        enav = source / "Earth nav data"
+        if not enav.is_dir():
+            return None
+        # a DSF that cannot be read stops the list and the start (OSError), as in _named_in
+        stats = [(d.name, d.stat()) for d in sorted(enav.glob("*/*.dsf"))]
+        digest = hashlib.sha1()
+        for name, st in stats:
+            digest.update(f"{name} {st.st_mtime_ns} {st.st_size}\n".encode())
+        return [len(stats), int(digest.hexdigest()[:15], 16)]
     try:
         st = os.stat(terrain_folder(source))
     except OSError:
@@ -276,11 +322,42 @@ def one_region(source: Path, lists: Path | None, work: StartWork = UNSEEN) -> On
         return one
 
 
+LISTERS = 8
+"""DSFs read at once for the terrain files they name (:func:`_named_in`): unpacking their start is
+most of it."""
+
+
+def _named_in(dsfs: Path, name: str, work: StartWork) -> list[str]:
+    """The terrain files the DSFs in ``dsfs`` (a region's ``Earth nav data``) name, by name: a
+    region naming them there alone (:func:`named_in_dsfs`). ``work`` counts the DSFs read. A DSF
+    that cannot be read stops the list (OSError), never one kept half made."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    paths = sorted(dsfs.glob("*/*.dsf"))
+    work.begin(LIST, name, len(paths))
+    files: list[str] = []
+    with ThreadPoolExecutor(LISTERS) as pool:
+        for names in pool.map(terrain_files, paths):
+            files += names
+            work.advance()
+    return files
+
+
+def terrain_files(dsf: Path) -> list[str]:
+    """The pack's terrain files a DSF names, by their names in ``terrain``: not X-Plane's
+    library's (``terrain_Water``). OSError when it cannot be read (``dsf_head.dsf_terrains``)."""
+    from orthostudio.install.dsf_head import dsf_terrains
+
+    return [t.removeprefix("terrain/") for t in dsf_terrains(dsf) if t.startswith("terrain/")]
+
+
 def _listed(source: Path, work: StartWork) -> tuple[dict[str, int], dict[str, list[str]]]:
     """A region's textures from its ``terrain`` folder: {name: kinds}, {name: other .ter names}.
     An error on the way stops the start, never a list kept half made. ``work``: the lists of Live's
     own mesh counted as they are read, one a square; a folder of terrain files read at once."""
     folder = terrain_folder(source)
+    if named_in_dsfs(source):  # a DSF that cannot be read stops it (OSError): no list kept
+        return _kinds_of(_named_in(folder, source.name, work))
     try:
         if folder.name == TERRAIN_LISTS:
             lists = sorted(folder.glob("*.txt"))
@@ -1170,9 +1247,15 @@ class Names:
 
     def _own(self) -> list[bool]:
         """Whether each region is of Live's own mesh, naming its terrain files
-        (:data:`TERRAIN_LISTS`): the terrain files Live makes, and the water photos, are theirs
-        alone; AutoOrtho's regions and another tool's mesh keep their copied files as they are."""
+        (:data:`TERRAIN_LISTS`): the water photos are theirs alone; AutoOrtho's regions keep their
+        copied files as they are, a mesh naming its terrain in its DSFs has them made
+        (:meth:`_made`)."""
         return [own_mesh(source) for source in self.sources]
+
+    def _made(self) -> list[bool]:
+        """Whether Live makes each region's terrain files from their names
+        (:func:`made_terrain`)."""
+        return [made_terrain(source) for source in self.sources]
 
     def _water_mask(self, entry: Entry, own: list[bool]) -> Path | None:
         """Where the region has the water mask of a texture that gets a water photo, None for one
@@ -1304,28 +1387,37 @@ class Names:
             from .region import NIGHT_FOLDER
 
             (self.pack_dir / NIGHT_FOLDER).mkdir(exist_ok=True)
-        shared: set[int] = set()  # the regions of Live's own mesh whose terrain files it makes
+        made = self._made()
+        masks_in = [region_textures(source) for source in self.sources]
+        shared: set[int] = set()  # the regions whose terrain files Live makes
         for entry in entries:
             land = entry.name[: -len(".dds")] + ".ter"
             for i, folder, file in self._files(entry, own):
-                src = str(self.sources[i] / folder / file)
+                if folder == "textures":  # the first of its folders that has it
+                    dirs = masks_in[i]
+                    taken = next((d for d in dirs if (d / file).is_file()), dirs[0])
+                else:
+                    taken = self.sources[i] / folder
+                src = str(taken / file)
                 dst = str(self.pack_dir / folder / file)
                 lit = night_name(entry.name) if file == land else None
-                if own[i] and file.endswith(".ter"):
-                    water = self._water_ter(file, entry.name, entry.name in masks)
+                if made[i] and file.endswith(".ter"):
+                    water = None  # a water photo: Live's own mesh's alone
+                    if own[i]:
+                        water = self._water_ter(file, entry.name, entry.name in masks)
                     ops.append(("make", src, dst, self.lines, lit, self.night, water))
                     shared.add(i)
                 elif (self.lines != THEIR_LINES or self.night) and file.endswith(".ter"):
                     ops.append(("ter", src, dst, self.lines, lit, self.night))
                 else:
                     ops.append(("file", src, dst))
-        for i in sorted(shared):  # what every terrain file of Live's own mesh may name
+        for i in sorted(shared):  # what every terrain file Live makes may name
             ops.append(
                 (
                     "file",
                     *(
-                        str(d / "textures" / WATER_TRANSITION_PNG)
-                        for d in (self.sources[i], self.pack_dir)
+                        str(d / WATER_TRANSITION_PNG)
+                        for d in (masks_in[i][0], self.pack_dir / "textures")
                     ),
                 )
             )

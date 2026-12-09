@@ -1113,21 +1113,24 @@ replaced while it runs: its new file waits (« Update ready ») and takes its pl
 with X-Plane closed. A region clicked while another downloads waits in a queue and starts as the one
 before ends. Stop, or quitting the app, stops the download and empties the queue; the region goes on
 from there the next time you click it. Live's own mesh comes first, on every square its regions
-have; AutoOrtho's regions, then other tools' meshes in AutoOrtho's format,
-give the squares it lacks. Those come from folders listed in the same tab in an order (where two
-have a square, the higher one gives it), and on the squares clicked on its map, put in front of
-Live, that mesh instead of Live's own, with Live's photos (AutoOrtho's own folder added, its
-regions all in front: AutoOrtho's mesh kept). Your own tiles come first: where you built one,
-X-Plane shows it, and Live builds nothing there. A mesh in AutoOrtho's format checked above Live's line in X-Plane's list without AutoOrtho has no photos
-there, and X-Plane stops on it: Live says to uncheck it and add its folder under "Other meshes"
-instead.
+have, unless another tool's mesh of a continent or the world is chosen as the mesh: then that one
+comes first wherever it has a square, in AutoOrtho's format or in XPME's (nothing is written in
+the other tool's folder), and its overlay pack, if it has one, gives its roads, forests and
+buildings. AutoOrtho's regions, then other tools' meshes, give the squares it lacks. Those come from
+folders listed in the same tab in an order (where two have a square, the higher one gives it), and
+on the squares clicked on its map, put in front of Live, that mesh instead of Live's own, with
+Live's photos; AutoOrtho's whole mesh is kept by choosing its folder as the mesh. Your own tiles
+come first: where you built one, X-Plane shows it, and Live builds nothing there. A mesh without its
+photos (AutoOrtho's, XPME's) checked above Live's line in X-Plane's list without its tool has none
+there, and X-Plane stops on it: Live says to uncheck it and choose its folder under "Mesh" or "Other
+meshes" instead.
 
-On X-Plane's own mesh (**Mesh**: X-Plane or Live), X-Plane's relief, airports, roads, forests
+On X-Plane's own mesh (the first of **Mesh**'s three choices), X-Plane's relief, airports, roads, forests
 and buildings lie under Live's photos, each square made on your
 computer from the scenery X-Plane has as you fly towards it, nothing downloaded for the mesh. The
 photos then stop at X-Plane's shoreline; a region of Live's on the disk fills the squares
-X-Plane's scenery lacks, and the Settings say whether X-Plane's scenery covers every continent,
-part of the world (on X-Plane's mesh, the map shows in red where there is no mesh) or none. The squares made count
+X-Plane's scenery lacks, and the Settings say when X-Plane's scenery lacks continents, some (the
+map shows in red where there is no mesh) or all, nothing when every continent is there. The squares made count
 in Live's disk space with the textures, those used longest ago deleted first when room is needed
 and made again when flown over. Live chooses once, when its window opens or a setting is saved
 where it sees your disks and X-Plane: its own mesh where regions of Live's or of AutoOrtho's are

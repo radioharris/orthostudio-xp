@@ -84,6 +84,28 @@ def test_overlays_listed_under_live_s_line_do_not_count(tmp_path: Path) -> None:
     assert overlays.other_overlays(xp) == {A: "yOrtho4XP_Overlays"}
 
 
+def test_another_tool_s_overlays_checked_above_live_draw_them(tmp_path: Path) -> None:
+    """XPME's « Road/Building Overlays » left checked in X-Plane's list above Live, as a pilot of
+    XPME leaves them: where Live takes them from the mesh's folder too (the same folder, through
+    X-Plane's link), they draw the roads there and Live does not place them a second time. An
+    airport's pack whose name ends so draws its own things only: Live's roads stay."""
+    xpme = tmp_path / "XPME" / "XPME_Overlays"
+    put(xpme, A)
+    xp = xplane(
+        tmp_path,
+        [
+            "SCENERY_PACK *GLOBAL_AIRPORTS*",
+            "SCENERY_PACK Custom Scenery/XPME_Overlays/",
+            "SCENERY_PACK Custom Scenery/KPDX_Overlay/",
+            f"SCENERY_PACK Custom Scenery/{LINK_NAME}/",
+        ],
+    )
+    (xp / "Custom Scenery" / "XPME_Overlays").symlink_to(xpme)
+    put(xp / "Custom Scenery" / "KPDX_Overlay", B)
+    assert overlays.other_overlays(xp, [xpme]) == {A: "XPME_Overlays"}
+    assert overlays.other_overlays(xp) == {}  # not taken by Live: its own roads go in
+
+
 def test_a_region_live_installed_brings_its_own(tmp_path: Path) -> None:
     xp = xplane(tmp_path, ["SCENERY_PACK *GLOBAL_AIRPORTS*"])
     root = tmp_path / "live"

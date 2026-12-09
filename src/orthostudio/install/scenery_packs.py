@@ -65,6 +65,9 @@ PREVIOUS_SUFFIX = ".osxp-previous"
 AUTOORTHO_PREFIXES = ("z_autoortho", "z_ao_")
 MESH_PREFIXES = ("zzz_", "XPME_", "zz_")
 """Known base-mesh packs (HD Mesh ``zzz_hd_global_scenery4``, X-Plane Mesh Europe ``XPME_*``)."""
+OTHER_OVERLAYS = re.compile(r"(?i)overlays?$")
+"""An overlay pack of another tool, by its name (``yAutoOrtho_Overlays``, ``XPME_Overlays``,
+``yOrtho4XP_Overlays``): the roads, forests and buildings that go with a mesh."""
 _BELOW_ORTHO = min(prefix + "~" for prefix in ORTHO_PREFIXES)
 """Every name sorting after this one (``z_*``, ``zz*``) is a base-layer pack for X-Plane."""
 DEFAULT_HEADER: tuple[str, ...] = ("I", "1000 Version", "SCENERY", "")

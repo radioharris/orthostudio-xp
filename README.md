@@ -116,11 +116,13 @@ again unless you deleted them.
 
 At its first start the app asks what you want to do: build your tiles, or fly now with
 OrthoStudio XP Live (from 2.0). Both are in its one window, Build | Live at the top. To
-fly with Live: Start Live, then Start X-Plane; Live lays its photos on X-Plane's own ground, or
-on its own mesh: choose Live under Mesh in its Settings, then install its regions (Install). On
-it, meshes in AutoOrtho's format you already have fill the squares Live's mesh lacks, one folder
-or several in the order you choose (on Live's map, click their squares to fly them there in front
-of Live's own, with Live's photos). The steps are in
+fly with Live: Start Live, then Start X-Plane; Live lays its photos on X-Plane's own ground, on
+its own mesh (choose Live under Mesh in its Settings, then install its regions, Install), or on a
+mesh you already have from another tool, for a continent or the world: Live takes several mesh
+formats, AutoOrtho's and XPME's alike (choose « Another tool's » under Mesh, and its folder).
+Meshes of a few squares fill the squares the mesh chosen lacks, one folder or several in the
+order you choose (on Live's map, click their squares to fly them there in front of it, with
+Live's photos). The steps are in
 [docs/live.md](docs/live.md#a-flight-step-by-step).
 
 OrthoStudio XP runs entirely on your computer: its screens are a page it serves itself, at
@@ -222,7 +224,8 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
   has takes another mesh you have, else X-Plane's own ground. When the server's mesh changes,
   the top of Live's window says so, and « Update » downloads only the squares made again;
   « Delete » frees a region's room.
-  To keep AutoOrtho's mesh, add its folder under « Other meshes », then « All in front ».
+  To fly on a mesh you already have (AutoOrtho's, XPME's), choose « Another tool's » under
+  « Mesh » and its folder: nothing to download.
 - **Regions in a queue**: click the next region while one downloads: each starts as the one
   before ends.
 

@@ -7,6 +7,7 @@ folder's roads the one overlay pack that goes with its meshes."""
 
 from __future__ import annotations
 
+import inspect
 import struct
 from pathlib import Path
 
@@ -379,8 +380,10 @@ def test_a_start_keeps_the_roads_it_found(tmp_path: Path, monkeypatch) -> None:
     options = a_start(tmp_path, monkeypatch, folder)
     given: list = []
 
+    real = inspect.signature(session._overlays)
+
     def overlays_of(*args, **kwargs) -> None:
-        given.append(args[-1])
+        given.append(real.bind(*args, **kwargs).arguments["others"])
 
     monkeypatch.setattr(session, "_overlays", overlays_of)
     prepared = session.prepare(options, log=lambda _: None)

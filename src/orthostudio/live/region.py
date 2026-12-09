@@ -771,12 +771,12 @@ def _shared_files(sources: Sequence[Path], textures: Path) -> tuple[int, int]:
     first region's where two have one, and placed again where the pack's is not the region's any
     more (an update of the region brought another). Returns (how many placed, how many copied from
     another disk)."""
-    from .names import MASK_RE
+    from .names import MASK_RE, region_textures
 
     placed = copied = 0
     seen: set[str] = set()
-    for region in sources:
-        with contextlib.suppress(OSError), os.scandir(region / "textures") as entries:
+    for folder in (folder for region in sources for folder in region_textures(region)):
+        with contextlib.suppress(OSError), os.scandir(folder) as entries:
             for entry in entries:
                 name = entry.name
                 if name.endswith(".dds") or MASK_RE.match(name) or not entry.is_file():
@@ -812,8 +812,9 @@ def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
     """What changes when a region is installed again or updated. A region of Live's own mesh by
     square: its marker's squares, each file's world (``meshstore``), which only grows as squares
     are downloaded and changes where a square's file is put in place again; never its folders'
-    times, which every square downloaded changes; none for one not on the disk yet. Any other: its
-    folders' times. The pack takes
+    times, which every square downloaded changes; none for one not on the disk yet. A region naming
+    its terrain in its DSFs: its DSFs as they are (``names.folder_now``). Any other: its folders'
+    times. The pack takes
     the files its DSFs name from the regions while Live streams (orthostudio.live.names), so DSFs
     of before beside ``.ter`` files of now must not meet. Its river masks' folder too, where it has
     one: put in place or made again, it changes what the terrain files of its rivers
@@ -821,13 +822,16 @@ def _fingerprints(sources: Sequence[Path]) -> dict[str, list[int] | dict]:
     ones. Only where it has one, so that every pack of before keeps its fingerprints and is not set
     up again for nothing."""
     from .meshstore import read_marker, unread
-    from .names import RIVER_MASKS, terrain_folder
+    from .names import RIVER_MASKS, folder_now, named_in_dsfs, terrain_folder
 
     out: dict[str, list[int] | dict] = {}
     for source in sources:
         marker = read_marker(source)
         if (marker and not unread(marker)) or not os.path.lexists(source):  # by square, or none
             out[str(source)] = marker.get("squares") or {}
+            continue
+        if named_in_dsfs(source):  # its DSFs as they are: an update unpacks over them
+            out[str(source)] = folder_now(source) or []
             continue
         times = []
         for sub in ("Earth nav data", terrain_folder(source).name):

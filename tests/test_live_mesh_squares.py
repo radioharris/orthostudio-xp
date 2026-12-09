@@ -596,7 +596,9 @@ def test_the_overlay_of_a_square_in_flight_follows_the_start_s_rule(
     autoortho = xp / "Custom Scenery" / "yAutoOrtho_Overlays"
     put(autoortho, WEST, b"AutoOrtho's roads")
     put(autoortho, (50, 8), b"AutoOrtho's roads")
-    prepared = SimpleNamespace(xplane=xp, covered={EAST: "theirs"}, sources=[], other_overlays=[])
+    prepared = SimpleNamespace(
+        xplane=xp, covered={EAST: "theirs"}, sources=[], other_overlays=[], chosen_overlays=[]
+    )
     of = session._overlay_of(prepared, session.Options(overlays="auto"))
     assert of(WEST) == (store / dsf_rel_path(*WEST), session.overlay_dir() / dsf_rel_path(*WEST))
     assert of((50, 8)) == (

@@ -41,6 +41,7 @@ from orthostudio.live.scenery import (
     Meshes,
     OtherFolder,
     OtherMeshes,
+    chosen_unused,
     default_meshes,
     find_xplane,
     install_link,
@@ -185,6 +186,8 @@ class Prepared:
     # the overlay packs of another tool's mesh, as the start found them with its mesh
     other_overlays: list = field(default_factory=list)
     clock: StartClock = field(default_factory=StartClock)  # the start's steps, timed
+    # the overlay packs of another tool's mesh chosen as the ground: before Live's own
+    chosen_overlays: list = field(default_factory=list)
 
 
 def xplane_dir(explicit: Path | None) -> Path:
@@ -215,15 +218,19 @@ def region_ready(pack: Path, meshes: Meshes) -> bool:
     """Whether ``pack`` holds the meshes a start sets it up from already (``meshes``: the regions
     in their order, the squares in front of Live): set up from them, nothing to set up again
     (:func:`orthostudio.live.region.pack_to_redo`: a region updated, the squares in front
-    changed). Else the start sets it up, as the window's checks say before it."""
+    changed). Else the start sets it up, as the window's checks say before it. A region that
+    cannot be read now (a DSF of another tool's mesh gone, a broken link): not ready, the start
+    stops on it naming the file, the window still answering."""
     from orthostudio.live.region import pack_to_redo
 
     wanted = [str(s) for s in meshes.sources]
-    return (
-        bool(wanted)
-        and _recorded_sources(pack) == wanted
-        and not pack_to_redo(meshes.sources, pack, meshes.front, held=live_held(live_root(), pack))
-    )
+    if not wanted or _recorded_sources(pack) != wanted:
+        return False
+    try:
+        held = live_held(live_root(), pack)
+        return not pack_to_redo(meshes.sources, pack, meshes.front, held=held)
+    except OSError:
+        return False
 
 
 def relayout_due(options: Options) -> bool:
@@ -403,6 +410,8 @@ def prepare(options: Options, log: Log) -> Prepared:
     held, other, (sources, front) = start_meshes(xp_dir, pack_dir, options.source, log)
     from orthostudio.live.names import terrain_folder
 
+    if other.chosen is not None:  # the mesh chosen as the ground: there, with a mesh, or no start
+        _chosen_or_refuse(other.chosen, log)
     for one in other.folders:  # said at each start: a disk unplugged went unnoticed otherwise
         log(_other_said(one, other))
     unplugged = [str(one.folder) for one in other.folders if not one.there]
@@ -499,6 +508,7 @@ def prepare(options: Options, log: Log) -> Prepared:
             xplane_running(),
             log,
             other.overlays,
+            other.chosen_overlays,
         )
         clock.done("overlays")
         gate = None
@@ -539,7 +549,15 @@ def prepare(options: Options, log: Log) -> Prepared:
             f"sharp up to {options.camera_reach_km:.0f} km farther for external views"
         )
         return Prepared(
-            xp_dir, pack_dir, gate, fix, covered, list(sources), list(other.overlays), clock
+            xp_dir,
+            pack_dir,
+            gate,
+            fix,
+            covered,
+            list(sources),
+            list(other.overlays),
+            clock,
+            list(other.chosen_overlays),
         )
     except BaseException:
         # a start that ends here unchecks the line it checked, as a stop does: left checked, it
@@ -548,6 +566,41 @@ def prepare(options: Options, log: Log) -> Prepared:
         if not already:
             unlist_live(xp_dir, log=log)
         raise
+
+
+def _chosen_or_refuse(chosen: OtherFolder, log: Log) -> None:
+    """Another tool's mesh chosen as the ground, said at the start: what Live takes there, or the
+    start refused, never another mesh in its place without a word: its folder not there (its disk
+    unplugged), or no mesh Live can use in it (a folder chosen one level too deep, say)."""
+    folder, found = chosen.folder, chosen.found
+    unused = chosen_unused(chosen)
+    if unused == "unnamed":
+        raise RefusedError(
+            "another tool's mesh is chosen without its folder: choose it in the Live window "
+            "(Settings, The mesh, by region)"
+        )
+    if unused == "gone":
+        raise RefusedError(
+            f"the mesh chosen, {folder}, is not there (its disk unplugged?): plug it in, or choose "
+            "another mesh in the Live window (Settings, The mesh, by region)"
+        )
+    unreadable = [name for name, why in found.refused if why == "unreadable"]
+    if unused == "no_mesh" and unreadable:  # a broken link, a file gone: not the wrong folder
+        raise RefusedError(
+            f"the mesh chosen, {folder}: a DSF of {', '.join(unreadable)} cannot be read (a broken "
+            "link, a file gone?): check that folder, or choose another mesh in the Live window"
+        )
+    if unused == "no_mesh":
+        aside = "; ".join(f"{name} ({why})" for name, why in found.refused) or "no scenery pack"
+        raise RefusedError(
+            f"the mesh chosen, {folder}, holds no mesh Live can use ({aside}): choose the folder "
+            "that holds its packs in the Live window (Settings, The mesh, by region)"
+        )
+    roads = ", ".join(p.name for p in found.overlays) or "none from it"
+    log(
+        f"the mesh chosen: {folder}: {', '.join(p.name for p in found.meshes)}; roads, forests "
+        f"and buildings: {roads}"
+    )
 
 
 def _other_said(one: OtherFolder, every: OtherMeshes) -> str:
@@ -605,9 +658,8 @@ def own_ground(
     for mesh in sorted(meshes):
         log(
             f"{mesh}, checked above Live in X-Plane's list, covers {squares[mesh]} squares: a mesh "
-            "in AutoOrtho's format without its photos. X-Plane stops on it: uncheck it there or "
-            "move it out of Custom Scenery, and add its folder under Other meshes in Live's "
-            "Settings"
+            "without its photos. X-Plane stops on it: uncheck it there or move it out of Custom "
+            "Scenery, and choose its folder in Live's Settings, under Mesh or Other meshes"
         )
     return covered
 
@@ -646,6 +698,7 @@ def own_ground_watch(
             False,
             log,
             prepared.other_overlays,
+            prepared.chosen_overlays,
         )
         seen[0] = stamp()  # its own lines just written in it
         if covered != prepared.covered:
@@ -671,6 +724,7 @@ def _overlays(
     running: bool,
     log: Log,
     others: Sequence[Path] = (),
+    first: Sequence[Path] = (),
 ) -> None:
     """The roads, forests and buildings of Live's squares where nothing else draws them, in a pack
     of their own listed above the ortho, each square's coming with its ground as it is made
@@ -682,7 +736,9 @@ def _overlays(
     folder = overlay_dir()
     if running:  # the pack stays as X-Plane found it
         return
-    overlays.build(xp_dir, pack_dir, folder, sources, live_root(), covered, setting, log, others)
+    overlays.build(
+        xp_dir, pack_dir, folder, sources, live_root(), covered, setting, log, others, first
+    )
     if setting != "off":
         # right above Live's pack, wherever "Live everywhere" put it, and back there at each start:
         # listed under it, X-Plane read none of them (2026-10-26)
@@ -860,9 +916,14 @@ def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, in
 
     if options.overlays == "off":
         return lambda square: None
-    drawn = set(overlays.other_overlays(prepared.xplane))
+    taken = [*prepared.chosen_overlays, *prepared.other_overlays]
+    drawn = set(overlays.other_overlays(prepared.xplane, taken))
     folders = overlays.overlay_folders(
-        prepared.xplane, prepared.sources, live_root(), prepared.other_overlays
+        prepared.xplane,
+        prepared.sources,
+        live_root(),
+        prepared.other_overlays,
+        prepared.chosen_overlays,
     )
 
     def overlay_of(square: tuple[int, int]) -> tuple[Path, Path] | None:

@@ -1,9 +1,10 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""A DSF's properties, read from its head only: whether a pack's DSF is ground or overlays
-(``sim/overlay 1``), for X-Plane's list of sceneries (:meth:`SceneryPacks.is_mesh
-<orthostudio.install.scenery_packs.SceneryPacks.is_mesh>`) and Live's squares
-(:mod:`orthostudio.live.covered`)."""
+"""A DSF's properties and the terrain files it names, read from its start only: whether a pack's
+DSF is ground or overlays (``sim/overlay 1``), for X-Plane's list of sceneries
+(:meth:`SceneryPacks.is_mesh <orthostudio.install.scenery_packs.SceneryPacks.is_mesh>`) and Live's
+squares (:mod:`orthostudio.live.covered`); its terrain files, for a mesh that names them in its
+DSFs alone (``orthostudio.live.names.named_in_dsfs``)."""
 
 from __future__ import annotations
 
@@ -26,28 +27,50 @@ def _atoms(data: bytes, start: int, end: int):
         pos += length
 
 
-HEAD_BYTES = 1 << 16  # a DSF's HEAD, its properties, is within this
+START_BYTES = 1 << 23
+"""The most of a DSF's start read: its HEAD (its properties) and DEFN (the terrain files, objects
+and roads it names) come first, and reading stops as soon as the atom asked for is in."""
 
 
 class _EnoughError(Exception):
     """The start of a zipped DSF is in: nothing more to unpack."""
 
 
-def _head(path: Path) -> bytes:
-    """The start of a DSF, as far as its HEAD atom goes: unpacked first from its 7z archive, the
-    form X-Plane's own scenery takes, and only its start (Global Forests: 5 MB a DSF, thousands)."""
+def _through(data: bytes | bytearray, last: bytes) -> int | None:
+    """Where the atom ``last`` (``HEAD``, ``DEFN``) of the DSF begun in ``data`` ends, once ``data``
+    holds it and every atom before it; None until then."""
+    pos = 12
+    while pos + ATOM <= len(data):
+        length = int.from_bytes(data[pos + 4 : pos + 8], "little")
+        if length < ATOM:
+            return pos  # not a DSF's atom: nothing further to read
+        if data[pos : pos + 4][::-1] == last:
+            return pos + length if pos + length <= len(data) else None
+        pos += length
+    return None
+
+
+def _start(path: Path, last: bytes) -> bytes:
+    """The start of a DSF, as far as its atom ``last`` goes and no more than :data:`START_BYTES`;
+    from a 7z archive, the form X-Plane's own scenery takes, only that start is unpacked."""
     with open(path, "rb") as f:
         start = f.read(12 + ATOM)
         if start.startswith(SEVEN_ZIP):
-            return _unpacked(path)
+            return _unpacked(path, last)
         if not start.startswith(DSF_MAGIC) or len(start) < 12 + ATOM:
             return b""
-        length = int.from_bytes(start[16:20], "little")  # the first atom: HEAD
-        return start + f.read(max(0, min(length, HEAD_BYTES) - ATOM))
+        data = bytearray(start)
+        while (end := _through(data, last)) is None and len(data) < START_BYTES:
+            more = f.read(min(1 << 16, START_BYTES - len(data)))
+            if not more:
+                break
+            data += more
+        return bytes(data[:end] if end is not None else data)
 
 
-def _unpacked(path: Path) -> bytes:
-    """The start of the DSF a 7z archive holds: unpacking stops once HEAD_BYTES are in."""
+def _unpacked(path: Path, last: bytes) -> bytes:
+    """The start of the DSF a 7z archive holds: unpacking stops once its atom ``last`` is in, or
+    :data:`START_BYTES`."""
     import py7zr
     from py7zr.io import Py7zIO, WriterFactory
 
@@ -57,7 +80,7 @@ def _unpacked(path: Path) -> bytes:
 
         def write(self, s: bytes | bytearray) -> int:
             self.data += s
-            if len(self.data) >= HEAD_BYTES:
+            if len(self.data) >= START_BYTES or _through(self.data, last) is not None:
                 raise _EnoughError
             return len(s)
 
@@ -86,7 +109,9 @@ def _unpacked(path: Path) -> bytes:
             archive.extract(factory=factory)
     except _EnoughError:
         pass
-    except Exception:  # py7zr raises its own errors as well as OSError: not a DSF we can read
+    except OSError:  # the disk's: the file cannot be read now
+        raise
+    except Exception:  # py7zr's own: not a readable DSF
         return b""
     return bytes(factory.product.data)
 
@@ -95,7 +120,7 @@ def dsf_properties(path: Path) -> dict[str, str]:
     """The properties of a DSF (the PROP atom of its HEAD), empty when it cannot be read (a
     broken link, no right to read it: a start stopped there once, the review of 2026-11-13)."""
     try:
-        data = _head(path)
+        data = _start(path, b"HEAD")
     except OSError:
         return {}
     if not data.startswith(DSF_MAGIC):
@@ -111,3 +136,20 @@ def dsf_properties(path: Path) -> dict[str, str]:
                     for i in range(0, len(words) - 1, 2)
                 }
     return {}
+
+
+def dsf_terrains(path: Path) -> list[str]:
+    """The terrain files a DSF names (the TERT atom of its DEFN), as written (``terrain/...ter``,
+    or one of X-Plane's library's, ``terrain_Water``); none for a file that is not a DSF. OSError
+    when the file cannot be read, never taken for a DSF naming none: a list made of DSFs would be
+    kept without that square's (``orthostudio.live.names._named_in``)."""
+    data = _start(path, b"DEFN")
+    if not data.startswith(DSF_MAGIC):
+        return []
+    for atom, start, end in _atoms(data, 12, len(data)):
+        if atom != b"DEFN":
+            continue
+        for inner, istart, iend in _atoms(data, start, end):
+            if inner == b"TERT":
+                return [w.decode("utf-8", "replace") for w in data[istart:iend].split(b"\0") if w]
+    return []

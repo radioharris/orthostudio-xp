@@ -432,11 +432,17 @@ def live_router(
     def map_xplane() -> dict[str, Any]:
         """On X-Plane's own mesh (the running stream's, else the setting,
         :meth:`~orthostudio.live.control.LiveControl.mesh`), the squares X-Plane's scenery covers
-        on this computer and those with no mesh at all; nothing on Live's own mesh."""
+        on this computer and those with no mesh at all; on another tool's mesh chosen as the
+        ground, its squares (``chosen``); nothing on Live's own mesh."""
         from orthostudio.live.mapdata import xplane_mesh_squares
 
+        mesh = control.mesh()
+        if mesh == "folder":
+            chosen = control.other_found().chosen
+            squares = sorted(chosen.found.ground) if chosen is not None else []
+            return {"covered": [list(sq) for sq in squares], "missing": [], "chosen": True}
         xp = session.xplane_or_none()
-        if control.mesh() != "xplane" or xp is None:
+        if mesh != "xplane" or xp is None:
             return {"covered": [], "missing": []}
         return xplane_mesh_squares(xp)
 
@@ -532,7 +538,10 @@ def live_router(
 
         # Live's folder checked on the disk before the settings' lock, which every save waits for
         base = load_settings()  # as saved now: only what the page changes from them is saved
-        folder = validated(base).folder
+        wanted = validated(base)
+        if wanted.mesh == "folder" and not wanted.mesh_folder:  # each value is read alone
+            raise HTTPException(422, "mesh_folder: another tool's mesh chosen: choose its folder")
+        folder = wanted.folder
         if folder:
             problem = folder_problem(Path(folder), session.xplane_or_none())
             if problem is not None:
