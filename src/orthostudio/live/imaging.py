@@ -31,7 +31,7 @@ def decode_piece(body: bytes) -> np.ndarray:
 _TO_LINEAR = ((np.arange(256, dtype=np.float32) / 255.0) ** GAMMA).astype(np.float32)
 
 
-STRIP = 512  # rows of a level taken to linear light at a time: an 8192 px level whole is 800 MB
+STRIP = 512  # rows of a level worked at a time (a multiple of 4: BC1's blocks are four rows)
 
 
 def _half(lin: np.ndarray) -> np.ndarray:
@@ -40,12 +40,16 @@ def _half(lin: np.ndarray) -> np.ndarray:
 
 
 def _stored(lin: np.ndarray) -> np.ndarray:
-    """A level in linear light back to stored values, uint8, one float array at a time."""
-    out = np.power(lin, 1.0 / GAMMA)
-    out *= 255.0
-    np.round(out, out=out)
-    np.clip(out, 0, 255, out=out)
-    return out.astype(np.uint8)
+    """A level in linear light back to stored values, uint8, :data:`STRIP` rows at a time: the
+    same values, without a second float copy of the whole level (48 MB for a 2048 px one)."""
+    out = np.empty(lin.shape, dtype=np.uint8)
+    for y in range(0, lin.shape[0], STRIP):
+        band = np.power(lin[y : y + STRIP], 1.0 / GAMMA)
+        band *= 255.0
+        np.round(band, out=band)
+        np.clip(band, 0, 255, out=band)
+        out[y : y + STRIP] = band
+    return out
 
 
 def mip_chain(rgb: np.ndarray) -> list[np.ndarray]:
@@ -106,7 +110,14 @@ def four_colour(blocks: bytes) -> bytes:
 
 
 def encode_bc1(rgb: np.ndarray) -> bytes:
-    """BC1 blocks of an RGB level (sides under 4 are padded, as the format wants 4 x 4 blocks)."""
+    """BC1 blocks of an RGB level (sides under 4 are padded, as the format wants 4 x 4 blocks),
+    :data:`STRIP` rows at a time: BC1's blocks are independent, so the very same blocks in the
+    same order, without the level's whole RGBA copy nor the four-colour pass's copies of it."""
+    return b"".join(_encode_band(rgb[y : y + STRIP]) for y in range(0, rgb.shape[0], STRIP))
+
+
+def _encode_band(rgb: np.ndarray) -> bytes:
+    """BC1 blocks of ``rgb``, rows padded to a multiple of 4 as columns are."""
     import ispc_texcomp
 
     h, w = rgb.shape[:2]

@@ -187,6 +187,21 @@ class ImagingTest(unittest.TestCase):
         one = np.zeros((1, 1, 3), dtype=np.uint8)
         self.assertEqual(len(imaging.mip_chain(one)), 1)
 
+    def test_bc1_by_bands_is_the_same(self):
+        """A level is encoded a band of rows at a time, to spare memory: the very blocks, in the
+        same order, that the level encoded whole gives, its last band padded included."""
+        from unittest import mock
+
+        from orthostudio.live import imaging
+
+        rng = np.random.default_rng(5)
+        for shape in ((256, 256, 3), (64, 128, 3), (18, 7, 3)):
+            rgb = rng.integers(0, 256, shape, dtype=np.uint8)
+            with mock.patch.object(imaging, "STRIP", 1 << 20):
+                whole = imaging.encode_bc1(rgb)
+            with mock.patch.object(imaging, "STRIP", 16):
+                self.assertEqual(imaging.encode_bc1(rgb), whole)
+
     def test_four_colour(self):
         from orthostudio.live.imaging import four_colour
 

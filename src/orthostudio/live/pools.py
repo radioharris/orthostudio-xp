@@ -19,12 +19,19 @@ launches it on a Mac (orthostudio.live.scenery).
 Every process started from here leaves as soon as the one that started it is gone, as the engine's
 workers do (orthostudio.parentwatch): neither its pool's queue nor the fork server's pipe tells it
 that Live was killed.
+
+On a Mac the fork server starts in :data:`SERVER_ENV`, without macOS's cache of large blocks,
+and so does every process it forks: an encoder gives back a texture's big buffers once it is built
+instead of keeping its largest one, for a little more processor time, as X-Plane's square makers
+do.
 """
 
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
@@ -59,10 +66,38 @@ if sys.platform != "win32":
     from multiprocessing.context import ForkServerContext, ForkServerProcess
 
     class _ForkServerProcess(_LeavesWithParent, ForkServerProcess):
-        pass
+        def start(self) -> None:
+            with _builders_env():  # a fork server this start brings up again after it died
+                super().start()
 
     class _ForkServerContext(ForkServerContext):
         Process = _ForkServerProcess
+
+
+SERVER_ENV = {"MallocLargeCache": "0"} if sys.platform == "darwin" else {}
+"""The fork server's environment beside Live's own, read by macOS's allocator as a process starts
+(the module's docstring); put in the C environment while each of its processes starts (one may
+bring the server up again), never in ``os.environ``: a program another thread starts at that
+moment may start with it too."""
+
+_ENV_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _builders_env():
+    """:data:`SERVER_ENV` in the C environment while a process of the fork server's, or the server,
+    starts; as it was after."""
+    with _ENV_LOCK:
+        try:
+            for key, value in SERVER_ENV.items():
+                os.putenv(key, value)
+            yield
+        finally:
+            for key in SERVER_ENV:
+                if key in os.environ:
+                    os.putenv(key, os.environ[key])
+                else:
+                    os.unsetenv(key)
 
 
 def context(spawn: bool = False) -> BaseContext:
@@ -83,7 +118,7 @@ def start_server() -> None:
     if sys.platform == "win32":
         return
     context()
-    with contextlib.suppress(OSError):
+    with _builders_env(), contextlib.suppress(OSError):
         forkserver.ensure_running()
 
 

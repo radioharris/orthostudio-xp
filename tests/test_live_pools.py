@@ -21,6 +21,36 @@ def test_the_encoders_are_forked_by_a_fork_server():
     assert pools.context().get_start_method() == "forkserver"
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS's allocator")
+def test_the_fork_server_s_processes_start_without_macos_s_cache():
+    """The fork server's processes start without macOS's cache of large blocks, a fork server a
+    pool's start brings up again after it died included; a new Python started from Live's process
+    keeps Live's environment, before and after. In a Python of its own: a fork server
+    started by another test would be found running."""
+    script = (
+        "import os, signal, time\n"
+        "from concurrent.futures import ProcessPoolExecutor\n"
+        "from multiprocessing import forkserver\n"
+        "from orthostudio.live import pools\n"
+        "pools.start_server()\n"
+        "key = 'MallocLargeCache'\n"
+        "for spawn in (False, True):\n"
+        "    with ProcessPoolExecutor(1, mp_context=pools.context(spawn)) as ex:\n"
+        "        print(ex.submit(os.getenv, key).result(timeout=60))\n"
+        "with ProcessPoolExecutor(1, mp_context=pools.context()) as ex:\n"
+        "    os.kill(forkserver._forkserver._forkserver_pid, signal.SIGKILL)\n"
+        "    time.sleep(0.5)\n"
+        "    print(ex.submit(os.getenv, key).result(timeout=60))\n"
+        "with ProcessPoolExecutor(1, mp_context=pools.context(True)) as ex:\n"
+        "    print(ex.submit(os.getenv, key).result(timeout=60))\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "MallocLargeCache"}
+    out = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, env=env, timeout=120
+    )
+    assert out.stdout.split("\n")[:4] == ["0", "None", "0", "None"], out.stderr
+
+
 def test_a_pool_that_loses_a_process_starts_again():
     lines = []
     make = lambda: ProcessPoolExecutor(max_workers=1, mp_context=pools.context())  # noqa: E731
