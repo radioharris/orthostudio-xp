@@ -54,7 +54,10 @@ POLL_S = 0.001  # Windows: the file's size read this often (no event comes early
 FIND_S = 1.0  # X-Plane looked for this often while it does not run
 
 # the guard: reads its standard input to its end (Live gone, or done), then lets X-Plane go
-GUARD = """import sys
+GUARD = """import os, sys
+if hasattr(os, "setsid"):
+    os.closerange(3, 1 + max(map(int, os.listdir("/dev/fd"))))  # what Live's other threads had open
+    os.setsid()  # out of Live's group: not stopped along with it
 pid = int(sys.argv[1])
 sys.stdin.buffer.read()
 if sys.platform == "win32":
@@ -63,7 +66,7 @@ if sys.platform == "win32":
     if h:
         ctypes.WinDLL("ntdll").NtResumeProcess(ctypes.c_void_p(h))
 else:
-    import os, signal
+    import signal
     try:
         os.kill(pid, signal.SIGCONT)
     except OSError:
@@ -168,13 +171,15 @@ class Process:
 
 def start_guard(pid: int) -> subprocess.Popen:
     """The guard of X-Plane's process ``pid``: it lets X-Plane go the instant Live's end of its
-    pipe closes, Live gone however it went (or :func:`stop_guard`)."""
+    pipe closes, Live gone however it went (or :func:`stop_guard`). Started with posix_spawn on a
+    Mac, as X-Plane is (``scenery._spawn``), so that Live's process does not fork for it;
+    the guard leaves Live's group itself."""
     return subprocess.Popen(
         [sys.executable, "-I", "-c", GUARD, str(pid)],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        start_new_session=sys.platform != "win32",  # not stopped along with Live's group
+        close_fds=sys.platform != "darwin",
         creationflags=NO_CONSOLE_WINDOW,
     )
 

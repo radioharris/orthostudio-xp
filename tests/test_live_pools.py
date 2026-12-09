@@ -5,6 +5,7 @@ by a fork server (new Pythons on Windows, tests/test_live_systems.py), a pool th
 again, X-Plane is found in the system's list of processes and started by posix_spawn on a Mac."""
 
 import os
+import select
 import subprocess
 import sys
 import time
@@ -13,7 +14,7 @@ from concurrent.futures.process import BrokenProcessPool
 
 import pytest
 
-from orthostudio.live import pools, scenery
+from orthostudio.live import pause, pools, scenery
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot fork")
@@ -108,5 +109,17 @@ def test_the_list_of_processes_holds_this_one():
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS's posix_spawn")
 def test_a_command_is_started_without_a_fork(monkeypatch):
+    """X-Plane and the pause's guard: neither forks Live's process; the guard keeps nothing else of
+    Live's open, a pipe another thread was making as it started included."""
     monkeypatch.setattr(subprocess, "_fork_exec", lambda *a: pytest.fail("Live's process forked"))
     assert scenery._spawn(["/usr/bin/true"]).wait(timeout=30) == 0
+    r, w = os.pipe()
+    os.set_inheritable(w, True)
+    guard = pause.start_guard(os.getpid())
+    try:
+        os.close(w)
+        assert select.select([r], [], [], 5)[0] and os.read(r, 1) == b""  # the guard let it go
+    finally:
+        os.close(r)
+        pause.stop_guard(guard)
+    assert guard.poll() is not None

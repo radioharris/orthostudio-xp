@@ -6,6 +6,7 @@ click on Fly: in place, line by line, three times with the flight running, then 
 start."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -114,11 +115,16 @@ class PauserTest(unittest.TestCase):
 @unittest.skipIf(sys.platform == "win32", "a stand-in process paused by SIGSTOP")
 class GuardTest(unittest.TestCase):
     def test_the_guard_lets_xplane_go_when_live_goes(self):
-        """Live's end of the pipe closed (Live gone however it went): X-Plane goes on at once."""
+        """Live's end of the pipe closed (Live gone however it went): X-Plane goes on at once; the
+        guard in a group of its own, what stops Live's group does not stop it."""
         xplane = subprocess.Popen(["sleep", "60"])
         try:
             guard = start_guard(xplane.pid)
-            time.sleep(0.5)  # the guard reading its pipe
+            t0 = time.time()
+            while os.getsid(guard.pid) == os.getsid(0) and time.time() - t0 < 5:
+                time.sleep(0.02)  # the guard started, out of Live's group
+            self.assertNotEqual(os.getsid(guard.pid), os.getsid(0))
+            time.sleep(0.3)  # the guard reading its pipe
             xplane.send_signal(subprocess.signal.SIGSTOP)
             self.assertTrue(stopped(xplane.pid))
             t0 = time.time()
