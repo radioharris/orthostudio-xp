@@ -419,7 +419,8 @@ def test_an_unknown_relief_is_refused_before_anything_runs(tmp_path: Path) -> No
 
 
 @pytest.mark.skipif(
-    not (GLOBAL_SCENERY / "Earth nav data").is_dir(), reason="no X-Plane 12 Global Scenery"
+    not all(global_scenery_dsf(GLOBAL_SCENERY, TileRef(46, lon)).is_file() for lon in (6, 7)),
+    reason="no Geneva in this X-Plane 12's Global Scenery",
 )
 def test_geneva_from_the_real_global_scenery(tmp_path: Path) -> None:
     tile = TileRef(46, 6)
