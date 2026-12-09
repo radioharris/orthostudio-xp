@@ -1,12 +1,39 @@
 # Building tiles with OrthoStudio XP
 
-A guide for pilots who build their own tiles: what OrthoStudio XP gives, what to know before a
-first build, how long a build takes, and how it compares with Ortho4XP. Installing the app is in
-the [README](../README.md#getting-started); how a build works, step by step, and what it keeps on
-the disk is in [how-it-works.md](how-it-works.md). To fly without building tiles, see
+A guide for pilots who build their own tiles: a few tips, what OrthoStudio XP gives, what to know
+before a first build, how long a build takes, and how it compares with Ortho4XP. Installing the
+app is in the [README](../README.md#getting-started); how a build works, step by step, and what it
+keeps on the disk is in [how-it-works.md](how-it-works.md). To fly without building tiles, see
 [OrthoStudio XP Live](live.md).
 
 ![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](images/plan.png)
+
+## Tips
+
+### A lighter mesh
+
+Build's tiles follow X-Plane's relief and the water closely, up to 3 million triangles a tile by
+default. In VR or on a modest graphics card, X-Plane draws a lighter mesh faster. These settings,
+under Settings › For experts, make the tiles lighter; rebuild the tiles you fly over most after
+changing them.
+
+| Setting | Default | Lighter | What you give up |
+|---|---|---|---|
+| Maximum triangles per tile | 3 | 1.5 | Coarser relief and shores, only on the tiles that went past 1.5 million (mountains, coasts, lake districts); a flat tile stays as it was (Marseille: 1.2 million). Build says when it caps a tile. |
+| Terrain detail | 2 | 3 | Softer ridges, valleys and embankments, on every tile. |
+| Smallest pond drawn as water | 0.001 km² | 0.01 km² | Ponds under a hectare become photo only: no X-Plane water, no reflections, nowhere for a seaplane. |
+| Simplify lake and river outlines | 0 (exact) | a little more | Straighter shores, which may stray from the photo's. |
+
+For scale, a square of Live's mesh holds about 1.9 million triangles, one of XPME's about 2.1
+million.
+
+### Windows: an antivirus exclusion
+
+Microsoft Defender checks each file a build writes and each file X-Plane reads. Adding OrthoStudio
+XP's data folder (`.orthostudio` in your user folder, or the one chosen in Settings) as an
+exclusion spares that work: with Live's scenery, X-Plane's scenery loads took about 30 % less time
+in a test. Windows Security › Virus & threat protection › Manage settings › Exclusions › Add an
+exclusion › Folder. It is a security setting for you to choose: the app never changes it.
 
 ## What you get
 
