@@ -649,6 +649,27 @@ class NightWorkTest(unittest.TestCase):
         self.turn()
         self.assertEqual(self.work.made, {self.near: 0, self.far: 4, self.paris: 6})
 
+    def test_none_made_while_live_is_paused(self):
+        """Live paused (the streamer's standby): the jobs under way end and are recorded, no
+        process is kept and nothing is given; what is wanted meanwhile is made once it resumes."""
+        built = {self.near: 0}
+        self.work.tick((43.70, 7.25), (314, 20.0), lambda: built)
+        self.turn()
+        [pool] = self.pools
+        paused = [True]
+        self.work.resting = lambda: paused[0]  # the streamer's: Live paused
+        self.work.want(self.paris, 6)
+        pool.finish()
+        self.turn()
+        self.assertEqual(self.work.made, {self.near: 0})
+        self.assertTrue(pool.shut)
+        self.assertEqual((pool.given, self.work.wanted), ([[self.near]], {self.paris: 6}))
+        self.turn()
+        self.assertEqual(len(self.pools), 1)  # none made again while paused
+        paused[0] = False
+        self.turn()
+        self.assertEqual(self.pools[-1].given, [[self.paris]])
+
     def test_a_team_while_a_start_at_night_waits_then_one_process(self):
         """Kept until X-Plane flew there, the team held its memory while X-Plane loaded once its
         night textures were made, and for good after a Prepare never flown (the review of

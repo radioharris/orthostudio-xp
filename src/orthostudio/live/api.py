@@ -11,6 +11,9 @@ can include as it is the day Live comes into its window (``app.include_router``)
 - ``POST /api/live/stop``: stop it; the pack comes out once X-Plane has quit;
 - ``POST /api/live/jump`` ``{"kind", "value"}``: a jump in flight (:mod:`.jump`), made at the
   plugin's next ask; the status's stream says how it goes (409 while Live does not stream);
+- ``POST /api/live/standby`` ``{"on": bool}``: Live's pause in flight, or its end
+  (``Streamer.begin_standby``), taken at the stream's next turn; the status's stream says how it
+  goes (409 while Live does not stream);
 - ``POST /api/live/leave``: stop waiting for X-Plane: the pack stays installed;
 - ``POST /api/live/quit`` ``{"force": bool}``: the window goes, for the app's update or removal
   (409 while a stream feeds a running X-Plane, unless ``force``);
@@ -122,6 +125,10 @@ class JumpBody(BaseModel):
     value: int | float | None = None  # a point's index in the plan, or minutes
 
 
+class StandbyBody(BaseModel):
+    on: bool  # Pause, or Resume
+
+
 class FrontBody(BaseModel):
     square: str = Field(max_length=16)  # "+45+006": in front of Live, or back behind it
 
@@ -197,6 +204,16 @@ def live_router(
         got = control.ask_jump(body.kind, body.value)
         if isinstance(got, Refusal):
             raise HTTPException(409 if got.why == "busy" else 404, got.what)
+        return {"state": control.state}
+
+    @router.post("/standby", status_code=202)
+    def standby(body: StandbyBody) -> dict[str, Any]:
+        """Live's pause (``on``) or its end, taken at the stream's next turn
+        (``Streamer.begin_standby``): the stream's report says how it goes (``standby``). 409:
+        Live is not streaming."""
+        got = control.ask_standby(body.on)
+        if isinstance(got, Refusal):
+            raise HTTPException(409, got.what)
         return {"state": control.state}
 
     @router.post("/stop", status_code=202)

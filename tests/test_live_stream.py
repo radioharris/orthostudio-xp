@@ -426,6 +426,7 @@ class MissingPieceTest(unittest.TestCase):
             s.plan(Fix(*tex.center), x_plane_there=False, starting=True)
             s.start()
             self.assertTrue(self.wait(lambda: name in s.patchy))
+            self.assertTrue(s.patchy[name][2])  # a photo lacking, not the backup's
             s.save()
             meta = json.loads((s.pack_dir / "_live" / "ortho.json").read_text())
             self.assertEqual(meta["patchy"], [name])  # remembered, should Live stop now
@@ -500,9 +501,11 @@ class MissingPieceTest(unittest.TestCase):
                 s.start()
                 self.assertTrue(self.wait(lambda: name in s.patchy))
                 self.assertEqual(s.built.get(name), 1)  # built at once, with the backup's photo
+                self.assertFalse(s.patchy[name][2])  # no photo lacking
                 self.assertTrue(self.wait(lambda: s.patchy[name][0] <= time.time()))
                 s.plan(fix, x_plane_there=False)
                 self.assertTrue(self.wait(lambda: s.patchy.get(name, (0, 0))[1] == 2))
+                self.assertTrue(s.patchy[name][2])  # failed by both this time: lacking
                 self.assertEqual(made[0].asked.count(backed), 2)  # the backup's, then the source's
             finally:
                 s.close()

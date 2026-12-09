@@ -688,7 +688,7 @@ def test_a_plan_keeps_its_clock_for_every_texture(tmp_path: Path) -> None:
     for name in ROW:
         s.built[f"{name}.dds"] = 0
     patched = f"{ROW[1]}.dds"
-    s.patchy[patched] = (clock.time() - 1.0, 1)  # its wait over
+    s.patchy[patched] = (clock.time() - 1.0, 1, True)  # its wait over
     before = clock.time()
     jobs = s.plan(at(0, gs_ms=150.0, trk_deg=90.0), x_plane_there=False)
     assert s.seen and min(s.seen.values()) >= before - 1.0  # times, never a level

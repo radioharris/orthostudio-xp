@@ -528,7 +528,7 @@ def _to_squares(
         for key in ("textures", "seen", "stale"):
             if isinstance(meta.get(key), dict):
                 meta[key] = {n: v for n, v in meta[key].items() if n not in forget}
-        for key in ("patchy", "copied"):
+        for key in ("patchy", "lacking", "copied"):
             if isinstance(meta.get(key), list):
                 meta[key] = [n for n in meta[key] if n not in forget]
         save_built(pack_dir, meta)
@@ -1392,6 +1392,7 @@ def reset_built(pack_dir: Path, log: Callable[[str], None] = print) -> int:
             nights.replace(0, lit)
     if meta:
         meta["textures"], meta["seen"], meta["patchy"], meta["stale"] = {}, {}, [], {}
+        meta["lacking"] = []
         meta["lit"], meta["copied"] = {}, []  # their nights black, their copies gone
         meta["water"] = {}  # their water photos X-Plane's water alone
         meta.pop("grown", None)

@@ -40,11 +40,13 @@ from orthostudio.live.names import (
     squares_round,
 )
 from orthostudio.live.region import neutral_file, sources_of_pack
-from orthostudio.live.streamer import Arrival, Fix, Streamer, start_count
+from orthostudio.live.streamer import PAUSED, Arrival, Fix, Streamer, start_count
 
 # ZL16 textures in a row eastwards from NAMES[0]: ROW[10] lies on the squares (46, 2) and (46, 3)
 ROW = tuple(f"23296_{33152 + 16 * k}_BI16" for k in range(12))
 HERE, EAST = (46, 2), (46, 3)
+# every square of these tests in X-Plane's own scenery: Live's pause holds (Streamer._bare_near)
+EVERYWHERE = frozenset((lat, lon) for lat in range(40, 52) for lon in range(-5, 15))
 
 
 def quiet(_: str) -> None:
@@ -634,6 +636,58 @@ def test_a_start_is_ready_once_its_squares_are_made(tmp_path: Path) -> None:
         assert (s.pack_dir / "terrain" / f"{ROW[0]}.ter").exists()
     finally:
         s.names.close()
+
+
+def paused_with_a_ring(tmp_path: Path) -> tuple[Streamer, Path, Path]:
+    """A streamer with its squares round (46.5, 2.5) made, (46, 5) among them with one texture,
+    in the ring beyond X-Plane's window there; then Live's pause asked. The streamer, that
+    square's DSF and its texture's file."""
+    ring = "23296_33760_BI16"
+    s = Streamer(
+        region(tmp_path, textures=(*ROW, ring)),
+        ChunkCache(tmp_path / "c.sqlite"),
+        FakeDownloader,
+        log=quiet,
+        xplane_squares=lambda: EVERYWHERE,
+    )
+    s._read_xplane_squares()
+    s.plan(Fix(46.5, 2.5))
+    assert (46, 5) in s.names.target and (46, 5) not in squares_round([(46.5, 2.5)], 0)
+    s.names.start()
+    assert s.names.wait_ready(s.names.target, 10.0)
+    dsf, texture = s.pack_dir / dsf_rel_path(46, 5), s.pack_dir / "textures" / f"{ring}.dds"
+    assert dsf.exists() and texture.exists()
+    s.flying = True  # X-Plane flies, no start
+    assert s.begin_standby()
+    return s, dsf, texture
+
+
+def test_while_paused_the_pack_keeps_x_plane_s_window_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live paused (Streamer.begin_standby): the squares beyond X-Plane's window round the
+    aircraft, its margin kept, taken away as squares left behind are, their DSF at once and their
+    other files FILES_AFTER_S later; the window's squares stay."""
+    monkeypatch.setattr(names_module, "FILES_AFTER_S", 1.0)
+    s, dsf, texture = paused_with_a_ring(tmp_path)
+    try:
+        s.plan(Fix(46.5, 2.5))
+        assert until(lambda: not dsf.exists())
+        assert texture.exists()  # its files a while on
+        assert until(lambda: not texture.exists())
+        assert (s.pack_dir / dsf_rel_path(*HERE)).exists()  # in X-Plane's window: kept
+    finally:
+        s.names.close()
+
+
+def test_nothing_taken_away_while_x_plane_loads_during_a_pause(tmp_path: Path) -> None:
+    """During Live's pause, X-Plane loading scenery as Live follows it holds the squares' files
+    back, as in flight (Names' rule); the pause alone does not."""
+    s = streamer(tmp_path)
+    s.flying = True
+    s.standby = PAUSED
+    s.load_until = time.monotonic() + 60.0
+    assert s.x_plane_may_load()
 
 
 def test_a_texture_made_neutral_by_the_budget_far_away_leaves_no_file(tmp_path: Path) -> None:

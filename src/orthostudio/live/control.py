@@ -498,6 +498,7 @@ class LiveControl:
         self._simbrief = simbrief
         self._departure: tuple[float, float, str] | None = None
         self._jump: tuple[str, object] | None = None  # the window's jump, for the running stream
+        self._standby: bool | None = None  # the window's Pause (True) or Resume, for the stream
         self._suggested: tuple[float, str, dict[str, str]] = (0.0, "", {})
         # the running streamer, for the map: what it has built, from its memory
         self.streamer: Any = None
@@ -642,7 +643,7 @@ class LiveControl:
             self._starting_with = options
             self._stop.clear()
             self._leave.clear()
-            self._departure = None
+            self._departure = self._standby = None
         self._thread = threading.Thread(
             target=self._run, args=(options,), name="live-stream", daemon=True
         )
@@ -694,6 +695,22 @@ class LiveControl:
         """The jump the window asked for since the stream last looked, once."""
         with self._lock:
             wanted, self._jump = self._jump, None
+        return wanted
+
+    def ask_standby(self, on: bool) -> bool | Refusal:
+        """The window's Pause (``on``) or Resume (``Streamer.begin_standby``): taken at the stream's
+        next turn, which says in its report how it goes (``standby``), and refuses a Pause while
+        Live does not follow the aircraft. A Refusal (why: "busy") while Live does not stream."""
+        with self._lock:
+            if self._state != STREAMING:
+                return Refusal("busy", "Live is not streaming: start it, then fly")
+            self._standby = on
+        return True
+
+    def _take_standby(self) -> bool | None:
+        """The Pause or Resume the window asked for since the stream last looked, once."""
+        with self._lock:
+            wanted, self._standby = self._standby, None
         return wanted
 
     def departure_suggestion(self, fresh: bool = False, now: bool = False) -> dict[str, str]:
@@ -1364,6 +1381,7 @@ class LiveControl:
                     attach=self._attach,
                     departure=self._take_departure,
                     jump=self._take_jump,
+                    standby=self._take_standby,
                 )
         except session.RefusedError as e:
             self._error = str(e)

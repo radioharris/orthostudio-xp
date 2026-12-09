@@ -267,10 +267,12 @@ class FakeStream:
         attach,
         departure=lambda: None,
         jump=lambda: None,
+        standby=lambda: None,
     ) -> None:
         self.language = language
         self.departure = departure  # what the window asks to prepare, taken by the loop
         self.jump = jump  # the window's jump, taken by the loop
+        self.standby = standby  # the window's Pause or Resume, taken by the loop
         report(self.report)
         if self.crash:
             raise RuntimeError(self.crash)
@@ -736,6 +738,44 @@ def test_a_jump_asked_while_streaming_is_taken_once(
     assert stream.jump() is None
     c.stop()
     assert c.wait_idle(5.0)
+
+
+def test_a_pause_asked_while_streaming_is_taken_once(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window's Pause and Resume (Streamer.begin_standby): refused while Live does not stream;
+    handed to the loop once while it streams, which says how it goes in its report."""
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    stream = FakeStream()
+    c = control_for(stream)
+    assert c.ask_standby(True)[0] == "busy"  # idle
+    assert c.start()
+    wait_for(lambda: c.state == STREAMING)
+    assert c.ask_standby(True) is True
+    assert stream.standby() is True
+    assert stream.standby() is None
+    assert c.ask_standby(False) is True
+    assert stream.standby() is False
+    c.stop()
+    assert c.wait_idle(5.0)
+
+
+@pytest.mark.anyio
+async def test_the_window_pauses_live(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    stream = FakeStream()
+    c = control_for(stream)
+    async with client_for(create_live_app(c)) as client:
+        idle = await client.post("/api/live/standby", json={"on": True})
+        assert idle.status_code == 409 and "not streaming" in idle.json()["detail"]
+        assert c.start()
+        wait_for(lambda: c.state == STREAMING)
+        asked = await client.post("/api/live/standby", json={"on": True})
+        assert asked.status_code == 202 and asked.json() == {"state": STREAMING}
+        assert stream.standby() is True
+        assert (await client.post("/api/live/standby", json={})).status_code == 422
+        c.stop()
+        assert c.wait_idle(5)
 
 
 def test_the_departure_offered_is_the_last_simbrief_plan_s(home: Path) -> None:
@@ -2995,6 +3035,67 @@ def test_the_jump_s_block() -> None:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_pause_in_the_window() -> None:
+    """Live's pause (Streamer.begin_standby): « Pause » while Live follows the aircraft, greyed
+    otherwise; « Resume » once asked, whatever its phase; what is left to finish, then paused, in
+    the state, or waiting where X-Plane has no scenery of its own round the aircraft; the textures'
+    card says it is paused."""
+    from test_live_front import _said_in_both_languages
+
+    def standing_by(state: str | None, can: bool = True, left: int = 0):
+        status = _streaming(standby={"state": state, "can": can, "left": left})
+        status["stream"]["start"] = None
+        return status
+
+    statuses = [
+        {"state": "idle", "checks": {}},
+        standing_by(None),
+        standing_by(None, can=False),
+        standing_by("finishing", left=37),
+        standing_by("finishing", left=1),
+        standing_by("paused"),
+        standing_by("finishing"),  # before the first count
+        standing_by("waiting"),
+    ]
+    views = _said_in_both_languages("standbyView", statuses)
+    en, fr = views["en"], views["fr"]
+    assert en[0] is None  # Live not running: no button
+    assert en[1] == {"on": False, "label": "Pause", "disabled": False}
+    assert en[2]["disabled"] is True  # at a start, in a jump, X-Plane silent
+    assert en[3] == {"on": True, "label": "Resume", "disabled": False}
+    assert en[7] == en[3]  # waiting: Resume all the same
+    assert (fr[1]["label"], fr[3]["label"]) == ("Pause", "Reprendre")
+    heads = _said_in_both_languages("headline", statuses)
+    assert heads["en"][1][0] == "Following the aircraft"
+    assert heads["en"][3][0] == "Pausing: 37 textures to finish"
+    assert heads["fr"][3][0] == "Mise en pause : 37 textures à finir"
+    assert heads["en"][4][0] == "Pausing: 1 texture to finish"
+    assert heads["en"][5] == [
+        "Live paused",
+        "Nothing is downloaded or built. X-Plane shows its own scenery where it loads new ground. "
+        "Resume when you are back, then Jump ahead brings Live's photos at once.",
+        "waiting",
+    ]
+    assert heads["fr"][5][0] == "Live en pause"
+    assert "Reprenez à votre retour, puis Sauter en avant" in heads["fr"][5][1]
+    assert (heads["en"][6][0], heads["fr"][6][0]) == ("Pausing…", "Mise en pause…")
+    assert heads["en"][7] == [
+        "Pause waiting",
+        "Around the aircraft, X-Plane's own scenery is not installed: Live lays its own there so "
+        "that the flight does not stop, and pauses once X-Plane has its own all around.",
+        "running",
+    ]
+    assert heads["fr"][7][0] == "Pause en attente"
+    assert "pour que l'avion ne s'arrête pas" in heads["fr"][7][1]
+    builds = _views(statuses[5:6])
+    assert builds["en"][0]["build"]["state"] == ["Paused", ""]
+    assert builds["fr"][0]["build"]["state"] == ["En pause", ""]
+    words = _strings()
+    assert words["en"]["jump.why.standby"] == "Pause asked: Resume first."
+    assert words["fr"]["jump.why.standby"] == "Pause demandée : Reprendre d'abord."
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
 def test_every_refusal_of_a_jump_has_its_words() -> None:
     """Each code Live refuses a jump with (orthostudio.live.jump, and the stream's own) is worded
     in both languages."""
@@ -3002,7 +3103,7 @@ def test_every_refusal_of_a_jump_has_its_words() -> None:
     codes = set(re.findall(r'JumpRefusedError\("([\w-]+)"\)', source))
     codes |= set(re.findall(r'return "([\w-]+)"', source))
     codes |= {"plugin", "no-data", "ground", "off"}  # the stream's (streamer.run)
-    assert {"beyond", "behind", "low", "network", "ground-start"} <= codes
+    assert {"beyond", "behind", "low", "network", "ground-start", "standby"} <= codes
     words = _strings()
     for lang in ("en", "fr"):
         assert not [c for c in sorted(codes) if f"jump.why.{c}" not in words[lang]], lang

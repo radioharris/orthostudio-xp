@@ -87,6 +87,7 @@ from .names import (
     RegionTextures,
     SquareTextures,
     built_files,
+    entries_on,
     holds_square,
     named_by,
     own_mesh,
@@ -251,6 +252,15 @@ YIELD_MAX_S = 120.0
 # see whether X-Plane still waits minutes for a column's third tile without Live's work. Set for
 # Live's process by the test flights alone (OSXP_LIVE_FROZEN_IN_FLIGHT).
 FROZEN_IN_FLIGHT = os.environ.get("OSXP_LIVE_FROZEN_IN_FLIGHT") == "1"
+# Live's pause, asked in its window in flight (Streamer.standby; not orthostudio.live.pause, which
+# pauses X-Plane at a new location): no square laid, X-Plane's window alone kept. FINISHING while
+# some texture X-Plane will read on the squares it holds, along the way the aircraft flies now, is
+# not built; PAUSED (frozen, as a test flight's freeze) while none is; FINISHING again as soon as a
+# turn needs more: X-Plane never reads an unbuilt level of Live's ground while Live is paused.
+# WAITING while a square Live would lay round the aircraft lacks X-Plane's own scenery
+# (Streamer._bare_near), where a pause would leave X-Plane no ground: Live works as without a pause
+# until X-Plane has its own all round, then finishes again.
+FINISHING, PAUSED, WAITING = "finishing", "paused", "waiting"
 # X-Plane's background workers (machine.xplane_pool), read every POOL_EVERY_S in flight: when on
 # average over the last POOL_WINDOW readings all but one of them run, Live stops all but what
 # X-Plane shows now: nothing downloaded, encoded or made coarser ahead of time. It starts again once
@@ -365,6 +375,7 @@ class _Job:
     stage: str = "pieces"
     # pieces not the source's: the zoom below's where they did not come, or the backup's
     patched: set[Key] = field(default_factory=set)
+    lacking: bool = False  # some of them with no photo at all: the zoom below's, or none
     gen: int = 0  # the season it was encoded in (Streamer.look_gen)
     top: int = 0  # its file's sharpest level, and the level it held when sent (writes.py)
     built: int | None = None
@@ -433,6 +444,7 @@ class Streamer:
         memory_pressure: Callable[[], int] = machine.memory_pressure,
         region_lists: Path | None = None,
         night: NightWork | None = None,
+        xplane_squares: Callable[[], Collection[tuple[int, int]]] | None = None,
     ):
         """``downloader_factory(on_piece)`` makes the downloader
         (``orthostudio.live.downloader.Downloader``) the
@@ -443,7 +455,10 @@ class Streamer:
         square of Live's own mesh has its overlay put, (its source, its place), by a start's rule
         (``session._overlay_of``); None: none. ``installed_here``: whether a region of Live's own
         mesh has a square on the disk, for the notice where none is under the aircraft
-        (:meth:`notice_at`)."""
+        (:meth:`notice_at`). ``xplane_squares``: the squares X-Plane has scenery of on this
+        computer, read once as the stream starts, in a thread of its own
+        (:meth:`_read_xplane_squares`), for Live's pause (:meth:`_bare_near`); None, or not read:
+        the pause waits wherever Live lays its ground."""
         self.pack_dir = pack_dir
         # the disk's step for the night textures, set at the start (region.compress_nights)
         self.night_block = night_block(pack_dir)
@@ -501,9 +516,14 @@ class Streamer:
         self._water_said = False  # a water photo that could not be made, said once
         self.built_version = 0  # one more at each change of built: the window's map
         # built without some of the source's photos (the zoom below's, or the backup's): when to
-        # build them again, and how many times
-        self.patchy: dict[str, tuple[float, int]] = {
-            n: (0.0, 0) for n in self.meta.get("patchy", []) if n in self.built
+        # build them again, how many times, and whether some photo lacks (not only the backup's
+        # in place of the source's), as the record says (each lacking where it has no such list)
+        lacking = self.meta.get("lacking")
+        lacking = None if not isinstance(lacking, list) else set(lacking)
+        self.patchy: dict[str, tuple[float, int, bool]] = {
+            n: (0.0, 0, lacking is None or n in lacking)
+            for n in self.meta.get("patchy", [])
+            if n in self.built
         }
         self.seen: dict[str, float] = dict(
             self.meta.get("seen", {})
@@ -605,6 +625,12 @@ class Streamer:
         # made now, as the plugin's last ASK said (None: no plugin that can jump spoke)
         self.jump: dict = {"state": "idle"}
         self.jump_can: dict | None = None
+        # Live's pause (begin_standby): None, FINISHING, PAUSED or WAITING; the textures still to
+        # finish as the last plan counted them
+        self.standby: str | None = None
+        self.standby_left = 0
+        self._xplane_squares = xplane_squares
+        self._xplane_has: frozenset[tuple[int, int]] = frozenset()  # none known until read
         self.on_route = False
         self._plan_asked = -math.inf
         # X-Plane's image, the last it said, from one run to the next: every ring scales with it
@@ -615,7 +641,8 @@ class Streamer:
             self.set_screen(screen.get("width"), screen.get("fov"), quiet=True)
         # squares whose ground X-Plane takes from the user's own tiles (orthostudio.live.covered):
         # a texture only there is never read, and never built
-        self.theirs = self._theirs(set(covered))
+        self.covered = set(covered)
+        self.theirs = self._theirs(self.covered)
         # where no region of Live's mesh on the disk has the square below: the region to install,
         # for the window and X-Plane (notice_at)
         self.installed_here = installed_here
@@ -680,6 +707,7 @@ class Streamer:
         if night is not None:
             night.team = self.workers  # the start's team: as many as the encoders, idle by then
             night.top_of = self.top_of  # its levels counted from its file's top, as X-Plane does
+            night.resting = lambda: self.standby == PAUSED  # none made while Live is paused
             if self.names is not None:  # a night whose day file went: its name with its .ter
                 night.day_gone = self.names.day_gone
             lit = self.meta.get("lit")
@@ -826,7 +854,9 @@ class Streamer:
     def _want_squares(self, fix: Fix, starting: bool) -> None:
         """The squares whose files the pack holds: X-Plane's window and a ring round the aircraft
         and a start X-Plane is loading, all kept until the flight is there (:meth:`arrived`); the
-        rest a ring farther taken away (orthostudio.live.names)."""
+        rest a ring farther taken away (orthostudio.live.names). While Live's pause holds
+        (FINISHING, PAUSED), none made and X-Plane's window round the aircraft alone kept
+        (:meth:`begin_standby`); while it waits, as without it."""
         if self.names is None:
             return
         if starting:
@@ -837,6 +867,9 @@ class Streamer:
 
     def _want(self, center: tuple[float, float]) -> None:
         points = list(self._points.values())
+        if self.standby in (FINISHING, PAUSED):  # no square laid, X-Plane's window alone kept
+            self.names.want(set(), squares_round(points, 0), center)
+            return
         self.names.want(squares_round(points, RING), squares_round(points, KEEP), center)
 
     def hold_at(self, lat: float, lon: float) -> None:
@@ -907,9 +940,10 @@ class Streamer:
 
     def set_covered(self, covered: Collection[tuple[int, int]]) -> None:
         """The pilot's own squares changed between two flights (``session.own_ground_watch``)."""
-        theirs = self._theirs(set(covered))
+        covered = set(covered)
+        theirs = self._theirs(covered)
         with self.lock:
-            self.theirs = theirs
+            self.covered, self.theirs = covered, theirs
 
     def _theirs(self, covered: set[tuple[int, int]]) -> set[str]:
         """The textures whose every square is in ``covered``: X-Plane draws another pack there. A
@@ -1125,9 +1159,9 @@ class Streamer:
 
     def hold_above(self) -> float:
         """The urgency beyond which a texture waits, and its pieces (the downloader's, which runs
-        in a process of its own and takes this number): every one in a test flight's freeze;
-        while Live works only on what X-Plane reads (:meth:`only_urgent`), those X-Plane will not
-        read within PAUSE_AHEAD_KM; else none."""
+        in a process of its own and takes this number): every one while frozen (:meth:`frozen`:
+        Live paused, a test flight's freeze); while Live works only on what X-Plane reads
+        (:meth:`only_urgent`), those X-Plane will not read within PAUSE_AHEAD_KM; else none."""
         if self.frozen():
             return -math.inf
         return PAUSE_AHEAD_KM if self.only_urgent() else math.inf
@@ -1144,15 +1178,20 @@ class Streamer:
         return time.monotonic() < self.load_until
 
     def frozen(self) -> bool:
-        """A test flight's freeze (FROZEN_IN_FLIGHT): nothing built once the aircraft flies."""
+        """Nothing built, downloaded, encoded, copied up or made coarser: Live paused
+        (:meth:`begin_standby`), or a test flight's freeze (:meth:`_test_freeze`)."""
+        return self.standby == PAUSED or self._test_freeze()
+
+    def _test_freeze(self) -> bool:
+        """A test flight's freeze (FROZEN_IN_FLIGHT), once the aircraft flies."""
         return FROZEN_IN_FLIGHT and self.flying
 
     def x_plane_may_load(self) -> bool:
         """Whether X-Plane may be loading scenery, so that no square's files go (orthostudio.live.
         names): a test flight's freeze, its load as Live follows it (:meth:`loading`, at most
         YIELD_MAX_S from each move of its window), or not flying, at a start or silent for
-        FRESH_S."""
-        return self.frozen() or self.loading() or not self.flying
+        FRESH_S. Never Live's pause alone: the squares X-Plane leaves behind go meanwhile."""
+        return self._test_freeze() or self.loading() or not self.flying
 
     def top_of(self, name: str) -> int:
         """The sharpest level of a texture's file, its size as the pack lays it out (0: 4096 px,
@@ -1279,6 +1318,11 @@ class Streamer:
         a start is awaited; X-Plane arrived there, :func:`may_have_read_early`). ``starting``: a
         start X-Plane has read nothing of yet: it waits for every 8192 px level around
         (:meth:`_sharpest`).
+
+        While Live's pause holds (:meth:`begin_standby`), only the textures on the squares X-Plane
+        may hold now, along the path ahead until the aircraft leaves them, as far as its turn
+        keeps it near (:meth:`_held_lookahead`): what X-Plane will read while Live is paused, as
+        the aircraft flies now; while it waits, as without it.
         """
         with self.lock:
             self._plans_begun += 1
@@ -1288,12 +1332,21 @@ class Streamer:
             self.last_fix is None
             or haversine_m(fix.lat, fix.lon, self.last_fix.lat, self.last_fix.lon) > JUMP_KM * 1000
         )
-        points = path_ahead(fix, LOOKAHEAD_MIN, self.turn_rate(fix, time.monotonic()))
+        turn = self.turn_rate(fix, time.monotonic())
+        held = None  # while Live's pause holds, the squares X-Plane may hold now
+        lookahead = LOOKAHEAD_MIN
+        if self.standby is not None:
+            held, leave_km = self._held_now(fix)
+            if self._standby_waits(fix, held):
+                held = None  # as without a pause meanwhile
+            else:
+                lookahead = self._held_lookahead(fix, leave_km, turn)
+        points = path_ahead(fix, lookahead, turn)
         path = Route(["now"] + ["ahead"] * (len(points) - 1), points)
         route = None  # the flight plan ahead, when the aircraft follows it, beside the track
         plan = self.flight_plan
         if plan is not None and not starting:
-            km = max(fix.gs_ms, 0.0) * LOOKAHEAD_MIN * 60.0 / 1000.0  # as far as the track
+            km = max(fix.gs_ms, 0.0) * lookahead * 60.0 / 1000.0  # as far as the track
             track = fix.trk_deg if fix.gs_ms > MOVING_MS else None
             along = plan.ahead(fix.lat, fix.lon, km, track)
             if along is not None:
@@ -1320,11 +1373,12 @@ class Streamer:
         # or fail them again; it waits for the source to answer
         dl = self.downloader
         source_down = bool(dl is not None and hasattr(dl, "down") and dl.down())
-        for name, lat, lon, zoom, *_ in self.index.around(fix.lat, fix.lon, PLACEHOLDER_KM):
+        waiting = 0  # while the pause holds, textures lacking photos to build again later
+        for name, lat, lon, zoom, *_ in self._within_reach(fix, held):
             if name in self.theirs:  # X-Plane shows the user's own tile there
                 continue
             d_now = haversine_m(fix.lat, fix.lon, lat, lon) / 1000.0
-            if d_now > PLACEHOLDER_KM:
+            if d_now > PLACEHOLDER_KM and held is None:
                 continue
             d = path.distance_km(lat, lon)
             if route is not None:
@@ -1349,11 +1403,14 @@ class Streamer:
                     # (rings.shown_8192_m)
                     if starting or above < shown_8192_m(zoom, lat, self.scale):
                         level, urgency = MIN_LEVEL, sharp
+                    # about to be read: from the aircraft now; while the pause holds, anywhere
+                    # along the path ahead
+                    near = s_now if held is None else s
                     if (  # photos late or not wanted, X-Plane about to read that level: the copy
                         not starting
                         and self.level_of(name) == 0
                         and name not in self.copied_up
-                        and s_now <= ring_km(0, zoom) * self.scale * COPY_UP_AT
+                        and near <= ring_km(0, zoom) * self.scale * COPY_UP_AT
                     ):
                         late.append(name)
             if urgency > 0:
@@ -1372,7 +1429,17 @@ class Streamer:
                 self.seen[name] = now  # X-Plane will read it as sharp as it is: still needed so
             if self.level_of(name) <= level:
                 patch = self.patchy.get(name)
-                if patch is None or patch[0] > now or source_down:
+                if patch is None:
+                    continue
+                retry_at, _, lacking = patch
+                # the backup's photos in place of the source's: again once the source answers,
+                # never while the pause holds, X-Plane showing them whole; some photo lacking (the
+                # zoom below's, or the neutral colour): again when due, the pause waiting for it
+                if held is not None and not lacking:
+                    continue
+                if retry_at > now or source_down:
+                    if held is not None:
+                        waiting += 1
                     continue
                 # built without some of the source's photos: again, as sharp, never waited for
                 level, urgency = self.level_of(name), max(urgency, 1.0)
@@ -1395,10 +1462,163 @@ class Streamer:
                 self.refresh_flight_plan()  # X-Plane flying somewhere new: its plan may be new
             self.last_fix = fix
             self._plans_done = max(self._plans_done, number)
+            left = len(jobs) + len(self.to_copy) + waiting
         if jumped and came_from is not None:
             self._say_ground_at_jump(fix)
+        if held is not None:
+            self._standby_counted(left)
         self._want_squares(fix, starting)
         return jobs
+
+    # --- Live's pause -------------------------------------------------------------------------
+
+    def begin_standby(self) -> bool:
+        """Live's pause, asked in its window while it follows the aircraft (:attr:`flying`: not at
+        a start nor in a jump, X-Plane flying): whether it begins. No square is laid any more and
+        those beyond X-Plane's window go as squares left behind do (:meth:`_want`); each plan
+        looks at what X-Plane will read on the squares it may hold now, its window round the
+        aircraft wherever its lag may have left it, along the flight plan while the aircraft
+        follows it, else its track (:meth:`plan`). FINISHING or PAUSED by what is left of it
+        (:meth:`_standby_counted`); PAUSED is :meth:`frozen`: nothing built, downloaded, encoded,
+        copied up or made coarser, no night texture made, the squares X-Plane leaves behind still
+        taken away. From either, WAITING while a square round the aircraft has no ground at all
+        (:meth:`_standby_waits`). A new start ends it (:meth:`end_standby`)."""
+        if self.standby is not None:
+            return True
+        if not self.flying:
+            self.log(
+                "  pause asked while Live does not follow the aircraft (a start, a jump, X-Plane "
+                "silent): not made"
+            )
+            return False
+        self.standby, self.standby_left = FINISHING, 0
+        self.log(
+            "  pause asked: what X-Plane will read on the squares it holds is built first, until "
+            "the aircraft leaves them; then Live pauses"
+        )
+        return True
+
+    def end_standby(self, why: str) -> None:
+        """Live's pause over (``why``, for the log), whatever its phase: its work goes on as before,
+        the squares ahead laid again at the next plan. Those X-Plane loaded meanwhile keep its own
+        scenery until the aircraft leaves them: no reload of X-Plane's scenery is asked."""
+        if self.standby is None:
+            return
+        self.standby = None
+        self.last_progress = time.monotonic()  # nothing awaited meanwhile: never a stall at a start
+        self.log(
+            f"  Live resumes ({why}): the squares ahead laid and built again; those X-Plane loaded "
+            "meanwhile keep its own scenery until the aircraft leaves them"
+        )
+
+    def _held_now(self, fix: Fix) -> tuple[set[tuple[int, int]], float]:
+        """While Live pauses: the squares X-Plane may hold now round the aircraft (its window
+        wherever its lag may have left it, as the pack keeps them), and how far the aircraft flies
+        at most before it leaves them, km: the farthest of their corners."""
+        held = squares_round([(fix.lat, fix.lon)], 0)
+        far = max(
+            haversine_m(fix.lat, fix.lon, lat + dlat, lon + dlon)
+            for lat, lon in held
+            for dlat in (0, 1)
+            for dlon in (0, 1)
+        )
+        return held, far / 1000.0
+
+    def _held_lookahead(self, fix: Fix, km: float, turn: float) -> float:
+        """While Live's pause holds: how far ahead a plan looks, minutes: until the aircraft leaves
+        the squares X-Plane holds (``km`` at most), as far as its ``turn`` (deg/s) keeps it within
+        X-Plane's 4096 px ring of the way it flies now (an arc's offset from its tangent,
+        gs·ω·t²/2), LOOKAHEAD_MIN at least, as in flight; LOOKAHEAD_MIN at MOVING_MS or slower,
+        where the track says nothing of the way."""
+        if fix.gs_ms <= MOVING_MS:
+            return LOOKAHEAD_MIN
+        ring_m = ring_km(0, 16) * self.scale * 1000.0
+        omega = abs(math.radians(turn))
+        kept_s = math.sqrt(2.0 * ring_m / (fix.gs_ms * omega)) if omega else math.inf
+        return max(LOOKAHEAD_MIN, min(km * 1000.0 / fix.gs_ms, kept_s) / 60.0)
+
+    def _within_reach(self, fix: Fix, held: set[tuple[int, int]] | None) -> Iterable[Entry]:
+        """The textures a plan looks at: those within PLACEHOLDER_KM of the aircraft; while Live's
+        pause holds, those on the squares X-Plane may hold now (``held``) whose DSF is in the pack,
+        however far: X-Plane shows its own scenery on the others, the ring taken away as the pause
+        was asked."""
+        if held is None:
+            return self.index.around(fix.lat, fix.lon, PLACEHOLDER_KM)
+        if self.names is not None:
+            held = held & self.names.grounded()
+        return entries_on(self.index.by_tile, held)
+
+    def _standby_waits(self, fix: Fix, held: set[tuple[int, int]]) -> bool:
+        """A plan while Live's pause is asked: whether it waits (WAITING), a square round the
+        aircraft having no ground but Live's (:meth:`_bare_near`): from the ring Live lays, until
+        none is left as far as Live keeps its squares (RING, then KEEP: as ``Names``, a hold over
+        the edge of a square never flipping it). Meanwhile Live lays its squares and builds as
+        without a pause. Then the pause finishes again, and pauses (:meth:`_standby_counted`), the
+        squares Live laid beyond X-Plane's window going as squares left behind do."""
+        bare = self._bare_near(fix, held, KEEP if self.standby == WAITING else RING)
+        if bare and self.standby != WAITING:
+            self.standby, self.standby_left = WAITING, 0
+            self.log(
+                "  the pause waits: X-Plane has no scenery of its own round the aircraft and would "
+                "stop the flight there; Live lays its own as without a pause"
+            )
+        elif not bare and self.standby == WAITING:
+            self.standby = FINISHING
+            self.log(
+                "  X-Plane has its own scenery all round the aircraft: what it will read on the "
+                "squares it holds is built, then Live pauses"
+            )
+        return bare
+
+    def _standby_counted(self, left: int) -> None:
+        """A plan while Live's pause holds: ``left``, the textures X-Plane will read on the
+        squares it holds, as the aircraft flies now, still to build, copy up or build again for
+        photos they lack, which the window counts. None left, Live pauses (PAUSED); some, it
+        finishes them first (FINISHING), again after a turn, or once a square Live left in the
+        pack comes into X-Plane's window. It waits as long as it takes (no internet: until the
+        photos come again), so that X-Plane never reads Live's ground unbuilt."""
+        self.standby_left = left
+        phase = FINISHING if left else PAUSED
+        if phase == self.standby:
+            return
+        self.standby = phase
+        self.log(
+            "  Live paused: everything X-Plane will read on the squares it holds is built; "
+            "nothing downloaded, built or laid until the aircraft's way needs more, or it resumes"
+            if phase == PAUSED
+            else f"  {left} textures X-Plane will read on the squares it holds, as the aircraft "
+            "flies now, built before Live pauses again"
+        )
+
+    def _bare_near(self, fix: Fix, held: set[tuple[int, int]], ring: int) -> bool:
+        """Whether, on a square of X-Plane's window round the aircraft and ``ring`` more (those
+        Live lays without its pause, :meth:`_want`), X-Plane may load no ground but Live's: a
+        square the pack's regions give a DSF where X-Plane has none of its own
+        (:meth:`_read_xplane_squares`; not read, or not readable, none known), nor the pilot's
+        tiles above Live's line (:attr:`covered`); a square X-Plane holds now only while Live's
+        DSF is not in the pack (:meth:`_ground_missing`: the window's squares stay while the pause
+        holds, the ring's go). A mesh checked under Live's line is not looked at: the pause waits
+        there too."""
+        if self.region is None:
+            return False
+        return any(
+            square not in self._xplane_has
+            and square not in self.covered
+            and (self._ground_missing(square) if square in held else self.region.dsf_of(square))
+            for square in squares_round([(fix.lat, fix.lon)], ring)
+        )
+
+    def _read_xplane_squares(self) -> None:
+        """The squares X-Plane has scenery of (``xplane_squares``), read once in a thread of its
+        own as the stream starts, never in its loop, which answers the plugin. Not readable: said,
+        and none known (:meth:`_bare_near`)."""
+        try:
+            self._xplane_has = frozenset(self._xplane_squares())
+        except Exception as e:  # any failure: the pause waits, the flight goes on
+            self.log(
+                f"  X-Plane's own scenery could not be read ({e}): Live's pause waits wherever "
+                "Live lays its ground"
+            )
 
     def plans(self) -> tuple[int, int]:
         """How many plans have begun, and the number of the last one done (:meth:`plan`): a square
@@ -1681,7 +1901,13 @@ class Streamer:
     # --- building -----------------------------------------------------------------------------
 
     def _finished(
-        self, fut: Future, name: str, level: int, patched: bool = False, gen: int | None = None
+        self,
+        fut: Future,
+        name: str,
+        level: int,
+        patched: bool = False,
+        gen: int | None = None,
+        lacking: bool = False,
     ) -> None:
         try:
             got = fut.result()
@@ -1699,9 +1925,9 @@ class Streamer:
                 self.copied_up.discard(name)  # its file written again: no copy there any more
                 if patched:  # built again later, a little later each time
                     self.patched_built += 1
-                    tries = self.patchy.get(name, (0.0, 0))[1]
+                    tries = self.patchy.get(name, (0.0, 0, True))[1]
                     wait = min(PATCH_RETRY_MAX_S, PATCH_RETRY_S * 2**tries)
-                    self.patchy[name] = (time.time() + wait, tries + 1)
+                    self.patchy[name] = (time.time() + wait, tries + 1, lacking)
                 else:
                     self.patchy.pop(name, None)
         except Exception as e:  # the planner queues it again
@@ -1946,6 +2172,7 @@ class Streamer:
                 job.parents[key] = value
             if again:
                 job.patched.add(key)
+                job.lacking = job.lacking or value is None
             advance(job, pool)
 
         def give_up_stuck(pool) -> None:
@@ -2037,7 +2264,9 @@ class Streamer:
                         jobs.pop(job.name, None)
                         if not fut.cancelled() and fut.exception() is None:
                             count_written(job)
-                        self._finished(fut, job.name, job.level, bool(job.patched), job.gen)
+                        self._finished(
+                            fut, job.name, job.level, bool(job.patched), job.gen, job.lacking
+                        )
                     submit_ready(pool)
                     self.encoding_now = len(encoding)
                     self.ready_now = len(ready)
@@ -2068,7 +2297,11 @@ class Streamer:
                     ):
                         self.evict()
                         last_evict = time.monotonic()
-                    if self.stale and time.monotonic() - last_stale > STALE_EVERY_S:
+                    if (
+                        self.stale
+                        and not self.frozen()  # X-Plane may hold it: never neutral meanwhile
+                        and time.monotonic() - last_stale > STALE_EVERY_S
+                    ):
                         self.drop_stale()
                         last_stale = time.monotonic()
                     if self.stop.is_set() and not encoding:
@@ -2268,6 +2501,10 @@ class Streamer:
         self.profiler = profiler.from_env()  # test flights only (OSXP_LIVE_PROFILE)
         self._thread = threading.Thread(target=self.build_loop, name="live-builder", daemon=True)
         self._thread.start()
+        if self._xplane_squares is not None:  # X-Plane's own scenery, read aside (_bare_near)
+            threading.Thread(
+                target=self._read_xplane_squares, name="live-xplane-squares", daemon=True
+            ).start()
         if self.names is not None:
             self.names.start()
 
@@ -2317,6 +2554,7 @@ class Streamer:
             textures = dict(self.built)
             seen = {n: round(t) for n, t in self.seen.items() if n in textures}
             patchy = sorted(n for n in self.patchy if n in textures)
+            lacking = [n for n in patchy if self.patchy[n][2]]
             stale = dict(self.stale)
             look, season = self.look, self.season
             copied = sorted(n for n in self.copied_up if n in textures)
@@ -2333,7 +2571,7 @@ class Streamer:
             meta["textures"] = textures
             meta["seen"] = seen
             meta.pop("grown", None)  # a pack's record from when textures grew
-            meta["patchy"] = patchy
+            meta["patchy"], meta["lacking"] = patchy, lacking
             meta["lit"], meta["copied"] = lit, copied  # what their files hold besides (evict.usage)
             meta["water"] = water
             meta["updated"] = meta["copied_with"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -2406,6 +2644,14 @@ class Streamer:
                 "can": self.jump_can,
                 **self.points_ahead(),
                 "open": self.jumps_open(),
+            },
+            # Live's pause: its phase (None, "finishing", "paused", or "waiting" while X-Plane has
+            # no scenery of its own round the aircraft), whether it may begin now (Live following
+            # the aircraft), the textures still to finish
+            "standby": {
+                "state": self.standby,
+                "can": self.flying,
+                "left": self.standby_left,
             },
             # X-Plane's image, and how far it reads 4096 px of a ZL16 texture there
             "screen": None
@@ -2488,6 +2734,17 @@ class Streamer:
             + (f" | built without some pieces: {s['patched']}" if s["patched"] else "")
             + f" | disk {s['disk_bytes'] / 1e9:.1f}/{s['disk_budget'] / 1e9:.0f} GB"
             + (" | X-Plane read early" if s["read_early"] else "")
+            + (
+                " | Live paused"
+                if self.standby == PAUSED
+                else f" | pausing, {self.standby_left} textures to finish"
+                if self.standby == FINISHING and self.standby_left
+                else " | pausing"
+                if self.standby == FINISHING
+                else " | pause waiting: X-Plane has no scenery of its own round the aircraft"
+                if self.standby == WAITING
+                else ""
+            )
         )
 
 
@@ -2821,6 +3078,7 @@ def run(
     between: Callable[[], None] = lambda: None,
     pauser=None,
     jump: Callable[[], tuple[str, object] | None] = lambda: None,
+    standby: Callable[[], bool | None] = lambda: None,
 ) -> None:
     """Follow X-Plane over UDP until Ctrl-C (or ``should_stop``), planning every two seconds.
 
@@ -2835,7 +3093,9 @@ def run(
     anything changed between two flights (``session.own_ground_watch``). ``pauser``
     (``orthostudio.live.pause.Pauser``) pauses X-Plane at a new location chosen in flight, which
     the plugin cannot hold: kept paused, with Live's own loading window over it, as the plugin's
-    HOLD is held."""
+    HOLD is held. ``jump``: a jump the Live window asks (``orthostudio.live.jump``), taken once;
+    ``standby``: its Pause (True) or Resume (False), taken once (:meth:`Streamer.begin_standby`),
+    which a new start ends too."""
     from .gate import place_in
     from .pause import start_key
     from .pause import start_name as prefs_start_name  # start_name: the --from start's
@@ -2912,6 +3172,7 @@ def run(
 
     def expect(lat: float, lon: float, name: str, how: str, day: int | None = None) -> None:
         nonlocal arrival
+        streamer.end_standby(f"a new start at {name}")  # the start as any start
         if how != "jump":
             jump_gone()
         # A click while X-Plane runs is a start only once X-Plane stops to load it: X-Plane also
@@ -2979,6 +3240,13 @@ def run(
             asked_jump = jump()  # the window's jump
             if asked_jump is not None:
                 take_jump(asked_jump)
+            asked_standby = standby()  # the window's Pause or Resume, planned at once
+            if asked_standby is not None:
+                if asked_standby:
+                    streamer.begin_standby()
+                else:
+                    streamer.end_standby("Resume, in Live's window")
+                last_plan = 0.0
             if wanted is not None:
                 expect(*wanted, "from")
             if gate is not None:
@@ -3011,6 +3279,7 @@ def run(
                                 state["paused"],
                                 state["replay"],
                                 state["net"],
+                                standby=streamer.standby is not None,
                             )
                             streamer.jump_can = {"ok": code is None, "why": code}
                             if state["dirto"] and streamer.jump.get("state") == "done":

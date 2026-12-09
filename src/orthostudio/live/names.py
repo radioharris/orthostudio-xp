@@ -114,6 +114,22 @@ def distance(square: Square, center: tuple[float, float]) -> float:
     return math.hypot(square[0] + 0.5 - lat, dlon * math.cos(math.radians(lat)))
 
 
+def entries_on(by_tile: Mapping[Square, Sequence[Entry]], squares: set[Square]) -> list[Entry]:
+    """The textures on ``squares``, each once: those whose centre is there or next to one of them
+    and whose ground reaches into one (a texture on a square's edge is on both, their DSFs name it
+    both). ``by_tile``: the textures by the square of their centre (``streamer.TextureIndex``)."""
+    near = {
+        (lat + dl, wrap(lon + dn)) for lat, lon in squares for dl in (-1, 0, 1) for dn in (-1, 0, 1)
+    }
+    out = []
+    for tile in sorted(near):
+        for entry in by_tile.get(tile, ()):
+            tex = parse_texture_name(entry.name)
+            if tex is not None and tiles_of(tex) & squares:
+                out.append(entry)
+    return out
+
+
 def squares_round(
     points: Iterable[tuple[float, float]], ring: int, lag: float = HYSTERESIS_DEG
 ) -> set[Square]:
@@ -1214,17 +1230,14 @@ class Names:
     # --- what a square holds -----------------------------------------------------------------
 
     def textures_on(self, square: Square) -> list[Entry]:
-        """The textures on ``square``: those whose centre is there or next to it and whose ground
-        reaches into it (a texture on a square's edge is on both, their DSFs name it both)."""
-        lat, lon = square
-        out = []
-        for dl in (-1, 0, 1):
-            for dn in (-1, 0, 1):
-                for entry in self.by_tile.get((lat + dl, wrap(lon + dn)), ()):
-                    tex = parse_texture_name(entry.name)
-                    if tex is not None and square in tiles_of(tex):
-                        out.append(entry)
-        return out
+        """The textures on ``square`` (:func:`entries_on`)."""
+        return entries_on(self.by_tile, {square})
+
+    def grounded(self) -> set[Square]:
+        """The squares whose DSF may be in the pack, which X-Plane may load: made, or whose files
+        are not all taken away and whose DSF has not gone (:attr:`leaving`)."""
+        with self._cond:
+            return (self.done | self.present) - self.leaving.keys()
 
     def _files(self, entry: Entry, own: list[bool]) -> Iterator[tuple[int, str, str]]:
         """(region, folder, name) of the ``.ter`` files and the water mask of a texture, each from

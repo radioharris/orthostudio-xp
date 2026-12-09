@@ -467,6 +467,9 @@ class NightWork:
         self.seconds = 0.0
         self.broken = False  # processes lost too often: no more night for the flight
         self.closed = False
+        # whether Live is paused (the streamer's): no process, those under way ended, what they
+        # made recorded; the textures wanted stay wanted, made once it resumes
+        self.resting: Callable[[], bool] = lambda: False
         self._make_pool = make_pool or _pool
         self._pool: Any = None
         self._size = 0
@@ -598,8 +601,9 @@ class NightWork:
     def pump(self) -> None:
         """At each turn of the streamer's loop, X-Plane running or not yet: what the processes
         made recorded; as many processes as the moment wants (a team while a start at night waits,
-        until it waits for none; one in flight; none by day); and two jobs a process, a few
-        textures of a square each, the nearest first. Jobs are given here only."""
+        until it waits for none; one in flight; none by day, nor while Live is paused); and two
+        jobs a process, a few textures of a square each, the nearest first. Jobs are given here
+        only."""
         now = time.monotonic()
         if now - self._pumped < 0.25:
             return
@@ -609,7 +613,7 @@ class NightWork:
             self._pruned = now
             prune_roads(self.pack_dir / ROADS_FOLDER, self.roads_cap)
         size = 0
-        if self.night and not self.broken and not self.closed:
+        if self.night and not self.broken and not self.closed and not self.resting():
             # the team while the start waits, not until X-Plane flies there: kept after its night
             # textures were made, it held its memory while X-Plane loaded, or for good after a
             # Prepare never flown (the review of 2026-11-11)

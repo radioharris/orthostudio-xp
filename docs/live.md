@@ -14,6 +14,7 @@ This guide is for pilots: what Live does, what you do, and why it asks for so fe
 - [Getting started](#getting-started)
 - [A flight, step by step](#a-flight-step-by-step)
 - [A jump in flight](#a-jump-in-flight)
+- [A pause in flight](#a-pause-in-flight)
 - [The window](#the-window)
 - [The zoom](#the-zoom)
 - [The season](#the-season)
@@ -145,7 +146,8 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
    screen, with Live's own loading window over it, the same as the plugin's, and goes on by itself
    once the ground there is built. On a Mac the pointer over X-Plane may turn into the spinning
    wheel meanwhile; on Windows X-Plane is not greyed. To skip a long cruise, jump ahead: see
-   [A jump in flight](#a-jump-in-flight).
+   [A jump in flight](#a-jump-in-flight). To rest Live a while, Pause: see
+   [A pause in flight](#a-pause-in-flight).
 5. **Quit X-Plane, then Stop.** Live unchecks its scenery in X-Plane's list, where it is. Its small
    plugin stays in X-Plane, idle without Live. Stopped
    while X-Plane still runs, Live waits for X-Plane to quit first ("Leave it installed" stops
@@ -195,6 +197,36 @@ area, a few seconds where you have flown.
   with X-Plane closed: if X-Plane was running then, quit X-Plane, stop and start Live, then start
   X-Plane.
 
+## A pause in flight
+
+**Pause**, beside Stop, rests Live in flight: away from the computer in a long cruise, or the
+processor and the internet line left to something else for a while. It is there while Live
+follows the aircraft, not while a flight starts or a jump is under way; pressed again it reads
+**Resume**. From the first second the jumps wait (« Pause asked: Resume first. »), greyed in
+X-Plane's Plugins menu too.
+
+- **First, Live finishes.** It builds what X-Plane will show on the ground it has loaded around
+  the aircraft, as sharp as X-Plane will show it, along your SimBrief route while you fly it, else
+  straight ahead on your track, and builds again the textures that miss some of their photos. The
+  window counts them down: « Pausing: 120 textures to finish ». So no texture without its photo,
+  the neutral colour, shows near the aircraft during the pause. Without internet, Live waits for
+  the photos: Resume and Stop stay at hand.
+- **Then Live is paused**: nothing is downloaded or built and no night lights are made. Where
+  X-Plane loads new ground meanwhile, it shows its own scenery there, with its own roads. After a
+  **turn**, the aircraft crosses Live's ground on another way than the one finished: Live first
+  builds what X-Plane will show there (« Pausing: … » again), then pauses again.
+- **Resume**: Live builds ahead of the aircraft again. The ground X-Plane loaded during the pause
+  keeps X-Plane's own scenery until the aircraft leaves it; Jump ahead brings Live's photos at
+  once.
+- A **new flight**, Prepare, or a new location chosen in flight ends the pause by itself: the
+  start goes as any start, X-Plane waiting on its loading screen.
+- Where X-Plane's **own scenery is not installed** around the aircraft (a part of the world left
+  out of X-Plane, where Live lays its own mesh), the pause waits so that the flight does not stop:
+  the window reads « Pause waiting », Live lays its ground and builds as usual, and it finishes
+  and pauses by itself once X-Plane has its own scenery all around again. Over a part of the world
+  X-Plane lacks altogether, Live works on all along.
+- **Stop** during the pause stops Live as usual.
+
 ## The window
 
 Live and OrthoStudio XP are one app, in one window. At the top, Build | Live shows one side or the
@@ -206,10 +238,11 @@ asks first: a build takes a lot of processor time and may slow X-Plane down.
 **Live's tab** is laid out as OrthoStudio XP's Plan: the map on the left, as tall as the screen,
 and on the right:
 
-- **The state**: Ready, Starting, X-Plane waiting with a countdown, Following the aircraft, with
-  what to do next. Under it the photo source and its zoom on one line (chosen before Start,
-  locked while Live runs, what each choice does in its hover), the departure to prepare, and Live's
-  buttons: Start Live, Start X-Plane, Stop, and a trash at their end to delete what Live keeps.
+- **The state**: Ready, Starting, X-Plane waiting with a countdown, Following the aircraft, Live
+  paused, with what to do next. Under it the photo source and its zoom on one line (chosen before
+  Start, locked while Live runs, what each choice does in its hover), the departure to prepare,
+  and Live's buttons: Start Live, Start X-Plane, Stop, Pause ([A pause in
+  flight](#a-pause-in-flight)), and a trash at their end to delete what Live keeps.
 - **Flight**: whether X-Plane sends its position; the altitude, the ground speed and the position;
   how far X-Plane's image is sharp (from your screen's width and field of view), the SimBrief plan
   while the aircraft follows it, the camera when it is away from the aircraft, and the departure;

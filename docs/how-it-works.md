@@ -1082,12 +1082,17 @@ For a flight:
    A new location chosen in flight from the Flight Configuration screen waits like a start: Live
    pauses X-Plane there, with its own loading window, until the ground is built. In cruise, Jump
    ahead (the Flight card, or X-Plane's Plugins > OrthoStudio XP Live) moves the aircraft to 10 NM
-   before the plan's top of descent, a point of the plan (listed with the minutes to each), or
-   some minutes along the route (10, 30 or 60 in the menu): Live works the destination out from
-   the SimBrief plan, its X-Plane plugin holds X-Plane still there as at a start until the ground is
-   built, then moves the aircraft, its height, speeds and attitude kept, on the route's track,
-   and in a ToLiss Airbus makes the DIRECT TO to the plan's next point in its FMS (above 10,000 ft,
-   never while an online network's client is loaded; the guide's "A jump in flight").
+   before the SimBrief plan's top of descent, a point of the plan (listed with the minutes to
+   each), or some minutes along the route (10, 30 or 60 in the menu): X-Plane waits as at a start
+   until the ground there is built, then the aircraft is there, its height, speeds and attitude
+   kept, on the route's track, and in a ToLiss Airbus Live makes the DIRECT TO to the plan's next
+   point in its FMS (above 10,000 ft, never while an online network's client is loaded; see
+   [A jump in flight](live.md#a-jump-in-flight)). Pause, beside Stop, rests Live in flight: it
+   first finishes what X-Plane will show on the ground it has loaded, then downloads and builds
+   nothing but what a turn needs there, X-Plane showing its own scenery where it loads new ground,
+   until Resume or a new flight; where X-Plane's own scenery is not installed around the aircraft,
+   the pause waits and Live goes on, so that the flight does not stop (see
+   [A pause in flight](live.md#a-pause-in-flight)).
 4. Quit X-Plane, then click Stop: Live unchecks its scenery in X-Plane's list, where it is. Its
    small plugin stays in X-Plane, idle without Live.
 

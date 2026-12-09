@@ -181,9 +181,14 @@ def refusal(
     paused: bool,
     replay: bool,
     network: bool,
+    *,
+    standby: bool = False,
 ) -> str | None:
-    """Why the aircraft cannot jump now, a code, or None: on the ground, paused, in a replay,
-    an online network's client loaded, or under :data:`MIN_ALT_FT`."""
+    """Why the aircraft cannot jump now, a code, or None: the pause asked (``standby``, the
+    streamer's, any phase), on the ground, X-Plane paused, in a replay, an online network's client
+    loaded, or under :data:`MIN_ALT_FT`."""
+    if standby:
+        return "standby"
     if on_ground:
         return "ground-start"
     if paused:

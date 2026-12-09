@@ -522,7 +522,7 @@ class StreamerTest(unittest.TestCase):
         write_sparse(self.pack / "textures" / name, 0, levels_from(0))
         s = self.streamer()
         s.built, s.seen = {name: 0}, {name: 1.0}
-        s.patchy = {name: (time.time() + 60, 1)}
+        s.patchy = {name: (time.time() + 60, 1, True)}
         with mock.patch.object(streamer_module, "pick", return_value=[(name, 3)]):
             s.evict()
         self.assertEqual(s.built, {name: 3})

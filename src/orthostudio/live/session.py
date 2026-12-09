@@ -763,6 +763,7 @@ def follow(
     attach: Callable[[Any], None] | None = None,
     departure: Callable[[], tuple[float, float, str] | None] | None = None,
     jump: Callable[[], tuple[str, object] | None] | None = None,
+    standby: Callable[[], bool | None] | None = None,
 ) -> None:
     """Follow X-Plane and keep the textures ahead of the aircraft built, until ``should_stop``
     (or Ctrl-C). The pack stays installed: :func:`finish` takes it out. ``language``: the Live
@@ -770,7 +771,8 @@ def follow(
     ``attach``: told of the streamer once it runs, and of None once it stops (the window's map
     reads what it builds from its memory). ``departure``: a start the window asks to prepare
     before X-Plane loads it (``streamer.run``); ``jump``: a jump it asks
-    (``orthostudio.live.jump``), taken once."""
+    (``orthostudio.live.jump``), taken once; ``standby``: its Pause or Resume, taken once
+    (``Streamer.begin_standby``)."""
     from orthostudio.live import aoregions, machine
     from orthostudio.live.cache import ChunkCache
     from orthostudio.live.downloader import DownloadProcess
@@ -841,6 +843,7 @@ def follow(
                     night=_night_work(prepared, log, options.night_light, options.night)
                     if night_on(prepared.pack)
                     else None,
+                    xplane_squares=lambda: _xplane_squares(prepared.xplane),
                 )
                 clock.done("textures")
                 if streamer.region_note:
@@ -880,6 +883,7 @@ def follow(
                         between=rescan,
                         pauser=pauser,
                         jump=jump or (lambda: None),
+                        standby=standby or (lambda: None),
                     )
                 finally:
                     if pauser is not None:
@@ -893,6 +897,16 @@ def follow(
     finally:
         if prepared.gate is not None:
             prepared.gate.close()
+
+
+def _xplane_squares(xplane: Path) -> frozenset[tuple[int, int]]:
+    """The squares X-Plane has scenery of on this computer, its Global Scenery's and its demo
+    areas' (``xpsquares.scenery_squares``): what it shows where Live lays nothing, as while Live
+    is paused (``Streamer._bare_near``)."""
+    from orthostudio.install.xplane import global_scenery_dir
+    from orthostudio.live.xpsquares import scenery_squares
+
+    return scenery_squares(global_scenery_dir(xplane))
 
 
 def _installed_here(region: str, square: tuple[int, int]) -> bool:

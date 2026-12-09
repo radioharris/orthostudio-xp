@@ -164,6 +164,8 @@ def test_when_the_aircraft_cannot_jump() -> None:
     assert refusal(cruise, False, False, False, True) == "network"
     assert refusal(9_000 / 3.28084, False, False, False, False) == "low"
     assert refusal(None, False, False, False, False) == "low"
+    # the pause asked (Streamer.standby, any phase) comes first, whatever the rest
+    assert refusal(None, True, True, False, False, standby=True) == "standby"
 
 
 def test_the_destination_s_ground() -> None:

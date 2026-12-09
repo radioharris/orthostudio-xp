@@ -200,6 +200,10 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
   SimBrief plan's top of descent, a point of it, or some minutes along the route. X-Plane waits
   while the ground there is built, then the aircraft is there, at the same height and speed; in
   a ToLiss Airbus, Live makes the DIRECT TO to the plan's next point in its FMS.
+- **Pause in flight**: Live first finishes the ground X-Plane has loaded around the aircraft, then
+  downloads and builds nothing but what a turn needs on it; X-Plane flies on, with its own scenery
+  where it loads new ground, until you resume. Where X-Plane's own scenery is not installed around
+  the aircraft, the pause waits and Live goes on, so that the flight does not stop.
 - **If Live stops, X-Plane flies on** over what is on the disk.
 - **If your photo source fails, Bing Maps takes over**: a source that refuses your connection or
   does not answer, Esri's or any other, gives way to Bing Maps until it answers again, and Live

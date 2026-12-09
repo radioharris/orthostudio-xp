@@ -180,6 +180,22 @@ export function headline(status) {
     if (start && start.ready && stream.data !== "fresh") {
       return [t("state.start_ready", { name: start.name }), missing || t("state.start_ready_lead"), "done"];
     }
+    // Live's pause (streamer.py begin_standby): what is left to finish first (no number before
+    // the first count), then paused; waiting while X-Plane has no scenery of its own round the
+    // aircraft, Live working as without a pause
+    const standby = stream.streamer?.standby;
+    if (stream.data === "fresh" && standby?.state === "finishing") {
+      const n = standby.left || 0;
+      const title = !n ? t("state.standby_pausing")
+        : n === 1 ? t("state.standby_finishing_one") : t("state.standby_finishing", { n: number(n) });
+      return [title, t("state.standby_finishing_lead"), "running"];
+    }
+    if (stream.data === "fresh" && standby?.state === "paused") {
+      return [t("state.standby"), t("state.standby_lead"), "waiting"];
+    }
+    if (stream.data === "fresh" && standby?.state === "waiting") {
+      return [t("state.standby_waiting"), t("state.standby_waiting_lead"), "running"];
+    }
     if (stream.data === "fresh") return [t("state.following"), t("state.following_lead"), "done"];
     if (stream.data === "stale") {
       return checks.xplane_running
@@ -272,12 +288,30 @@ export function holdText(start, mbs) {
   });
 }
 
+/** Live's pause (streamer.py begin_standby), null while Live does not stream: the button's words,
+ * « Pause » while Live follows the aircraft (greyed at a start, in a jump, X-Plane silent),
+ * « Resume » once asked, whatever its phase. */
+export function standbyView(status) {
+  const standby = status.state === "streaming" ? status.stream?.streamer?.standby : null;
+  if (!standby) return null;
+  const on = Boolean(standby.state);
+  return {
+    on,
+    label: t(on ? "action.resume" : "action.standby"),
+    disabled: !on && !standby.can,
+  };
+}
+
 function drawState(status) {
   const [title, lead, dot] = headline(status);
   $("state-title").textContent = title;
   $("state-lead").textContent = lead;
   $("state-lead").hidden = !lead;
   $("state-dot").className = dot ? `dot dot-${dot}` : "dot";
+  const standby = standbyView(status);
+  $("standby-btn").hidden = !standby;
+  $("standby-btn").textContent = standby ? standby.label : t("action.standby");
+  $("standby-btn").disabled = !standby || standby.disabled;
 
   // the departure held, else the start's long work counted (status.start_work)
   const start = status.state === "streaming" && status.stream ? status.stream.start : null;
@@ -557,8 +591,9 @@ export function buildView(status) {
   const starting = Boolean(stream.start && !stream.start.ready);
   const urgent = !starting && status.checks?.xplane_running ? s.urgent || 0 : 0;
   let state = [t("build.state_nothing"), ""];
-  // both said under the source (sourceText)
-  if (s.backing) state = [t("build.state_backup", { backup: s.backing }), "warn"];
+  // both said under the source (sourceText); nothing downloaded while Live is paused
+  if (s.standby?.state === "paused") state = [t("build.state_paused"), ""];
+  else if (s.backing) state = [t("build.state_backup", { backup: s.backing }), "warn"];
   else if (s.refused_by?.length) state = [t("build.state_refused"), "fail"];
   else if (s.failing) state = [t("build.state_failed"), "fail"];
   else if (urgent) state = [t("build.state_late", { n: number(urgent) }), "warn"];
@@ -2769,6 +2804,7 @@ function boot() {
     if (document.visibilityState === "visible") suggestDeparture({ fresh: true });
   }, DEPARTURE_EVERY_MS);
   $("stop-btn").addEventListener("click", () => act("stop"));
+  $("standby-btn").addEventListener("click", () => act("standby", { on: !standbyView(last)?.on }));
   $("xplane-btn").addEventListener("click", () => act("launch-xplane"));
   $("osxp-btn").addEventListener("click", () => act("osxp"));
   $("set-zooms").addEventListener("change", chooseZoom);
