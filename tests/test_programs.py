@@ -71,10 +71,10 @@ def test_an_installed_library_comes_before_the_checkout_s_build(
     name = programs.library_name("osxp_levels")
     monkeypatch.setattr(programs, "NATIVE", tmp_path / "native")
     installed, built = tmp_path / "bin", tmp_path / "native" / "levels" / "build"
-    assert programs.shipped_library("osxp_levels", "levels", bin_dir=installed) is None
+    assert programs.native_library("osxp_levels", "levels", bin_dir=installed) is None
     built.mkdir(parents=True)
     (built / name).write_bytes(b"")
-    assert programs.shipped_library("osxp_levels", "levels", bin_dir=installed) == built / name
+    assert programs.native_library("osxp_levels", "levels", bin_dir=installed) == built / name
     installed.mkdir()
     (installed / name).write_bytes(b"")
-    assert programs.shipped_library("osxp_levels", "levels", bin_dir=installed) == installed / name
+    assert programs.native_library("osxp_levels", "levels", bin_dir=installed) == installed / name

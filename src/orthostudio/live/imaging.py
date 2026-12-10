@@ -20,7 +20,7 @@ import io
 
 import numpy as np
 
-from orthostudio.programs import shipped_library
+from orthostudio.programs import native_library
 
 PIECE = 256
 GAMMA = 2.2
@@ -39,27 +39,20 @@ def decode_piece(body: bytes) -> np.ndarray:
 _TO_LINEAR = ((np.arange(256, dtype=np.float32) / 255.0) ** GAMMA).astype(np.float32)
 
 
-STRIP = 512  # rows of a level worked at a time (a multiple of 4: BC1's blocks are four rows)
-RUN_BITS = 12  # a float32's low bits a run of the way back's table shares (``_way_back``)
+STRIP = 512  # rows of a level encoded at a time (a multiple of 4: BC1's blocks are four rows)
+RUN_BITS = 15  # a float32's low bits a run of the way back's table shares (``_way_back``)
 
 
 def _stored(lin: np.ndarray) -> np.ndarray:
-    """A level in linear light back to stored values, uint8, :data:`STRIP` rows at a time: what
-    the library's table (:func:`_way_back`) is made from, so that it gives these values."""
-    out = np.empty(lin.shape, dtype=np.uint8)
-    for y in range(0, lin.shape[0], STRIP):
-        band = np.power(lin[y : y + STRIP], 1.0 / GAMMA)
-        band *= 255.0
-        np.round(band, out=band)
-        np.clip(band, 0, 255, out=band)
-        out[y : y + STRIP] = band
-    return out
+    """Values in linear light back to stored values, uint8: what the library's table
+    (:func:`_way_back`) is made from, so that it gives these values."""
+    return np.clip(np.round(255.0 * np.power(lin, 1.0 / GAMMA)), 0, 255).astype(np.uint8)
 
 
 @functools.cache
 def _levels() -> ctypes.CDLL:
     """Live's levels library (``native/levels``), loaded once in a process."""
-    path = shipped_library("osxp_levels", "levels")
+    path = native_library("osxp_levels", "levels")
     if path is None:
         raise RuntimeError(
             "Live's levels library is missing: build it (cmake -S native/levels -B "
@@ -80,22 +73,20 @@ def _levels() -> ctypes.CDLL:
 def _way_back() -> tuple[np.ndarray, np.ndarray]:
     """The library's table back to stored values, made from :func:`_stored` itself: ``start``,
     the value at the first float of each run of floats sharing all but their :data:`RUN_BITS` low
-    bits, and ``next``, the first float of each value's successor (``inf`` after 255). A run never
-    holds two of them: between two values the light grows by 0.86 % at least, and a run spans
-    0.05 %."""
+    bits, and ``following``, the first float of each value's successor (``inf`` after 255). A run
+    never holds two of them: between two values the light grows by 0.86 % at least, and a run
+    spans 0.39 %. A level's light is 0 to 1: no negative float, no NaN."""
     ks = np.arange(256)
     lo = np.zeros(256, dtype=np.uint32)
     hi = np.full(256, np.float32(1.0).view(np.uint32), dtype=np.uint32)
     for _ in range(32):  # the first float giving each value, by halves over the floats' bits
         mid = lo + (hi - lo) // 2
-        reached = _stored(mid.view(np.float32).reshape(-1, 1, 1)).reshape(-1) >= ks
+        reached = _stored(mid.view(np.float32)) >= ks
         hi = np.where(reached, mid, hi)
         lo = np.where(reached, lo, mid + 1)
     first = hi.view(np.float32)
-    first[0] = 0.0
     runs = (np.arange(1 << (32 - RUN_BITS), dtype=np.uint32) << RUN_BITS).view(np.float32)
     start = (np.searchsorted(first, runs, side="right") - 1).clip(0, 255).astype(np.uint8)
-    start[np.signbit(runs) | np.isnan(runs)] = 0  # never met: a level's light is 0 to 1
     following = np.append(first[1:], np.float32(np.inf)).astype(np.float32)
     return start, following
 
@@ -106,7 +97,7 @@ def mip_chain(rgb: np.ndarray) -> list[np.ndarray]:
     themselves: no copy of the whole texture in linear light (an 8192 px texture's encoding held 2
     GB at once, and a user's Mac, out of memory, froze X-Plane, 2026-09-28)."""
     side = rgb.shape[0]
-    if rgb.shape[1] != side or side & (side - 1):
+    if side < 1 or rgb.shape[1] != side or side & (side - 1):
         raise ValueError(f"mip_chain needs a square power-of-two image, got {rgb.shape[1]}x{side}")
     out = [rgb]
     if side == 1:

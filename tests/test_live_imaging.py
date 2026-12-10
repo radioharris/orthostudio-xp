@@ -189,15 +189,16 @@ class ImagingTest(unittest.TestCase):
                 np.testing.assert_array_equal(g, w, err_msg=f"side {rgb.shape[0]}, level {level}")
 
     def test_the_way_back_is_numpy_s_at_every_threshold(self):
-        """Linear light back to stored values by the library's table: numpy's values on floats
-        spread over 0 to 1 and on every value's first float and the float before it."""
+        """Linear light back to stored values by the library's table: numpy's values on every
+        value's first float and the float before it, and on one float in 97 from 0 to 1."""
         from orthostudio.live import imaging
 
         start, following = imaging._way_back()
         firsts = following[:-1]
         before = np.nextafter(firsts, np.float32(0))
-        spread = np.random.default_rng(4).random(200_000, dtype=np.float32) ** 3
-        lin = np.concatenate([firsts, before, spread, np.float32([0.0, 1.0])]).reshape(-1, 1, 1)
+        one = np.float32(1.0).view(np.uint32)
+        spread = np.arange(0, one + 1, 97, dtype=np.uint32).view(np.float32)
+        lin = np.concatenate([firsts, before, spread, np.float32([0.0, 1.0])])
         out = np.empty(lin.size, dtype=np.uint8)
         imaging._levels().osxp_levels_stored(
             np.ascontiguousarray(lin).ctypes.data,
@@ -207,7 +208,7 @@ class ImagingTest(unittest.TestCase):
             imaging.RUN_BITS,
             out.ctypes.data,
         )
-        np.testing.assert_array_equal(out, imaging._stored(lin).reshape(-1))
+        np.testing.assert_array_equal(out, imaging._stored(lin))
         runs = firsts.view(np.uint32) >> imaging.RUN_BITS
         self.assertEqual(len(set(runs.tolist())), 255)  # no run holds two values' first floats
 
@@ -219,7 +220,7 @@ class ImagingTest(unittest.TestCase):
         imaging._levels.cache_clear()
         try:
             with (
-                mock.patch.object(imaging, "shipped_library", return_value=None),
+                mock.patch.object(imaging, "native_library", return_value=None),
                 self.assertRaisesRegex(RuntimeError, "cmake -S native/levels"),
             ):
                 imaging.mip_chain(np.zeros((4, 4, 3), dtype=np.uint8))

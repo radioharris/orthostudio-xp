@@ -7,7 +7,8 @@ and runs in three steps (``tools/live/windows_kit``, its ``LISEZ-MOI.txt``):
 1. Live's tests on that Windows (``uv``, installed once asked, runs them), with the stand-ins for
    X-Plane built ahead here (``tests/data/live/xpl_host.c``, ``fake_xplane.c`` and their fake
    ``XPLM_64.dll``): a Windows has no compiler, and with them the tests load the very plugins
-   X-Plane will load, and fly a test flight's series from its start to its end;
+   X-Plane will load, and fly a test flight's series from its start to its end; Live's levels
+   library (``native/levels``) is built ahead here too, into the code's ``native/levels/build``;
 2. the app, in its one window, to see Live's region is there;
 3. the replayable test flights (``tools/live/flights``): Live alone in the app, and with
    OrthoStudio XP open beside it, each cold, side by side; zipped to be sent back.
@@ -72,6 +73,24 @@ def stand_in(out: Path) -> None:
     )  # fmt: skip
 
 
+def levels_library(commit: str, out: Path) -> None:
+    """Live's levels library for Windows, ``osxp_levels.dll``, into ``out``: the commit's
+    ``native/levels/levels.c`` built with MinGW-w64, with its CMakeLists.txt's options."""
+    source = subprocess.run(
+        ["git", "-C", str(REPO), "show", f"{commit}:native/levels/levels.c"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    (out / "levels.c").write_bytes(source)
+    script = (
+        "set -e; cd /out; x86_64-w64-mingw32-gcc -O2 -std=c99 -fno-fast-math -ffp-contract=off "
+        "-shared -static-libgcc -s -o osxp_levels.dll levels.c"
+    )
+    docker(
+        "run", "--rm", "--platform", "linux/amd64", "-v", f"{out}:/out", IMAGE, "sh", "-c", script,
+    )  # fmt: skip
+
+
 def crlf(data: bytes) -> bytes:
     """Windows' line ends: cmd.exe misreads a script's labels without them."""
     return data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
@@ -89,6 +108,7 @@ def build(commit: str, dist: Path) -> Path:
             check=True,
         )  # fmt: skip
         stand_in(work)
+        levels_library(commit, work)
         tmp_zip = target.with_suffix(".tmp")
         with (
             zipfile.ZipFile(code) as source,
@@ -105,6 +125,7 @@ def build(commit: str, dist: Path) -> Path:
                 )
             for built in STAND_INS:
                 z.write(work / built, f"{NAME}/{HELPERS}/{built}")
+            z.write(work / "osxp_levels.dll", f"{NAME}/{CODE}/native/levels/build/osxp_levels.dll")
         shutil.move(tmp_zip, target)
     return target
 

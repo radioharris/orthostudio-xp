@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-__all__ = ["PACKAGE_BIN", "executable_name", "installed_program", "library_name", "shipped_library"]
+__all__ = ["PACKAGE_BIN", "executable_name", "installed_program", "library_name", "native_library"]
 
 PACKAGE_BIN = Path(__file__).resolve().parent / "bin"
 """The programs an installer ships with the package; absent from a checkout."""
@@ -42,7 +42,7 @@ def library_name(name: str, platform: str = sys.platform) -> str:
     return name + {"darwin": ".dylib", "win32": ".dll"}.get(platform, ".so")
 
 
-def shipped_library(name: str, folder: str, *, bin_dir: Path | None = None) -> Path | None:
+def native_library(name: str, folder: str, *, bin_dir: Path | None = None) -> Path | None:
     """The library ``name`` an installer put in ``orthostudio/bin`` (or ``bin_dir`` in tests), else
     a checkout's build of it in ``native/<folder>/build``; None where neither is there."""
     for where in (PACKAGE_BIN if bin_dir is None else Path(bin_dir), NATIVE / folder / "build"):

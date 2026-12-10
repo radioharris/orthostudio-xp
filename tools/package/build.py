@@ -21,8 +21,8 @@ OrthoStudio XP Live's X-Plane plugin in ``orthostudio/bin``, and the licences. W
 
 Nothing is signed: macOS and Windows warn at the first launch (``README.md``). Triangle4XP and
 Live's levels library must be built first (``native/triangle4xp/README.md``, ``native/levels``);
-the Mac's X-Plane plugin is built here, with clang
-(Xcode's command-line tools); the Windows installer needs Inno Setup 6.
+the Mac's X-Plane plugin is built here, with clang (Xcode's command-line tools); the Windows
+installer needs Inno Setup 6.
 """
 
 from __future__ import annotations
@@ -123,6 +123,10 @@ class Target:
     def exe(self, name: str) -> str:
         return f"{name}.exe" if self.system == "windows" else name
 
+    def library(self, name: str) -> str:
+        """A library's file (``orthostudio.programs.library_name`` on that system)."""
+        return name + {"macos": ".dylib", "windows": ".dll"}.get(self.system, ".so")
+
     def python_in(self, root: Path) -> Path:
         """The interpreter of a standalone CPython installed at ``root``."""
         return root / "python.exe" if self.system == "windows" else root / "bin" / "python3"
@@ -149,9 +153,9 @@ otherwise."""
 LEVELS_FOUND = (
     "import numpy\n"
     "from orthostudio.live.imaging import mip_chain\n"
-    "from orthostudio.programs import shipped_library\n"
+    "from orthostudio.programs import native_library\n"
     "assert len(mip_chain(numpy.zeros((4, 4, 3), numpy.uint8))) == 3\n"
-    "print(shipped_library('osxp_levels', 'levels'))"
+    "print(native_library('osxp_levels', 'levels'))"
 )
 """Run by a packed Python: the levels library Live loads, once it has made a texture's levels."""
 MAC_UV_ARCH = {"arm64": "aarch64", "x86_64": "x86_64"}
@@ -693,23 +697,12 @@ def live_plugin() -> ModuleType:
     return plugin
 
 
-def levels_library(target: Target) -> str:
-    """The file name of Live's levels library on the installer's system."""
-    src = str(REPO / "src")
-    if src not in sys.path:
-        sys.path.insert(0, src)
-    from orthostudio.programs import library_name
-
-    return library_name("osxp_levels", SYS_PLATFORM[target.system])
-
-
 def install_programs(target: Target, package: Path) -> None:
     """Triangle4XP, DSFTool and Live's levels library into ``orthostudio/bin``
-    (``orthostudio.programs``), and OrthoStudio
-    XP Live's X-Plane plugin, which Live puts into X-Plane (``orthostudio.live.plugin``): built here
-    for a Mac, for Apple Silicon and Intel Macs at once whichever app this is (X-Plane runs
-    natively, the Intel app perhaps under Rosetta); for Windows or Linux, the one built ahead from
-    these very sources."""
+    (``orthostudio.programs``), and OrthoStudio XP Live's X-Plane plugin, which Live puts into
+    X-Plane (``orthostudio.live.plugin``): built here for a Mac, for Apple Silicon and Intel Macs
+    at once whichever app this is (X-Plane runs natively, the Intel app perhaps under Rosetta); for
+    Windows or Linux, the one built ahead from these very sources."""
     triangle = REPO / "native" / "triangle4xp" / "build" / target.exe("Triangle4XP")
     if not triangle.is_file():
         raise SystemExit(
@@ -717,7 +710,7 @@ def install_programs(target: Target, package: Path) -> None:
             "native/triangle4xp/build -DCMAKE_BUILD_TYPE=Release, then cmake --build "
             "native/triangle4xp/build --config Release)."
         )
-    levels = REPO / "native" / "levels" / "build" / levels_library(target)
+    levels = REPO / "native" / "levels" / "build" / target.library("osxp_levels")
     if not levels.is_file():
         raise SystemExit(
             f"{levels} is missing: build Live's levels library first (cmake -S native/levels -B "
@@ -873,9 +866,8 @@ def check(python: Path) -> None:
     """The packed engine, from its own Python, in a throw-away home: that Python is standalone
     (its prefix and standard library are in the installer, no ``pyvenv.cfg``), the doctor finds
     the packed Triangle4XP, DSFTool is the packed one, Live's X-Plane plugin and levels library are
-    the packed ones,
-    every module of the package imports (nothing the pruning removed is needed), the page and the
-    API answer."""
+    the packed ones, every module of the package imports (nothing the pruning removed is needed),
+    the page and the API answer."""
     root = (python.parent if python.name == "python.exe" else python.parents[1]).resolve()
     with tempfile.TemporaryDirectory() as home:
         env = {k: v for k, v in clean_env().items() if k not in {"PYTHONPATH", "OSXP_TRIANGLE4XP"}}
@@ -948,8 +940,7 @@ def check_launch(
 ) -> None:
     """The installed app, through its launcher: the doctor, whose output is in the log, finds the
     Triangle4XP installed with it, Live finds the X-Plane plugin and the levels library installed
-    with it, and the server
-    starts and answers.
+    with it, and the server starts and answers.
 
     With ``window``, the app must also be able to show one (the doctor's ``window`` check): macOS
     carries the web view and the app carries the rest, so an app that would open the browser
