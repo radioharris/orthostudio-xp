@@ -164,28 +164,67 @@ class ImagingTest(unittest.TestCase):
         # 25 % light is 136 once gamma-encoded, not the 64 an average of the stored values gives
         self.assertAlmostEqual(int(chain[1][0, 0, 0]), round(255 * 0.25 ** (1 / 2.2)), delta=1)
 
-    def test_levels_by_strips_are_the_same(self):
-        """The first smaller level is made a strip of rows at a time, to spare memory: the very
-        values the whole image in linear light gives."""
-        from unittest import mock
-
+    def test_levels_are_numpy_s_to_the_bit(self):
+        """The library (native/levels) makes numpy's very values: the mean of four in linear light
+        summed in numpy's order, then back to stored values as numpy rounds them, every level."""
         from orthostudio.live import imaging
 
-        def whole(rgb):
+        def numpy_s(rgb):
             out, lin = [rgb], imaging._TO_LINEAR[rgb]
             while lin.shape[0] > 1:
                 lin = 0.25 * (lin[0::2, 0::2] + lin[1::2, 0::2] + lin[0::2, 1::2] + lin[1::2, 1::2])
                 out.append(np.clip(np.round(255.0 * lin ** (1 / 2.2)), 0, 255).astype(np.uint8))
             return out
 
-        rgb = np.random.default_rng(3).integers(0, 256, (256, 256, 3), dtype=np.uint8)
-        with mock.patch.object(imaging, "STRIP", 16):
-            strips = imaging.mip_chain(rgb)
-        self.assertEqual(len(strips), 9)
-        for got, want in zip(strips, whole(rgb), strict=True):
-            np.testing.assert_array_equal(got, want)
-        one = np.zeros((1, 1, 3), dtype=np.uint8)
-        self.assertEqual(len(imaging.mip_chain(one)), 1)
+        rng = np.random.default_rng(3)
+        ramp = np.broadcast_to(np.arange(256, dtype=np.uint8)[:, None, None], (256, 256, 3))
+        images = [rng.integers(0, 256, (side, side, 3), dtype=np.uint8) for side in (1, 2, 4, 256)]
+        images += [rng.integers(0, 8, (64, 64, 3), dtype=np.uint8), ramp]  # dark, and every value
+        for rgb in images:
+            got = imaging.mip_chain(rgb)
+            want = numpy_s(np.ascontiguousarray(rgb))
+            self.assertEqual(len(got), len(want))
+            self.assertIs(got[0], rgb)
+            for level, (g, w) in enumerate(zip(got, want, strict=True)):
+                np.testing.assert_array_equal(g, w, err_msg=f"side {rgb.shape[0]}, level {level}")
+
+    def test_the_way_back_is_numpy_s_at_every_threshold(self):
+        """Linear light back to stored values by the library's table: numpy's values on floats
+        spread over 0 to 1 and on every value's first float and the float before it."""
+        from orthostudio.live import imaging
+
+        start, following = imaging._way_back()
+        firsts = following[:-1]
+        before = np.nextafter(firsts, np.float32(0))
+        spread = np.random.default_rng(4).random(200_000, dtype=np.float32) ** 3
+        lin = np.concatenate([firsts, before, spread, np.float32([0.0, 1.0])]).reshape(-1, 1, 1)
+        out = np.empty(lin.size, dtype=np.uint8)
+        imaging._levels().osxp_levels_stored(
+            np.ascontiguousarray(lin).ctypes.data,
+            lin.size,
+            start.ctypes.data,
+            following.ctypes.data,
+            imaging.RUN_BITS,
+            out.ctypes.data,
+        )
+        np.testing.assert_array_equal(out, imaging._stored(lin).reshape(-1))
+        runs = firsts.view(np.uint32) >> imaging.RUN_BITS
+        self.assertEqual(len(set(runs.tolist())), 255)  # no run holds two values' first floats
+
+    def test_a_missing_levels_library_says_how_to_build_it(self):
+        from unittest import mock
+
+        from orthostudio.live import imaging
+
+        imaging._levels.cache_clear()
+        try:
+            with (
+                mock.patch.object(imaging, "shipped_library", return_value=None),
+                self.assertRaisesRegex(RuntimeError, "cmake -S native/levels"),
+            ):
+                imaging.mip_chain(np.zeros((4, 4, 3), dtype=np.uint8))
+        finally:
+            imaging._levels.cache_clear()
 
     def test_bc1_by_bands_is_the_same(self):
         """A level is encoded a band of rows at a time, to spare memory: the very blocks, in the
