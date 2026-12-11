@@ -457,6 +457,7 @@ class NightWork:
         # squares' files (the streamer's: orthostudio.live.names.Names.day_gone)
         self.day_gone: Callable[[str], None] = lambda name: None
         self.night = False
+        self.known = False  # X-Plane's time read once (:meth:`_set_night`): night or day is known
         self.lock = threading.Lock()
         self.wanted: dict[str, int] = {}  # name: the level its night is wanted from
         self.running: dict[str, int] = {}
@@ -559,6 +560,15 @@ class NightWork:
         """A start that waits for its night textures: at night there, its processes working, not
         given up (:meth:`start_left`); the start's bar counts them only then."""
         return self.start_at is not None and self.night and not self.gave_up and not self.broken
+
+    def named(self) -> bool:
+        """Whether the land's terrain files name their night textures now
+        (``orthostudio.live.names.Names.lights``): at night as :func:`night_at` says, from
+        :data:`NIGHT_AHEAD_H` before sunset, or while X-Plane's time is not known. X-Plane reads a
+        terrain file once, when it loads its square: one loaded within two hours of sunset names
+        its night by then, lit once made. By day none does, X-Plane opening half as many
+        textures at each load (the Shadow, 2026-12-11)."""
+        return self.night or not self.known
 
     def start_left(self, day_left: int = 0) -> int:
         """Night textures still to make which a start waits for (0 by day): those of X-Plane's
@@ -771,6 +781,7 @@ class NightWork:
     def _set_night(self, night: bool, built: Callable[[], dict[str, int]] | None, why: str) -> None:
         night = night and self.lights
         was, self.night = self.night, night
+        self.known = True
         if night and not was and built is not None:
             textures = built()
             for name, level in textures.items():

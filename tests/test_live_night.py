@@ -221,6 +221,73 @@ class PackTest(unittest.TestCase):
         finally:
             cache.close()
 
+    # --- the land names its night texture near night alone (the Shadow, 2026-12-11)
+
+    def lands(self) -> list[bool]:
+        """Whether each land .ter of the square names its night texture."""
+        return [
+            b"LIT_TEX" in (self.pack / f"terrain/{name}.ter").read_bytes() for name in self.row[:11]
+        ]
+
+    def turn(self, names, near: bool) -> set:
+        """The night turned near or away, as the squares' thread reads it: the squares to make
+        again as now."""
+        names.lights = lambda: near
+        with names._cond:
+            names._lights_turned()
+            return set(names.relit)
+
+    def test_by_day_the_ground_names_no_night_texture(self):
+        """X-Plane opened twice as many textures at each load, a black night for each photo, by
+        day too: half its slow frames there on the Shadow. By day a square made names none, and
+        makes no black name."""
+        from live_helpers import live_names
+        from orthostudio.live.region import NIGHT_FOLDER
+
+        names = live_names(self.pack, night=True)
+        self.assertEqual(self.turn(names, near=False), set())  # nothing made yet
+        names.make((46, 2))
+        self.assertEqual(self.lands(), [False] * 11)
+        self.assertEqual(list((self.pack / NIGHT_FOLDER).iterdir()), [])
+
+    def test_night_near_or_away_the_squares_there_name_it_as_now(self):
+        """Made by day, the night coming: their land names its night, its black name made first,
+        never a file naming a texture not there; the day back, it names none, its black name kept
+        (X-Plane may have read the .ter naming it), dropped with its square."""
+        from live_helpers import live_names
+        from orthostudio.live.region import NIGHT_FOLDER
+
+        names = live_names(self.pack, night=True)
+        self.turn(names, near=False)
+        names.make((46, 2))
+        names.done.add((46, 2))
+        self.assertEqual(names.waiting({(46, 2)}), set())
+        self.assertEqual(self.turn(names, near=True), {(46, 2)})
+        self.assertEqual(names.waiting({(46, 2)}), {(46, 2)})  # a start waits for it
+        names._relight_batch([(46, 2)])
+        self.assertEqual(self.lands(), [True] * 11)
+        self.assertEqual(self.dangling(), [])
+        self.assertEqual(names.waiting({(46, 2)}), set())
+        self.assertEqual(self.turn(names, near=False), {(46, 2)})
+        names._relight_batch([(46, 2)])
+        self.assertEqual(self.lands(), [False] * 11)
+        night = self.pack / NIGHT_FOLDER
+        self.assertTrue((night / f"{self.row[0]}_LIT.dds").exists())  # kept until it goes
+        names.take_away((46, 2))
+        self.assertEqual(list(night.iterdir()), [])
+
+    def test_a_square_there_from_before_is_made_as_now(self):
+        """A square left by the last flight, its land naming its night: made again by day, its
+        .ter there is written again naming none."""
+        from live_helpers import live_names
+
+        live_names(self.pack, night=True).make((46, 2))  # the flight before, at night
+        self.assertEqual(self.lands(), [True] * 11)
+        names = live_names(self.pack, night=True)
+        self.assertIn((46, 2), self.turn(names, near=False))  # there, its DSF in the pack
+        names.make((46, 2))
+        self.assertEqual(self.lands(), [False] * 11)
+
     # --- never a land .ter naming a night texture that is not there (discussion 37)
 
     def dangling(self) -> list[str]:
@@ -631,6 +698,13 @@ class NightWorkTest(unittest.TestCase):
         self.work.tick((43.70, 7.25), (314, 15.0), lambda: built)
         self.assertTrue(self.work.night)
         self.assertEqual(self.work.wanted, {self.near: 0})  # those built: their night at once
+
+    def test_the_ground_names_its_night_near_it_or_while_the_time_is_not_known(self):
+        self.assertTrue(self.work.named())  # X-Plane's time not read yet: as before, named
+        self.work.tick((43.70, 7.25), (314, 10.0), lambda: {})  # 10:30 solar at Nice: day
+        self.assertFalse(self.work.named())
+        self.work.tick((43.70, 7.25), (314, 15.0), lambda: {})  # 15:30: within two hours of it
+        self.assertTrue(self.work.named())
 
     def test_nothing_by_day(self):
         self.work.want(self.near, 0)
