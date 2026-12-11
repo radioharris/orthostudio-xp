@@ -1142,11 +1142,11 @@ class Names:
     ``busy(name)``, called under ``lock`` (the streamer's): whether the streamer has that texture
     built, queued or building, never taken away. ``forget(name)``, under ``lock`` too: a texture
     whose file was missing and got a neutral name, built again if it was recorded as built.
-    A square whose files could not all be made is tried
-    again later (:data:`FAIL_RETRY_S`), and holds a start no longer than :data:`GIVE_UP_S`. One
-    whose files could not all be taken away is ``present``, never ``done``: wanted again, it is
-    made at once, its files gone made again; else its take-away is tried again later. So is one
-    whose DSF went, its files still there until their time (:attr:`leaving`).
+    A square whose files could not all be made is tried again later (:data:`FAIL_RETRY_S`), and
+    holds a start no longer than :data:`GIVE_UP_S`. One being taken away, or whose files could
+    not all be, is ``present``, never ``done``: wanted again, it is made at once, its files gone
+    made again; else its take-away is tried again later. So is one whose DSF went, its files
+    still there until their time (:attr:`leaving`).
 
     A new zoom sets each texture to its size as its square is made (:meth:`make`): ``building``,
     ``level_of`` and ``refit``, under ``lock`` too, say which the builder has taken (being
@@ -1225,7 +1225,7 @@ class Names:
         self.pool = NeutralPool(pack_dir)  # Live's own process's: the disk budget's neutral names
         self.x_plane_may_load: Callable[[], bool] = lambda: False  # then no take-away
         self.done: set[Square] = set()  # squares made since the streamer started
-        self.present: set[Square] = squares_in_pack(pack_dir)  # made before it, or leaving
+        self.present: set[Square] = squares_in_pack(pack_dir)  # made before it, or on its way out
         self.target: set[Square] = set()
         self.keep: set[Square] = set()
         self.center: tuple[float, float] | None = None
@@ -1665,13 +1665,18 @@ class Names:
         later = {s for s, f in self.failing.items() if f[1] > now}
         make = sorted(self.target - self.done - later, key=self._distance)
         gone = []
-        if self.keep and not self.x_plane_may_load():
+        if self._may_go():
             later |= {s for s, f in self.failing_away.items() if f[1] > now}
             later |= {s for s, at in self.leaving.items() if at > now}
             gone = sorted(
                 (self.done | self.present) - self.keep - later, key=self._distance, reverse=True
             )
         return make, gone[:RELEASE_BATCH]
+
+    def _may_go(self) -> bool:
+        """Under ``_cond``: whether squares out of :attr:`keep` may lose their files now, X-Plane
+        not about to load scenery."""
+        return bool(self.keep) and not self.x_plane_may_load()
 
     def _failed(self, square: Square, error: SquareError, record: dict[Square, list]) -> None:
         """A square's files failed to be made or taken away (``record``: :attr:`failing` or
@@ -1719,20 +1724,22 @@ class Names:
             else:
                 for square in gone:
                     ground = square not in self.leaving  # its DSF first, its files later
+                    with self._cond:  # wanted again or X-Plane about to load meanwhile: kept
+                        if self._stop or not self._may_go():
+                            break
+                        if square in self.keep:
+                            continue
+                        self.done.discard(square)  # not made from its first file gone
+                        self.present.add(square)
                     try:
                         (self.take_ground if ground else self.take_away)(square)
                     except SquareError as e:
-                        with self._cond:  # some of its files gone: made again if wanted again
-                            self.done.discard(square)
-                            self.present.add(square)
                         self._failed(square, e, self.failing_away)
                         continue
                     with self._cond:
-                        self.done.discard(square)
                         self.failing.pop(square, None)
                         self.failing_away.pop(square, None)
                         if ground:
-                            self.present.add(square)
                             self.leaving[square] = time.monotonic() + FILES_AFTER_S
                         else:
                             self.present.discard(square)

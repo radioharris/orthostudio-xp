@@ -308,6 +308,36 @@ def test_a_square_wanted_again_before_its_files_go_gets_its_dsf_back(
         names.close()
 
 
+def test_a_square_wanted_again_while_the_one_before_it_goes_keeps_its_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wanted again while the squares before it in the same take-away lose their files, a square
+    keeps its own, still made."""
+    monkeypatch.setattr(names_module, "FILES_AFTER_S", 60.0)
+    pack = region(tmp_path)
+    names = live_names(pack)
+    taken: list = []
+    take_ground = names.take_ground
+
+    def taking(square):  # the farthest goes first: the other wanted again meanwhile
+        taken.append(square)
+        names.want({EAST}, {EAST}, (46.5, 3.5))
+        take_ground(square)
+
+    names.take_ground = taking
+    names.start()
+    try:
+        names.want({HERE, EAST}, {HERE, EAST}, (46.5, 2.5))
+        assert names.wait_ready({HERE, EAST}, 10.0)
+        names.want(set(), {(48, 9)}, (48.5, 9.5))  # both out of keep, HERE the farther
+        assert until(lambda: not (pack / dsf_rel_path(*HERE)).exists())
+        time.sleep(0.3)
+        assert taken == [HERE] and EAST in names.done
+        assert (pack / dsf_rel_path(*EAST)).exists()
+    finally:
+        names.close()
+
+
 def test_nothing_taken_away_while_xplane_loads_scenery(tmp_path: Path) -> None:
     pack = region(tmp_path)
     names = live_names(pack)
