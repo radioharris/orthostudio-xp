@@ -139,6 +139,7 @@ EXPORT void *XPLMFindCommand(const char *name) {
 #define TEXTS 16
 static char text_names[TEXTS][96], texts[TEXTS][128];
 
+#ifndef NO_MAIN /* set by the command line alone */
 static void set_text(const char *name, const char *text) {
     int i;
     for (i = 0; i < TEXTS && text_names[i][0] && strcmp(text_names[i], name) != 0; i++) {
@@ -147,6 +148,7 @@ static void set_text(const char *name, const char *text) {
     snprintf(text_names[i], sizeof text_names[i], "%s", name);
     snprintf(texts[i], sizeof texts[i], "%s", text);
 }
+#endif
 
 EXPORT int XPLMGetDatab(void *ref, void *out, int offset, int max) {
     int i, n = 0;
