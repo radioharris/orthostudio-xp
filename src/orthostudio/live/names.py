@@ -1327,6 +1327,39 @@ class Names:
             return ("border", waterphoto.EVEN_BORDER)
         return None
 
+    def _claim_built(self, names: set[str]) -> dict[str, int]:
+        """Claims, of ``names``, being built as their square was looked at, those built since,
+        with the level built: set (``fitting``, no build writes them meanwhile) while their water
+        photo is made. In one hold of the lock, as a build leaves (Streamer._leave_flight) once it
+        has looked again for its water photo's name: whichever comes second makes it, never
+        neither."""
+        with self.lock:
+            late = {
+                n: level
+                for n in names
+                if not self.building(n) and (level := self.level_of(n)) is not None
+            }
+            self.fitting.update(late)
+        return late
+
+    def _run_held(self, ops: list[tuple], held) -> dict:
+        """``ops`` run (:func:`run_ops`), then, under the lock, their results recorded before the
+        builder may take a texture (it reads the levels), and ``held`` no longer set (``fitting``),
+        whatever happened."""
+        result: dict = {"fitted": {}, "named": [], "watered": {}}
+        try:
+            result = self._run_ops(ops)
+        finally:
+            with self.lock:
+                for name, level in result["fitted"].items():
+                    self.refit(name, level)
+                for name in result["named"]:
+                    self.forget(name)  # recorded as built, its file was gone: built again
+                for name, level in result["watered"].items():
+                    self.watered(name, level)
+                self.fitting.difference_update(held)
+        return result
+
     def _run_ops(self, ops: list[tuple]) -> dict:
         if self._workers is None:  # not started (the tests), or no process to be had
             return run_ops(str(self.pack_dir), ops)
@@ -1365,32 +1398,29 @@ class Names:
 
         for top in {self.top_of(name) for name in claimed}:  # here, before processes share them
             ensure_neutral(self.pack_dir, top)
-        result: dict = {"fitted": {}, "named": [], "watered": {}}
-        try:  # the masks first: a water photo is made from its land and its mask
-            result = self._run_ops(
-                [("file", str(mask), str(textures / mask.name)) for mask in masks.values()]
-                + [("fit", self.top_of(n), str(textures / n), levels[n]) for n in claimed]
-                + [("check", self.top_of(n), str(textures / n)) for n in building]
-                + [
-                    (
-                        "water",
-                        water_top(self.top_of(n)),
-                        str(textures / water_name(n)),
-                        str(textures / n),
-                        levels.get(n),  # None: being built, its water photo made with it
-                    )
-                    for n in masks
-                ]
-            )
-        finally:
-            with self.lock:  # the levels said before the builder may take one: it reads them
-                for name, level in result["fitted"].items():
-                    self.refit(name, level)
-                for name in result["named"]:
-                    self.forget(name)  # recorded as built, its file was gone: built again
-                for name, level in result["watered"].items():
-                    self.watered(name, level)
-                self.fitting.difference_update(claimed)
+
+        def water_op(name: str, level: int | None) -> tuple:
+            """Its water photo's operation (:func:`run_ops`); ``level`` None: being built, its
+            water photo made with it."""
+            top = water_top(self.top_of(name))
+            return ("water", top, str(textures / water_name(name)), str(textures / name), level)
+
+        # the masks first: a water photo is made from its land and its mask
+        result = self._run_held(
+            [("file", str(mask), str(textures / mask.name)) for mask in masks.values()]
+            + [("fit", self.top_of(n), str(textures / n), levels[n]) for n in claimed]
+            + [("check", self.top_of(n), str(textures / n)) for n in building]
+            + [water_op(n, levels.get(n)) for n in masks],
+            claimed,
+        )
+        late = self._claim_built(building & masks.keys())
+        if late:  # their builds over before their water photos were named: made here
+            more = self._run_held([water_op(n, level) for n, level in late.items()], late)
+            for key, got in more.items():
+                if isinstance(got, list):
+                    result[key] += got
+                elif isinstance(got, dict):
+                    result[key].update(got)
         self._said_missing(result["missing"])
         if result["water_errors"]:
             name, why = result["water_errors"][0]

@@ -592,6 +592,39 @@ def test_a_land_built_before_its_square_gets_its_water_photo_with_it(tmp_path: P
     assert told == {land.name: 2}
 
 
+def test_a_build_ending_as_its_square_is_made_leaves_no_water_photo_empty(tmp_path: Path) -> None:
+    """A texture being built as its square is made, its build over before the square named its
+    water photo, so finding no name to fill: the square, its water photos named, takes it as
+    built and makes it from the land just built."""
+    pack = live_pack(tmp_path)
+    set_water(pack, False, log=quiet)
+    both = f"{BOTH}.dds"
+    building, built, told = {both}, {}, {}
+    names = live_names(
+        pack,
+        water=water_record(pack),
+        level_of=built.get,
+        building=building.__contains__,
+        watered=told.__setitem__,
+    )
+    real = names._run_ops
+
+    def build_over_first(ops: list[tuple]) -> dict:
+        if building:  # the build ends as the square copies its masks: no name yet, it went on
+            land_file(pack, BOTH, 0, 0, water=False)
+            built[both] = 0
+            building.clear()
+        return real(ops)
+
+    names._run_ops = build_over_first
+    names.make(TILE)
+    land = pack / "textures" / both
+    water = land.with_name(water_name(both))
+    assert not os.path.samefile(water, WaterPool(pack).path(1)), "left to a build already over"
+    assert told[both] == 0 and both not in names.fitting
+    assert water_levels(water, 1)[0][:, 8:].tobytes() == levels_from(land, 1, 0)[0]
+
+
 def test_a_water_photo_made_stays_with_its_texture_when_its_square_goes(tmp_path: Path) -> None:
     """Taken away with its square, a water photo goes with its mask while it holds no photo; one
     made stays with its mask, as its texture built does, or each flight back over the same water
@@ -650,25 +683,96 @@ def test_the_streamer_follows_the_record_and_counts_what_its_squares_make(tmp_pa
         cache.close()
 
 
-def test_a_build_that_missed_its_water_photo_s_name_makes_it_after(tmp_path: Path) -> None:
-    """The water photo's name made after the build looked for it, before the streamer heard of the
-    build: made from the land just built, counted; a failure said once."""
+def test_a_build_that_missed_its_water_photo_s_name_makes_it_as_it_leaves(tmp_path: Path) -> None:
+    """The water photo's name made by its square after the build looked for it, the build still
+    in flight (the square then left it to the build, Names.make): made from the land just built as
+    the build leaves flight, counted; with no name, it just leaves; a failure said once."""
+    from concurrent.futures import Future
+
     from orthostudio.live.cache import ChunkCache
     from orthostudio.live.streamer import Streamer
 
     pack = live_pack(tmp_path)
     set_water(pack, False, log=quiet)
-    land = land_file(pack, SEA, 0, 0)
+    land = land_file(pack, SEA, 0, 0)  # its name made by its square meanwhile
+    bare = land_file(pack, BOTH, 0, 0, water=False)  # none: its square comes later, or never
     said: list[str] = []
     cache = ChunkCache(tmp_path / "c.sqlite")
     try:
         s = Streamer(pack, cache, lambda on_piece: None, log=said.append)
-        s._water_built(land.name, 0, None)
-        assert s.water == {land.name: 0}
+        for path in (land, bare):
+            fut: Future = Future()
+            fut.set_result((path.name, 0, False, False, None))  # the build found no name
+            s.in_flight[path.name] = (0.0, 0)
+            s._finished(fut, path.name, 0)
+        assert s.water == {land.name: 0} and s.in_flight == {}
         assert not os.path.samefile(land.with_name(water_name(land.name)), WaterPool(pack).path(1))
-        s._water_built(land.name, 0, "OSError: no")
-        s._water_built(land.name, 0, "OSError: no")
+        assert not bare.with_name(water_name(bare.name)).exists()
+        s._water_built(land.name, "OSError: no")
+        s._water_built(land.name, "OSError: no")
         assert s.water == {} and sum("could not be made" in line for line in said) == 1
+    finally:
+        cache.close()
+
+
+def test_the_disk_budget_and_a_season_s_change_take_a_texture_as_a_build_does(
+    tmp_path: Path,
+) -> None:
+    """Making a texture coarser or neutral, the disk budget and a season's change take it in
+    flight, so a square made meanwhile leaves its water photo to them; never one its square sets
+    meanwhile: one writer a land at a time."""
+    from orthostudio.live.cache import ChunkCache
+    from orthostudio.live.streamer import Streamer
+
+    pack = live_pack(tmp_path)
+    set_water(pack, False, log=quiet)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    try:
+        s = Streamer(pack, cache, lambda on_piece: None, log=quiet)
+        free, set_now = (land_file(pack, n, 0, 0).name for n in (SEA, BOTH))
+        s.stale.update({free: 0, set_now: 0})
+        s.names.fitting.add(set_now)
+        seen: dict[str, bool] = {}
+        s._neutral = lambda name: seen.setdefault(name, s.names.building(name))
+        assert s.drop_stale() == 1
+        assert seen == {free: True} and s.in_flight == {} and s.stale == {set_now: 0}
+        assert not s._take(set_now, 1)
+        s.in_flight[free] = (0.0, 0)
+        assert not s._take(free, 1)  # a build has it
+    finally:
+        cache.close()
+
+
+def test_the_disk_budget_makes_the_water_photo_named_as_it_made_the_land_coarser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its square named the water photo while the disk budget made the land coarser, so left it
+    to that write (the texture in flight): made from the coarser land as the write leaves."""
+    import orthostudio.live.streamer as streamer_module
+    from orthostudio.live import texture
+    from orthostudio.live.cache import ChunkCache
+    from orthostudio.live.streamer import Streamer
+
+    pack = live_pack(tmp_path)
+    set_water(pack, False, log=quiet)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    try:
+        s = Streamer(pack, cache, lambda on_piece: None, log=quiet)
+        land = land_file(pack, SEA, 0, 0, water=False)
+        s.built[land.name] = 0
+        real = texture.downgrade
+
+        def named_meanwhile(path: Path, level: int, neutral: Path, file_top: int = 0):
+            got = real(path, level, neutral, file_top=file_top)  # no name to follow it in yet
+            WaterPool(pack).link(water_top(0), path.with_name(water_name(path.name)))
+            return got
+
+        monkeypatch.setattr(texture, "downgrade", named_meanwhile)
+        monkeypatch.setattr(streamer_module, "pick", lambda *a, **k: [(land.name, 1)])
+        s.evict()
+        water = land.with_name(water_name(land.name))
+        assert not os.path.samefile(water, WaterPool(pack).path(1))
+        assert s.water == {land.name: 1} and s.built[land.name] == 1 and s.in_flight == {}
     finally:
         cache.close()
 

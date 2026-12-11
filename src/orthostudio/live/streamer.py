@@ -129,7 +129,7 @@ from .texture import (
     pieces_of,
     worker_ignores_ctrl_c,
 )
-from .waterphoto import is_water_name
+from .waterphoto import is_water_name, water_name
 
 PLACEHOLDER_KM = 300.0  # every texture within this has at least its 256 px level
 LOAD_KM = (
@@ -768,13 +768,15 @@ class Streamer:
         for name in names:
             if time.monotonic() - t0 > budget_s:
                 break
-            if self._fitting(name):
+            if not self._take(name, NEUTRAL_LEVEL):  # its square sets it, or a build has it
                 continue
             try:
                 self._neutral(name)
             except OSError as e:
                 self.log(f"  could not make {name} neutral again: {e}")
                 continue
+            finally:
+                self._leave_flight(name)
             with self.lock:
                 self.stale.pop(name, None)
             done += 1
@@ -1948,11 +1950,13 @@ class Streamer:
         gen: int | None = None,
         lacking: bool = False,
     ) -> None:
+        missed = None  # a land built whose build found no name to make its water photo in
         try:
             got = fut.result()
-            self._water_built(
-                name, level, got[4] if isinstance(got, tuple) and len(got) > 4 else None
-            )
+            water = got[4] if isinstance(got, tuple) and len(got) > 4 else None
+            if water is None:
+                missed = level
+            self._water_built(name, water)
             with self.lock:  # the status line and the save copy them whole, from the main thread
                 if gen is not None and gen != self.look_gen:  # encoded in the season before
                     self.stale[name] = level
@@ -1973,16 +1977,13 @@ class Streamer:
             self.errors += 1
             self.log(f"  failed to build {name} at {dds.size_of(level)} px: {e}")
         finally:
-            with self.lock:
-                self.in_flight.pop(name, None)
+            self._leave_flight(name, missed)
 
-    def _water_built(self, name: str, level: int, water: int | str | None) -> None:
-        """A texture's water photo as its build left it (``texture.build_job``): recorded with the
-        level it follows, or not, and why it could not be made said once. Its name made between
-        the build's look for it and now (its square's files, ``orthostudio.live.names``) is made
-        here, from the land just built: rare, never left empty while the land holds a photo."""
-        from . import waterphoto
-
+    def _water_built(self, name: str, water: int | str | None) -> None:
+        """A texture's water photo as its land's write left it (``texture.build_job``,
+        ``waterphoto.follow``): recorded with the level it follows, or as holding none (None, a
+        build's finding no name too: looked for again as it leaves, :meth:`_leave_flight`), and
+        why it could not be made said once."""
         if isinstance(water, str):
             if not self._water_said:
                 self._water_said = True
@@ -1991,17 +1992,46 @@ class Streamer:
                     "X-Plane's alone (said once)"
                 )
             water = None
-        elif water is None:
-            land = self.pack_dir / "textures" / name
-            if os.path.lexists(land.with_name(waterphoto.water_name(name))):
-                water = waterphoto.follow(land, level)
         if water is not None:
-            writes.add("water photos", evict.water_bytes(level, self.top_of(name)))
+            writes.add("water photos", evict.water_bytes(water, self.top_of(name)))
         with self.lock:
             if water is None:
                 self.water.pop(name, None)
             else:
                 self.water[name] = water
+
+    def _take(self, name: str, level: int) -> bool:
+        """``name`` taken in flight, at ``level``, the one it is made, while the disk budget or a
+        season's change writes its land (:meth:`evict`, :meth:`drop_stale`), until
+        :meth:`_leave_flight`: never while its square sets it (``fitting``) or a build has it, both
+        tested in the same hold of the lock. A square made meanwhile leaves its water photo to that
+        write, as to a build (``Names.make``): no water photo is made from a land half written, nor
+        of a level its file does not hold."""
+        with self.lock:
+            if name in self.in_flight or self._fitting(name):
+                return False
+            self.in_flight[name] = (math.inf, level)
+            return True
+
+    def _leave_flight(self, name: str, missed: int | None = None) -> None:
+        """``name`` out of flight, its land written (a build, :meth:`_take`). ``missed``: the level
+        of the land just written, whose water photo had no name to be made in. The name is looked
+        for again under the lock, in the same hold as the leaving when it is not there: a square
+        naming it later finds the land out of flight and makes it (``Names._claim_built``); a
+        square that named it meanwhile left it to this write, which makes it here, still in
+        flight, no other build writing the land meanwhile. Either way it is made, once."""
+        from . import waterphoto
+
+        land = self.pack_dir / "textures" / name
+        with self.lock:
+            if missed is None or not os.path.lexists(land.with_name(water_name(name))):
+                self.in_flight.pop(name, None)
+                return
+        try:
+            self._water_built(name, waterphoto.follow(land, missed))
+        finally:
+            with self.lock:
+                self.in_flight.pop(name, None)
 
     def build_loop(self) -> None:
         try:
@@ -2482,39 +2512,39 @@ class Streamer:
                 self.evicted += 1
                 continue
             path = self.pack_dir / "textures" / name
-            if self._fitting(name):  # its square's files set it, and its water photo, meanwhile
+            if not self._take(name, level):  # its square sets it, or a build has it
                 continue
+            missed = None  # a land made coarser whose water photo had no name to follow it in
             try:
                 if level >= NEUTRAL_LEVEL and self.names is not None:
                     self._neutral(name)
                 else:
                     top = dds.read_top(path)  # the file's size from its header: it keeps it
                     water = downgrade(path, level, self.pack_dir / neutral_file(top), file_top=top)
-                    with self.lock:
-                        if water is None:
-                            self.water.pop(name, None)
-                        else:
-                            self.water[name] = water
+                    kept = max(level, top) if level <= 4 else None  # past 4: neutral (downgrade)
+                    if water is None:  # its name may come after downgrade looked: looked again
+                        missed = kept
+                    self._water_built(name, water)
                     self._night_black(name)
-                    if level <= 4:
+                    if kept is not None:
                         from .texture import needs_copy
 
-                        body, copy = writes.texture_bytes(
-                            max(level, top), top, needs_copy(max(level, top), top), None
-                        )
+                        body, copy = writes.texture_bytes(kept, top, needs_copy(kept, top), None)
                         writes.add("textures made coarser (disk budget)", body + copy)
+                with self.lock:  # before it leaves flight: a square then reads its level
+                    self.built_version += 1
+                    self.copied_up.discard(name)
+                    if level >= NEUTRAL_LEVEL:
+                        self.built.pop(name, None)
+                        self.seen.pop(name, None)
+                        self.patchy.pop(name, None)
+                    else:  # its coarser levels still made without some photos: built again later
+                        self.built[name] = level
             except OSError as e:
                 self.log(f"  could not make {name} coarser: {e}")
                 continue
-            with self.lock:
-                self.built_version += 1
-                self.copied_up.discard(name)
-                if level >= NEUTRAL_LEVEL:
-                    self.built.pop(name, None)
-                    self.seen.pop(name, None)
-                    self.patchy.pop(name, None)
-                else:  # its coarser levels still made without some photos: built again later
-                    self.built[name] = level
+            finally:
+                self._leave_flight(name, missed)
             self.evicted += 1
         if picks:
             coarser = sum(1 for name, _ in picks[:EVICT_BATCH] if name not in made)
