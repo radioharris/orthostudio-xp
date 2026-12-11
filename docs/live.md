@@ -960,8 +960,8 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
 - Quit X-Plane before Stop: Live unchecks its scenery when it stops, and waits for X-Plane to quit
   first.
 - Quitting the app while Live streams asks first, in the window.
-- If you go back to an older version of the app on a Live folder this version has used, delete
-  your regions in it and install them again with it: it does not read regions square by square.
+- If you go back to a version older than 2.6 on a Live folder a later one has used, delete your
+  regions in it and install them again with it: it does not read regions square by square.
 
 ## Limits
 
