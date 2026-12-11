@@ -563,13 +563,11 @@ class NightWork:
 
     def named(self) -> bool:
         """Whether the land's terrain files name their night textures now
-        (``orthostudio.live.names.Names.lights``): at night as :func:`night_at` says, from
-        :data:`NIGHT_AHEAD_H` before sunset, or while X-Plane's time is not known. X-Plane reads a
-        terrain file once, when it loads its square: one loaded within two hours of sunset names
-        its night by then, lit once made. By day none does: X-Plane opened twice as many textures
-        at each load with them, black, and stuttered twice as much while loading (the Shadow,
-        2026-12-11, the night off). The lights off in the settings, never once the time is known:
-        no night is made then (:meth:`_set_night`)."""
+        (``orthostudio.live.names.Names.named_now``): at night as :func:`night_at` says, from
+        :data:`NIGHT_AHEAD_H` before sunset, or while X-Plane's time is not known; with the lights
+        off in the settings, never once it is known (:meth:`_set_night`). X-Plane reads a terrain
+        file once, as it loads its square; by day the black ones doubled what it opened at each
+        load (docs/specs/live.md, Near night alone)."""
         return self.night or not self.known
 
     def start_left(self, day_left: int = 0) -> int:

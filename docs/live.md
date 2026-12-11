@@ -392,11 +392,13 @@ night.
   in by itself at dusk (at Nice on 11 November: nothing at 17:25, lit at 17:50, full at 18:15).
 - By day the ground names no night texture either: with one for each of its photos, black by day,
   X-Plane opened twice as many textures each time it loaded more scenery, and stuttered twice as
-  much while it did (a Windows PC, 11 December 2026, measured with the night lights off). From two
-  hours before sunset the ground names them again, the squares Live has ready too. X-Plane reads a
+  much while it did (a Windows PC, 11 December 2026, against the night lights off). From two hours
+  before sunset the ground names them again, the squares Live has ready too. X-Plane reads a
   square's ground once, when it loads it: a square it loaded more than two hours before sunset
-  and still holds at night, which takes hours in one place (parked, hovering, Live paused), stays
-  dark until X-Plane loads it again.
+  and still holds at night stays dark until X-Plane loads it again. That takes hours in one place
+  (parked, hovering, Live paused), or a jump of X-Plane's clock from day to night in flight: the
+  ground read by day then stays dark even where its night textures were made on an earlier
+  flight.
 - In flight they are made by one process of its own, at the priority of the processes that build
   the photos.
 - A jump of X-Plane's clock into the night in flight (its menu, its time commands) finds the

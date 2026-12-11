@@ -711,7 +711,7 @@ class Streamer:
             night.resting = lambda: self.standby == PAUSED  # none made while Live is paused
             if self.names is not None:  # a night whose day file went: its name with its .ter
                 night.day_gone = self.names.day_gone
-                self.names.night_named = night.named  # the land's .ter: near night alone
+                self.names.named_now = night.named  # the land's .ter: near night alone
             lit = self.meta.get("lit")
             night.lit = dict(lit) if isinstance(lit, dict) else {}  # made before (evict.usage)
         self._points: dict[str, tuple[float, float]] = {}  # "aircraft", "start", "hold"

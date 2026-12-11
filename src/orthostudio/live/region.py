@@ -949,8 +949,9 @@ NIGHT_RECORD = "_live/night.json"
 
 
 def night_on(pack_dir: Path) -> bool:
-    """Whether the pack's ``.ter`` files name night textures (:func:`set_night`): the night is
-    made only then, not for files X-Plane would never read (turned on while X-Plane ran)."""
+    """Whether the pack's ``.ter`` files may name night textures (:func:`set_night`), near night
+    (``orthostudio.live.names.Names.named``): the night is made only then, not for files X-Plane
+    would never read (turned on while X-Plane ran)."""
     try:
         return bool(json.loads((pack_dir / NIGHT_RECORD).read_text(encoding="utf-8")).get("night"))
     except (OSError, ValueError, AttributeError):

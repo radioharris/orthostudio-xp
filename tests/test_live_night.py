@@ -231,14 +231,12 @@ class PackTest(unittest.TestCase):
 
     def turn(self, names, near: bool) -> None:
         """The night turned near or away, read by the squares' thread."""
-        names.night_named = lambda: near
+        names.named_now = lambda: near
         with names._cond:
-            names._lights_turned()
+            names._named_turned()
 
     def test_by_day_the_ground_names_no_night_texture(self):
-        """X-Plane opened twice as many textures at each load, a black night for each photo, by
-        day too: twice its slow frames there on the Shadow. By day a square made names none, and
-        makes no black name."""
+        """By day a square made names none, and makes no black name."""
         from live_helpers import live_names
         from orthostudio.live.region import NIGHT_FOLDER
 
@@ -253,7 +251,7 @@ class PackTest(unittest.TestCase):
         from live_helpers import live_names
 
         names = live_names(self.pack, night=True)  # named while X-Plane's time is not known
-        names.night_named = lambda: False  # day, read once made known
+        names.named_now = lambda: False  # day, read once made known
         names.want({(46, 2)}, set())
         names._make_batch([(46, 2)])
         self.assertEqual((names.named, self.lands()), (False, [False] * 11))
@@ -271,11 +269,11 @@ class PackTest(unittest.TestCase):
         self.turn(names, near=False)
         names.make((46, 2))
         names.done.add((46, 2))
-        names.night_named = lambda: True  # turned, not read by the squares' thread yet
+        names.named_now = lambda: True  # turned, not read by the squares' thread yet
         self.assertEqual(names.waiting({(46, 2)}), {(46, 2)})
         self.assertFalse(names.wait_ready({(46, 2)}, 0))
         with names._cond:
-            names._lights_turned()
+            names._named_turned()
         self.assertEqual(((46, 2) in names.present, (46, 2) in names.done), (True, False))
         names.make((46, 2))  # made again, as the thread does
         names.done.add((46, 2))
@@ -302,9 +300,9 @@ class PackTest(unittest.TestCase):
         names.make((46, 2))
         self.assertEqual(self.lands(), [False] * 11)
 
-    def test_without_the_night_lights_no_terrain_file_is_read_again(self):
-        """The lights off, a square there made again opens none of its land .ter files (the
-        review of 2026-12-11): only whether they are there is asked, as before."""
+    def test_a_pack_without_night_reads_no_terrain_file_again(self):
+        """A pack whose files name no night (its record off), a square there made again opens
+        none of its land .ter files: only whether they are there is asked, as before."""
         from unittest import mock
 
         from live_helpers import live_names
