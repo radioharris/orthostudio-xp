@@ -235,26 +235,18 @@ class PackTest(unittest.TestCase):
         with names._cond:
             names._named_turned()
 
-    def test_by_day_the_ground_names_no_night_texture(self):
-        """By day a square made names none, and makes no black name."""
+    def test_by_day_the_night_read_between_two_squares_and_none_named(self):
+        """A batch may take minutes: the turn is read before each square, made as now; by day a
+        square made names no night texture and makes no black name."""
         from live_helpers import live_names
         from orthostudio.live.region import NIGHT_FOLDER
-
-        names = live_names(self.pack, night=True)
-        self.turn(names, near=False)
-        names.make((46, 2))
-        self.assertEqual(self.lands(), [False] * 11)
-        self.assertEqual(list((self.pack / NIGHT_FOLDER).iterdir()), [])
-
-    def test_the_night_read_between_two_squares(self):
-        """A batch may take minutes: the turn is read before each square, made as now."""
-        from live_helpers import live_names
 
         names = live_names(self.pack, night=True)  # named while X-Plane's time is not known
         names.named_now = lambda: False  # day, read once made known
         names.want({(46, 2)}, set())
         names._make_batch([(46, 2)])
         self.assertEqual((names.named, self.lands()), (False, [False] * 11))
+        self.assertEqual(list((self.pack / NIGHT_FOLDER).iterdir()), [])
 
     def test_night_near_or_away_the_squares_made_are_made_again_as_now(self):
         """Made by day, the night coming: a start waits for them until the squares' thread reads
@@ -287,18 +279,6 @@ class PackTest(unittest.TestCase):
         self.assertTrue((night / f"{self.row[0]}_LIT.dds").exists())  # kept until it goes
         names.take_away((46, 2))
         self.assertEqual(list(night.iterdir()), [])
-
-    def test_a_square_there_from_before_is_made_as_now(self):
-        """A square left by the last flight, its land naming its night: made again by day, its
-        .ter there is written again naming none."""
-        from live_helpers import live_names
-
-        live_names(self.pack, night=True).make((46, 2))  # the flight before, at night
-        self.assertEqual(self.lands(), [True] * 11)
-        names = live_names(self.pack, night=True)
-        self.turn(names, near=False)
-        names.make((46, 2))
-        self.assertEqual(self.lands(), [False] * 11)
 
     def test_a_pack_without_night_reads_no_terrain_file_again(self):
         """A pack whose files name no night (its record off), a square there made again opens

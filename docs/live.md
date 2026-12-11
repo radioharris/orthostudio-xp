@@ -395,17 +395,15 @@ night.
   much while it did (a Windows PC, 11 December 2026, against the night lights off). From two hours
   before sunset the ground names them again, the squares Live has ready too. X-Plane reads a
   square's ground once, when it loads it: a square it loaded more than two hours before sunset
-  and still holds at night stays dark until X-Plane loads it again. That takes hours in one place
-  (parked, hovering, Live paused), or a jump of X-Plane's clock from day to night in flight: the
-  ground read by day then stays dark even where its night textures were made on an earlier
-  flight.
+  and still holds at night stays dark until X-Plane loads it again, which takes hours in one place
+  (parked, hovering, Live paused).
 - In flight they are made by one process of its own, at the priority of the processes that build
   the photos.
-- A jump of X-Plane's clock into the night in flight (its menu, its time commands) finds the
-  night textures of a city to make, and X-Plane lights them a square after another as it reads
-  them: a minute or more over a large city. That is X-Plane's own pace: with every night texture
-  ready in 10 s, Los Angeles lit at the same pace (2026-11-11). A start at night and a dusk in
-  real time find them all made.
+- A jump of X-Plane's clock from day into the night in flight (its menu, its time commands)
+  leaves the ground X-Plane read by day dark, even where its night textures were made on an
+  earlier flight: only the ground it loads after the jump is lit, a square after another as it
+  reads it, at X-Plane's own pace (Los Angeles lit at the same pace with every night texture ready
+  in 10 s, 2026-11-11). A start at night and a dusk in real time find them all made.
 - A start at night waits for the night textures X-Plane reads round the airport, as it waits for
   its photos, three minutes at most once the photos are built: a team of processes makes them
   while the photos are built, and ends once the start waits for none (at LSGG, 8,685 night
