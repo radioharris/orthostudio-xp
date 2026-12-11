@@ -428,7 +428,7 @@ def remove_temps(pack_dir: Path) -> int:
     night textures' too, and the roads' half written (``.<square>.<pid>.tmp``) and their locks,
     none of which a start finds in use (the review of 2026-11-11). The record of the textures
     built's too (``ortho.json.tmp-…``, ``ortho.tmp`` before 2.2.1), and a land ``.ter`` written
-    again without its night (``names._unlit``)."""
+    again naming its night as now (``names._lay_night``)."""
     from .nightwork import ROADS_FOLDER
     from .pack import MARKER
 
@@ -440,7 +440,7 @@ def remove_temps(pack_dir: Path) -> int:
         ),
         (pack_dir / "textures", lambda n: n.startswith(TEMP_PREFIX)),
         (pack_dir / NIGHT_FOLDER, lambda n: n.startswith(TEMP_PREFIX)),
-        (pack_dir / "terrain", lambda n: n.startswith(TEMP_PREFIX)),  # names._unlit
+        (pack_dir / "terrain", lambda n: n.startswith(TEMP_PREFIX)),  # names._lay_night
         (
             pack_dir / ROADS_FOLDER,
             lambda n: (n.startswith(".") and n.endswith(".tmp")) or n.endswith(".lock"),
@@ -945,12 +945,14 @@ def set_ter_lines(
 
 
 NIGHT_RECORD = "_live/night.json"
-"""Whether the pack's ``.ter`` files name night textures (:func:`set_night`)."""
+"""Whether the pack's ``.ter`` files may name night textures (:func:`set_night`,
+:func:`night_on`)."""
 
 
 def night_on(pack_dir: Path) -> bool:
-    """Whether the pack's ``.ter`` files name night textures (:func:`set_night`): the night is
-    made only then, not for files X-Plane would never read (turned on while X-Plane ran)."""
+    """Whether the pack's ``.ter`` files may name night textures (:func:`set_night`), near night
+    (``orthostudio.live.names.Names.named``): the night is made only then, not for files X-Plane
+    would never read (turned on while X-Plane ran)."""
     try:
         return bool(json.loads((pack_dir / NIGHT_RECORD).read_text(encoding="utf-8")).get("night"))
     except (OSError, ValueError, AttributeError):

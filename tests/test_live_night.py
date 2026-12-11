@@ -221,6 +221,103 @@ class PackTest(unittest.TestCase):
         finally:
             cache.close()
 
+    # --- the land names its night texture near night alone (the Shadow, 2026-12-11)
+
+    def lands(self) -> list[bool]:
+        """Whether each land .ter of the square names its night texture."""
+        return [
+            b"LIT_TEX" in (self.pack / f"terrain/{name}.ter").read_bytes() for name in self.row[:11]
+        ]
+
+    def turn(self, names, near: bool) -> None:
+        """The night turned near or away, read by the squares' thread."""
+        names.named_now = lambda: near
+        with names._cond:
+            names._named_turned()
+
+    def test_by_day_the_night_read_between_two_squares_and_none_named(self):
+        """A batch may take minutes: the turn is read before each square, made as now; by day a
+        square made names no night texture and makes no black name."""
+        from live_helpers import live_names
+        from orthostudio.live.region import NIGHT_FOLDER
+
+        names = live_names(self.pack, night=True)  # named while X-Plane's time is not known
+        names.named_now = lambda: False  # day, read once made known
+        names.want({(46, 2)}, set())
+        names._make_batch([(46, 2)])
+        self.assertEqual((names.named, self.lands()), (False, [False] * 11))
+        self.assertEqual(list((self.pack / NIGHT_FOLDER).iterdir()), [])
+
+    def test_night_near_or_away_the_squares_made_are_made_again_as_now(self):
+        """Made by day, the night coming: a start waits for them until the squares' thread reads
+        it (the review of 2026-12-11: the start's count read the plugin's time first); then made
+        again, their land names its night, its black name made first, never a file naming a
+        texture not there; the day back, none, the black name kept (X-Plane may have read the
+        .ter naming it) and dropped with its square."""
+        from live_helpers import live_names
+        from orthostudio.live.region import NIGHT_FOLDER
+
+        names = live_names(self.pack, night=True)
+        self.turn(names, near=False)
+        names.make((46, 2))
+        names.done.add((46, 2))
+        names.named_now = lambda: True  # turned, not read by the squares' thread yet
+        self.assertEqual(names.waiting({(46, 2)}), {(46, 2)})
+        self.assertFalse(names.wait_ready({(46, 2)}, 0))
+        with names._cond:
+            names._named_turned()
+        self.assertEqual(((46, 2) in names.present, (46, 2) in names.done), (True, False))
+        names.make((46, 2))  # made again, as the thread does
+        names.done.add((46, 2))
+        self.assertEqual(self.lands(), [True] * 11)
+        self.assertEqual(self.dangling(), [])
+        self.assertEqual(names.waiting({(46, 2)}), set())
+        self.turn(names, near=False)
+        names.make((46, 2))
+        self.assertEqual(self.lands(), [False] * 11)
+        night = self.pack / NIGHT_FOLDER
+        self.assertTrue((night / f"{self.row[0]}_LIT.dds").exists())  # kept until it goes
+        names.take_away((46, 2))
+        self.assertEqual(list(night.iterdir()), [])
+
+    def test_a_source_s_own_night_line_never_names_a_night_not_there(self):
+        """A region's .ter naming a night of its own, which Live's pack has not: laid as the
+        pack's night says, by day none, and none where its black name is refused (the review of
+        2026-12-11)."""
+        from live_helpers import live_names
+        from orthostudio.live.region import sources_of_pack
+
+        ter = f"terrain/{self.row[0]}.ter"
+        src = sources_of_pack(self.pack)[0] / ter
+        src.write_bytes(
+            src.read_bytes().replace(
+                b"NO_ALPHA", b"LIT_TEX_NOWRAP ../textures_night/theirs_LIT.dds\nNO_ALPHA"
+            )
+        )
+        names = live_names(self.pack, night=True)
+        self.turn(names, near=False)
+        names.make((46, 2))
+        self.assertNotIn(b"LIT_TEX", (self.pack / ter).read_bytes())
+        (self.pack / ter).unlink()
+        self.turn(names, near=True)
+        with self.flaky_night(99):
+            names.make((46, 2))
+        self.assertNotIn(b"LIT_TEX", (self.pack / ter).read_bytes())
+        self.assertEqual(self.dangling(), [])
+
+    def test_a_pack_without_night_reads_no_terrain_file_again(self):
+        """A pack whose files name no night (its record off), a square there made again opens
+        none of its land .ter files: only whether they are there is asked, as before."""
+        from unittest import mock
+
+        from live_helpers import live_names
+        from orthostudio.live import names as names_module
+
+        live_names(self.pack).make((46, 2))
+        with mock.patch.object(names_module, "_lay_night") as laid:
+            live_names(self.pack).make((46, 2))
+        laid.assert_not_called()
+
     # --- never a land .ter naming a night texture that is not there (discussion 37)
 
     def dangling(self) -> list[str]:
@@ -631,6 +728,13 @@ class NightWorkTest(unittest.TestCase):
         self.work.tick((43.70, 7.25), (314, 15.0), lambda: built)
         self.assertTrue(self.work.night)
         self.assertEqual(self.work.wanted, {self.near: 0})  # those built: their night at once
+
+    def test_the_ground_names_its_night_near_it_or_while_the_time_is_not_known(self):
+        self.assertTrue(self.work.named())  # X-Plane's time not read yet: as before, named
+        self.work.tick((43.70, 7.25), (314, 10.0), lambda: {})  # 10:30 solar at Nice: day
+        self.assertFalse(self.work.named())
+        self.work.tick((43.70, 7.25), (314, 15.0), lambda: {})  # 15:30: within two hours of it
+        self.assertTrue(self.work.named())
 
     def test_nothing_by_day(self):
         self.work.want(self.near, 0)
