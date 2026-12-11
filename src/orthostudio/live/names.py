@@ -775,20 +775,20 @@ def _ter_text(
     text: bytes,
     lines: TerLines,
     lit: str | None,
-    night: bool,
+    named: bool,
     *,
     kind: TerKind,
     on_water: bool = False,
 ) -> bytes:
     """A ``.ter`` file of ``kind`` as the pack has it: the lines its record says
     (``region.TerLines``, ``region.ter_lines_on``: the decal, on the photo laid on the water too,
-    ``on_water``; the land's roughness), and its night texture when the night lights are on
-    (``lit``: the land's; None for the water's files)."""
+    ``on_water``; the land's roughness), and its night texture while it is named
+    (``named``, :attr:`Names.named`; ``lit``: the land's, None for the water's files)."""
     if lines.decal is not None:
         text = with_decal(text, lines.decal, on_water=on_water)
     if lines.roughness is not None:
         text = with_roughness(text.decode("latin-1"), kind, lines.roughness).encode("latin-1")
-    return with_night(text, lit) if night else text
+    return with_night(text, lit) if named else text
 
 
 def _copy_small(src: str, dst: str) -> None:
@@ -888,20 +888,20 @@ def _night_named(pack_dir: str, lit: str, unlit: list[tuple[str, str]]) -> str |
 
 
 def _lay_night(
-    pack_dir: str, ter: str, lit: str, night: bool, unlit: list[tuple[str, str]]
+    pack_dir: str, ter: str, lit: str, named: bool, unlit: list[tuple[str, str]]
 ) -> None:
     """A land ``.ter`` there written again where it does not name its night texture as now: ``lit``
-    while the night is near (``night``, :attr:`Names.lights`), its black name made first, none
-    where that fails (:func:`_night_named`: X-Plane could not load a file naming a texture not
-    there); none by day. Its night's name stays on the disk, dropped with its square: X-Plane may
-    have read the ``.ter`` naming it. Its file being written is swept at the next start
+    while ``named`` (:attr:`Names.named`), its black name made first, none where that fails
+    (:func:`_night_named`: X-Plane could not load a file naming a texture not there); none
+    otherwise. Its night's name stays on the disk, dropped with its square: X-Plane may have read
+    the ``.ter`` naming it. Its file being written is swept at the next start
     (``region.remove_temps``)."""
     try:
         with open(ter, "rb") as f:
             text = f.read()
     except FileNotFoundError:  # not there: made as now
         return
-    new = with_night(text, _night_named(pack_dir, lit, unlit) if night else None)
+    new = with_night(text, _night_named(pack_dir, lit, unlit) if named else None)
     if new == text:
         return
     path = Path(ter)
@@ -930,14 +930,13 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     while it leads to the neutral texture (one built since stays); ("drop_night", path), a night
     texture's name removed while still black and once its land ``.ter`` is gone. The ``.ter``
     operations may carry two more: the land's night texture and whether it is named now
-    (:attr:`Names.lights`, :func:`with_night`), its black name then made first and named only if
+    (:attr:`Names.named`, :func:`with_night`), its black name then made first and named only if
     it is there (:func:`_night_named`): a night that could not be named is said in ``unlit``, its
     land naming none; a ``.ter`` there is written again where it names its night otherwise
     (:func:`_lay_night`: one left naming a night not there gets it back); a ``make`` one a third,
-    what its water names (:func:`orthostudio.live.waterphoto.ter_text`). ("lit", path, night
-    texture, named), a land ``.ter`` there naming its night as now, the same
-    (:meth:`Names.relight`). ("water", top, destination, land, level built or None), a water
-    photo: made from its land where the land is built and it holds no photo yet
+    what its water names (:func:`orthostudio.live.waterphoto.ter_text`). ("water", top,
+    destination, land, level built or None), a water photo: made from its land where the land is
+    built and it holds no photo yet
     (``watered``, with those that hold one; why one could not be made in ``water_errors``, never
     an error of the square), else a name of the placeholder of its size if not there;
     ("drop_water", path, mask), a water photo and its mask removed while it holds no photo, kept
@@ -971,10 +970,10 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
                     _copy_small(op[1], op[2])
                     placed += 1
             elif kind in ("ter", "make"):
-                lit, night = (op[4], op[5]) if len(op) > 5 else (None, False)
+                lit, named = (op[4], op[5]) if len(op) > 5 else (None, False)
                 if lit is not None and os.path.lexists(op[2]):  # there: its night as now
-                    _lay_night(pack_dir, op[2], lit, night, unlit)
-                elif night and lit is not None:  # its night's name made first
+                    _lay_night(pack_dir, op[2], lit, named, unlit)
+                elif named and lit is not None:  # its night's name made first
                     lit = _night_named(pack_dir, lit, unlit)
                 if not os.path.lexists(op[2]):
                     water = None
@@ -990,11 +989,9 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
                             text = ter_text(text, water)
                     on_water = photo_on_water(op[2], water)
                     file_kind = ter_kind(os.path.basename(op[2]))  # never ``kind``, the op's
-                    text = _ter_text(text, op[3], lit, night, kind=file_kind, on_water=on_water)
+                    text = _ter_text(text, op[3], lit, named, kind=file_kind, on_water=on_water)
                     _write_new(op[2], text)
                     placed += 1
-            elif kind == "lit":  # a land .ter there, its night as now (Names.relight)
-                _lay_night(pack_dir, op[1], op[2], op[3], unlit)
             elif kind == "water":  # a water photo, before the terrain files naming it
                 from . import waterphoto
 
@@ -1208,11 +1205,12 @@ class Names:
         self.water = water  # region.WaterRecord, or None: the water terrain files name the masks
         self.watered = watered
         self.lines = lines  # what its .ter files say, as the pack's record (region.ter_lines_on)
-        self.night = night  # the land's .ter files name a night texture (:func:`with_night`)
-        # ... at night only, near it, or while X-Plane's time is not known: the streamer's
-        # (orthostudio.live.nightwork.NightWork.named); a turn makes the squares' again (relit)
-        self.lights: Callable[[], bool] = lambda: True
-        self.lit_now = True  # what the land .ter files of the squares made name, or are to name
+        # the pack's record (region.night_on): its land .ter files may name a night texture
+        # (:func:`with_night`), near night alone: the streamer's rule says when
+        # (orthostudio.live.nightwork.NightWork.named), read by this thread (:meth:`_turned`)
+        self.night = night
+        self.night_named: Callable[[], bool] = lambda: True
+        self.named = night  # whether the land .ter files of the squares made name it
         self.by_tile = textures  # the streamer's index: textures by the square of their centre
         self.sources = list(sources)
         self.others = list(others)  # each region's .ter of another kind (RegionTextures.others)
@@ -1235,7 +1233,6 @@ class Names:
         self.failing: dict[Square, list] = {}  # square: [first failure, next try, tries, error]
         self.failing_away: dict[Square, list] = {}  # the same, of the squares' take-away
         self.leaving: dict[Square, float] = {}  # DSF gone: its files go then (FILES_AFTER_S)
-        self.relit: set[Square] = set()  # their land .ter files to name their night as now
         self.nights_gone: set[str] = set()  # textures whose day file went (:meth:`day_gone`)
         self._given_up: set[Square] = set()
         self._said: set[str] = set()
@@ -1419,7 +1416,6 @@ class Names:
             from .region import NIGHT_FOLDER
 
             (self.pack_dir / NIGHT_FOLDER).mkdir(exist_ok=True)
-        lit_now = self.lit_now  # this thread's, as relight's: a turn comes between two squares
         made = self._made()
         masks_in = [region_textures(source) for source in self.sources]
         shared: set[int] = set()  # the regions whose terrain files Live makes
@@ -1433,15 +1429,15 @@ class Names:
                     taken = self.sources[i] / folder
                 src = str(taken / file)
                 dst = str(self.pack_dir / folder / file)
-                lit = night_name(entry.name) if file == land else None
+                lit = night_name(entry.name) if self.night and file == land else None
                 if made[i] and file.endswith(".ter"):
                     water = None  # a water photo: Live's own mesh's alone
                     if own[i]:
                         water = self._water_ter(file, entry.name, entry.name in masks)
-                    ops.append(("make", src, dst, self.lines, lit, self.night and lit_now, water))
+                    ops.append(("make", src, dst, self.lines, lit, self.named, water))
                     shared.add(i)
                 elif (self.lines != THEIR_LINES or self.night) and file.endswith(".ter"):
-                    ops.append(("ter", src, dst, self.lines, lit, self.night and lit_now))
+                    ops.append(("ter", src, dst, self.lines, lit, self.named))
                 else:
                     ops.append(("file", src, dst))
         for i in sorted(shared):  # what every terrain file Live makes may name
@@ -1472,53 +1468,25 @@ class Names:
             raise SquareError(placed["errors"])
         return placed["placed"] + result["placed"], len(result["named"])
 
-    def relight(self, square: Square) -> None:
-        """``square``'s land ``.ter`` files naming their night textures as now (:attr:`lit_now`),
-        those there written again where they say otherwise (:func:`_lay_night`), nothing else
-        made: the night turned near or away (:meth:`_lights_turned`). Raises
-        :class:`SquareError`."""
-        named = self.night and self.lit_now
-        if named:
-            from .region import NIGHT_FOLDER
-
-            (self.pack_dir / NIGHT_FOLDER).mkdir(exist_ok=True)
-        terrain = self.pack_dir / "terrain"
-        ops = [
-            (
-                "lit",
-                str(terrain / (entry.name[: -len(".dds")] + ".ter")),
-                night_name(entry.name),
-                named,
-            )
-            for entry in self.textures_on(square)
-        ]
-        result = self._run_ops(ops)
-        if result["unlit"]:
-            self._say_once(
-                f"  square {square[0]:+03d}{square[1]:+04d} has no lights at night where its night "
-                f"textures could not be named ({SquareError(result['unlit'])}), until it is taken "
-                "away and made again"
-            )
-        if result["errors"]:
-            raise SquareError(result["errors"])
+    def _turned(self) -> bool:
+        """Under ``_cond``, in this thread: whether X-Plane's night turned near or away
+        (:attr:`night_named`) since the squares made named it (:attr:`named`)."""
+        return self.night and bool(self.night_named()) != self.named
 
     def _lights_turned(self) -> None:
-        """Under ``_cond``: the night turned near or away (:attr:`lights`). The squares made or
-        there named their night as before: each made again as now, the nearest first
-        (:attr:`relit`, :meth:`relight`), counted not made meanwhile (:meth:`waiting`); those made
-        from now on, as now."""
-        if not self.night:
+        """Under ``_cond``, in this thread, between two squares: the night turned (:meth:`_turned`),
+        the squares made are made again, as a square whose take-away failed is
+        (:meth:`_todo`): those X-Plane is about to read, the nearest first, their land ``.ter``
+        files written again as now (:func:`_lay_night`), the others taken away as ever."""
+        if not self._turned():
             return
-        now = bool(self.lights())
-        if now == self.lit_now:
-            return
-        self.lit_now = now
-        self.relit = (self.done | self.present) - self.leaving.keys()
+        self.named = not self.named
+        made, self.done = self.done, set()
+        self.present |= made
         self.log(
-            f"  night near: the ground of {len(self.relit)} squares names its night textures again"
-            if now
-            else f"  day: the ground of {len(self.relit)} squares names no night texture until two "
-            "hours before sunset"
+            f"  night near: the ground of {len(made)} squares made names its night textures again"
+            if self.named
+            else f"  day: the ground of {len(made)} squares made names its night textures no more"
         )
 
     def _said_missing(self, missing: list[str]) -> None:
@@ -1655,13 +1623,16 @@ class Names:
 
     def waiting(self, squares: Iterable[Square]) -> set[Square]:
         """Those of ``squares`` whose files are not made yet: what a start waits for, which the
-        plugin's loading window counts down. A square failing for :data:`GIVE_UP_S` counts as
-        made, so that X-Plane is not held for ever (the log says so, once)."""
+        plugin's loading window counts down; every one while X-Plane's night turned and this
+        thread has not made the squares again yet (:meth:`_lights_turned`). A square failing for
+        :data:`GIVE_UP_S` counts as made, so that X-Plane is not held for ever (the log says so,
+        once)."""
         now = time.monotonic()
         left: set[Square] = set()
         with self._cond:
+            turned = self._turned()  # read, not done: this thread's own (_lights_turned)
             for square in squares:
-                if square in self.done and square not in self.relit:
+                if square in self.done and not turned:
                     continue
                 failing = self.failing.get(square)
                 if failing is None or now - failing[0] < GIVE_UP_S:
@@ -1679,7 +1650,7 @@ class Names:
         wanted = set(squares)
 
         def ready() -> bool:
-            return wanted <= self.done and not wanted & self.relit
+            return wanted <= self.done and not self._turned()
 
         with self._cond:
             return (
@@ -1736,19 +1707,16 @@ class Names:
         while True:
             with self._cond:
                 while not self._stop:
-                    self._lights_turned()  # read at least once a second
+                    self._lights_turned()
                     make, gone = self._todo()
-                    if make or gone or self.nights_gone or self.relit:
+                    if make or gone or self.nights_gone:
                         break
                     self._cond.wait(timeout=1.0)
                 if self._stop:
                     return
-                relit = sorted(self.relit, key=self._distance)[:RELEASE_BATCH]
             self._drop_nights()
             if make:
                 self._make_batch(make)
-            elif relit:
-                self._relight_batch(relit)
             else:
                 for square in gone:
                     ground = square not in self.leaving  # its DSF first, its files later
@@ -1762,7 +1730,6 @@ class Names:
                         continue
                     with self._cond:
                         self.done.discard(square)
-                        self.relit.discard(square)  # its DSF gone: made as now if it comes again
                         self.failing.pop(square, None)
                         self.failing_away.pop(square, None)
                         if ground:
@@ -1778,6 +1745,7 @@ class Names:
         placed = named = count = 0
         for square in squares:
             with self._cond:
+                self._lights_turned()  # between two squares: a batch may take minutes
                 if self._stop or square not in self.target:
                     break  # the target moved on meanwhile: the next pass takes the new one
                 self.leaving.pop(square, None)  # its DSF may come back, even if make fails
@@ -1796,7 +1764,6 @@ class Names:
             with self._cond:
                 self.done.add(square)
                 self.present.discard(square)
-                self.relit.discard(square)  # made as now
                 self.failing.pop(square, None)
                 self.failing_away.pop(square, None)
                 self.made += 1
@@ -1809,25 +1776,6 @@ class Names:
                 f"  files of {count} squares round the aircraft made: {named} textures, "
                 f"{placed} terrain files and masks, in {time.monotonic() - t0:.1f} s"
             )
-
-    def _relight_batch(self, squares: list[Square]) -> None:
-        for square in squares:
-            with self._cond:
-                if self._stop:
-                    return
-                if square not in (self.done | self.present) - self.leaving.keys():
-                    self.relit.discard(square)  # taken away meanwhile: made as now if it comes
-                    continue
-            try:
-                self.relight(square)
-            except SquareError as e:  # said once; it names its night as before
-                self._say_once(
-                    f"  the ground of square {square[0]:+03d}{square[1]:+04d} could not name its "
-                    f"night textures as now ({e}): as before until it is taken away"
-                )
-            with self._cond:
-                self.relit.discard(square)
-                self._cond.notify_all()
 
     def start(self, own_process: bool = True) -> None:
         """The thread, and the process of its file operations (Live's fork server's); without

@@ -566,8 +566,10 @@ class NightWork:
         (``orthostudio.live.names.Names.lights``): at night as :func:`night_at` says, from
         :data:`NIGHT_AHEAD_H` before sunset, or while X-Plane's time is not known. X-Plane reads a
         terrain file once, when it loads its square: one loaded within two hours of sunset names
-        its night by then, lit once made. By day none does, X-Plane opening half as many
-        textures at each load (the Shadow, 2026-12-11)."""
+        its night by then, lit once made. By day none does: X-Plane opened twice as many textures
+        at each load with them, black, and stuttered twice as much while loading (the Shadow,
+        2026-12-11, the night off). The lights off in the settings, never once the time is known:
+        no night is made then (:meth:`_set_night`)."""
         return self.night or not self.known
 
     def start_left(self, day_left: int = 0) -> int:
