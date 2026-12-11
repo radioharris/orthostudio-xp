@@ -401,9 +401,8 @@ night.
   the photos.
 - A jump of X-Plane's clock from day into the night in flight (its menu, its time commands)
   leaves the ground X-Plane read by day dark, even where its night textures were made on an
-  earlier flight: only the ground it loads after the jump is lit, a square after another as it
-  reads it, at X-Plane's own pace (Los Angeles lit at the same pace with every night texture ready
-  in 10 s, 2026-11-11). A start at night and a dusk in real time find them all made.
+  earlier flight: only the ground it loads after the jump is lit. A start at night and a dusk in
+  real time find them all made.
 - A start at night waits for the night textures X-Plane reads round the airport, as it waits for
   its photos, three minutes at most once the photos are built: a team of processes makes them
   while the photos are built, and ends once the start waits for none (at LSGG, 8,685 night

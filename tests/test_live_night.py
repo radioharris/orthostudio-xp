@@ -280,6 +280,31 @@ class PackTest(unittest.TestCase):
         names.take_away((46, 2))
         self.assertEqual(list(night.iterdir()), [])
 
+    def test_a_source_s_own_night_line_never_names_a_night_not_there(self):
+        """A region's .ter naming a night of its own, which Live's pack has not: laid as the
+        pack's night says, by day none, and none where its black name is refused (the review of
+        2026-12-11)."""
+        from live_helpers import live_names
+        from orthostudio.live.region import sources_of_pack
+
+        ter = f"terrain/{self.row[0]}.ter"
+        src = sources_of_pack(self.pack)[0] / ter
+        src.write_bytes(
+            src.read_bytes().replace(
+                b"NO_ALPHA", b"LIT_TEX_NOWRAP ../textures_night/theirs_LIT.dds\nNO_ALPHA"
+            )
+        )
+        names = live_names(self.pack, night=True)
+        self.turn(names, near=False)
+        names.make((46, 2))
+        self.assertNotIn(b"LIT_TEX", (self.pack / ter).read_bytes())
+        (self.pack / ter).unlink()
+        self.turn(names, near=True)
+        with self.flaky_night(99):
+            names.make((46, 2))
+        self.assertNotIn(b"LIT_TEX", (self.pack / ter).read_bytes())
+        self.assertEqual(self.dangling(), [])
+
     def test_a_pack_without_night_reads_no_terrain_file_again(self):
         """A pack whose files name no night (its record off), a square there made again opens
         none of its land .ter files: only whether they are there is asked, as before."""

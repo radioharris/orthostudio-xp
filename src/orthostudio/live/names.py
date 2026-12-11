@@ -927,7 +927,8 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     (:attr:`Names.named`, :func:`with_night`), its black name then made first and named only if
     it is there (:func:`_night_named`): a night that could not be named is said in ``unlit``, its
     land naming none; a ``.ter`` there is written again where it names its night otherwise
-    (:func:`_lay_night`: one left naming a night not there gets it back); a ``make`` one a third,
+    (:func:`_lay_night`: one left naming a night not there gets it back), a new one laid as now
+    too, a source's own night line replaced; a ``make`` one a third,
     what its water names (:func:`orthostudio.live.waterphoto.ter_text`). ("water", top,
     destination, land, level built or None), a water photo: made from its land where the land is
     built and it holds no photo yet (``watered``, with those that hold one; why one could not be
@@ -1628,7 +1629,7 @@ class Names:
         now = time.monotonic()
         left: set[Square] = set()
         with self._cond:
-            turned = self._turned()  # read, not done: this thread's own (_named_turned)
+            turned = self._turned()  # read, not done: the squares' thread's own (_named_turned)
             for square in squares:
                 if square in self.done and not turned:
                     continue

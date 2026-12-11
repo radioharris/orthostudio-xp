@@ -945,7 +945,8 @@ def set_ter_lines(
 
 
 NIGHT_RECORD = "_live/night.json"
-"""Whether the pack's ``.ter`` files name night textures (:func:`set_night`)."""
+"""Whether the pack's ``.ter`` files may name night textures (:func:`set_night`,
+:func:`night_on`)."""
 
 
 def night_on(pack_dir: Path) -> bool:
