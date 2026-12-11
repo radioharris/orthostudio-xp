@@ -186,6 +186,25 @@ def test_a_start_refused_beside_another_program_streaming_ortho(
     assert not (xp / "Custom Scenery" / "z_osxp_live").exists()  # nothing installed
 
 
+def test_a_start_refused_without_the_levels_library(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No texture can be built without it: the start says what to do, before installing
+    anything."""
+    from live_helpers import make_xplane
+    from orthostudio.live import imaging
+
+    def missing() -> None:
+        raise RuntimeError("Live's levels library is missing: install OrthoStudio XP again")
+
+    monkeypatch.setattr(session, "xplane_running", lambda: False)
+    monkeypatch.setattr(imaging, "check_levels", missing)
+    xp = make_xplane(tmp_path)
+    with pytest.raises(session.RefusedError, match="levels library is missing"):
+        session.prepare(session.Options(xplane=xp), log=lambda _: None)
+    assert not (xp / "Custom Scenery" / "z_osxp_live").exists()  # nothing installed
+
+
 def test_a_start_refused_while_the_folder_is_not_there(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

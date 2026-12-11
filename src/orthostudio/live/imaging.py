@@ -2,17 +2,25 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Pixels: decoding imagery pieces, the smaller levels, BC1 blocks.
 
-Pillow decodes the pieces, numpy makes each smaller level as the average of four texels in linear
-light (averaging the stored, gamma-encoded values darkens the distance), and Intel's ISPC texture
-compressor (``ispc_texcomp``) encodes BC1. Every block leaves in BC1's four-colour mode: a block
-whose first endpoint is not the larger is in three-colour mode, where index 3 is black.
+Pillow decodes the pieces, a small library of Live's own (``native/levels``) makes each smaller
+level as the average of four texels in linear light (averaging the stored, gamma-encoded values
+darkens the distance), and Intel's ISPC texture compressor (``ispc_texcomp``) encodes BC1. Every
+block leaves in BC1's four-colour mode: a block whose first endpoint is not the larger is in
+three-colour mode, where index 3 is black.
+
+The library computes the very values numpy did before it, to the bit, nine times faster: 16 ms
+instead of 148 for a 4096 px texture's levels, on one core of an Apple Silicon Mac (2026-12-10).
 """
 
 from __future__ import annotations
 
+import ctypes
+import functools
 import io
 
 import numpy as np
+
+from orthostudio.programs import native_library
 
 PIECE = 256
 GAMMA = 2.2
@@ -31,45 +39,113 @@ def decode_piece(body: bytes) -> np.ndarray:
 _TO_LINEAR = ((np.arange(256, dtype=np.float32) / 255.0) ** GAMMA).astype(np.float32)
 
 
-STRIP = 512  # rows of a level worked at a time (a multiple of 4: BC1's blocks are four rows)
-
-
-def _half(lin: np.ndarray) -> np.ndarray:
-    """The level below, in linear light: the average of each four texels."""
-    return 0.25 * (lin[0::2, 0::2] + lin[1::2, 0::2] + lin[0::2, 1::2] + lin[1::2, 1::2])
+STRIP = 512  # rows of a level encoded at a time (a multiple of 4: BC1's blocks are four rows)
+RUN_BITS = 15  # a float32's low bits a run of the way back's table shares (``_way_back``)
 
 
 def _stored(lin: np.ndarray) -> np.ndarray:
-    """A level in linear light back to stored values, uint8, :data:`STRIP` rows at a time: the
-    same values, without a second float copy of the whole level (48 MB for a 2048 px one)."""
-    out = np.empty(lin.shape, dtype=np.uint8)
-    for y in range(0, lin.shape[0], STRIP):
-        band = np.power(lin[y : y + STRIP], 1.0 / GAMMA)
-        band *= 255.0
-        np.round(band, out=band)
-        np.clip(band, 0, 255, out=band)
-        out[y : y + STRIP] = band
-    return out
+    """Values in linear light back to stored values, uint8: what the library's table
+    (:func:`_way_back`) is made from, so that it gives these values."""
+    return np.clip(np.round(255.0 * np.power(lin, 1.0 / GAMMA)), 0, 255).astype(np.uint8)
+
+
+BUILD_LEVELS = (
+    "cmake -S native/levels -B native/levels/build -DCMAKE_BUILD_TYPE=Release, then cmake --build "
+    "native/levels/build --config Release"
+)
+"""How a checkout builds the levels library; an installer ships it."""
+
+
+@functools.cache
+def _levels() -> ctypes.CDLL:
+    """Live's levels library (``native/levels``), loaded once in a process; RuntimeError saying
+    what to do where it is missing or cannot be loaded, as a build for another machine cannot
+    (Windows on ARM runs the installer's Python and library alike as x64)."""
+    path = native_library("osxp_levels", "levels")
+    if path is None:
+        raise RuntimeError(
+            "Live's levels library is missing: install OrthoStudio XP again, or from a checkout "
+            f"build it ({BUILD_LEVELS})"
+        )
+    try:
+        lib = ctypes.CDLL(str(path))
+    except OSError as exc:
+        raise RuntimeError(
+            f"Live's levels library {path} cannot be loaded ({exc}): install OrthoStudio XP "
+            f"again, or from a checkout build it again on this computer ({BUILD_LEVELS})"
+        ) from exc
+    p, i, n = ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t
+    lib.osxp_levels_first.argtypes = [p, i, i, p, p]
+    lib.osxp_levels_next.argtypes = [p, i, i, p]
+    lib.osxp_levels_stored.argtypes = [p, n, p, p, i, p]
+    for f in (lib.osxp_levels_first, lib.osxp_levels_next, lib.osxp_levels_stored):
+        f.restype = None
+    return lib
+
+
+def check_levels() -> None:
+    """The levels library there and loaded, else RuntimeError (:func:`_levels`): checked at a
+    start (``orthostudio.live.session.prepare``), which refuses rather than build no texture."""
+    _levels()
+
+
+@functools.cache
+def _way_back() -> tuple[np.ndarray, np.ndarray]:
+    """The library's table back to stored values, made from :func:`_stored` itself: ``start``,
+    the value at the first float of each run of floats sharing all but their :data:`RUN_BITS` low
+    bits, and ``following``, the first float of each value's successor (``inf`` after 255). A run
+    never holds two of them: between two values the light grows by 0.86 % at least, and a run
+    spans 0.39 %. A level's light is 0 to 1: no negative float, no NaN."""
+    ks = np.arange(256)
+    lo = np.zeros(256, dtype=np.uint32)
+    hi = np.full(256, np.float32(1.0).view(np.uint32), dtype=np.uint32)
+    for _ in range(32):  # the first float giving each value, by halves over the floats' bits
+        mid = lo + (hi - lo) // 2
+        reached = _stored(mid.view(np.float32)) >= ks
+        hi = np.where(reached, mid, hi)
+        lo = np.where(reached, lo, mid + 1)
+    first = hi.view(np.float32)
+    runs = (np.arange(1 << (32 - RUN_BITS), dtype=np.uint32) << RUN_BITS).view(np.float32)
+    start = (np.searchsorted(first, runs, side="right") - 1).clip(0, 255).astype(np.uint8)
+    following = np.append(first[1:], np.float32(np.inf)).astype(np.float32)
+    return start, following
 
 
 def mip_chain(rgb: np.ndarray) -> list[np.ndarray]:
-    """``rgb`` (square, power-of-two side) and every smaller level down to 1 x 1, RGB uint8. The
-    first smaller level is made a strip of rows at a time, the same values: an 8192 px texture's
-    encoding held 2 GB at once, and a user's Mac, out of memory, froze X-Plane (2026-09-28)."""
+    """``rgb`` (square, power-of-two side, uint8) and every smaller level down to 1 x 1, by the
+    library (``native/levels``). The first smaller level is read from the stored texels
+    themselves: no copy of the whole texture in linear light (an 8192 px texture's encoding held 2
+    GB at once, and a user's Mac, out of memory, froze X-Plane, 2026-09-28)."""
     side = rgb.shape[0]
-    if rgb.shape[1] != side or side & (side - 1):
+    if side < 1 or rgb.shape[1] != side or side & (side - 1):
         raise ValueError(f"mip_chain needs a square power-of-two image, got {rgb.shape[1]}x{side}")
     out = [rgb]
     if side == 1:
         return out
-    lin = np.empty((side // 2, side // 2, rgb.shape[2]), dtype=np.float32)
-    for y in range(0, side, STRIP):
-        lin[y // 2 : (y + STRIP) // 2] = _half(_TO_LINEAR[rgb[y : y + STRIP]])
-    out.append(_stored(lin))
-    while lin.shape[0] > 1:
-        lin = _half(lin)
-        out.append(_stored(lin))
-    return out
+    lib = _levels()
+    start, following = _way_back()
+    texels = np.ascontiguousarray(rgb, dtype=np.uint8)
+    channels = texels.shape[2]
+    lin = np.empty((side // 2, side // 2, channels), dtype=np.float32)
+    lib.osxp_levels_first(
+        texels.ctypes.data, side, channels, _TO_LINEAR.ctypes.data, lin.ctypes.data
+    )
+    while True:
+        level = np.empty(lin.shape, dtype=np.uint8)
+        lib.osxp_levels_stored(
+            lin.ctypes.data,
+            lin.size,
+            start.ctypes.data,
+            following.ctypes.data,
+            RUN_BITS,
+            level.ctypes.data,
+        )
+        out.append(level)
+        if lin.shape[0] == 1:
+            return out
+        below = np.empty((lin.shape[0] // 2, lin.shape[0] // 2, channels), dtype=np.float32)
+        lib.osxp_levels_next(lin.ctypes.data, lin.shape[0], channels, below.ctypes.data)
+        lin = below
 
 
 def expand_565(c: np.ndarray) -> np.ndarray:

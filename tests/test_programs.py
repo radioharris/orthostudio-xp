@@ -1,6 +1,6 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""Where OrthoStudio XP finds Triangle4XP and DSFTool: an
+"""Where OrthoStudio XP finds Triangle4XP, DSFTool and Live's levels library: an
 installer's copy in ``orthostudio/bin`` before the PATH and the checkout."""
 
 from __future__ import annotations
@@ -57,3 +57,24 @@ def test_the_installed_triangle4xp_comes_after_the_environment_only(
     assert candidates[0] == installed and on_path in candidates
     monkeypatch.setenv("OSXP_TRIANGLE4XP", str(on_path))
     assert triangle_binary() == on_path
+
+
+def test_a_library_s_file_is_named_as_its_system_names_them() -> None:
+    assert programs.library_name("osxp_levels", "darwin") == "osxp_levels.dylib"
+    assert programs.library_name("osxp_levels", "win32") == "osxp_levels.dll"
+    assert programs.library_name("osxp_levels", "linux") == "osxp_levels.so"
+
+
+def test_an_installed_library_comes_before_the_checkout_s_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = programs.library_name("osxp_levels")
+    monkeypatch.setattr(programs, "NATIVE", tmp_path / "native")
+    installed, built = tmp_path / "bin", tmp_path / "native" / "levels" / "build"
+    assert programs.native_library("osxp_levels", "levels", bin_dir=installed) is None
+    built.mkdir(parents=True)
+    (built / name).write_bytes(b"")
+    assert programs.native_library("osxp_levels", "levels", bin_dir=installed) == built / name
+    installed.mkdir()
+    (installed / name).write_bytes(b"")
+    assert programs.native_library("osxp_levels", "levels", bin_dir=installed) == installed / name

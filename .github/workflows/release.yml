@@ -86,6 +86,10 @@ jobs:
         run: |
           cmake -S native/triangle4xp -B native/triangle4xp/build -DCMAKE_BUILD_TYPE=Release
           cmake --build native/triangle4xp/build --config Release
+      - name: Build Live's levels library
+        run: |
+          cmake -S native/levels -B native/levels/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/levels/build --config Release
       - run: uv sync --frozen --no-dev
       - name: Carry the prepared library
         shell: bash

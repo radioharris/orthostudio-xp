@@ -141,6 +141,8 @@ cd orthostudio-xp
 uv sync --all-extras --all-groups
 cmake -S native/triangle4xp -B native/triangle4xp/build -DCMAKE_BUILD_TYPE=Release
 cmake --build native/triangle4xp/build --config Release
+cmake -S native/levels -B native/levels/build -DCMAKE_BUILD_TYPE=Release
+cmake --build native/levels/build --config Release
 uv run osxp doctor          # checks Python, the encoder, the network client, X-Plane, the disk
 uv run osxp serve --open    # the page, at http://127.0.0.1:8641
 ```

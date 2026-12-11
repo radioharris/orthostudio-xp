@@ -386,6 +386,12 @@ def prepare(options: Options, log: Log) -> Prepared:
             f"{who[0].upper()}{who[1:]} {verb} running: quit {pronoun} first, only one program "
             "may stream ortho to X-Plane"
         )
+    from orthostudio.live.imaging import check_levels
+
+    try:  # every texture's smaller levels come from it: no texture built without it
+        check_levels()
+    except RuntimeError as exc:
+        raise RefusedError(str(exc)) from exc
     problem = folder_problem(live_root(), xp_dir, create=True)
     if problem is not None:
         raise RefusedError(f"Live's folder: {problem}. Choose another in the Live window.")
