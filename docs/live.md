@@ -969,7 +969,7 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
   rest. On Live's own mesh, only over land, where it has squares: the six regions cover all the
   land of the planet but Antarctica, each installed before flying (Install), with the internet
   once.
-- Flown with X-Plane 12 on a Mac and on Windows; not yet on Linux.
+- Flown with X-Plane 12 on macOS, Windows and Linux.
 - Your own tiles have night lights only when built with *Night textures* ([build.md](build.md)),
   and a region installed without its density grids lights its towns evenly.
 - External views add nothing: X-Plane takes the textures for the aircraft alone, so a camera taken
