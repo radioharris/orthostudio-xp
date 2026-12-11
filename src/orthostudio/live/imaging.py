@@ -49,17 +49,31 @@ def _stored(lin: np.ndarray) -> np.ndarray:
     return np.clip(np.round(255.0 * np.power(lin, 1.0 / GAMMA)), 0, 255).astype(np.uint8)
 
 
+BUILD_LEVELS = (
+    "cmake -S native/levels -B native/levels/build -DCMAKE_BUILD_TYPE=Release, then cmake --build "
+    "native/levels/build --config Release"
+)
+"""How a checkout builds the levels library; an installer ships it."""
+
+
 @functools.cache
 def _levels() -> ctypes.CDLL:
-    """Live's levels library (``native/levels``), loaded once in a process."""
+    """Live's levels library (``native/levels``), loaded once in a process; RuntimeError saying
+    what to do where it is missing or cannot be loaded, as a build for another machine cannot
+    (Windows on ARM runs the installer's Python and library alike as x64)."""
     path = native_library("osxp_levels", "levels")
     if path is None:
         raise RuntimeError(
-            "Live's levels library is missing: build it (cmake -S native/levels -B "
-            "native/levels/build -DCMAKE_BUILD_TYPE=Release, then cmake --build "
-            "native/levels/build --config Release)"
+            "Live's levels library is missing: install OrthoStudio XP again, or from a checkout "
+            f"build it ({BUILD_LEVELS})"
         )
-    lib = ctypes.CDLL(str(path))
+    try:
+        lib = ctypes.CDLL(str(path))
+    except OSError as exc:
+        raise RuntimeError(
+            f"Live's levels library {path} cannot be loaded ({exc}): install OrthoStudio XP "
+            f"again, or from a checkout build it again on this computer ({BUILD_LEVELS})"
+        ) from exc
     p, i, n = ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t
     lib.osxp_levels_first.argtypes = [p, i, i, p, p]
     lib.osxp_levels_next.argtypes = [p, i, i, p]
@@ -67,6 +81,12 @@ def _levels() -> ctypes.CDLL:
     for f in (lib.osxp_levels_first, lib.osxp_levels_next, lib.osxp_levels_stored):
         f.restype = None
     return lib
+
+
+def check_levels() -> None:
+    """The levels library there and loaded, else RuntimeError (:func:`_levels`): checked at a
+    start (``orthostudio.live.session.prepare``), which refuses rather than build no texture."""
+    _levels()
 
 
 @functools.cache

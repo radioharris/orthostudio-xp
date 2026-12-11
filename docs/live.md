@@ -860,7 +860,8 @@ builds at most four textures at once, at a low priority: X-Plane's threads alway
 textures X-Plane is already reading are the exception: they go first, so that X-Plane does not
 wait for them while it loads scenery. A 4096 px texture takes about 0.2 s of one core on an
 Apple Silicon Mac (measured on 10 December 2026): its photos decoded, its smaller levels made by a
-small library of Live's own, every level compressed.
+small library of Live's own, every level compressed. Without that library (an installation that
+lost a file, a checkout that has not built it), Live refuses to start and says what to do.
 
 ## Why there are no zoom by flight level, prefetch or waiting settings
 

@@ -227,6 +227,29 @@ class ImagingTest(unittest.TestCase):
         finally:
             imaging._levels.cache_clear()
 
+    def test_a_library_that_cannot_be_loaded_says_so(self):
+        """A file that is no library for this computer (another machine's build): what to do,
+        not ctypes' error alone."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from orthostudio.live import imaging
+
+        imaging._levels.cache_clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            junk = Path(tmp) / "osxp_levels.so"
+            junk.write_bytes(b"not a library")
+            try:
+                with (
+                    mock.patch.object(imaging, "native_library", return_value=junk),
+                    self.assertRaisesRegex(RuntimeError, "cannot be loaded.*cmake -S native"),
+                ):
+                    imaging.check_levels()
+            finally:
+                imaging._levels.cache_clear()
+        imaging.check_levels()  # this checkout's own build loads
+
     def test_bc1_by_bands_is_the_same(self):
         """A level is encoded a band of rows at a time, to spare memory: the very blocks, in the
         same order, that the level encoded whole gives, its last band padded included."""
