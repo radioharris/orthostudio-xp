@@ -1415,8 +1415,8 @@ class Streamer:
             level, read_km = self._level(max(0.0, d - reach) / self.scale, zoom, top, finest)
             far, far_now, above = d, d_now, None
             if zoom == AIRPORT_ZOOM and level < LOAD_LEVEL:
-                # an airport's in three dimensions, as X-Plane reads it, above its own ground
-                # (airport_km): where the aircraft passes, its descent counted, and now
+                # an airport's in three dimensions, above its own ground (airport_km): where the
+                # aircraft passes, its descent counted, and now
                 t = self.passing(fix, path, route, lat, lon)[0]
                 far, above = self.airport_km(fix, lat, lon, d, t)
                 far_now = self.airport_km(fix, lat, lon, d_now)[0]

@@ -565,9 +565,7 @@ class NightWork:
         """Whether the land's terrain files name their night textures now
         (``orthostudio.live.names.Names.named_now``): at night as :func:`night_at` says, from
         :data:`NIGHT_AHEAD_H` before sunset, or while X-Plane's time is not known; with the lights
-        off in the settings, never once it is known (:meth:`_set_night`). X-Plane reads a terrain
-        file once, as it loads its square; by day the black ones doubled what it opened at each
-        load (docs/live.md, Towns at night)."""
+        off in the settings, never once it is known (:meth:`_set_night`)."""
         return self.night or not self.known
 
     def start_left(self, day_left: int = 0) -> int:

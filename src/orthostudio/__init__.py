@@ -6,8 +6,7 @@ import os as _os
 import time as _time
 
 # numpy's matrix library on one thread in every process the program starts, set before numpy
-# loads: OpenBLAS (Windows, Linux; a Mac's numpy uses Accelerate) reserves buffers per core it
-# never needs, the program's matrix products being small. A value set before the start is kept.
+# loads. A value set before the start is kept.
 _os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 __version__ = "3.0.0"

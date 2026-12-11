@@ -5,7 +5,7 @@
    from; on a Mac a fake XPLM.framework where X-Plane has its own, by the same name, which this
    program and the plugin are both linked to: tests/test_live_gate.py's mac_xplane). The command
    line: the plugin's file, a latitude and a longitude, then what fake_xplm.c's main() takes:
-   "102:0", "loop", "frames:5000", "sleep:100" ("click" needs the plugin's own code). On Windows, "window" first
+   "102:0", "loop", "move:46.5:3.4", "frames:5000", "sleep:100" ("click" needs the plugin's own code). On Windows, "window" first
    opens a window of this program's main thread, as X-Plane's, and a thread asks Windows every
    250 ms whether it responds (IsHungAppWindow): "HUNG" if ever it does not, while the plugin
    holds the thread. On Linux, built with -DHOST_X11 -lX11, "window" opens one as X-Plane's on the
@@ -155,10 +155,14 @@ int main(int argc, char **argv) {
     fflush(stdout);
     for (i = 4; i < argc; i++) {
         int msg, param;
-        double a;
+        double a, b;
         if (strcmp(argv[i], "loop") == 0) {
             printf("LOOP %s\n", fake_loops(i) ? "called" : "none");
             fflush(stdout);
+            continue;
+        }
+        if (sscanf(argv[i], "move:%lf:%lf", &a, &b) == 2) { /* another plugin moves the aircraft */
+            fake_position(a, b);
             continue;
         }
 #if defined(_WIN32) || defined(HOST_X11)
