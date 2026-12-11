@@ -612,7 +612,7 @@ def _unnamed(
     made again, some under other names) that no square of the regions names any more: kept, they
     took Live's space for good. Never one of a square no region changed, so that a region only
     away for a while (another tool's mesh on a disk unplugged) loses nothing; none where a region
-    reads as no texture at all (its folder unreadable a moment). ``work`` counts the regions'
+    reads as no texture at all (its folder gone a moment). ``work`` counts the regions'
     lists read."""
     from .evict import tiles_of
     from .names import one_region

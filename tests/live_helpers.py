@@ -36,19 +36,16 @@ def put(pack: Path, square: tuple[int, int], data: bytes = b"XPLNEDSF") -> Path:
 def make_source(root: Path, tile=(45, 6), textures=("23296_33152_BI16",)) -> Path:
     """A source pack with a DSF on ``tile`` and on each square its textures lie on, as a region's
     DSFs name the textures of their squares (``names.RegionTextures.owner``), each naming one plain
-    and one water-overlay .ter per texture."""
+    and one water-overlay .ter per texture lying on it, as a real DSF does."""
     from orthostudio.live.evict import tiles_of
     from orthostudio.live.geo import parse_texture_name
 
     src = root / "z_ao_test"
-    squares = {tile} | {
-        sq for name in textures for sq in tiles_of(parse_texture_name(f"{name}.dds"))
-    }
+    on = {name: tiles_of(parse_texture_name(f"{name}.dds")) for name in textures}
+    squares = {tile}.union(*on.values())
     (src / "terrain").mkdir(parents=True)
     (src / "textures").mkdir()
-    terrains = ["terrain_Water"]
     for name in textures:
-        terrains += [f"terrain/{name}.ter", f"terrain/{name}_water_overlay.ter"]
         (src / "terrain" / f"{name}.ter").write_text(
             f"A\n800\nTERRAIN\n\nLOAD_CENTER 45.5 6.5 7000 4096\nBASE_TEX_NOWRAP "
             f"../textures/{name}.dds\nNO_ALPHA\n"
@@ -59,7 +56,9 @@ def make_source(root: Path, tile=(45, 6), textures=("23296_33152_BI16",)) -> Pat
         )
     (src / "textures" / "water_transition.png").write_bytes(b"\x89PNG fake")
     for square in sorted(squares):
-        put(src, square, fake_dsf(terrains))
+        named = [n for n in textures if square in on[n]]
+        terrains = [f"terrain/{n}{kind}.ter" for n in named for kind in ("", "_water_overlay")]
+        put(src, square, fake_dsf(["terrain_Water", *terrains]))
     return src
 
 

@@ -19,10 +19,11 @@ import pytest
 
 from live_helpers import FakeDownloader, make_xplane, put
 from orthostudio.live import aoregions, meshstore, overlays, scenery, session, xpsquares
+from orthostudio.live import names as live_names
 from orthostudio.live.aoregions import lists_dir, regions_dir
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.geo import dsf_rel_path
-from orthostudio.live.names import holds_square, named_by
+from orthostudio.live.names import SquareWaitError, holds_square, named_by, square_list
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import changed_regions, owners
 from orthostudio.live.settings import (
@@ -474,6 +475,48 @@ def made(st: Streamer, square: tuple[int, int] = SQ) -> None:
     assert square in st.names.done
 
 
+def made_in(mesh: Path, square: tuple[int, int]) -> tuple[str, SquareMade]:
+    """``square`` made in X-Plane's mesh's folder ``mesh`` as a maker's process returns it: its
+    DSF and its terrain list there."""
+    put(mesh, square)
+    square_list(mesh, square).parent.mkdir(parents=True, exist_ok=True)
+    square_list(mesh, square).write_text("", encoding="ascii")
+    return "1 2 3", SquareMade(mesh, mesh, None, {"total_s": 0.0, "textures": 0})
+
+
+class MadeAtOnce:
+    """The processes making squares, each square of ``mesh`` made at once (:func:`made_in`)."""
+
+    def __init__(self, mesh: Path):
+        self.mesh = mesh
+
+    def submit(self, fn: object, square: tuple[int, int], *args: object):
+        from concurrent.futures import Future
+
+        future: Future = Future()
+        future.set_result(made_in(self.mesh, square))
+        return future
+
+    def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:
+        pass
+
+
+def maker_at_once(tmp_path: Path, plans: list[int]) -> xpsquares.Maker:
+    """X-Plane's mesh's maker in ``tmp_path``, its squares made at once, ``plans`` the stream's,
+    begun and done (``Streamer.plans``)."""
+    mesh = tmp_path / xpsquares.MESH
+    meshstore.write_marker(mesh, {"global_scenery": str(tmp_path / "scenery"), "squares": {}})
+    return xpsquares.Maker(
+        mesh,
+        0,
+        lambda square: 0,
+        lambda square: None,
+        quiet,
+        plans=lambda: tuple(plans),
+        pool=MadeAtOnce(mesh),
+    )
+
+
 def test_a_square_is_made_as_its_files_go_in_kept_then_made_again_once_x_plane_changed(
     tmp_path: Path, home: Path, square: bytes
 ) -> None:
@@ -630,11 +673,7 @@ def test_the_processes_making_squares_end_once_none_is_left(
             started.append(self)
 
         def submit(self, fn: object, square: tuple[int, int], *args: object):
-            def made() -> tuple:
-                put(mesh, square)
-                return "1 2 3", SquareMade(mesh, mesh, None, {"total_s": 0.0, "textures": 0})
-
-            return self.threads.submit(made)
+            return self.threads.submit(made_in, mesh, square)
 
         def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:
             ended.append(self)
@@ -668,35 +707,8 @@ def test_a_square_made_waits_for_a_plan_begun_after_it(tmp_path: Path) -> None:
     done (``Streamer.plans``), that plan having queued its textures: not after a plan under way as
     it was recorded, which may have missed them, so that a start never ends with its textures
     unplanned."""
-    from concurrent.futures import Future
-
-    from orthostudio.live.names import SquareWaitError
-
-    mesh = tmp_path / xpsquares.MESH
-    meshstore.write_marker(mesh, {"global_scenery": str(tmp_path / "scenery"), "squares": {}})
-
-    class Made:  # each square made at once
-        def submit(self, fn: object, square: tuple[int, int], *args: object) -> Future:
-            put(mesh, square)
-            future: Future = Future()
-            future.set_result(
-                ("1 2 3", SquareMade(mesh, mesh, None, {"total_s": 0, "textures": 0}))
-            )
-            return future
-
-        def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:
-            pass
-
     plans = [1, 0]  # a plan under way
-    maker = xpsquares.Maker(
-        mesh,
-        0,
-        lambda square: 0,
-        lambda square: None,
-        quiet,
-        plans=lambda: tuple(plans),
-        pool=Made(),
-    )
+    maker = maker_at_once(tmp_path, plans)
     with pytest.raises(SquareWaitError):
         maker.come(SQ)  # being made
     for done, begun in ((0, 1), (1, 1), (1, 2)):  # recorded as plan 1 was under way
@@ -708,6 +720,68 @@ def test_a_square_made_waits_for_a_plan_begun_after_it(tmp_path: Path) -> None:
     maker.come(SQ)
     maker.come(SQ)  # placed again later: no wait
     maker.close()
+
+
+def test_a_square_made_whose_terrain_list_is_gone_is_made_again(tmp_path: Path) -> None:
+    """A square made whose terrain list is gone (taken away by hand) is made again before its
+    files go into the pack: never its DSF there with its textures unknown, the terrain files it
+    names not made."""
+    plans = [1, 1]
+    maker = maker_at_once(tmp_path, plans)
+    for _ in range(2):  # being made, then its textures being planned
+        with pytest.raises(SquareWaitError):
+            maker.come(SQ)
+    plans[:] = [2, 2]
+    maker.come(SQ)
+    square_list(maker.mesh, SQ).unlink()
+    with pytest.raises(SquareWaitError) as waits:
+        maker.come(SQ)
+    assert waits.value.why == "its ground being made from X-Plane's"
+    with pytest.raises(SquareWaitError):
+        maker.come(SQ)  # made again: its textures being planned
+    plans[:] = [3, 3]
+    maker.come(SQ)
+    assert square_list(maker.mesh, SQ).is_file()
+    maker.close()
+
+
+def test_a_square_whose_terrain_list_cannot_be_read_waits_for_it(
+    tmp_path: Path, home: Path, square: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X-Plane's square made, its terrain list refused as it joins the regions' textures (e.g.
+    a program holding the new file a moment): its files wait, said once, the list read again;
+    never its DSF in the pack naming terrain files not there, which made X-Plane set Live's whole
+    pack aside for the rest of a user's flight (2026-12-10)."""
+    xp = xplane_with(tmp_path, {SQ: square})
+    pack = tmp_path / "pack"
+    choose(home)
+    session.prepare(session.Options(xplane=xp, pack=pack, no_plugin=True), log=quiet)
+    placed = pack / dsf_rel_path(*SQ)
+    said: list[str] = []
+    st = stream(pack, tmp_path, said)
+    try:
+        names, here = st.names, Fix(SQ[0] + 0.5, SQ[1] + 0.5)
+        assert not st.index.by_tile.get(SQ)  # known before it is made: none, kept
+        names._make_batch([SQ])
+        st.xplane_mesh.making[SQ].result(timeout=120)
+        real = live_names.square_list
+        monkeypatch.setattr(
+            live_names, "square_list", lambda source, sq: real(source, sq).with_suffix(".held")
+        )
+        for _ in range(2):  # made, its list refused at each try, plans between
+            names._make_batch([SQ])
+            assert names.failing[SQ][3] == "its terrain list being read"
+            st.plan(here, x_plane_there=False, starting=True)
+        assert not placed.exists()
+        assert sum("terrain list of +47+011 could not be read" in line for line in said) == 1
+        monkeypatch.setattr(live_names, "square_list", real)
+        names._make_batch([SQ])  # read: its textures planned before its files go in
+        assert names.failing[SQ][3] == "its textures being planned" and not placed.exists()
+        st.plan(here, x_plane_there=False, starting=True)
+        names._make_batch([SQ])
+        assert placed.is_file()  # every terrain file it names there (names.run_ops)
+    finally:
+        close(st)
 
 
 def test_a_departure_prepared_makes_its_squares(tmp_path: Path, home: Path, square: bytes) -> None:

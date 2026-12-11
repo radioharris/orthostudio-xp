@@ -16,6 +16,7 @@ import pytest
 from live_helpers import (
     NAMES,
     FakeDownloader,
+    fake_dsf,
     live_names,
     make_source,
     put,
@@ -34,6 +35,7 @@ from orthostudio.live.names import (
     Names,
     NeutralPool,
     RegionTextures,
+    SquareError,
     TerLines,
     one_region,
     region_list_file,
@@ -85,6 +87,42 @@ def test_a_square_made_then_taken_away(tmp_path: Path) -> None:
         assert not any(f.exists() for f in files_of(pack, name))
     assert (pack / "textures" / "water_transition.png").exists()  # shared by every square
     assert (pack / neutral_file(0)).exists()
+
+
+def test_a_ground_never_goes_in_naming_a_terrain_file_not_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever Live knows of a square's textures, its DSF goes into the pack only once every
+    terrain file it names is there (X-Plane's library's aside): known with some left out (its list
+    unread, 2026-12-10), the square's files fail and are tried again, X-Plane showing its own
+    scenery there alone, never Live's whole pack set aside; known whole, it is made."""
+    pack = region(tmp_path)
+    names = live_names(pack)
+    ground = pack / dsf_rel_path(*HERE)
+    known = names.textures_on
+    monkeypatch.setattr(names, "textures_on", lambda square: known(square)[:3])
+    with pytest.raises(SquareError, match="terrain files it names not there"):
+        names.make(HERE)
+    assert not ground.exists()
+    monkeypatch.setattr(names, "textures_on", known)
+    names.make(HERE)
+    assert ground.is_file()
+
+
+def test_a_ground_that_cannot_be_read_is_never_placed_and_one_placed_is_left(
+    tmp_path: Path,
+) -> None:
+    """A ground whose DSF cannot be read is an error of its square, never placed; one in the pack
+    already is left as it is, X-Plane perhaps holding it."""
+    from orthostudio.live.names import run_ops
+
+    pack = tmp_path / "pack"
+    (pack / "terrain").mkdir(parents=True)
+    ground, gone = pack / dsf_rel_path(*HERE), tmp_path / "gone.dsf"
+    assert run_ops(str(pack), [("place", str(gone), str(ground), True)])["errors"]
+    assert not ground.exists()
+    put(pack, HERE, fake_dsf(["terrain/a.ter"]))
+    assert not run_ops(str(pack), [("place", str(gone), str(ground), True)])["errors"]
 
 
 def test_a_texture_on_the_edge_of_a_dsf_that_stays_keeps_its_files(tmp_path: Path) -> None:
@@ -500,6 +538,45 @@ def test_a_broken_list_is_made_again_and_one_that_cannot_be_written_stops_nothin
     unkept = textures(sources, lists=blocker)
     assert unkept.listed == sources and unkept.keep_error and len(unkept) == len(ROW)
     assert textures(sources).listed == sources  # no lists given: listed each time
+
+
+@pytest.mark.parametrize("refused", ["a list", "their folder"])
+def test_a_list_that_cannot_be_read_stops_the_listing_never_kept_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refused: str
+) -> None:
+    """A square's terrain list, or their folder, that cannot be read as its region is listed (e.g.
+    a program holding it a moment) stops the listing and the start with it: never a region kept
+    without textures, whose DSFs would go in without their terrain files flight after flight; read
+    again, whole."""
+    source = tmp_path / "z_osxp_eur"
+    (source / TERRAIN_LISTS).mkdir(parents=True)
+    held = source / TERRAIN_LISTS / "+59+005.txt"
+    held.write_text("19024_33744_BI16.ter\n", encoding="ascii")
+    lists = tmp_path / "lists"
+    if refused == "a list":
+        read = Path.read_text
+
+        def read_held(self: Path, *args, **kw) -> str:
+            if self == held:
+                raise PermissionError(13, "held by another program", str(self))
+            return read(self, *args, **kw)
+
+        monkeypatch.setattr(Path, "read_text", read_held)
+    else:
+        scan = os.scandir
+
+        def scan_held(path, *args):
+            if Path(path) == held.parent:
+                raise PermissionError(13, "not allowed", str(path))
+            return scan(path, *args)
+
+        monkeypatch.setattr(os, "scandir", scan_held)
+    with pytest.raises(PermissionError):
+        one_region(source, lists)
+    assert not region_list_file(lists, source).exists()
+    monkeypatch.undo()
+    assert one_region(source, lists).squares == {"59,5": {"19024_33744_BI16.dds": 1}}
+    assert region_list_file(lists, source).is_file()
 
 
 def test_a_start_waits_for_the_list_being_made_never_listing_alongside(

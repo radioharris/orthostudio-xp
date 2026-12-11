@@ -1706,11 +1706,11 @@ class Streamer:
             source = self.region.sources[i]
             try:
                 stamp = square_list(source, square).stat().st_mtime_ns
+                kept = self._named.get(square)
+                if kept is None or kept[0] != stamp:
+                    kept = self._named[square] = (stamp, named_by(source, square))
             except OSError:
-                continue  # not come: X-Plane shows its own ground there
-            kept = self._named.get(square)
-            if kept is None or kept[0] != stamp:
-                kept = self._named[square] = (stamp, named_by(source, square))
+                continue  # not come, X-Plane showing its own ground there, or not readable yet
             if name in kept[1]:
                 return True
         return False

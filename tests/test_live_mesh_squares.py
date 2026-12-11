@@ -612,11 +612,11 @@ def test_the_overlay_of_a_square_in_flight_follows_the_start_s_rule(
 
 
 def test_late_counts_the_textures_a_held_dsf_of_live_s_mesh_names(
-    tmp_path: Path, home: Path, host: MeshHost
+    tmp_path: Path, home: Path, host: MeshHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Late counts a texture of Live's own mesh only where a DSF X-Plane holds names it, by that
     square's list, never one named by the square beside it alone; none on a square whose mesh is
-    not on the disk."""
+    not on the disk, nor while its list cannot be read, read again next time."""
     from orthostudio.live.evict import tiles_of
     from orthostudio.live.geo import parse_texture_name
 
@@ -624,6 +624,16 @@ def test_late_counts_the_textures_a_held_dsf_of_live_s_mesh_names(
     download(home, host, WEST)
     st = Stream(home, tmp_path, host)
     try:
+        read = Path.read_text
+
+        def read_held(self: Path, *args, **kw) -> str:
+            if self.parent.name == "terrain-lists":
+                raise PermissionError(13, "held by another program", str(self))
+            return read(self, *args, **kw)
+
+        monkeypatch.setattr(Path, "read_text", read_held)
+        assert not st.s.shows(f"{LAND_W}.dds", held)
+        monkeypatch.undo()
         assert st.s.shows(f"{LAND_W}.dds", held) and st.s.shows(f"{EDGE}.dds", held)
         beside = "23440_33776_BI16.dds"  # on WEST, its DSF not naming it
         assert tiles_of(parse_texture_name(beside)) == {WEST}

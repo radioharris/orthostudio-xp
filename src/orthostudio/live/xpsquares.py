@@ -413,6 +413,8 @@ class Maker:
         self.failed: dict[Square, str] = {}
         # made, their textures known: each with the plans begun by then, waiting for a later one
         self.just_made: dict[Square, int] = {}
+        # made, their terrain list not read yet (:meth:`_join`): their files wait for it
+        self.unjoined: set[Square] = set()
         self._said: set[str] = set()
         self.lock = threading.Lock()
         self._kept = on_disk(mesh)  # the squares on the disk: their bytes, their last use
@@ -445,17 +447,21 @@ class Maker:
 
     def come(self, square: Square) -> None:
         """Before a square's files go into the pack (``names.Names.make``): nothing where its
-        ground is not X-Plane's mesh's, or is made; else made in the background, the square
-        waiting (``names.SquareWaitError``, tried again a second later) until it is; raises
-        ``names.SquareError`` where its making failed, tried again later as a square's files.
-        Made just now, it waits until a plan begun after it is done: the stream plans its
-        textures, known now, before its files count as made, which may end a start's wait
-        (``streamer.start_count``)."""
+        ground is not X-Plane's mesh's, or is made (its DSF and its terrain list on the disk); else
+        made in the background, the square waiting (``names.SquareWaitError``, tried again a
+        second later) until it is; raises ``names.SquareError`` where its making failed, tried
+        again later as a square's files.
+        Made just now, it waits until its terrain list is read (:meth:`_join`), then until a plan
+        begun after that is done: the stream plans its textures, known now, before its files
+        count as made, which may end a start's wait (``streamer.start_count``)."""
         if self.index is None or self.owner(square) != self.index or self.scenery is None:
             return
         with self.lock:
             self._collect()
-            if square in self.made and (self.mesh / dsf_rel_path(*square)).is_file():
+            files = self.mesh / dsf_rel_path(*square), square_list(self.mesh, square)
+            if square in self.made and all(f.is_file() for f in files):
+                if square in self.unjoined and not self._join(square):
+                    raise SquareWaitError(why="its terrain list being read")
                 begun = self.just_made.get(square)
                 if begun is not None:
                     if self.plans()[1] <= begun:
@@ -500,6 +506,7 @@ class Maker:
             del self._kept[square]
             self.made.discard(square)
             self.just_made.pop(square, None)
+            self.unjoined.discard(square)
             return freed
 
     def _submit(self, square: Square) -> Future:
@@ -553,8 +560,7 @@ class Maker:
 
     def _record(self, square: Square, result: tuple[str, SquareMade]) -> None:
         """A square made: in the folder's marker, what it was made from, then its terrain list into
-        the regions' textures (``added``), then the plans begun by then noted: a later one sees
-        its textures (:meth:`come`)."""
+        the regions' textures (:meth:`_join`)."""
         fingerprint, made = result
         name = tile_name(*square)
         marker = read_marker(self.mesh)
@@ -562,8 +568,6 @@ class Maker:
         write_marker(self.mesh, {**marker, "squares": squares})
         self.made.add(square)
         self._kept[square] = (_size(self.mesh, square), time.time())
-        self.added(square)
-        self.just_made[square] = self.plans()[0]
         self.log(
             f"  X-Plane's mesh: square {name} made in {made.stats['total_s']:.1f} s, "
             f"{made.stats['textures']} textures"
@@ -572,6 +576,28 @@ class Maker:
         if why:
             said = f"  X-Plane's mesh: no roads, forests or buildings on {name} ({why})"
             self._say(said, key=why)
+        self._join(square)
+
+    def _join(self, square: Square) -> bool:
+        """A square made: its terrain list into the regions' textures (``added``), then the plans
+        begun by then noted, a later one seeing its textures (:meth:`come`). Its list that cannot
+        be read now (e.g. a program holding the new file a moment) leaves it ``unjoined``,
+        said once: its files wait, the list read again a second later (:meth:`come`), never
+        placed while its textures are unknown. Whether it joined."""
+        try:
+            self.added(square)
+        except OSError as e:
+            self.unjoined.add(square)
+            why = e.strerror or str(e)
+            self._say(
+                f"  X-Plane's mesh: the terrain list of {tile_name(*square)} could not be read "
+                f"({why}): its files wait, the list read again (said once)",
+                key=f"unjoined: {type(e).__name__}",
+            )
+            return False
+        self.unjoined.discard(square)
+        self.just_made[square] = self.plans()[0]
+        return True
 
     def _say(self, text: str, key: str | None = None) -> None:
         """``text`` in the log, once for its ``key`` (the text itself where none is given)."""

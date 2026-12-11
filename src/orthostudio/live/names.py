@@ -299,13 +299,13 @@ def one_region(source: Path, lists: Path | None, work: StartWork = UNSEEN) -> On
     (``session.keep_region_lists``). A start that comes while the window's thread lists a region
     waits for that list, never listing it again alongside. ``work`` counts its squares' lists
     read."""
-    if lists is None:
-        return _by_square(*_listed(source, work), listed=True)
-    path = region_list_file(lists, source)
-    with _list_lock(path):
+    path = None if lists is None else region_list_file(lists, source)
+    with contextlib.nullcontext() if path is None else _list_lock(path):
         now = folder_now(source)
         if now is None:  # no terrain folder: no textures, and no list kept
             return OneRegion({}, [], {}, listed=True)
+        if path is None:
+            return _by_square(*_listed(source, work), listed=True)
         with contextlib.suppress(OSError, ValueError):
             data = json.loads(path.read_bytes())
             if (
@@ -372,22 +372,19 @@ def _listed(source: Path, work: StartWork) -> tuple[dict[str, int], dict[str, li
     An error on the way stops the start, never a list kept half made. ``work``: the lists of Live's
     own mesh counted as they are read, one a square; a folder of terrain files read at once."""
     folder = terrain_folder(source)
-    if named_in_dsfs(source):  # a DSF that cannot be read stops it (OSError): no list kept
+    if named_in_dsfs(source):
         return _kinds_of(_named_in(folder, source.name, work))
-    try:
-        if folder.name == TERRAIN_LISTS:
-            lists = sorted(folder.glob("*.txt"))
-            work.begin(LIST, source.name, len(lists))
-            files = []
-            for lst in lists:
-                files += lst.read_text(encoding="ascii").split()
-                work.advance()
-        else:
-            work.begin(LIST, source.name, 0)
-            with os.scandir(folder) as entries:
-                files = [entry.name for entry in entries]
-    except OSError:
-        return {}, {}
+    if folder.name != TERRAIN_LISTS:
+        work.begin(LIST, source.name, 0)
+        with os.scandir(folder) as entries:
+            return _kinds_of([entry.name for entry in entries])
+    with os.scandir(folder) as entries:  # not glob, which reads a folder it cannot list as empty
+        lists = sorted(e.name for e in entries if e.name.endswith(".txt") and e.name[0] != ".")
+    work.begin(LIST, source.name, len(lists))
+    files: list[str] = []
+    for name in lists:
+        files += (folder / name).read_text(encoding="ascii").split()
+        work.advance()
     return _kinds_of(files)
 
 
@@ -418,13 +415,10 @@ def square_list(source: Path, square: Square) -> Path:
 
 
 def named_by(source: Path, square: Square) -> frozenset[str]:
-    """The textures the DSF of ``square`` of Live's own mesh names (:func:`square_list`), none
-    where it has not come. Not every texture on a square: one on its edge may be named by the
-    square beside it alone."""
-    try:
-        files = square_list(source, square).read_text(encoding="ascii").split()
-    except OSError:
-        return frozenset()
+    """The textures the DSF of ``square`` of Live's own mesh names (:func:`square_list`); OSError
+    where its list cannot be read, or has not come. Not every texture on a square: one on its edge
+    may be named by the square beside it alone."""
+    files = square_list(source, square).read_text(encoding="ascii").split()
     return frozenset(_kinds_of(files)[0])
 
 
@@ -550,11 +544,9 @@ class RegionTextures:
         """``square``'s terrain list (:func:`square_list`) come into the region ``i`` of Live's own
         mesh in flight (X-Plane's own mesh, its squares made as X-Plane comes:
         ``orthostudio.live.xpsquares``): its textures added to the region's, under :attr:`lock`.
-        The squares their centres are in, whose entries are to be worked out again."""
-        try:
-            files = square_list(self.sources[i], square).read_text(encoding="ascii").split()
-        except OSError:
-            return set()
+        The squares their centres are in, whose entries are to be worked out again. Raises
+        OSError where the list cannot be read, nothing added."""
+        files = square_list(self.sources[i], square).read_text(encoding="ascii").split()
         one = _by_square(*_kinds_of(files), listed=False)
         for key, names in one.squares.items():
             have = self._squares[i].setdefault(key, {})
@@ -584,7 +576,8 @@ class SquareTextures:
 
     def add(self, square: Square, i: int) -> None:
         """A square's terrain list come into the region ``i`` in flight
-        (:meth:`RegionTextures.add`): the textures of the squares it names worked out again."""
+        (:meth:`RegionTextures.add`): the textures of the squares it names worked out again.
+        Raises OSError where the list cannot be read."""
         with self._region.lock:
             for key in self._region.add(i, square):
                 self._made.pop(key, None)
@@ -666,9 +659,9 @@ class SquareError(Exception):
 
 class SquareWaitError(Exception):
     """A square whose files wait: a texture on it, being built, still has its old zoom's size
-    (orthostudio.live.region.set_zooms), or its ground is being made (X-Plane's own mesh,
-    orthostudio.live.xpsquares); made a moment later. ``why``: which, as the log says it of a start
-    that goes on without the square."""
+    (orthostudio.live.region.set_zooms), or its ground is being made or its terrain list read
+    (X-Plane's own mesh, orthostudio.live.xpsquares); made a moment later. ``why``: which, as the
+    log says it of a start that goes on without the square."""
 
     def __init__(self, *args: object, why: str = "a texture being built"):
         super().__init__(*args)
@@ -940,10 +933,12 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     (``watered``, with those that hold one; why one could not be made in ``water_errors``, never
     an error of the square), else a name of the placeholder of its size if not there;
     ("drop_water", path, mask), a water photo and its mask removed while it holds no photo, kept
-    with its texture else, as a night texture built is; ("place", source, destination), a file of a
-    region put into one of Live's packs where it lacks it, as a start places one (a square's DSF,
-    its overlay: :meth:`Names.make`), never after a file that could not be made. Every error is
-    reported, none stops the others."""
+    with its texture else, as a night texture built is; ("place", source, destination[, ground]), a
+    file of a region put into one of Live's packs where it lacks it, as a start places one (a
+    square's DSF, its overlay: :meth:`Names.make`), never after a file that could not be made, nor
+    a ground (``ground`` True) naming a terrain file the pack's ``terrain`` lacks
+    (:func:`terrain_files`): X-Plane would set the whole pack aside for the rest of the flight.
+    Every error is reported, none stops the others."""
     pack = Path(pack_dir)
     pool = _POOLS.get(pack_dir) or _POOLS.setdefault(pack_dir, NeutralPool(pack))
     placed = dropped = 0
@@ -1084,6 +1079,16 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
                     continue
                 dst = Path(op[2])
                 if not os.path.lexists(dst):
+                    if len(op) > 3 and op[3]:  # a ground
+                        absent = [
+                            name
+                            for name in terrain_files(Path(op[1]))
+                            if not (pack / "terrain" / name).is_file()
+                        ]
+                        if absent:
+                            why = f"{len(absent)} terrain files it names not there, {absent[0]}"
+                            errors.append((str(dst), why))
+                            continue
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     if place_file(Path(op[1]), dst, symlink=True) == "copied":
                         st = os.stat(op[1])  # dated as its source, as a start's copy (overlays)
@@ -1435,8 +1440,8 @@ class Names:
                 )
             )
         dsf = self.ground(square)
-        if dsf is not None:  # last: the sign every file it names is there
-            ops.append(("place", str(dsf), str(self.pack_dir / dsf_rel_path(*square))))
+        if dsf is not None:  # last, once every terrain file it names is there (run_ops)
+            ops.append(("place", str(dsf), str(self.pack_dir / dsf_rel_path(*square)), True))
             overlay = self.overlay(square)
             if overlay is not None:  # its roads, forests and buildings, with its ground alone
                 ops.append(("place", str(overlay[0]), str(overlay[1])))
