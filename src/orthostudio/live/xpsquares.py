@@ -26,12 +26,15 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   (:meth:`Maker.come`). Made once, kept.
 - *Made again.* At a start with X-Plane not running, a square whose X-Plane DSF changed since it
   was made (an update of X-Plane's scenery), made by another version of the engine
-  (:data:`ENGINE`), with soft banks the other way or with masks of Live's regions that changed
-  since (:func:`mask_stamps`), is taken away (:func:`settle`): the pack set up again then, as for
-  a region updated, it is made again as X-Plane comes.
-- *Soft banks.* Its water fades into the photo by the shores of each texture a region of Live's on
-  the disk has a mask of (``xpmesh.masks_in``), the mask linked beside it (``xpmesh.write_masks``):
-  nothing made in flight. Without soft banks, all its water stays X-Plane's.
+  (:data:`ENGINE`), with soft banks the other way, or whose masks came, or newer ones, since it
+  was made (:func:`settle`), is taken away: made again as X-Plane comes. Never because its masks
+  are missing: a host that does not answer changes nothing.
+- *Soft banks.* Its water fades into the photo by the shores of each texture it has a mask of
+  (``xpmesh.masks_in``), the mask linked beside it (``xpmesh.write_masks``): its masks are the
+  host's files of the square, downloaded ahead, apart from its making (:class:`Masks`, its folder
+  :func:`masks_of`); the square takes them where its folder is whole, else none, waiting for them
+  only at a start, :data:`MASKS_WAIT_S` at most for the whole start. Without soft banks, all its
+  water stays X-Plane's.
 - *Room.* The squares made are a cache counted in Live's disk space with its textures, whatever
   the mesh Live streams onto (``evict.pick``, :meth:`Maker.drop`): the least recently used go
   first when room is needed, never one X-Plane may hold or the pack holds, their records kept, so
@@ -165,8 +168,8 @@ def scenery_cover(xplane: Path) -> str:
 
 def made_from(source: Path, stamp: str | None = None) -> str:
     """What a square is made from, as its marker keeps it: the engine's version, X-Plane's DSF's
-    size and time, and « soft » with the ``stamp`` of its masks where it takes some
-    (:func:`mask_stamps`); empty where X-Plane has none. The one fingerprint :func:`settle`
+    size and time, and ``soft`` with the ``stamp`` of its masks where it takes some
+    (:func:`masks_state`); empty where X-Plane has none. The one fingerprint :func:`settle`
     compares."""
     try:
         st = os.stat(source)
@@ -175,61 +178,55 @@ def made_from(source: Path, stamp: str | None = None) -> str:
     return f"{ENGINE} {st.st_size} {st.st_mtime_ns}" + ("" if stamp is None else f" soft {stamp}")
 
 
-def mask_regions(root: Path, soft_banks: bool) -> tuple[Path, ...] | None:
-    """The regions of Live's whose masks the squares take with ``soft_banks``: those on the disk in
-    Live's folder ``root`` (``scenery.osxp_sources``); None without soft banks or without one, the
-    squares then made as without."""
-    from .scenery import osxp_sources
-
-    return (tuple(osxp_sources(root)) if soft_banks else ()) or None
-
-
-MASK_KINDS = ("mesh", "rivers")
-"""The files of a region's square that hold masks: its mesh's (its sea's), its rivers'."""
-
-
-def mask_stamps(regions: Sequence[Path] | None) -> dict[str, str] | None:
-    """What the masks of each square that takes some come from (:func:`made_from`), by its name, a
-    short digest: the squares of ``regions`` that hold it or lie beside it, a texture across an
-    edge taking its mask from either, each with the world of its files that hold masks
-    (:data:`MASK_KINDS`; the regions' markers, ``meshstore.squares_of``). None without soft banks
-    (``regions`` None); a square none of them holds or lies beside takes none, made as without."""
-    import hashlib
-
-    from orthostudio.install.library import tile_from_name
-
-    from .names import wrap
-
-    if regions is None:
-        return None
-
-    held: dict[Square, str] = {}
-    for region in regions:
-        for name, kinds in meshstore.squares_of(region).items():
-            tile = tile_from_name(name)
-            if tile is None or not isinstance(kinds, dict):
-                continue
-            worlds = ",".join(f"{kind}={kinds[kind]}" for kind in MASK_KINDS if kind in kinds)
-            if worlds:
-                square = (tile.lat, tile.lon)
-                held[square] = held.get(square, "") + f" {region.name}:{name}:{worlds}"
-    entries: dict[str, str] = {}
-    for (lat, lon), entry in sorted(held.items()):
-        for dlat in (-1, 0, 1):
-            for dlon in (-1, 0, 1):
-                name = tile_name(lat + dlat, wrap(lon + dlon))
-                entries[name] = entries.get(name, "") + entry
-    return {name: hashlib.sha1(text.encode()).hexdigest()[:12] for name, text in entries.items()}
+MASKS = "masks"
+"""In X-Plane's mesh folder, each square's masks downloaded from the host (:class:`Masks`), in a
+folder of its own laid out as a region's (``textures``, ``rivers/textures``) with its
+:data:`STAMP`: on the disk whole or not at all (written aside, then renamed)."""
+STAMP = "stamp"
+MASK_FILES = ("sea", "rivers")
+"""The host's files of a square that hold its masks for X-Plane's mesh: its sea's, its rivers'."""
+MASKS_WAIT_S = 20.0
+"""At a start the plugin holds X-Plane for, the squares wait for their masks being downloaded this
+long at most, counted from its beginning, one limit for the whole start: a square holds a start
+``names.GIVE_UP_S`` at most, masks and making must fit. In flight and at a jump, never."""
 
 
-def square_masks(
-    regions: Sequence[Path] | None, stamps: dict[str, str] | None, square: Square
-) -> tuple[Sequence[Path] | None, str | None]:
-    """The regions whose masks ``square`` takes and their stamp (``stamps``, :func:`mask_stamps` of
-    ``regions``): None and None where it takes none, made as without soft banks. The maker's rule
-    and the command line's ``xplane-mesh``."""
-    stamp = (stamps or {}).get(tile_name(*square))
-    return (regions, stamp) if stamp is not None else (None, None)
+def masks_of(mesh: Path, square: Square) -> Path:
+    """The folder of ``square``'s masks in X-Plane's mesh folder ``mesh`` (:data:`MASKS`)."""
+    return mesh / MASKS / tile_name(*square)
+
+
+def masks_state(folder: Path) -> tuple[bool, str | None]:
+    """Whether a square's masks ``folder`` is on the disk whole, and its stamp: the worlds of its
+    files (``sea=...,rivers=...``), None where the host offered the square none."""
+    try:
+        text = (folder / STAMP).read_text(encoding="utf-8").strip()
+    except OSError:
+        return False, None
+    return True, text or None
+
+
+def masks_on_disk(mesh: Path, square: Square) -> tuple[tuple[Path, ...] | None, str | None]:
+    """The masks ``square`` takes: its folder and its stamp where it is whole and holds some,
+    else None and None, made as without soft banks. The maker's rule and ``xplane-mesh``'s."""
+    folder = masks_of(mesh, square)
+    whole, stamp = masks_state(folder)
+    return ((folder,), stamp) if whole and stamp else (None, None)
+
+
+def _masks_bytes(mesh: Path, square: Square) -> int:
+    """The bytes of ``square``'s masks downloaded (:func:`masks_of`)."""
+    size = 0
+    for path in masks_of(mesh, square).rglob("*"):
+        with contextlib.suppress(OSError):
+            size += path.stat().st_size if path.is_file() else 0
+    return size
+
+
+def record_stamp(kinds: object) -> str | None:
+    """The stamp of the masks a square's record says it was made with (:func:`made_from`)."""
+    mesh = str(kinds.get("mesh", "")) if isinstance(kinds, dict) else ""
+    return mesh.partition(" soft ")[2] or None
 
 
 def source_of(scenery: Path, square: Square) -> Path:
@@ -244,43 +241,62 @@ def settle(
 ) -> None:
     """X-Plane's mesh ready for a start on ``xplane`` (``scenery.start_meshes``) where it is
     chosen (``scenery.own_sources``): its folder there, naming X-Plane's Global Scenery; with
-    X-Plane not running (``running`` False), each square whose DSF in X-Plane changed since it was
-    made (:func:`made_from`), or made with ``soft_banks`` the other way or masks of Live's regions
-    changed since (:func:`mask_stamps`), taken away, its copy in the ``pack`` first (one whose copy
-    cannot go kept, said, found again at the next start), then its record: made again as X-Plane
-    comes and placed again, the masks no square names any more taken away (``meshstore.prune``). A
-    folder that cannot be written is said, the start going on with it as it is."""
+    X-Plane not running (``running`` False), each square made from another DSF or engine than now,
+    with ``soft_banks`` the other way, or whose masks came, or newer ones, since (its masks folder
+    whole with another stamp than its record's: never because they are missing), taken away, its
+    copy in the ``pack`` first (one whose copy cannot go kept, said, found again at the next start),
+    then its record: made again as X-Plane comes and placed again. One made with masks is noted
+    among the pack's fingerprints before it goes (``region.note_squares``): the pack set up again,
+    no copy of a mask or water photo of before left there. The masks folders of squares with no
+    record, a download cut short, and all of them without soft banks, taken away; the masks no
+    square names any more too (``meshstore.prune``). A folder that cannot be written is said, the
+    start going on with it as it is."""
     from .scenery import own_sources
 
     mesh = mesh_dir(root)
     if mesh not in own_sources(root):
         return
     try:
-        _settle(mesh, xplane, log, running, mask_regions(root, soft_banks), pack)
+        _settle(mesh, xplane, log, running, soft_banks, pack)
     except OSError as e:
         log(f"X-Plane's mesh could not be checked: {e}")
 
 
 def _settle(
-    mesh: Path, xplane: Path, log: Log, running: bool, regions: Sequence[Path] | None, pack: Path
+    mesh: Path, xplane: Path, log: Log, running: bool, soft_banks: bool, pack: Path
 ) -> None:
+    import shutil
+
     from orthostudio.install.library import tile_from_name
     from orthostudio.install.xplane import global_scenery_dir
+
+    from .region import note_squares
 
     (mesh / TERRAIN_LISTS).mkdir(parents=True, exist_ok=True)
     scenery = global_scenery_dir(xplane)
     marker = read_marker(mesh)
     squares = recorded(marker)
-    stamps = None if running else mask_stamps(regions)
+    on_record = set(squares)  # a square made again keeps its masks folder for it
+
+    def now_from(square: Square, kinds: object) -> str:
+        """What the square would be made from now (:func:`made_from`): its masks folder's stamp
+        where it is whole, else the stamp its record says, never made again for masks missing."""
+        stamp = None
+        if soft_banks:
+            whole, stamp = masks_state(masks_of(mesh, square))
+            if not whole:
+                stamp = record_stamp(kinds)
+        return made_from(source_of(scenery, square), stamp)
+
     stale = (
         []
         if running
         else [
             name
             for name, kinds in squares.items()
-            if (square := tile_from_name(name)) is None
+            if (tile := tile_from_name(name)) is None
             or not isinstance(kinds, dict)
-            or kinds.get("mesh") != made_from(source_of(scenery, square), (stamps or {}).get(name))
+            or kinds.get("mesh") != now_from((tile.lat, tile.lon), kinds)
         ]
     )
     # the pack's copy first: one placed since the pack was set up stays there otherwise
@@ -290,6 +306,7 @@ def _settle(
     if held:
         log(f"X-Plane's mesh: {', '.join(held[:3])} kept as it is, its copy in Live's pack in use")
     stale = [name for name in stale if name not in held]
+    note_squares(pack, mesh, {n: squares[n] for n in stale if record_stamp(squares[n])})
     for name in stale:
         del squares[name]
     doc = {**marker, "global_scenery": str(scenery), "squares": squares}
@@ -298,18 +315,21 @@ def _settle(
     for name in stale:
         square = tile_from_name(name)
         if square is not None:
-            drop_files(mesh, square)
+            drop_files(mesh, square, masks=False)  # made again with them, or swept just below
         else:
             with contextlib.suppress(FileNotFoundError):
                 (mesh / TERRAIN_LISTS / f"{name}.txt").unlink()
-    if not running:  # no square is being made: the masks of the squares taken away
+    if not running:  # no square is being made nor its masks downloaded
+        with contextlib.suppress(OSError), os.scandir(mesh / MASKS) as entries:
+            for entry in entries:
+                if not soft_banks or entry.name.startswith(".") or entry.name not in on_record:
+                    shutil.rmtree(entry.path, ignore_errors=True)
         meshstore.prune(mesh)
     if stale:
         log(
             f"X-Plane's mesh: {len(stale)} square{'' if len(stale) == 1 else 's'} made again as "
-            "X-Plane comes, X-Plane's scenery, the engine, soft banks or Live's regions changed "
-            f"since ({', '.join(stale[:3])}"
-            + (f" and {len(stale) - 3} more)" if len(stale) > 3 else ")")
+            "X-Plane comes, X-Plane's scenery, the engine, soft banks or its masks changed since "
+            f"({', '.join(stale[:3])}" + (f" and {len(stale) - 3} more)" if len(stale) > 3 else ")")
         )
 
 
@@ -334,19 +354,19 @@ def _files(mesh: Path, square: Square) -> list[Path]:
 
 
 def _size(mesh: Path, square: Square) -> int:
-    """The bytes of a made square's files (:func:`_files`): not its masks, shared with its
-    neighbours, links to the files of Live's regions (copies where the disk makes no link)."""
+    """The bytes of a made square's files (:func:`_files`) and of its masks downloaded
+    (:func:`masks_of`); not the links to them beside the textures."""
     size = 0
     for path in _files(mesh, square):
         with contextlib.suppress(OSError):
             size += path.stat().st_size
-    return size
+    return size + _masks_bytes(mesh, square)
 
 
 def on_disk(mesh: Path) -> dict[Square, tuple[int, float]]:
     """The squares of X-Plane's mesh ``mesh`` on the disk, by their terrain lists: the bytes of
-    their files (:func:`_files`) and when each was last used, its terrain list's time
-    (:meth:`Maker.come`)."""
+    their files and their masks (:func:`_size`) and when each was last used, its terrain list's
+    time (:meth:`Maker.come`)."""
     from orthostudio.install.library import tile_from_name
 
     out: dict[Square, tuple[int, float]] = {}
@@ -384,11 +404,16 @@ def disk_bytes(root: Path) -> int:
     return size
 
 
-def drop_files(mesh: Path, square: Square) -> int:
+def drop_files(mesh: Path, square: Square, masks: bool = True) -> int:
     """A made square's files deleted, its DSF first: an :class:`OSError` there (X-Plane holding it
-    open, on Windows) is raised, the square left whole. Its record is kept: the square is made
-    again as X-Plane comes, the pack not set up again for it. The bytes freed."""
-    freed = 0
+    open, on Windows) is raised, the square left whole; then, with ``masks``, its masks downloaded
+    (their links beside the textures go once no square names them, ``meshstore.prune``): not where
+    it is made again for them (:func:`settle`). Its record is kept: the square is made again as
+    X-Plane comes, the pack not set up again for it. The bytes freed."""
+    import shutil
+
+    freed = _masks_bytes(mesh, square) if masks else 0
+    folder = masks_of(mesh, square) if masks else None
     for i, path in enumerate(_files(mesh, square)):
         try:
             size = path.stat().st_size
@@ -400,6 +425,8 @@ def drop_files(mesh: Path, square: Square) -> int:
                 raise
             continue
         freed += size
+    if folder is not None:
+        shutil.rmtree(folder, ignore_errors=True)
     return freed
 
 
@@ -444,8 +471,8 @@ def make(
     its roads, forests and buildings into ``overlays`` (none without; ``xpmesh.make_square``: an
     overlay that fails leaves the ground as made, said), the airports' textures from X-Plane's
     list ``airports`` (:func:`airport_list`) where given; with soft banks, its water faded through
-    the masks of Live's ``regions`` (:func:`mask_regions`). What :class:`Maker` and the command
-    line's ``xplane-mesh`` make."""
+    the masks of ``regions``, its masks folder (:func:`masks_of`). What :class:`Maker` and the
+    command line's ``xplane-mesh`` make."""
     import sqlite3
 
     from orthostudio.airports import AirportIndex
@@ -471,8 +498,8 @@ def _make(
     stamp: str | None,
 ) -> tuple[str, SquareMade]:
     """A square made in a process of the maker's pool (:func:`make`), with what it was made from
-    (:func:`made_from`, read first; ``stamp``: its masks', :func:`mask_stamps`, None where it takes
-    none, ``regions`` then None too)."""
+    (:func:`made_from`, read first; ``stamp``: its masks folder's, :func:`masks_state`, None where
+    it takes none, ``regions`` then None too)."""
     fingerprint = made_from(source, stamp)
     return fingerprint, make(TileRef(*square), source, mesh, overlays, airports, regions=regions)
 
@@ -487,8 +514,9 @@ class Maker:
     ``owner``: each square's mesh (``names.RegionTextures.owner``); ``added(square)``: its terrain
     list made, into the regions' textures (``names.SquareTextures.add``); ``plans()``: how many of
     the stream's plans have begun, and the number of the last one done (``Streamer.plans``);
-    ``regions``: with soft banks, Live's regions whose masks the squares' water fades through
-    (:func:`mask_regions`), None without. Used from that one thread, and by the disk budget, under
+    ``masks``: with soft banks, the squares' masks downloaded ahead (:class:`Masks`), None without;
+    ``wait_until()``: the time a start's squares wait for their masks until (:data:`MASKS_WAIT_S`),
+    None in flight and at a jump. Used from that one thread, and by the disk budget, under
     :attr:`lock`."""
 
     def __init__(
@@ -502,13 +530,12 @@ class Maker:
         plans: Callable[[], tuple[int, int]],
         airports: Path | None = None,
         pool: Executor | None = None,
-        regions: Sequence[Path] | None = None,
+        masks: Masks | None = None,
+        wait_until: Callable[[], float | None] = lambda: None,
     ):
         self.mesh = mesh
-        self.regions = None if regions is None else tuple(regions)
-        # what each square's masks come from, read once: a region installed meanwhile makes the
-        # squares made after it again at the next start (settle)
-        self.stamps = mask_stamps(regions)
+        self.masks = masks
+        self.wait_until = wait_until
         self.index = index
         self.owner = owner
         self.added = added
@@ -543,12 +570,13 @@ class Maker:
         log: Log,
         plans: Callable[[], tuple[int, int]],
         soft_banks: bool = False,
+        wait_until: Callable[[], float | None] = lambda: None,
     ) -> Maker:
         """The maker of X-Plane's mesh in Live's folder ``root``, making its squares where it is
         one of the pack's ``sources``; ``added_to(square, index)``: a square's terrain list into
-        the regions' textures; with ``soft_banks``, their water faded through the masks of Live's
-        regions (:func:`mask_regions`). X-Plane's airport list where it is, its absence said
-        once."""
+        the regions' textures; with ``soft_banks``, their water faded through their masks
+        downloaded ahead (:class:`Masks`), waited for until ``wait_until()``. X-Plane's airport
+        list where it is, its absence said once."""
         index = next((i for i, source in enumerate(sources) if is_mesh(source)), None)
         if index is None:
             return cls(mesh_dir(root), None, owner, lambda square: None, log, plans=plans)
@@ -560,7 +588,8 @@ class Maker:
             log,
             plans=plans,
             airports=airport_list(log),
-            regions=mask_regions(root, soft_banks),
+            masks=Masks(sources[index], root, log) if soft_banks else None,
+            wait_until=wait_until,
         )
 
     def come(self, square: Square) -> None:
@@ -571,9 +600,13 @@ class Maker:
         again later as a square's files.
         Made just now, it waits until its terrain list is read (:meth:`_join`), then until a plan
         begun after that is done: the stream plans its textures, known now, before its files
-        count as made, which may end a start's wait (``streamer.start_count``)."""
+        count as made, which may end a start's wait (``streamer.start_count``). With soft banks, its
+        masks and its neighbours' asked first (:class:`Masks`); at a start, until ``wait_until()``,
+        it waits while its own are being downloaded."""
         if self.index is None or self.owner(square) != self.index or self.scenery is None:
             return
+        if self.masks is not None:
+            self.masks.ask(square)
         with self.lock:
             self._collect()
             files = self.mesh / dsf_rel_path(*square), square_list(self.mesh, square)
@@ -591,6 +624,10 @@ class Maker:
             if why is not None:
                 raise SquareError([(str(self.mesh / dsf_rel_path(*square)), why)])
             if square not in self.making:
+                until = self.wait_until()
+                masks = self.masks
+                if until is not None and time.time() < until and masks and masks.coming(square):
+                    raise SquareWaitError(why="its masks being downloaded")
                 self.making[square] = self._submit(square)
             raise SquareWaitError(why="its ground being made from X-Plane's")
 
@@ -622,6 +659,8 @@ class Maker:
             except OSError:
                 return 0
             del self._kept[square]
+            if self.masks is not None:  # its masks gone with it: asked again as it comes back
+                self.masks.forget(square)
             self.made.discard(square)
             self.just_made.pop(square, None)
             self.unjoined.discard(square)
@@ -661,7 +700,7 @@ class Maker:
         )
 
     def _masks(self, square: Square) -> tuple[Sequence[Path] | None, str | None]:
-        return square_masks(self.regions, self.stamps, square)
+        return (None, None) if self.masks is None else masks_on_disk(self.mesh, square)
 
     def _collect(self) -> None:
         """The squares made since, recorded (:meth:`_record`); those that failed kept with why.
@@ -694,6 +733,13 @@ class Maker:
             f"  X-Plane's mesh: square {name} made in {made.stats['total_s']:.1f} s, "
             f"{made.stats['textures']} textures"
         )
+        if self.masks is not None and record_stamp({"mesh": fingerprint}) is None:
+            whole, _ = masks_state(masks_of(self.mesh, square))
+            if not whole:
+                self._say(
+                    "  X-Plane's mesh: squares made without their masks, not downloaded yet: made "
+                    "again with them at a later start with X-Plane closed"
+                )
         why = made.overlay_error
         if why:
             said = f"  X-Plane's mesh: no roads, forests or buildings on {name} ({why})"
@@ -730,8 +776,213 @@ class Maker:
 
     def close(self) -> None:
         """The squares being made finished, those waiting left, what was made recorded."""
+        if self.masks is not None:
+            self.masks.close()
         for pool in (self._pool, self._own):
             if pool is not None:
                 pool.shutdown(wait=True, cancel_futures=True)
         with self.lock:
             self._collect()
+
+
+class Masks:
+    """The masks of X-Plane's squares downloaded ahead, apart from their making, in Live's process:
+    a square asked (:meth:`ask`), then its eight neighbours, the squares asked themselves before any
+    neighbour, :attr:`WORKERS` at once. Each square's host files (:data:`MASK_FILES`, the region
+    lists Live keeps, read once a session: ``meshstore.read_host``, ``region_list``) compared once
+    a session with its folder (``meshstore.due``); where any is due, all downloaded whole into a
+    folder aside, its stamp written, then put in place of its folder (:func:`masks_of`): whole or
+    absent. A square the host offers none gets a folder with an empty stamp. A file missing or
+    damaged: that square not asked again this session; the host failing: none asked for
+    :attr:`RETRY_S`; the disk full or refusing, Live's key refused, Live too old: none this
+    session; a region's list that does not read: the squares no list names left as they are;
+    each said once. Nothing of a failure kept on the disk: the next session tries again."""
+
+    WORKERS = 4
+    RETRY_S = 300.0
+
+    def __init__(self, mesh: Path, root: Path, log: Log):
+        self.mesh, self.root, self.log = mesh, root, log
+        self._cond = threading.Condition()
+        self._first: dict[Square, None] = {}  # asked themselves, nearest first as names asks
+        self._later: dict[Square, None] = {}  # their neighbours
+        self._busy: set[Square] = set()
+        self._done: set[Square] = set()  # compared this session, or refused
+        self._quiet_until = 0.0
+        self._off = False
+        self._closed = False
+        self._threads: list[threading.Thread] = []
+        self._listed: dict[str, dict[str, meshstore.File]] | None = None
+        self._partial = False  # a region's list did not read: a square unlisted left as it is
+        self._reading = threading.Lock()  # the lists read by one worker, once
+        self._said: set[str] = set()
+
+    def ask(self, square: Square) -> None:
+        """``square``'s masks asked, then its neighbours': nothing for one compared already."""
+        from .names import wrap
+
+        lat, lon = square
+        around = [(lat + a, wrap(lon + b)) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+        with self._cond:
+            if self._off or self._closed:
+                return
+            if square not in self._done and square not in self._busy:
+                self._later.pop(square, None)
+                self._first[square] = None
+            for near in around:
+                if near not in self._done and near not in self._busy and near not in self._first:
+                    self._later[near] = None
+            if not self._threads:
+                for i in range(self.WORKERS):
+                    thread = threading.Thread(target=self._run, name=f"live-masks-{i}", daemon=True)
+                    thread.start()
+                    self._threads.append(thread)
+            self._cond.notify_all()
+
+    def coming(self, square: Square) -> bool:
+        """Whether ``square``'s masks are being downloaded or wait their turn, the host not given
+        up on: what a start's square waits for (:meth:`Maker.come`)."""
+        with self._cond:
+            if self._off or time.monotonic() < self._quiet_until:
+                return False
+            return square in self._busy or square in self._first or square in self._later
+
+    def forget(self, square: Square) -> None:
+        """``square``'s masks taken off the disk with it (:meth:`Maker.drop`): asked again."""
+        with self._cond:
+            self._done.discard(square)
+
+    def close(self) -> None:
+        """No square asked any more; one being downloaded is not put in place (a next session's
+        start may sweep its folder meanwhile)."""
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
+
+    def _next(self) -> Square | None:
+        with self._cond:
+            while not self._closed and not self._off:
+                wait = self._quiet_until - time.monotonic()
+                if wait <= 0:
+                    for queue in (self._first, self._later):
+                        if queue:
+                            square = next(iter(queue))
+                            del queue[square]
+                            self._busy.add(square)
+                            return square
+                    self._cond.wait()
+                else:
+                    self._cond.wait(wait)
+            return None
+
+    def _run(self) -> None:
+        from .osxpregions import shipped_host
+
+        url, token = shipped_host()
+        with meshstore.client(token) as c:
+            while (square := self._next()) is not None:
+                try:
+                    self._take(square, c, url)
+                    refused = None
+                except Exception as e:  # any: the square is made without them
+                    refused = e
+                with self._cond:
+                    self._busy.discard(square)
+                    if refused is None or self._closed:  # a session over says nothing more
+                        self._done.add(square)
+                        continue
+                    kind = meshstore.failure(refused)
+                    # the host's entry not read and none kept: the host failing a moment, waited out
+                    cause = refused.__cause__ if isinstance(refused, meshstore.HostError) else None
+                    if cause is not None and meshstore.failure(cause) == meshstore.HOST:
+                        kind = meshstore.HOST
+                    why = meshstore.why(refused)
+                    if kind == meshstore.FILE:  # its own file: not again this session
+                        self._done.add(square)
+                        self._say(f"a square's masks did not come ({why})", "file")
+                    elif kind == meshstore.HOST:  # asked again once the host may answer
+                        self._first[square] = None
+                        self._quiet_until = time.monotonic() + self.RETRY_S
+                        self._say(f"the masks could not be downloaded ({why})", "host", retry=True)
+                    else:
+                        self._off = True
+                        self._say(f"the masks are not downloaded any more ({why})", "off")
+
+    def _say(self, text: str, key: str, retry: bool = False) -> None:
+        """Said once a cause, under :attr:`_cond`."""
+        if key not in self._said:
+            self._said.add(key)
+            later = f", tried again in {self.RETRY_S / 60:.0f} minutes" if retry else ""
+            self.log(
+                f"  X-Plane's mesh: {text}: squares without masks keep X-Plane's shores{later}"
+            )
+
+    def _files(self, c, url: str) -> dict[str, dict[str, meshstore.File]]:
+        """Every square's host files that hold its masks, by its name, from the lists read once."""
+        with self._reading:
+            if self._listed is None:
+                self._listed = self._read(c, url)
+            return self._listed
+
+    def _read(self, c, url: str) -> dict[str, dict[str, meshstore.File]]:
+        self._partial = False  # this reading's
+        if not url:
+            raise meshstore.HostError("no host to download them from")
+        host = meshstore.read_host(self.root, c, url)
+        if host.too_old():
+            raise meshstore.HostError("this Live is too old for the host's files")
+        listed: dict[str, dict[str, meshstore.File]] = {}
+        for region in host.lists:
+            try:
+                squares = meshstore.region_list(self.root, host, region, c, url)
+            except meshstore.ListError as e:  # that region's alone, the others' read
+                self._partial = True
+                with self._cond:
+                    self._say(str(e), f"list {region}")
+                continue
+            for name, files in squares.items():
+                kept = {k: f for k, f in files.items() if k in MASK_FILES}
+                if kept:
+                    listed.setdefault(name, {}).update(kept)
+        return listed
+
+    def _take(self, square: Square, c, url: str) -> None:
+        """``square``'s masks, where any is due, downloaded aside and put in place whole."""
+        import shutil
+        import tempfile
+
+        from .filesystem import replace
+
+        files = self._files(c, url).get(tile_name(*square), {})
+        if not files and self._partial:  # perhaps in the region unread: left as it is
+            return
+        folder = masks_of(self.mesh, square)
+        whole, stamp = masks_state(folder)
+        have = dict(part.split("=", 1) for part in (stamp or "").split(",") if "=" in part)
+        if whole and not meshstore.due(have, files, MASK_FILES) and set(have) <= set(files):
+            return
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        # a name of its own: a session stopped may still be downloading the same square
+        aside = Path(tempfile.mkdtemp(prefix=f".{folder.name}.", suffix=".part", dir=folder.parent))
+        try:
+            meshstore.download_into(aside, files, c, url)
+            stamp = ",".join(f"{k}={files[k].since}" for k in MASK_FILES if k in files)
+            (aside / STAMP).write_text(stamp, encoding="utf-8")
+            with self._cond:
+                closed = self._closed
+            if closed:  # its session over: never put in place behind a next one's start
+                shutil.rmtree(aside, ignore_errors=True)
+                return
+            old = aside.with_suffix(".old")
+            if folder.exists():
+                replace(folder, old)  # a folder: onto no name, tried again on Windows
+            try:
+                replace(aside, folder)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    replace(old, folder)  # the masks of before back in place
+                raise
+            shutil.rmtree(old, ignore_errors=True)
+        except BaseException:
+            shutil.rmtree(aside, ignore_errors=True)
+            raise

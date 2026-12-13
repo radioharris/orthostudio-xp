@@ -401,7 +401,7 @@ def xplane_mesh(
     ] = True,
     soft_banks: Annotated[
         bool,
-        typer.Option(help="its water faded through the masks of Live's regions, as soft banks"),
+        typer.Option(help="its water faded through its masks downloaded by Live, as soft banks"),
     ] = False,
 ) -> None:
     """Make one square of X-Plane's own mesh under Live's photos, to try it by hand: X-Plane's
@@ -421,10 +421,12 @@ def xplane_mesh(
     if xp is not None and out.resolve().is_relative_to(xp.resolve()):
         raise typer.Exit(_fail(f"{out} is in X-Plane's folder: give a folder of your own"))
     src = source or xpsquares.source_of(global_scenery_dir(xp), (tile.lat, tile.lon))
-    regions = xpsquares.mask_regions(live_root(), soft_banks)
-    regions, _stamp = xpsquares.square_masks(
-        regions, xpsquares.mask_stamps(regions), (tile.lat, tile.lon)
-    )
+    regions = None
+    if soft_banks:  # those Live downloaded for the square, where they are whole
+        mesh = xpsquares.mesh_dir(live_root())
+        regions, _stamp = xpsquares.masks_on_disk(mesh, (tile.lat, tile.lon))
+        if regions is None:
+            typer.echo("no masks of the square on the disk: made without (Live downloads them)")
     try:
         made = xpsquares.make(
             tile,

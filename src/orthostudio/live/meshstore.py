@@ -476,6 +476,14 @@ def fetch(
             write_marker(folder, marker)
 
 
+def download_into(folder: Path, files: Mapping[str, File], c, url: str) -> None:
+    """A square's ``files`` (kind: the host's entry), each whole and checked (:func:`_get`),
+    unpacked into ``folder``, a folder of its own no reader sees until it is put in place."""
+    for f in files.values():
+        _room(folder, f.unpacked)
+        unpack(_get(c, f"{url}/{f.path}", f), folder, over=True)
+
+
 def waiting(root: Path, region: str) -> int:
     """How many files of a region wait for the next start with X-Plane not running."""
     with contextlib.suppress(OSError):

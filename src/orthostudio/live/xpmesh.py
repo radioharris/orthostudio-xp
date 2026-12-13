@@ -1,7 +1,7 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Live's photos on X-Plane 12's own ground: a square of X-Plane's Global Scenery cut along the
-borders of Live's textures, on the pilot's computer, nothing downloaded.
+borders of Live's textures, on the pilot's computer, nothing downloaded for the ground.
 
 :func:`make_square` writes a square of a region shaped as one of Live's own mesh
 (``names.own_mesh``: its terrain files named in ``terrain-lists``, each made from its name), and
@@ -14,7 +14,7 @@ its overlay:
   with its zooms and its airports' (:func:`live_params`), the airports from X-Plane's own list
   (``dsf.zones.listed_airport_covers``), Live's own mesh reading them from OSM's outlines. X-Plane's
   water stays on ``terrain_Water``, as X-Plane draws it; with soft banks, by its shores it takes the
-  photo through the masks of Live's regions (:func:`write_masks`), as Live's own mesh's sea.
+  photo through its masks (:func:`write_masks`), as Live's own mesh's sea.
   X-Plane's blends of one land class into the next (overlay patches over the same triangles) are
   dropped: the photo shows the ground. X-Plane's rasters (elevation, sea level, sound, seasons)
   are copied unchanged.
@@ -393,13 +393,14 @@ def square_dsf(
 
 
 MaskFiles = Callable[[str], "Path | None"]
-"""Where the disk has a texture's water mask, by its file name (``100000_148176_ZL18.png``): the
-masks of Live's regions (:func:`masks_in`); None for a texture it has none of."""
+"""Where the disk has a texture's water mask, by its file name (``100000_148176_ZL18.png``): in
+folders laid out as Live's regions (:func:`masks_in`); None for a texture it has none of."""
 
 
 def masks_in(regions: Sequence[Path]) -> MaskFiles:
-    """A texture's mask in the first of Live's ``regions`` that has it, as Live's own mesh reads a
-    region's (``names._water_mask``): its ``textures``, its sea's, then its rivers'."""
+    """A texture's mask in the first of ``regions`` that has it, folders laid out as Live's regions
+    are, as Live's own mesh reads a region's (``names._water_mask``): its ``textures``, its sea's,
+    then its rivers'."""
     from .names import RIVER_MASKS
 
     folders = [
@@ -418,7 +419,7 @@ def masks_in(regions: Sequence[Path]) -> MaskFiles:
 
 def write_masks(build: DsfBuild, region: Path, masks: MaskFiles) -> None:
     """Each texture of ``build`` whose water is faded (its ``_sea_overlay`` terrain) gets its mask
-    in ``region``'s ``textures``, linked to the file of Live's region (copied where a link cannot
+    in ``region``'s ``textures``, linked to the file it was found in (copied where a link cannot
     be made), where Live's own mesh has a region's (``names._water_mask``). A texture across the
     square's edge names the same mask from its neighbour."""
     from orthostudio.pipeline.textures import border_mask_filename

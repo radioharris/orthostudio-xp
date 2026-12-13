@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import itertools
 import os
+import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import pytest
 
-from live_helpers import FakeDownloader, make_xplane, put
+from live_helpers import FakeDownloader, MeshHost, make_xplane, put, zipped
 from orthostudio.live import aoregions, meshstore, overlays, scenery, session, xpsquares
 from orthostudio.live import names as live_names
 from orthostudio.live.aoregions import lists_dir, regions_dir
@@ -610,15 +611,200 @@ def test_a_square_is_made_as_its_files_go_in_kept_then_made_again_once_x_plane_c
         close(st)
 
 
-def test_soft_banks_fade_x_plane_s_water_through_live_s_masks_each_change_making_it_again(
+def wait_for(test, timeout: float = 30.0) -> bool:
+    end = time.time() + timeout
+    while not test() and time.time() < end:
+        time.sleep(0.02)
+    return test()
+
+
+def masks_host(monkeypatch: pytest.MonkeyPatch, squares: dict) -> MeshHost:
+    """The host offering ``squares`` ({square: {kind: zip}}), Live's own address and client its."""
+    host = MeshHost()
+    host.world(squares)
+    monkeypatch.setattr(
+        "orthostudio.live.osxpregions.shipped_host", lambda: ("https://host.test", "")
+    )
+    monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
+    return host
+
+
+def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A square's masks asked, then its neighbours': its host files (sea, rivers) downloaded aside
+    and put in place whole with their stamp; a square the host offers none, an empty stamp; one
+    taken off the disk, asked again; a region's list that does not read, its masks left as they
+    are; a file missing: nothing left, not asked again this session;
+    the host down, even at a first start with no copy of its lists: none asked for RETRY_S, then
+    asked again."""
+    from live_helpers import MESH_WORLD
+
+    mesh = xpsquares.mesh_dir(home)
+    sea = zipped({"textures/1_2_ZL16.png": b"sea"})
+    rivers = zipped({"rivers/textures/1_2_ZL16.png": b"river"})
+    host = masks_host(
+        monkeypatch, {"+47+011": {"sea": sea, "rivers": rivers}, "+47+012": {"rivers": rivers}}
+    )
+    monkeypatch.setattr(xpsquares.Masks, "WORKERS", 1)
+    folder, empty = xpsquares.masks_of(mesh, SQ), xpsquares.masks_of(mesh, (46, 10))
+    masks = xpsquares.Masks(mesh, home, quiet)
+    try:
+        masks.ask(SQ)
+        masks.ask((47, 12))  # asked after it, before its other neighbours
+        assert wait_for(lambda: xpsquares.masks_state(empty)[0])  # a neighbour, after them
+        assert host.zips()[:3] == [  # in the order asked, as names asks, nearest first
+            f"/eur/{MESH_WORLD}/squares/sea/+47+011.zip",
+            f"/eur/{MESH_WORLD}/squares/rivers/+47+011.zip",
+            f"/eur/{MESH_WORLD}/squares/rivers/+47+012.zip",
+        ]
+        assert xpsquares.masks_state(folder) == (True, f"sea={MESH_WORLD},rivers={MESH_WORLD}")
+        assert (folder / "textures" / "1_2_ZL16.png").read_bytes() == b"sea"
+        assert (folder / "rivers" / "textures" / "1_2_ZL16.png").read_bytes() == b"river"
+        assert xpsquares.masks_state(empty) == (True, None)  # offered none
+        assert not masks.coming(SQ)
+        shutil.rmtree(folder)  # taken off the disk with its square (Maker.drop)
+        masks.forget(SQ)
+        masks.ask(SQ)
+        assert wait_for(lambda: xpsquares.masks_state(folder)[0])  # asked again
+    finally:
+        masks.close()
+
+    shutil.rmtree(meshstore._kept(home))  # no list kept, the region's does not read
+    unread = f"/eur/{MESH_WORLD}/squares.json"
+    host.answers[unread] = 404
+    masks = xpsquares.Masks(mesh, home, quiet)
+    try:
+        masks.ask(SQ)
+        assert wait_for(lambda: unread in host.asked and not masks.coming(SQ))
+        assert xpsquares.masks_state(folder)[1] == f"sea={MESH_WORLD},rivers={MESH_WORLD}"  # kept
+    finally:
+        masks.close()
+    del host.answers[unread]
+
+    shutil.rmtree(mesh / xpsquares.MASKS)
+    missing = f"/eur/{MESH_WORLD}/squares/rivers/+47+011.zip"
+    host.answers[missing] = 404
+    before = host.asked.count(missing)
+    masks = xpsquares.Masks(mesh, home, quiet)
+    try:
+        masks.ask(SQ)
+        assert wait_for(lambda: host.asked.count(missing) > before and not masks.coming(SQ))
+        masks.ask(SQ)  # not asked again this session
+        time.sleep(0.2)
+        assert host.asked.count(missing) == before + 1
+        assert not folder.exists() and not list((mesh / xpsquares.MASKS).glob(".*"))
+    finally:
+        masks.close()
+
+    del host.answers[missing]
+    host.down = True
+    shutil.rmtree(meshstore._kept(home))  # a first start: no copy of the host's lists kept
+    monkeypatch.setattr(xpsquares.Masks, "RETRY_S", 0.5)
+    masks = xpsquares.Masks(mesh, home, quiet)
+    try:
+        asked = len(host.asked)
+        masks.ask(SQ)
+        assert wait_for(lambda: len(host.asked) > asked and not masks.coming(SQ))  # RETRY_S
+        host.down = False
+        assert wait_for(lambda: xpsquares.masks_state(folder)[0])  # asked again after it
+    finally:
+        masks.close()
+
+
+def test_a_square_is_made_again_once_its_masks_came_never_for_them_missing(
     tmp_path: Path, home: Path, square: bytes
 ) -> None:
-    """X-Plane's square made with soft banks and no region of Live's: as without; Live's region
-    installed, holding its textures' masks as its download leaves them: the square made again at
-    the next start with X-Plane closed, its water faded through them, its record saying where they
-    came from, each mask linked beside it and not counted with it, the pack's own copy of the
-    square placed again, its terrain files naming their water photos; nothing changed, its masks
-    kept; the region updated, made again; soft banks off, made again, its masks gone."""
+    """At a start with X-Plane closed, a square made without masks is made again once its masks
+    came, its masks kept for it; one made with them is kept while they are the same, or missing
+    (never made again for that: a silent host changes nothing), and made again once the host
+    offers it none. Without soft banks, made again plain, every masks folder taken away; with them,
+    the folders of squares with no record and a download cut short taken away."""
+    xp = xplane_with(tmp_path, {SQ: square})
+    source = xp / "Global Scenery" / "X-Plane 12 Global Scenery" / dsf_rel_path(*SQ)
+    mesh = xpsquares.mesh_dir(home)
+    folder = xpsquares.masks_of(mesh, SQ)
+
+    def kept(soft_banks: bool, record: str) -> bool:
+        meshstore.write_marker(mesh, {"squares": {"+47+011": {"mesh": record}}})
+        xpsquares._settle(mesh, xp, quiet, False, soft_banks, tmp_path / "pack")
+        return "+47+011" in meshstore.squares_of(mesh)
+
+    def masks_with(stamp: str) -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / xpsquares.STAMP).write_text(stamp)
+
+    plain = xpsquares.made_from(source)
+    soft = xpsquares.made_from(source, "sea=2026-11-18")
+    assert kept(True, plain)  # none on the disk yet
+    masks_with("sea=2026-11-18")
+    assert not kept(True, plain) and folder.is_dir()  # they came: made again, kept for it
+    assert kept(True, soft)  # the same
+    shutil.rmtree(folder)
+    assert kept(True, soft)  # missing: kept as made
+    masks_with("")
+    assert not kept(True, soft)  # the host offers none now: made again plain
+    orphan = xpsquares.masks_of(mesh, (10, 10))
+    orphan.mkdir(parents=True)
+    aside = mesh / xpsquares.MASKS / ".+47+011.part"
+    aside.mkdir()
+    masks_with("sea=2026-11-18")
+    assert kept(True, soft)
+    assert folder.is_dir() and not orphan.exists() and not aside.exists()
+    assert not kept(False, soft) and not list((mesh / xpsquares.MASKS).iterdir())
+
+
+def test_a_start_waits_for_a_square_s_masks_till_its_limit_a_flight_never(
+    tmp_path: Path, home: Path, square: bytes
+) -> None:
+    """A square whose masks are being downloaded waits for them at a start until its limit
+    (``wait_until``); past it, in flight or at a jump (no limit), it is made at once, without them
+    where they are not on the disk."""
+    from orthostudio.install.xplane import global_scenery_dir
+
+    xp = xplane_with(tmp_path, {SQ: square})
+    mesh = xpsquares.mesh_dir(home)
+    meshstore.write_marker(mesh, {"global_scenery": str(global_scenery_dir(xp)), "squares": {}})
+
+    class Coming:
+        def __init__(self) -> None:
+            self.asked: list = []
+
+        def ask(self, sq) -> None:
+            self.asked.append(sq)
+
+        def coming(self, sq) -> bool:
+            return True
+
+        def close(self) -> None:
+            pass
+
+    until = [time.time() + 60]
+    with ThreadPoolExecutor(1) as pool:
+        maker = xpsquares.Maker(
+            mesh, 0, lambda sq: 0, lambda sq: None, quiet, plans=lambda: (0, 0),
+            pool=pool, masks=Coming(), wait_until=lambda: until[0],
+        )  # fmt: skip
+        with pytest.raises(SquareWaitError) as waited:
+            maker.come(SQ)
+        assert waited.value.why == "its masks being downloaded" and SQ not in maker.making
+        assert maker.masks.asked == [SQ]
+        until[0] = None  # in flight
+        with pytest.raises(SquareWaitError):
+            maker.come(SQ)
+        assert SQ in maker.making
+        fingerprint, _made = maker.making[SQ].result(timeout=120)
+        assert xpsquares.record_stamp({"mesh": fingerprint}) is None  # without them
+
+
+def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
+    tmp_path: Path, home: Path, square: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With soft banks and the host down, a square keeps X-Plane's shores, left so at the next
+    start; the host back, its masks downloaded as X-Plane flies over it, it is made again with
+    them at the next start with X-Plane closed: its record saying them, each mask linked beside
+    it, its masks counted with it, its terrain files naming their water photos, the pack's own
+    copy placed again; nothing changed, kept; soft banks off, made again, its masks gone."""
     xp = xplane_with(tmp_path, {SQ: square})
     source = xp / "Global Scenery" / "X-Plane 12 Global Scenery" / dsf_rel_path(*SQ)
     pack = tmp_path / "pack"
@@ -632,74 +818,54 @@ def test_soft_banks_fade_x_plane_s_water_through_live_s_masks_each_change_making
         if fly:
             st = stream(pack, tmp_path, [])
             try:
-                made(st)
+                if SQ in st.xplane_mesh.made:  # its files placed, its masks asked
+                    st.names._make_batch([SQ])
+                else:
+                    made(st)
+                if soft_banks and st.xplane_mesh.masks is not None:
+                    masks = st.xplane_mesh.masks
+                    assert wait_for(lambda: not masks.coming(SQ))
             finally:
                 close(st)
         return lines
 
-    start(True)
+    start(False)
     plain = xpsquares.made_from(source)
-    assert meshstore.squares_of(mesh)["+47+011"]["mesh"] == plain
-    before = (pack / dsf_rel_path(*SQ)).read_bytes()  # the pack's copy, placed in flight
-    eur = live_region(home, SQ)
-    (eur / "textures").mkdir()
-    for name in square_list(mesh, SQ).read_text().split():
-        (eur / "textures" / mask_name(name.removesuffix(".ter") + ".dds")).write_bytes(b"mask")
+    names = square_list(mesh, SQ).read_text().split()
+    pngs = [mask_name(n.removesuffix(".ter") + ".dds") for n in names]
+    host = masks_host(
+        monkeypatch,
+        {"+47+011": {"sea": zipped({f"textures/{png}": b"mask" for png in pngs})}},
+    )
+    folder = xpsquares.masks_of(mesh, SQ)
+    host.down = True
+    start(True)
+    assert meshstore.squares_of(mesh)["+47+011"]["mesh"] == plain  # X-Plane's shores
+    assert not folder.exists()
+    host.down = False
+    assert not any("made again" in line for line in start(True))  # downloaded as it flies
+    assert xpsquares.masks_state(folder)[0]
+    before = (pack / dsf_rel_path(*SQ)).read_bytes()
 
     assert any("1 square made again" in line for line in start(True))
-    soft = xpsquares.made_from(source, xpsquares.mask_stamps([eur])["+47+011"])
-    assert soft.startswith(f"{plain} soft ")
-    assert meshstore.squares_of(mesh)["+47+011"]["mesh"] == soft
-    placed = (pack / dsf_rel_path(*SQ)).read_bytes()  # taken out at the start, placed again
-    assert placed == (mesh / dsf_rel_path(*SQ)).read_bytes() != before
+    soft = meshstore.squares_of(mesh)["+47+011"]["mesh"]
+    assert soft == xpsquares.made_from(source, xpsquares.masks_state(folder)[1]) != plain
+    assert (pack / dsf_rel_path(*SQ)).read_bytes() == (mesh / dsf_rel_path(*SQ)).read_bytes()
+    assert (mesh / dsf_rel_path(*SQ)).read_bytes() != before
     sea = [n for n in square_list(mesh, SQ).read_text().split() if n.endswith("_sea_overlay.ter")]
     assert sea
-    masks = sorted((mesh / "textures").glob("*_ZL*.png"))
-    assert [p.name for p in masks] == sorted(
-        mask_name(n.removesuffix("_sea_overlay.ter") + ".dds") for n in sea
-    )
-    assert all(p.samefile(eur / "textures" / p.name) for p in masks)
-    files = sum(p.stat().st_size for p in xpsquares._files(mesh, SQ) if p.exists())
-    assert xpsquares.on_disk(mesh)[SQ][0] == files  # its masks, links, not counted
     for name in sea:
+        png = mask_name(name.removesuffix("_sea_overlay.ter") + ".dds")
+        assert (mesh / "textures" / png).samefile(folder / "textures" / png)
         assert "_water.dds" in (pack / "terrain" / name).read_text(encoding="ascii")
+    files = sum(p.stat().st_size for p in xpsquares._files(mesh, SQ) if p.exists())
+    got = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+    assert xpsquares.on_disk(mesh)[SQ][0] == files + got  # its masks counted with it
 
     assert not any("made again" in line for line in start(True, fly=False))  # nothing changed
-    assert sorted((mesh / "textures").glob("*_ZL*.png")) == masks  # its masks kept
-    meshstore.write_marker(
-        eur, {"world": "2026-12-11", "squares": {"+47+011": {"mesh": "2026-12-11"}}}
-    )
-    assert any("1 square made again" in line for line in start(True))
-
     assert any("1 square made again" in line for line in start(False, fly=False))
-    assert not (mesh / dsf_rel_path(*SQ)).exists()
+    assert not (mesh / xpsquares.MASKS).exists() or not list((mesh / xpsquares.MASKS).iterdir())
     assert not list((mesh / "textures").glob("*_ZL*.png"))  # no square names them any more
-    assert len(list((eur / "textures").glob("*_ZL*.png"))) > len(sea)  # the region's own kept
-
-
-def test_a_square_s_masks_stamp_names_its_regions_and_its_neighbours(home: Path) -> None:
-    """A square's stamp: the regions holding it or a square beside it, each with the worlds of its
-    files that hold masks, an overlay's left out, longitude wrapped; none without soft banks or
-    without a region, and none for a square no region holds or lies beside: made as without."""
-    assert xpsquares.mask_regions(home, True) is None and xpsquares.mask_stamps(None) is None
-    eur = live_region(home, SQ)
-    assert xpsquares.mask_regions(home, False) is None
-    assert xpsquares.mask_regions(home, True) == (eur,)
-    stamps = xpsquares.mask_stamps([eur])
-    assert stamps["+47+011"] == stamps["+46+010"] == stamps["+48+012"]
-    assert "+47+013" not in stamps
-    squares = {"+47+011": {"mesh": "2026-11-18", "overlay": "2026-12-11"}}
-    meshstore.write_marker(eur, {"world": "2026-11-18", "squares": squares})
-    assert xpsquares.mask_stamps([eur]) == stamps  # an overlay updated: the same
-    squares["+47+011"]["rivers"] = "2026-12-11"
-    meshstore.write_marker(eur, {"world": "2026-11-18", "squares": squares})
-    assert xpsquares.mask_stamps([eur])["+47+012"] != stamps["+47+012"]
-    east = live_region_named(home, "afr", (0, 179))
-    assert "+00-180" in xpsquares.mask_stamps([east])
-    stamp = xpsquares.mask_stamps([eur])
-    assert xpsquares.square_masks((eur,), stamp, SQ) == ((eur,), stamp["+47+011"])
-    assert xpsquares.square_masks((eur,), stamp, (10, 10)) == (None, None)  # far: as without
-    assert xpsquares.square_masks(None, None, SQ) == (None, None)  # no soft banks
 
 
 def test_a_square_whose_pack_copy_cannot_go_keeps_its_record(

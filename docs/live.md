@@ -451,14 +451,14 @@ own photo, so the bank keeps its colours and the season's, and it counts in Live
 (about 5.6 MB a sharp one).
 
 **Water's edge** (the Settings tab): how the photo meets rivers and lakes on Live's squares. With
-X-Plane's mesh or another tool's, see what changes with them below; its answers are greyed while
-no region of Live's is installed.
+X-Plane's mesh or another tool's, see what changes with them below; with another tool's, its
+answers are greyed while no region of Live's is installed.
 
 - **Default (recommended)**: the photo lies evenly see-through over rivers and lakes: no mask, no
   water photo for them.
 - **Soft banks**: the photo fades into the water near their banks, as on the sea. For that Live
-  adds one more image on every river and lake: graphics memory goes up, by up to 0.7 GB over
-  regions full of water (measured over Stockholm, against the default).
+  adds one more image on every river and lake: graphics memory goes up where water abounds, by
+  about 0.7 GB over a city among lakes. Best left off on a graphics card short of memory.
 
 On Live's mesh the sea, and lakes over 200 km², always fade softly. The choice applies to the
 regions of the new
@@ -778,9 +778,14 @@ switch, Live does not start while X-Plane is open.
 - The hills, the valleys and the airports are X-Plane's, the same as without Live: its flattened
   airports and its runways, its own roads, forests and buildings.
 - The photos stop at X-Plane's shoreline: the sea, the rivers and the lakes are X-Plane's own
-  water. With Soft banks, where a region of Live's is installed, its water fades into the photo by
-  the shores, the sea and the big lakes too, through that region's masks: nothing is made in
-  flight, and a square made before is made again at Live's next start with X-Plane closed.
+  water. With Soft banks, its water fades into the photo by the shores, the sea and the big lakes
+  too, through Live's masks, nothing to install: each square's are downloaded as you fly, about
+  1 MB a square, kept with the square in Live's disk space and deleted with it. A square whose
+  masks are not on the disk yet keeps X-Plane's shores until Live's next start with X-Plane
+  closed; X-Plane never waits for them in flight, and a start waits for them 20 seconds at most.
+  Where they cannot be downloaded, the shores stay X-Plane's. Every shore then has a water photo,
+  the sea's too: graphics memory goes up more than on Live's mesh, by about 1.4 GB over a land of
+  lakes, and the frames stay as smooth. Best left off on a graphics card short of memory.
 - At night, the street lamps follow NASA's night map only where a region of Live's is on your
   disk; elsewhere every street lamp is on, a little dimmer, out in the open country too.
 - A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads

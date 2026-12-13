@@ -486,6 +486,9 @@ class Streamer:
         # X-Plane flies (not waiting on a start, not away): the encoders leave it its cores
         self.flying = False
         self.starting = False  # a start X-Plane is held for: from expect to arrived
+        # the time a start's squares wait for their masks until (xpsquares.MASKS_WAIT_S), None in
+        # flight and at a jump
+        self.masks_until: float | None = None
         self.load_until = 0.0  # monotonic: Live holds back until then (x_plane_loads)
         self._pool: deque[int] = deque(maxlen=POOL_WINDOW)  # X-Plane's workers running, read
         self._busy_since: float | None = None  # monotonic: Live stopped for them then
@@ -677,6 +680,7 @@ class Streamer:
             log,
             self.plans,
             soft_banks=soft_banks(pack_dir),
+            wait_until=lambda: self.masks_until,
         )
         # the files of the squares round the aircraft, a start and the camera (_want_squares)
         self.names: Names | None = None
@@ -893,6 +897,7 @@ class Streamer:
         self._points.pop("start", None)
         self._points.pop("hold", None)
         self.starting = False
+        self.masks_until = None
         if self.night is not None:  # its team, if any, ends with its jobs
             self.night.arrived()
 
@@ -3283,6 +3288,8 @@ def run(
         if gate is not None:  # the gate's word to a waiting X-Plane while this start is planned
             gate.hold_at(name, language())
         streamer.starting = gate is not None  # X-Plane held by the plugin, before the plan
+        held = gate is not None and how != "jump"
+        streamer.masks_until = time.time() + xpsquares.MASKS_WAIT_S if held else None
         start_season(how, lat, day)
         if streamer.night is not None:  # night at the start's time: its lights made first
             streamer.night.start(lat, lon, streamer.built_copy)

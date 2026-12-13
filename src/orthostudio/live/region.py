@@ -1166,6 +1166,27 @@ def _drop_night(pack_dir: Path, log: Callable[[str], None]) -> None:
         log(f"night lights off: {gone} night files deleted")
 
 
+def note_squares(pack_dir: Path, source: Path, squares: Mapping[str, dict]) -> None:
+    """``squares`` of the region ``source`` (its records, as :func:`_fingerprints` keeps them)
+    recorded among the pack's fingerprints where they are not yet: made in a flight since the pack
+    was set up or started from, then taken away at a start (``xpsquares.settle``), their copies in
+    the pack (a mask, a water photo, placed never over another file) go with a set-up as those of
+    a square of before do (:func:`changed_regions`). Nothing where the pack keeps no squares of
+    ``source``."""
+    path = pack_dir / REGION_MARKER
+    try:
+        old = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return
+    kept = old.get("fingerprints", {}).get(str(source)) if isinstance(old, dict) else None
+    if not isinstance(kept, dict):
+        return
+    new = {name: kinds for name, kinds in squares.items() if name not in kept}
+    if new:
+        kept.update(new)
+        path.write_text(json.dumps(old))
+
+
 def changed_regions(sources: Sequence[Path], pack_dir: Path) -> list[Path]:
     """The regions that changed since the pack was set up from them (:func:`_fingerprints`):
     updated, or given their river masks, the pack to be set up again with X-Plane not running."""

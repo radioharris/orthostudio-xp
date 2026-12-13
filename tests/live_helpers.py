@@ -438,7 +438,7 @@ class MeshHost:
                     f"{region}/overlay-squares/{square}.zip"
                     if kind == "overlay"
                     else f"{region}/{world}/squares/"
-                    + ("rivers/" if kind == "rivers" else "")
+                    + ("rivers/" if kind == "rivers" else "sea/" if kind == "sea" else "")
                     + f"{square}.zip"
                 )
                 listed[square][kind] = entry(path, data, (since or {}).get((square, kind), world))

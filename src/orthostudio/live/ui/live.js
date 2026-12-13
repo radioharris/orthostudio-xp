@@ -1563,25 +1563,27 @@ function drawRivers(status) {
   for (const [id, text] of [["rivers-help", words.help], ["rivers-soft-note", words.soft]]) {
     if ($(id).textContent !== text) $(id).textContent = text;
   }
-  $("rivers-new-mesh").hidden = !words.applies;
+  $("rivers-new-mesh").hidden = !words.byRegion;
   for (const input of document.querySelectorAll('input[name="rivers_fade"]')) {
     input.disabled = !words.applies;
     input.closest(".choice").classList.toggle("is-disabled", !words.applies);
   }
 }
 
-/** The question's words on ``mesh`` (live, xplane, folder): on Live's mesh, its rivers and lakes
- * (the sea fading always); on X-Plane's, whose photos stop at its shore, all its water faded through
- * the masks of Live's regions; on another tool's, the squares Live's regions give: on those two,
- * ``applies`` false without one. « Soft banks » says what it downloads for the regions installed
- * (each region's rivers_bytes, orthostudio/live/control.py). */
+/** The question's words on ``mesh`` (live, xplane, folder): ``help`` by the mesh; ``soft``, the Soft
+ * banks note with what it downloads for the squares on the disk (each region's rivers_bytes,
+ * orthostudio/live/control.py), never on X-Plane's mesh, whose help says its own; ``applies``,
+ * false on another tool's mesh without a region of Live's installed; ``byRegion``, the note that
+ * soft banks come with a region's download, never on X-Plane's mesh. */
 export function riversWords({ mesh, regions }) {
   const own = mesh !== "xplane" && mesh !== "folder";
-  const bytes = regions.reduce((sum, r) => sum + (r.rivers_bytes || 0), 0);
+  const bytes = mesh === "xplane" ? 0 : regions.reduce((sum, r) => sum + (r.rivers_bytes || 0), 0);
+  const applies = own || mesh === "xplane" || regions.some((r) => r.installed);
   return {
     help: t(own ? "rivers.help" : `rivers.help_${mesh}`),
     soft: bytes > 0 ? t("rivers.soft_note_download", { size: amount(bytes) }) : t("rivers.soft_note"),
-    applies: own || regions.some((r) => r.installed),
+    applies,
+    byRegion: applies && mesh !== "xplane", // X-Plane's masks come as one flies, no region's
   };
 }
 

@@ -920,9 +920,10 @@ def _said_in_both_languages(function: str, cases: list) -> dict[str, list]:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_the_water_s_edge_question_speaks_of_the_mesh_chosen() -> None:
-    """The question's help by mesh: Live's, rivers and lakes, the sea fading always; X-Plane's, the
-    photos stopping where its water begins; another tool's, its own masks; on those two, the
-    choice applying only with a region of Live's, which « Soft banks » says the download of."""
+    """The question's help by mesh: Live's, rivers and lakes, the sea fading always, « Soft banks »
+    saying its regions' river masks to download; X-Plane's, the photos stopping where its water
+    begins, the masks downloaded as one flies, the choice applying always; another tool's, its own
+    masks, the choice applying only with a region of Live's."""
     eur = {"id": "eur", "installed": True, "rivers_bytes": 300 * 10**6}
     cases = [
         {"mesh": "live", "regions": []},
@@ -935,10 +936,14 @@ def test_the_water_s_edge_question_speaks_of_the_mesh_chosen() -> None:
     live, xplane, xplane_eur, folder, folder_eur = said["en"]
     assert live["help"].endswith("The sea always fades softly.") and live["applies"]
     assert xplane["help"].startswith("With X-Plane's mesh, the photos stop where its water begins")
-    assert not xplane["applies"] and xplane_eur["applies"]
-    assert "to download" in xplane_eur["soft"]  # its regions' river masks
+    assert "downloaded as you fly" in xplane["help"]
+    assert xplane["applies"] and xplane_eur["applies"]
+    assert not xplane["byRegion"] and not xplane_eur["byRegion"]  # no region to install for it
+    assert "to download" not in xplane_eur["soft"]  # its masks come as it flies
     assert folder["help"].startswith("With another tool's mesh")
     assert not folder["applies"] and folder_eur["applies"]
+    assert live["byRegion"] and folder_eur["byRegion"] and not folder["byRegion"]
+    assert "to download" in folder_eur["soft"]  # its regions' river masks
     fr = said["fr"]
     assert fr[1]["help"].startswith("Avec le mesh d'X-Plane, les photos s'arrêtent")
     assert fr[3]["help"].startswith("Avec le mesh d'un autre outil")

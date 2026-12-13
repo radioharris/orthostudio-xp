@@ -1133,8 +1133,9 @@ meshes" instead.
 On X-Plane's own mesh (the first of **Mesh**'s three choices), X-Plane's relief, airports, roads, forests
 and buildings lie under Live's photos, each square made on your
 computer from the scenery X-Plane has as you fly towards it, nothing downloaded for the mesh. The
-photos then stop at X-Plane's shoreline, or with Soft banks fade into its water through the masks
-of the regions of Live's on the disk, the sea's too; a region of Live's on the disk fills the squares
+photos then stop at X-Plane's shoreline, or with Soft banks fade into its water through Live's
+masks, the sea's too, downloaded for each square as you fly (about 1 MB a square, kept and deleted
+with it); a region of Live's on the disk fills the squares
 X-Plane's scenery lacks, and the Settings say when X-Plane's scenery lacks continents, some (the
 map shows in red where there is no mesh) or all, nothing when every continent is there. The squares made count
 in Live's disk space with the textures, those used longest ago deleted first when room is needed
