@@ -205,7 +205,7 @@ class Essential(BaseModel):
             "from X-Plane's own scenery into the shared yOrthoStudio_Overlays pack. 'roads' keeps "
             "X-Plane's roads, railways and power lines alone, for a pack that brings its own "
             "forests and buildings. 'none' builds none and takes a tile's own out of X-Plane when "
-            "it is built again, for simHeaven X-World or another pack that brings them."
+            "it is built again."
         ),
     )
     photo_look: Literal["as_delivered", "softer", "much_softer", "custom"] = _field(

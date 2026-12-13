@@ -908,6 +908,30 @@ def _strings() -> dict[str, dict[str, str]]:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
+def test_live_and_build_say_the_same_of_simheaven() -> None:
+    """Live and Build say the same of simHeaven X-World: the notes of their questions on roads,
+    forests and buildings are the same, word for word."""
+    from orthostudio.ui import ui_dir
+
+    script = (
+        "globalThis.document = { documentElement: {} };"
+        f"const osxp = await import({json.dumps((ui_dir() / 'i18n.js').as_uri())});"
+        "console.log(JSON.stringify(osxp.STRINGS));"
+    )
+    out = subprocess.run(
+        [NODE or "node", "--input-type=module", "-e", script],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    build, live = json.loads(out.stdout), _strings()
+    for lang in ("en", "fr"):
+        assert "simHeaven X-World" in build[lang]["settings.q.overlays_xplane_note"]
+        assert live[lang]["overlays.auto_note"] == build[lang]["settings.q.overlays_xplane_note"]
+        assert live[lang]["overlays.off_note"] == build[lang]["settings.q.overlays_none_note"]
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_foot_of_the_page_is_osxp_s_text_size_and_zoom() -> None:
     """The user asked for the foot of OrthoStudio XP's page in Live's (2026-10-03): its text size
     (static/textsize.js), in a browser too, and its zoom (static/zoom.js) in Live's own window,

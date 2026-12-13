@@ -344,8 +344,8 @@ class SceneryPacks:
         """Make ``pack_name`` listed and enabled; returns whether the list changed.
 
         An existing line keeps its position; a disabled one becomes enabled unless
-        ``reenable`` is false: a user of simHeaven X-World disables the shared overlays, which
-        X-World replaces, and a later install must not turn them back on. A new line goes,
+        ``reenable`` is false: shared overlays disabled in the list stay disabled, never turned
+        back on by a later install. A new line goes,
         enabled, where the ordering rule says, never above
         ``*GLOBAL_AIRPORTS*`` -- or right above the line of ``above`` when that one is listed: a
         tile OrthoStudio XP built draws over an imported tile of the same square, wherever that one

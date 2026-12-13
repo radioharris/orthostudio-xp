@@ -118,7 +118,6 @@ from orthostudio.install import (
     install_pack,
     is_link,
     other_xplane_dirs,
-    packs_of_their_own,
     xplane_running,
 )
 from orthostudio.install.library import PackFacts, ortho4xp_searched, own_searched, pack_tile
@@ -1082,8 +1081,6 @@ def create_app(
         "disk": None,
         # values of config.toml this version could not read, said by the status
         "settings_problems": [],
-        # the first run reads what is installed once, then the file answers (see settings())
-        "first_run_done": False,
         "ui_dir": Path(ui_dir) if ui_dir is not None else None,
         # when a page last said it was open: the app stops a while after the last one closed
         "presence": Presence(),
@@ -1123,12 +1120,6 @@ def create_app(
     # -- helpers -----------------------------------------------------------------------------
 
     def settings() -> Any:
-        path = Path(state["settings_path"] or config.default_config_path())
-        if not state["first_run_done"] and not path.is_file():
-            state["first_run_done"] = True
-            fresh = _settings_of_a_first_run()
-            if fresh is not None:
-                return fresh
         problems: list[str] = []
         loaded = config.load_settings(state["settings_path"], problems)
         # Values this version cannot read are left at their default rather than refusing the file
@@ -1136,27 +1127,6 @@ def create_app(
         # page says which ones, from the status.
         state["settings_problems"] = problems
         return loaded
-
-    def _settings_of_a_first_run() -> Any:
-        """The defaults adjusted to what is already installed, written once, or ``None``.
-
-        A pack that brings its own roads, forests and buildings over the whole world (simHeaven
-        X-World and its family) answers the overlay question: a user of the X-Plane.Org page who
-        never opened Settings had everything drawn twice, ours over theirs (2026-09-20). Written
-        to the file, not only shown, so that the page, a build and the command line agree; the
-        page then shows *None* chosen, with the pack named beside it. Nothing is written when
-        nothing was adjusted, and a file that cannot be written is not an error here.
-        """
-        xp = resolve_xplane(None, "")
-        if xp is None or not packs_of_their_own(xp):
-            return None
-        fresh = config.Settings()
-        chosen = fresh.model_copy(
-            update={"essential": fresh.essential.model_copy(update={"overlays": "none"})}
-        )
-        with contextlib.suppress(OsxpError, OSError):
-            config.save_settings(chosen, state["settings_path"])
-        return chosen
 
     def xplane_dir(explicit: str | None = None) -> Path | None:
         return resolve_xplane(explicit, settings().essential.xplane_dir)
@@ -1350,15 +1320,12 @@ def create_app(
                 return len({r.tile for r in library.list(kind="ortho")})
 
         root = data_root()
-        checks, running, others, own, missing, tiles_real, count = await asyncio.gather(
+        checks, running, others, missing, tiles_real, count = await asyncio.gather(
             asyncio.to_thread(_timed("checks", doctor_checks)),
             asyncio.to_thread(
                 _timed("X-Plane running", lambda: xp is not None and xplane_running())
             ),
             asyncio.to_thread(_timed("other X-Planes", lambda: other_xplane_dirs(xp))),
-            asyncio.to_thread(
-                _timed("packs of their own", lambda: [] if xp is None else packs_of_their_own(xp))
-            ),
             asyncio.to_thread(_timed("data folder", data_root_missing)),
             # a network drive that stopped answering holds this one, not the loop (a review,
             # 2026-10-05)
@@ -1376,9 +1343,6 @@ def create_app(
                 "running": running,
                 # a user installed a tile into an X-Plane 12 he had forgotten (2026-09-17)
                 "others": [str(p) for p in others],
-                # packs that bring their own roads, forests and buildings: the Settings question
-                # about the overlays answers itself when one of them is there (2026-09-20)
-                "packs_of_their_own": own,
             },
             "doctor": checks,
             "settings_problems": list(state["settings_problems"]),

@@ -3720,28 +3720,13 @@ def test_viewfinderpanoramas_is_offered_only_where_config_toml_turns_it_on() -> 
     assert offered({"source": "vf90"})[-3:] == ["vf30", "vf90", "file"]
 
 
-def test_a_pack_that_brings_its_own_scenery_answers_the_overlay_question() -> None:
-    """A user with simHeaven X-World kept our overlays too and had everything twice
-    (2026-09-20). When the engine finds such a pack in X-Plane, the recommended answer is the
-    other one, and both answers say why."""
+def test_the_overlay_question_recommends_x_planes() -> None:
+    """X-Plane's roads, forests and buildings are the recommended answer, simHeaven X-World or
+    not: listed above, it hides what it replaces; roads only tells to turn a pack's roads off."""
     doc = _mock_json("settings")
-    plain = _node_json("settings.js", f"m.questionChoices('overlays', {json.dumps(doc)}, {{}})")
-    assert [c["value"] for c in plain] == ["xplane", "roads", "none"]
-    assert plain[0]["recommended"] and not plain[1].get("recommended")
-    assert not plain[2].get("recommended")
-    assert not plain[0].get("note")
-
-    found = _node_json(
-        "settings.js",
-        f"m.questionChoices('overlays', {json.dumps(doc)}, {{ownScenery: ['simHeaven X-World']}})",
-    )
-    assert not found[0].get("recommended") and found[2]["recommended"]
-    assert not found[1].get("recommended"), "roads only is a choice, never the recommendation"
-    for choice in found:
-        assert "simHeaven X-World" in choice["note"]
-    # idea 6: with such a pack, roads only means turning its own roads off
-    assert "roads pack of simHeaven X-World off" in found[1]["note"]
-    assert found[1]["note"].startswith("For whoever prefers X-Plane's roads")
+    choices = _node_json("settings.js", f"m.questionChoices('overlays', {json.dumps(doc)}, {{}})")
+    assert [bool(c.get("recommended")) for c in choices] == [True, False, False]
+    assert "turn its roads pack off" in choices[1]["note"]
 
 
 def test_questions_offer_valid_answers_and_one_recommended_each() -> None:
@@ -3881,9 +3866,9 @@ def test_the_plan_sums_up_the_settings_in_words() -> None:
     assert "renderFields" not in app_js and 'from "./settings.js"' in app_js
 
 
-def test_settings_start_with_x_plane_and_the_simheaven_answer() -> None:
-    """A user asked for the X-Plane folder first, and did not find the simHeaven option at the end
-    of the list: both come first, and the question says the word."""
+def test_settings_start_with_x_plane_and_say_simheaven_first() -> None:
+    """The X-Plane folder and the overlay question come first, and the first answer's note names
+    simHeaven X-World."""
     code = (UI / "settings.js").read_text(encoding="utf-8")
     body = re.search(r"\nfunction renderQuestions\(box, view\) \{.*?\n\}\n", code, re.S)
     assert body is not None
@@ -3893,8 +3878,8 @@ def test_settings_start_with_x_plane_and_the_simheaven_answer() -> None:
     ]
     assert order == sorted(order)
     tables = _i18n_tables()
-    assert tables["en"]["settings.q.overlays_help"].startswith("Using simHeaven X-World?")
-    assert "simHeaven X-World" in tables["fr"]["settings.q.overlays_help"]
+    for lang in ("en", "fr"):
+        assert "simHeaven X-World" in tables[lang]["settings.q.overlays_xplane_note"]
 
 
 def test_quit_and_the_file_manager_from_the_page() -> None:

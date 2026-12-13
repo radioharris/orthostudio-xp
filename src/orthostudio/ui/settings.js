@@ -271,7 +271,7 @@ export function questionIdleReason(id, settings) {
 }
 
 /** The choices of a question, in order: ``{value, label, note?, recommended?, disabled?}``. */
-export function questionChoices(id, settings, { providers = [], ownScenery = [] } = {}) {
+export function questionChoices(id, settings, { providers = [] } = {}) {
   const value = (path) => getPath(settings, path);
   switch (id) {
     case "provider": {
@@ -374,30 +374,19 @@ export function questionChoices(id, settings, { providers = [], ownScenery = [] 
         { value: "nearest", label: t("settings.q.holes_nearest"), recommended: true },
         { value: "zero", label: t("settings.q.holes_zero"), note: t("settings.q.holes_zero_note") },
       ];
-    case "overlays": {
-      // A pack that brings its own roads, forests and buildings is in X-Plane: ours would come
-      // on top of its own, everything drawn twice. The answer to recommend is the other one.
-      const brought = ownScenery.length ? ownScenery.join(", ") : "";
+    case "overlays":
+      // X-Plane's recommended, with simHeaven X-World too: listed above, its exclusions hide what it
+      // replaces. The xplane and none notes are Live's Yes and No notes, word for word.
       return [
         {
           value: "xplane",
           label: t("settings.q.overlays_xplane"),
-          note: brought ? t("settings.q.overlays_twice", { pack: brought }) : undefined,
-          recommended: !brought,
+          note: t("settings.q.overlays_xplane_note"),
+          recommended: true,
         },
-        {
-          value: "roads",
-          label: t("settings.q.overlays_roads"),
-          note: brought ? t("settings.q.overlays_roads_twice", { pack: brought }) : t("settings.q.overlays_roads_note"),
-        },
-        {
-          value: "none",
-          label: t("settings.q.overlays_none"),
-          note: brought ? t("settings.q.overlays_found", { pack: brought }) : t("settings.q.overlays_none_note"),
-          recommended: Boolean(brought),
-        },
+        { value: "roads", label: t("settings.q.overlays_roads"), note: t("settings.q.overlays_roads_note") },
+        { value: "none", label: t("settings.q.overlays_none"), note: t("settings.q.overlays_none_note") },
       ];
-    }
     default:
       return [];
   }
@@ -908,10 +897,7 @@ function questionBox(view, id, ...body) {
 
 function radios(view, id, name, current) {
   const { h } = view.dom;
-  const choices = questionChoices(id, view.draft, {
-    providers: view.providers,
-    ownScenery: view.xplane?.packs_of_their_own || [],
-  });
+  const choices = questionChoices(id, view.draft, { providers: view.providers });
   return h("div", { class: "choices" }, choices.map((c) => {
     const input = h("input", {
       type: "radio",
@@ -939,8 +925,8 @@ function renderQuestions(box, view) {
   const d = view.draft;
   clear(box);
 
-  // First what OrthoStudio XP needs to know of the user's X-Plane: where it is, and whether another pack
-  // (simHeaven X-World) brings the roads, forests and buildings. Then what the tiles look like.
+  // First what OrthoStudio XP needs to know of X-Plane: where it is, and whose roads, forests and
+  // buildings go over the photos. Then what the tiles look like.
   const xp = view.xplane;
   const found = Boolean(xp && xp.detected && xp.path);
   // The status can come after the screen (app.js boot): until it does, nothing is "not detected".

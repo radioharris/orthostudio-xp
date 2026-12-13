@@ -325,7 +325,7 @@ def make_specs(
         else []
         for name in tiles
     }
-    # "none": the overlays come from another pack (simHeaven X-World): OrthoStudio XP builds none
+    # "none": OrthoStudio XP builds no overlay
     overlay = bool(req.overlay) and getattr(essential, "overlays", "xplane") != "none"
     where = where_now(
         settings,

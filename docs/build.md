@@ -65,8 +65,8 @@ exclusion › Folder. It is a security setting for you to choose: the app never 
   twice. Tiles moved by hand are found again, one or a whole folder at once. Tiles built with
   Ortho4XP are listed too, and never deleted.
 - **Installation handled.** Each tile goes into Custom Scenery in the order X-Plane needs, with its
-  roads, forests and buildings (left out when simHeaven X-World brings its own, or X-Plane's roads
-  alone) and a backup of `scenery_packs.ini`.
+  roads, forests and buildings (X-Plane's, kept with simHeaven X-World, which hides what it
+  replaces; or X-Plane's roads alone, or none) and a backup of `scenery_packs.ini`.
 - **Map data in seconds.** The airports, roads, coastline and water of every tile of the planet
   come from OrthoStudio XP's own library (OpenStreetMap as of 7 October 2026, updated regularly),
   and from the public Overpass servers when the library cannot answer. A tile OpenStreetMap would
