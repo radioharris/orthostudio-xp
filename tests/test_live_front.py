@@ -919,6 +919,32 @@ def _said_in_both_languages(function: str, cases: list) -> dict[str, list]:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_water_s_edge_question_speaks_of_the_mesh_chosen() -> None:
+    """The question's help by mesh: Live's, rivers and lakes, the sea fading always; X-Plane's, the
+    photos stopping where its water begins; another tool's, its own masks; on those two, the
+    choice applying only with a region of Live's, which « Soft banks » says the download of."""
+    eur = {"id": "eur", "installed": True, "rivers_bytes": 300 * 10**6}
+    cases = [
+        {"mesh": "live", "regions": []},
+        {"mesh": "xplane", "regions": []},
+        {"mesh": "xplane", "regions": [eur]},
+        {"mesh": "folder", "regions": []},
+        {"mesh": "folder", "regions": [eur]},
+    ]
+    said = _said_in_both_languages("riversWords", cases)
+    live, xplane, xplane_eur, folder, folder_eur = said["en"]
+    assert live["help"].endswith("The sea always fades softly.") and live["applies"]
+    assert xplane["help"].startswith("With X-Plane's mesh, the photos stop where its water begins")
+    assert not xplane["applies"] and xplane_eur["applies"]
+    assert "to download" in xplane_eur["soft"]  # its regions' river masks
+    assert folder["help"].startswith("With another tool's mesh")
+    assert not folder["applies"] and folder_eur["applies"]
+    fr = said["fr"]
+    assert fr[1]["help"].startswith("Avec le mesh d'X-Plane, les photos s'arrêtent")
+    assert fr[3]["help"].startswith("Avec le mesh d'un autre outil")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_the_box_of_each_folder_in_both_languages() -> None:
     """The box of a folder in the list, each fact the engine's: beside its name, the squares it
     gives and those of them in front of Live, nothing when it gives none; under its path, only

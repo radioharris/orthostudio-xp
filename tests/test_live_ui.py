@@ -1106,10 +1106,11 @@ def test_the_mesh_x_plane_s_recommended_live_s_or_another_tool_s() -> None:
     js = (UI_DIR / "live.js").read_text()
     assert 'const mesh = settings.mesh || "live";' in js  # fillSettings
     assert "input.checked = input.value === mesh;" in js
+    assert "mesh: meshChosen()," in js  # formSettings: saved with the rest, at Save
     assert (
-        "mesh: document.querySelector('input[name=\"mesh\"]:checked')?.value || saved?.mesh "
-        '|| "live",' in js
-    )  # formSettings: saved with the rest, at Save
+        "return document.querySelector('input[name=\"mesh\"]:checked')?.value || saved?.mesh "
+        '|| "live";' in js
+    )  # meshChosen: the form's, else as saved
     draw = js[js.index("function drawMesh(") :]
     draw = draw[: draw.index("\n}")]
     assert "sceneryText({ cover: status.checks?.xplane_scenery, mesh: status.mesh })" in draw
@@ -2618,9 +2619,12 @@ def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
     start = js.index("function showMesh(")
     assert 'folds.regions?.choose(mesh === "live", false);' in js[start : js.index("\n}\n", start)]
     fill = js[js.index("function fillSettings(") :]
-    assert "showMesh(mesh);" in fill[: fill.index("\n}\n")]
-    listen = js.index("""input.addEventListener("change", () => {""")
-    assert "showMesh(input.value);" in js[listen : js.index("});", listen)]
+    assert "meshChanged();" in fill[: fill.index("\n}\n")]  # the form filled
+    changed = js[js.index("function meshChanged(") :]
+    changed = changed[: changed.index("\n}\n")]
+    for call in ("showMesh(meshChosen());", "drawMeshFolder();", "drawRivers(last);"):
+        assert call in changed  # all that follows the mesh chosen
+    assert 'input.addEventListener("change", meshChanged);' in js  # a mesh clicked
 
 
 def _page(call: str, cases: list) -> list:

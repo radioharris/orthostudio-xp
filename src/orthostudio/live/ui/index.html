@@ -473,13 +473,13 @@
         </div>
       </fieldset>
 
-      <!-- how the photo meets rivers and lakes (orthostudio.live.waterphoto): the sea always fades -->
+      <!-- how the photo meets the water (orthostudio.live.waterphoto), its words by the mesh: live.js drawRivers -->
       <fieldset class="question" id="q-rivers">
-        <legend class="question-title" data-i18n="rivers.title">Rivers and lakes</legend>
-        <p class="question-help" data-i18n="rivers.help"></p>
+        <legend class="question-title" data-i18n="rivers.title">Water's edge</legend>
+        <p class="question-help" id="rivers-help" data-i18n="rivers.help"></p>
         <div class="choices choices-side">
           <label class="choice"><input type="radio" name="rivers_fade" value="even">
-            <span class="choice-text"><span class="choice-label" data-i18n="rivers.even">Even (recommended)</span>
+            <span class="choice-text"><span class="choice-label" data-i18n="rivers.even">Default (recommended)</span>
               <span class="choice-note" data-i18n="rivers.even_note"></span>
               <img class="choice-shot" src="live/images/rivers-even.jpg" alt="" width="240" height="152"></span></label>
           <label class="choice"><input type="radio" name="rivers_fade" value="soft">
@@ -487,7 +487,7 @@
               <span class="choice-note" id="rivers-soft-note" data-i18n="rivers.soft_note"></span>
               <img class="choice-shot" src="live/images/rivers-soft.jpg" alt="" width="240" height="152"></span></label>
         </div>
-        <p class="question-help" data-i18n="rivers.new_mesh"></p>
+        <p class="question-help" id="rivers-new-mesh" data-i18n="rivers.new_mesh"></p>
       </fieldset>
 
       <!-- the ground's grain and its shine, two small cards side by side (live.css .question-pair),

@@ -280,7 +280,7 @@ itself. Prepare brings the map to the departure, as close as a flight's start.
 **The Settings tab**, the most needed first: the X-Plane folder (one setting with Build's), the
 mesh's regions, Live's disk space (with what the textures and the imagery take, and a button to
 delete either) and Live's folder; then what the flight shows: the roads, forests and buildings,
-your own tiles, the season, the night lights, rivers and lakes, the ground grain up close; then
+your own tiles, the season, the night lights, the water's edge, the ground grain up close; then
 the flight plan and what the app opens on. They apply with Save, at the next start.
 
 ![Live's Settings: where X-Plane is installed, the mesh by region with what each downloads and an Install button, the disk space, the season and the night lights](images/live/settings.png)
@@ -362,10 +362,11 @@ by default, Ortho4XP's, shrubby vegetation on the green and stony dirt elsewhere
 OrthoStudio XP's tiles have; `grass_and_stony_dirt_1`, long grass on the green, a finer grain;
 or none. The photo laid on the water near the shores takes it too, so that the grain goes on where
 the photo does instead of stopping at the shore, as with Ortho4XP: the sea's, and that of rivers and
-lakes with soft banks (*Rivers and lakes*). Even rivers and lakes take none, nor the water far from
-the shore, which is X-Plane's alone. A new choice takes effect at the next start: the terrain files
-of the squares flown already are made again as X-Plane comes, not while X-Plane runs. The first
-start after an update from a version whose water had no grain makes them again the same way, once.
+lakes with soft banks (*Water's edge*). Rivers and lakes evenly see-through take none, nor the
+water far from the shore, which is X-Plane's alone. A new choice takes effect at the next start:
+the terrain files of the squares flown already are made again as X-Plane comes, not while X-Plane
+runs. The first start after an update from a version whose water had no grain makes them again
+the same way, once.
 
 ## Ground shine with a low sun
 
@@ -449,13 +450,15 @@ of the land's, 2048 px at most, which looks the same at the bank; Live makes it 
 own photo, so the bank keeps its colours and the season's, and it counts in Live's disk space
 (about 5.6 MB a sharp one).
 
-**Rivers and lakes** (the Settings tab): how the photo meets their water.
+**Water's edge** (the Settings tab): how the photo meets rivers and lakes on Live's squares. With
+X-Plane's mesh or another tool's, it applies only where a region of Live's gives the ground, its
+answers greyed while none is installed.
 
-- **Even (recommended)**: the photo lies evenly see-through over rivers and lakes: no mask, no
+- **Default (recommended)**: the photo lies evenly see-through over rivers and lakes: no mask, no
   water photo for them.
 - **Soft banks**: the photo fades into the water near their banks, as on the sea. For that Live
   adds one more image on every river and lake: graphics memory goes up, by up to 0.7 GB over
-  regions full of water (measured over Stockholm, against Even).
+  regions full of water (measured over Stockholm, against the default).
 
 The sea, and lakes over 200 km², always fade softly. The choice applies to the regions of the new
 mesh, whose rivers and lakes are drawn apart from the sea: update them in « The mesh, by region ».
@@ -471,8 +474,8 @@ have. Chosen, they come with a region's download. For the squares already on the
 region's **Install** downloads the masks alone; a square made before its masks came keeps X-Plane's
 water until Live's next start with X-Plane closed, which makes it again with them. Soft banks
 chosen while X-Plane is open applies at Live's next start with X-Plane closed. Once downloaded,
-the masks stay: choosing Even again leaves them on the disk, unused, and choosing Soft banks again
-downloads nothing.
+the masks stay: choosing the default again leaves them on the disk, unused, and choosing Soft
+banks again downloads nothing.
 
 ## Imagery sources, your own tiles, roads and forests
 
@@ -774,7 +777,7 @@ switch, Live does not start while X-Plane is open.
 - The hills, the valleys and the airports are X-Plane's, the same as without Live: its flattened
   airports and its runways, its own roads, forests and buildings.
 - The photos stop at X-Plane's shoreline: the sea, the rivers and the lakes are X-Plane's own
-  water. Soft banks does not apply.
+  water. Soft banks does not apply on its squares.
 - At night, the street lamps follow NASA's night map only where a region of Live's is on your
   disk; elsewhere every street lamp is on, a little dimmer, out in the open country too.
 - A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads

@@ -810,8 +810,9 @@ def test_a_region_given_its_river_masks_is_set_up_again(tmp_path: Path) -> None:
 
 
 def test_the_window_asks_about_rivers_and_lakes_between_the_night_and_the_decal() -> None:
-    """Two answers, even first and recommended, soft banks saying what it costs, the regions it
-    applies to and when; sent with the settings as rivers_fade, in both languages."""
+    """Two answers, the default first and recommended, soft banks saying what it costs, the
+    regions it applies to and when; sent with the settings as rivers_fade, in both languages; its
+    help by the mesh chosen (test_live_front)."""
     import re
 
     from orthostudio.live.web import UI_DIR
@@ -824,7 +825,11 @@ def test_the_window_asks_about_rivers_and_lakes_between_the_night_and_the_decal(
     for key in ("title", "help", "even", "even_note", "soft", "soft_note", "new_mesh"):
         assert f'data-i18n="rivers.{key}"' in block
     js = (UI_DIR / "live.js").read_text(encoding="utf-8")
-    assert js.count('input[name="rivers_fade"]') == 2  # filled from the settings, and sent
+    assert js.count('input[name="rivers_fade"]') == 3  # filled, sent, greyed (drawRivers)
+    rivers = js[js.index("function drawRivers(") :]
+    rivers = rivers[: rivers.index("\n}\n")]
+    assert "input.disabled = !words.applies;" in rivers
+    assert 'classList.toggle("is-disabled", !words.applies)' in rivers  # the whole answer greyed
     assert "rivers_fade: (" in js
     strings = (UI_DIR / "strings.js").read_text(encoding="utf-8")
     assert '"rivers.soft_note": "Fades near the banks' in strings

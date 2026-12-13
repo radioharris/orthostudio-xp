@@ -1556,13 +1556,33 @@ function drawMesh(status) {
   drawMeshFolder();
 }
 
-/** The « Soft banks » answer, with what it downloads for the regions installed: their river masks
- * they have not got (each region's rivers_bytes, orthostudio/live/control.py); its words alone once
- * they have them, kept whatever the answer. */
+/** The water's edge question in the words of the mesh chosen in the form, saved or not
+ * (riversWords), its answers greyed where it would change nothing. */
 function drawRivers(status) {
-  const bytes = (status.regions?.list || []).reduce((sum, r) => sum + (r.rivers_bytes || 0), 0);
-  const text = bytes > 0 ? t("rivers.soft_note_download", { size: amount(bytes) }) : t("rivers.soft_note");
-  if ($("rivers-soft-note").textContent !== text) $("rivers-soft-note").textContent = text;
+  const words = riversWords({ mesh: meshChosen(), regions: status?.regions?.list || [] });
+  for (const [id, text] of [["rivers-help", words.help], ["rivers-soft-note", words.soft]]) {
+    if ($(id).textContent !== text) $(id).textContent = text;
+  }
+  $("rivers-new-mesh").hidden = !words.applies;
+  for (const input of document.querySelectorAll('input[name="rivers_fade"]')) {
+    input.disabled = !words.applies;
+    input.closest(".choice").classList.toggle("is-disabled", !words.applies);
+  }
+}
+
+/** The question's words on ``mesh`` (live, xplane, folder). It is about Live's squares alone: on
+ * Live's mesh every one, rivers and lakes (the sea fading always); on X-Plane's, whose photos stop at
+ * its shore, or another tool's, those Live's regions give: ``applies`` false without one. « Soft
+ * banks » says what it downloads for the regions installed (each region's rivers_bytes,
+ * orthostudio/live/control.py). */
+export function riversWords({ mesh, regions }) {
+  const own = mesh !== "xplane" && mesh !== "folder";
+  const bytes = regions.reduce((sum, r) => sum + (r.rivers_bytes || 0), 0);
+  return {
+    help: t(own ? "rivers.help" : `rivers.help_${mesh}`),
+    soft: bytes > 0 ? t("rivers.soft_note_download", { size: amount(bytes) }) : t("rivers.soft_note"),
+    applies: own || regions.some((r) => r.installed),
+  };
 }
 
 function draw(status) {
@@ -2003,8 +2023,7 @@ function fillSettings(settings) {
     input.checked = input.value === mesh;
   }
   $("set-mesh-folder").value = settings.mesh_folder || "";
-  showMesh(mesh);
-  drawMeshFolder();
+  meshChanged();
   for (const input of document.querySelectorAll('input[name="night"]')) {
     input.checked = input.value === nightChoice(settings);
   }
@@ -2031,7 +2050,7 @@ function showMesh(mesh) {
  * form; what Live takes there under it, as the checks last said (orthostudio/live/control.py
  * _chosen_said), for the folder saved only: one typed and not saved yet is not read. */
 function drawMeshFolder() {
-  const chosen = document.querySelector('input[name="mesh"]:checked')?.value === "folder";
+  const chosen = meshChosen() === "folder";
   $("mesh-folder-row").hidden = !chosen;
   const said = last?.checks?.chosen_mesh;
   const same = said && said.folder === $("set-mesh-folder").value.trim();
@@ -2057,6 +2076,19 @@ function nightChoice(settings) {
   return settings?.night === false ? "off" : (settings?.night_light || "normal");
 }
 
+/** The mesh chosen in the form, else as saved. */
+function meshChosen() {
+  return document.querySelector('input[name="mesh"]:checked')?.value || saved?.mesh || "live";
+}
+
+/** What follows the mesh chosen in the form, before it is saved: its regions' fold, another tool's
+ * folder, the water's edge question. */
+function meshChanged() {
+  showMesh(meshChosen());
+  drawMeshFolder();
+  drawRivers(last);
+}
+
 /** The "Night lights" answer the form holds. */
 function nightChosen() {
   return document.querySelector('input[name="night"]:checked')?.value || nightChoice(saved);
@@ -2072,7 +2104,7 @@ function formSettings() {
     app_home: document.querySelector('input[name="app_home"]:checked')?.value || saved?.app_home || "ask",
     overlays: document.querySelector('input[name="overlays"]:checked')?.value || saved?.overlays || "auto",
     own_tiles: document.querySelector('input[name="own_tiles"]:checked')?.value || saved?.own_tiles || "first",
-    mesh: document.querySelector('input[name="mesh"]:checked')?.value || saved?.mesh || "live",
+    mesh: meshChosen(),
     mesh_folder: $("set-mesh-folder").value.trim(),
     night: nightChosen() !== "off",
     night_light: nightChosen() === "off" ? (saved?.night_light || "normal") : nightChosen(),
@@ -2778,10 +2810,7 @@ function boot() {
   folds.regions = foldSection("regions", () => ({ show: t("regions.fold_show"), hide: t("regions.fold_hide") }));
   folds.others = foldSection("others", () => ({ show: t("other_mesh.fold_show"), hide: t("other_mesh.fold_hide") }));
   for (const input of document.querySelectorAll('input[name="mesh"]')) {
-    input.addEventListener("change", () => {
-      showMesh(input.value);
-      drawMeshFolder();
-    });
+    input.addEventListener("change", meshChanged);
   }
   $("set-mesh-folder").addEventListener("input", drawMeshFolder);
   loadShared().then(showFolds); // as the viewer left them
