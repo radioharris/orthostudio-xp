@@ -192,8 +192,7 @@ def halo_px(
     margin of Ortho4XP can be cropped without changing a single byte. With
     ``distance_masks_too`` the margin also has to cover the saturation distance of the
     ``_dist`` mask. ``rocks`` and ``3steps`` take the supports of their Pillow blurs
-    (:func:`pil_blur_support`); ``soft`` twice its band and one pixel, the band into the water
-    and the water's width read over as much again.
+    (:func:`pil_blur_support`); ``soft`` its :func:`_soft_reach`.
     """
     if masking_mode == "sand":
         needed = max(0, sand_width(_scalar(masks_width), lat, mask_zl) - 1)
@@ -207,7 +206,7 @@ def halo_px(
         needed = _three_steps_reach(three_steps_widths(_sequence(masks_width), lat, mask_zl))
         needed += pil_blur_support(2)
     elif masking_mode == "soft":
-        needed = 2 * math.ceil(soft_width(_scalar(masks_width), _at_cell(cell_lat), mask_zl)) + 1
+        needed = _soft_reach(soft_width(_scalar(masks_width), _at_cell(cell_lat), mask_zl))
     else:
         needed = 0
     if distance_masks_too:
@@ -383,6 +382,12 @@ def blur_mask(
     return np.array(pre)
 
 
+def _soft_reach(band_px: float) -> int:
+    """How far from a pixel its ``soft`` fade reads, in pixels: its distance to the bank within the
+    band, and that distance at its neighbours within the band (the water's local half-width)."""
+    return 2 * math.ceil(band_px) + 1
+
+
 def soft_blur(pre: NDArray[np.uint8], band_px: float) -> NDArray[np.uint8]:
     """OrthoStudio XP's ``soft`` profile (a trial, 2026-11-15, made progressive 2026-11-16).
 
@@ -393,17 +398,43 @@ def soft_blur(pre: NDArray[np.uint8], band_px: float) -> NDArray[np.uint8]:
     which X-Plane's water alone draws, so it is never covered from bank to bank by the photo.
     On water wider than twice the band it is ``sand``'s fade.
 
-    Computed in place, two float arrays of the cell at a time: a new array at each step took a
-    worker to 1.7 GB on a cell of 4338 pixels (the review of 2026-11-18).
+    Computed only where land and water both lie within reach (:func:`_soft_reach`): in blocks four
+    reaches across (128 pixels at least), each read with a reach around it; the whole of ``pre`` at
+    once where the blocks would cost more. Every pixel gets the whole's value, except in a ``pre``
+    with no land, returned unchanged.
     """
     if band_px <= 0:
         return np.array(pre)
+    reach = _soft_reach(band_px)
+    side = max(4 * reach, 128)
+    h, w = pre.shape
+    land = pre == 255
+    blocks = []
+    for y0 in range(0, h, side):
+        for x0 in range(0, w, side):
+            y1, x1 = min(y0 + side, h), min(x0 + side, w)
+            a, b = max(y0 - reach, 0), max(x0 - reach, 0)
+            c, d = min(y1 + reach, h), min(x1 + reach, w)
+            seen = land[a:c, b:d]
+            if seen.any() and not seen.all():
+                blocks.append((y0, x0, y1, x1, a, b, c, d))
+    del land
+    if sum((c - a) * (d - b) for *_, a, b, c, d in blocks) >= h * w:
+        return _soft_window(pre, band_px)
+    out = np.array(pre)
+    for y0, x0, y1, x1, a, b, c, d in blocks:
+        done = _soft_window(pre[a:c, b:d], band_px)
+        out[y0:y1, x0:x1] = done[y0 - a : y1 - a, x0 - b : x1 - b]
+    return out
+
+
+def _soft_window(pre: NDArray[np.uint8], band_px: float) -> NDArray[np.uint8]:
+    """:func:`soft_blur` over the whole of ``pre``, land and water both there, in place: two float
+    arrays of it at a time."""
     water = pre < 255
-    if not water.any():
-        return np.array(pre)
     d = ndimage.distance_transform_edt(water)  # pixels to the nearest land
-    reach = math.ceil(band_px)
-    band = ndimage.maximum_filter(d, size=2 * reach + 1)  # the local half-width, up to the band
+    half = math.ceil(band_px)
+    band = ndimage.maximum_filter(d, size=2 * half + 1)  # the local half-width, up to the band
     np.clip(band, 1e-6, band_px, out=band)
     np.divide(d, band, out=d)
     del band

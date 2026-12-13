@@ -13,6 +13,7 @@ from orthostudio.masks.profiles import (
     WATER_TRANSITION,
     _convolve_rows,
     _hat_kernel,
+    _soft_window,
     blur_mask,
     blur_widths,
     cell_latitude,
@@ -21,6 +22,7 @@ from orthostudio.masks.profiles import (
     sand_blur,
     sand_width,
     sea_level_for,
+    soft_blur,
     three_steps_widths,
 )
 
@@ -261,3 +263,38 @@ def test_soft_crop_matches_full_margin() -> None:
     crop = slice(20, pre.shape[0] - 20)
     cropped = soft(np.ascontiguousarray(pre[crop, crop]))
     assert np.array_equal(cropped[halo:-halo, halo:-halo], full[window, window])
+
+
+def test_soft_in_blocks_is_the_whole_cells_fade(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``soft`` computed only where land and water meet gives every pixel the whole cell's value:
+    on a cell of land with a coast, a river, ponds and an island, in blocks (several windows
+    computed), at a narrow band and a wide one; where the blocks would cost more than the cell
+    (water and land everywhere), the whole at once; an all-water and an all-land cell as they
+    are."""
+    from orthostudio.masks import profiles
+
+    windows: list[tuple[int, int]] = []
+
+    def counted(pre: np.ndarray, band_px: float) -> np.ndarray:
+        windows.append(pre.shape)
+        return _soft_window(pre, band_px)
+
+    monkeypatch.setattr(profiles, "_soft_window", counted)
+    side = 1500
+    pre = np.full((side, side), 255, dtype=np.uint8)
+    pre[:, :60] = 0  # the sea along the west edge
+    pre[:, 700:709] = 99  # a river, inland water's level
+    pre[300:340, 300:350] = 0  # a pond
+    pre[1100:1180, 1200:1260] = 99  # a lake
+    pre[1130:1150, 1220:1240] = 255  # its island
+    for band in (3.2, 14.6):
+        windows.clear()
+        assert np.array_equal(soft_blur(pre, band), _soft_window(pre, band))
+        assert len(windows) > 1 and max(h * w for h, w in windows) < side * side
+    rng = np.random.default_rng(7)
+    busy = rng.choice(np.array([0, 99, 255], dtype=np.uint8), (300, 300), p=[0.3, 0.1, 0.6])
+    windows.clear()
+    assert np.array_equal(soft_blur(busy, 14.6), _soft_window(busy, 14.6))
+    assert windows == [(300, 300)]  # the whole at once
+    for flat in (np.zeros((300, 300), np.uint8), np.full((300, 300), 255, np.uint8)):
+        assert np.array_equal(soft_blur(flat, 14.6), flat)
