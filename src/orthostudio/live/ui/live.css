@@ -249,6 +249,9 @@
 .choices-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .choices-side .choice-text { align-self: stretch; }  /* the pictures level at the foot */
 .choices-side .choice-note { margin-bottom: 6px; }
+.choices-side .choice-note:has(+ .choice-shot) { margin-bottom: var(--block-gap); }  /* its picture apart */
+.choices + .question-help:last-child { margin: var(--block-gap) 0 0; }  /* a card's foot note: apart
+   from the choices, the card's own padding under it */
 .choices-side .choice-shot { margin-top: auto; }
 /* the mesh's three choices, no picture: on one line in a Settings column, under one another only
    in a very narrow window */
