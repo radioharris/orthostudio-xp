@@ -859,6 +859,9 @@ airport finds them sharp.
 **The plugin.** To make X-Plane wait at a start, Live puts a small plugin in X-Plane, where it
 stays. It holds X-Plane on its loading screen as long as the ortho keeps arriving, and lets it go when everything there is built, when nothing has downloaded for a minute
 (no internet, or every source refusing, Bing Maps too: `LogLive.txt` says why), or when you click Stop.
+A photo that does not come there is waited for and asked again: once no photo has come for 10
+seconds, what is still missing takes the zoom below's photos, and X-Plane goes on; a hole only
+where even those do not come.
 It never holds X-Plane in flight. In an X-Plane started without Live it stays idle, with one
 exception: Live's line left checked (Live crashed, or was left installed), it takes Live's scenery
 out of that X-Plane, which would show neutral textures, and the line loses its place. A new

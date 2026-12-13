@@ -337,8 +337,8 @@ class BackupDownloader(FailingDownloader):
 @unittest.skipIf(Image is None, "needs numpy, Pillow and ispc_texcomp")
 class MissingPieceTest(unittest.TestCase):
     """A piece that does not come: the texture is built without it, from the zoom below, and
-    built again later with it. X-Plane waits for no piece more than STUCK_S (a start at LSGG waited
-    20 s for one)."""
+    built again later with it. X-Plane waits for no piece more than STUCK_S, but at a start while
+    photos it waits for still come."""
 
     def streamer(self, root: Path, factory) -> Streamer:
         pack = root / "stream_pack"
@@ -403,6 +403,155 @@ class MissingPieceTest(unittest.TestCase):
                 s.cache.close()
             meta = json.loads((s.pack_dir / "_live" / "ortho.json").read_text())
             self.assertEqual(meta["patchy"], [])
+
+    def test_a_stuck_piece_at_a_start_waits_while_photos_come_then_comes_whole(self):
+        """At a start, X-Plane held, a piece awaited past STUCK_S never gives its texture a hole
+        while photos X-Plane waits for still come (a slow line: pieces queued that long are not
+        late), and its texture is built whole once it comes."""
+        from unittest import mock
+
+        from orthostudio.live import streamer as streamer_module
+
+        tex = parse_texture_name(f"{NAMES[0]}.dds")
+        stuck = piece_keys(tex, 0)[0]
+        name = f"{NAMES[0]}.dds"
+        released, done = threading.Event(), threading.Event()
+
+        class Trickle(FakeDownloader):
+            """Every other piece one at a time, a slow line's pace; the stuck one when let."""
+
+            def __init__(self, on_piece):
+                super().__init__(on_piece, slow=[stuck], released=released)
+                self.line: list = []
+                threading.Thread(target=self.serve, daemon=True).start()
+
+            def close(self):
+                done.set()
+
+            def submit(self, key, priority):
+                if key == stuck:
+                    super().submit(key, priority)
+                else:
+                    self.line.append(key)
+
+            def serve(self):
+                while not done.wait(0.004):
+                    if self.line:
+                        self.on_piece(self.line.pop(0), 1, self.body)
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(streamer_module, "STUCK_S", 0.3),
+        ):
+            s = self.streamer(Path(tmp), Trickle)
+            s.starting = True
+            try:
+                s.plan(Fix(*tex.center), x_plane_there=False, starting=True)
+                s.start()
+                time.sleep(1.0)  # well past STUCK_S, photos still coming
+                self.assertNotIn(name, s.built)  # aside, no hole
+                released.set()  # the piece comes
+                self.assertTrue(self.wait(lambda: name in s.built))
+                self.assertNotIn(name, s.patchy)  # whole
+            finally:
+                released.set()
+                done.set()
+                s.close()
+                s.cache.close()
+
+    def test_a_piece_that_never_comes_at_a_start_takes_the_zoom_below_at_the_end(self):
+        """At a start, a piece that never comes: once no photo X-Plane waits for has come for
+        STUCK_S, its texture is built from the zoom below, never the neutral colour, and X-Plane
+        goes on."""
+        from unittest import mock
+
+        from orthostudio.live import streamer as streamer_module
+
+        tex = parse_texture_name(f"{NAMES[0]}.dds")
+        stuck = piece_keys(tex, 0)[0]
+        name = f"{NAMES[0]}.dds"
+        never = threading.Event()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(streamer_module, "STUCK_S", 0.3),
+        ):
+            s = self.streamer(
+                Path(tmp), lambda on: FakeDownloader(on, slow=[stuck], released=never)
+            )
+            s.starting = True
+            try:
+                s.plan(Fix(*tex.center), x_plane_there=False, starting=True)
+                s.start()
+                self.assertTrue(self.wait(lambda: name in s.built))
+                self.assertIn(name, s.patchy)  # built again later
+                with Image.open(s.pack_dir / "textures" / name) as im:  # its first piece's place
+                    corner = (
+                        im.convert("RGB").crop((0, 0, 256, 256)).resize((1, 1)).getpixel((0, 0))
+                    )
+                self.assertGreater(corner[0], 120)  # the zoom below's red photo, no hole
+                self.assertEqual(s.urgent_left(), 0)  # X-Plane goes on
+            finally:
+                never.set()
+                s.close()
+                s.cache.close()
+
+    def test_a_piece_that_failed_at_a_start_is_asked_again(self):
+        """At a start, a piece whose every try failed is asked again, never the zoom below at
+        once: its texture built whole once it comes."""
+        tex = parse_texture_name(f"{NAMES[0]}.dds")
+        failing = piece_keys(tex, 0)[0]
+        name = f"{NAMES[0]}.dds"
+        made: list[FailingDownloader] = []
+
+        def factory(on):
+            made.append(FailingDownloader(on, fail=[failing]))
+            return made[-1]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            s = self.streamer(Path(tmp), factory)
+            s.starting = True
+            try:
+                s.plan(Fix(*tex.center), x_plane_there=False, starting=True)
+                s.start()
+                self.assertTrue(self.wait(lambda: name in s.built))
+                self.assertEqual(made[0].asked.count(failing), 2)  # failed, then asked again
+                self.assertNotIn(name, s.patchy)  # whole
+            finally:
+                s.close()
+                s.cache.close()
+
+    def test_a_piece_failing_faster_than_stuck_at_a_start_is_given_up(self):
+        """At a start, a piece failing again and again faster than STUCK_S: asked again each time,
+        its clock kept, so that once no photo X-Plane waits for has come for STUCK_S its texture
+        is built from the zoom below and X-Plane goes on."""
+        from unittest import mock
+
+        from orthostudio.live import streamer as streamer_module
+
+        tex = parse_texture_name(f"{NAMES[0]}.dds")
+        failing = piece_keys(tex, 0)[0]
+
+        class Failing(FakeDownloader):
+            def submit(self, key, priority):
+                if key == failing:
+                    threading.Timer(0.1, self.on_piece, (key, 3, None)).start()
+                else:
+                    super().submit(key, priority)
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(streamer_module, "STUCK_S", 0.4),
+        ):
+            s = self.streamer(Path(tmp), Failing)
+            s.starting = True
+            try:
+                s.plan(Fix(*tex.center), x_plane_there=False, starting=True)
+                s.start()
+                self.assertTrue(self.wait(lambda: s.urgent_left() == 0, timeout=10.0))
+                self.assertIn(f"{NAMES[0]}.dds", s.patchy)
+            finally:
+                s.close()
+                s.cache.close()
 
     def test_a_piece_that_failed_is_asked_again_later(self):
         from unittest import mock

@@ -165,7 +165,7 @@ STALL_S = 60.0
 PAUSE_UNREAD_S = 10.0  # X-Plane paused for a new start in flight that Live cannot read: let go
 # A piece of a texture X-Plane waits for (urgency <= 0), awaited this long: the texture is built
 # without it, from the zoom below where it is in, as a piece that failed, and built again later
-# with it.
+# with it; at a start, see give_up_stuck.
 STUCK_S = 10.0
 PATCH_RETRY_S = 60.0  # a texture built without such pieces is built again after this, doubled
 PATCH_RETRY_MAX_S = 1800.0  # each time they still do not come, up to this
@@ -485,6 +485,7 @@ class Streamer:
         self.tint_8192 = tint_8192  # the test: the 8192 px levels built pink (texture.tinted)
         # X-Plane flies (not waiting on a start, not away): the encoders leave it its cores
         self.flying = False
+        self.starting = False  # a start X-Plane is held for: from expect to arrived
         self.load_until = 0.0  # monotonic: Live holds back until then (x_plane_loads)
         self._pool: deque[int] = deque(maxlen=POOL_WINDOW)  # X-Plane's workers running, read
         self._busy_since: float | None = None  # monotonic: Live stopped for them then
@@ -891,6 +892,7 @@ class Streamer:
         kept only as the aircraft's."""
         self._points.pop("start", None)
         self._points.pop("hold", None)
+        self.starting = False
         if self.night is not None:  # its team, if any, ends with its jobs
             self.night.arrived()
 
@@ -2207,6 +2209,12 @@ class Streamer:
                 )
 
         def answer(key: Key, status: int, body: bytes | None, pool) -> None:
+            nonlocal start_photo
+            if self.starting and x_plane_awaits(key):
+                if status == FAILED:  # asked again, its clock kept (give_up_stuck)
+                    self.downloader.submit(key, asked_with.get(key, 0.0))
+                    return
+                start_photo = time.monotonic()
             asked_with.pop(key, None)
             asked_at.pop(key, None)
             value = body if status in (IMAGE, BACKUP) else None
@@ -2246,14 +2254,26 @@ class Streamer:
                 job.lacking = job.lacking or value is None
             advance(job, pool)
 
+        def x_plane_awaits(key: Key) -> bool:
+            """Whether a texture X-Plane waits for awaits the piece ``key``."""
+            return any(
+                (job := jobs.get(name)) is not None and job.urgency <= 0
+                for name in waiting.get(key, ())
+            )
+
         def give_up_stuck(pool) -> None:
             """Pieces awaited more than STUCK_S by a texture X-Plane waits for: it is built without
             them, from the zoom below where it is in, and built again later (``patchy``); the
             status line counts such builds. The downloader goes on, and what it brings is cached
-            for the texture's next build."""
+            for the texture's next build. At a start, only once no photo X-Plane waits for has
+            come for STUCK_S, the textures waiting aside till then, never built with a hole (on a
+            slow line, photos queued that long are not late); a piece's clock never starts again,
+            or one failing faster than STUCK_S would never be given up."""
             now = time.monotonic()
             stuck = [k for k, t in asked_at.items() if now - t > STUCK_S]
             if not stuck:
+                return
+            if self.starting and now - start_photo < STUCK_S:
                 return
             for key in stuck:
                 for name in list(waiting.get(key, ())):
@@ -2263,6 +2283,7 @@ class Streamer:
                         without(job, key, None, True, pool)
 
         last_flush = last_evict = last_stale = last_where = time.monotonic()
+        start_photo = last_flush  # the last photo a start's textures took (give_up_stuck)
         with (
             pools.RenewingPool(
                 lambda: ProcessPoolExecutor(
@@ -3261,6 +3282,7 @@ def run(
         )
         if gate is not None:  # the gate's word to a waiting X-Plane while this start is planned
             gate.hold_at(name, language())
+        streamer.starting = gate is not None  # X-Plane held by the plugin, before the plan
         start_season(how, lat, day)
         if streamer.night is not None:  # night at the start's time: its lights made first
             streamer.night.start(lat, lon, streamer.built_copy)

@@ -1076,7 +1076,8 @@ For a flight:
 2. Start X-Plane (Live's Start X-Plane button), choose the flight and click Start Flight. X-Plane
    waits on its loading screen until the ortho around the aircraft is built: at once after a
    Prepare, a few seconds where you have flown before, a minute or two the first time in a new
-   area.
+   area. A photo that does not come is waited for and asked again, then replaced by the zoom
+   below's: a hole only where even that does not come.
 3. Fly. Live builds the textures ahead of the aircraft, and X-Plane never waits for it in flight.
    A new location chosen in flight from the Flight Configuration screen waits like a start: Live
    pauses X-Plane there, with its own loading window, until the ground is built. In cruise, Jump
