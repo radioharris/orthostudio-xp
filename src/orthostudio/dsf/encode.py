@@ -316,11 +316,16 @@ class _Terrains:
     kind_code: np.ndarray  # (T + 1,) 0 land, 1 inland overlay, 2 sea overlay, 3 sea masked (XP12)
 
 
+MaskedSea = Callable[[TextureId], bool]
+"""Whether the sea of a texture is laid with the photo through its mask (``_sea_overlay``): the
+masks' PNGs read (:class:`_MaskDecision`), or the textures a mask was made for."""
+
+
 def _terrains(
     tile: TileRef,
     rm: RecutMesh,
     params: DsfParams,
-    masks: MaskLookup | None,
+    masked: MaskedSea | None,
     tmap: TextureMap,
 ) -> _Terrains:
     lon, lat = rm.coords[:, 0], rm.coords[:, 1]
@@ -344,10 +349,9 @@ def _terrains(
     tri_types = rm.tri_types
     sea_idx = np.flatnonzero(tri_types == SEA)
     need = np.zeros(len(textures), dtype=np.bool_)
-    if masks is not None:
-        decide = _MaskDecision(params.mask_zl, masks)
+    if masked is not None:
         for k in np.unique(tex_inv[sea_idx]):
-            need[k] = decide(textures[k])
+            need[k] = masked(textures[k])
     masked_sea = sea_idx[need[tex_inv[sea_idx]]]
     nonsea = np.flatnonzero(tri_types != SEA)
 
@@ -685,7 +689,7 @@ def build_dsf(
     return _encode(
         tile,
         placed,
-        masks,
+        None if masks is None else _MaskDecision(params.mask_zl, masks),
         params,
         rasters,
         creation_agent=creation_agent,
@@ -725,16 +729,17 @@ def build_dsf_on_grid(
     params: DsfParams,
     rasters: Xp12Rasters | None,
     tmap: TextureMap,
+    masked: MaskedSea | None = None,
 ) -> DsfBuild:
     """The DSF of a mesh on another DSF's pool grid (:class:`GridMesh`), written as
     :func:`build_dsf` writes its own: the same terrains, entries and commands, the land on the
     textures of ``tmap`` (:func:`orthostudio.dsf.zones.texture_map` of ``params``), the water on
-    ``terrain_Water``. A point keeps its pool cell and its 16-bit place there, never placed again.
-    A point whose height the raster gives is written as X-Plane writes it, raw 0 in a pool whose
-    height plane is ``(65535, -32768)`` (:data:`RASTER_HEIGHT`); the others, in pools of their own
-    over the same cells, take the finest height plane their heights allow
-    (:func:`_height_planes`): a whole metre stays whole. A triangle with points of both is
-    written across pools."""
+    ``terrain_Water``, or on its texture's sea overlay where ``masked`` says it has a mask. A point
+    keeps its pool cell and its 16-bit place there, never placed again. A point whose height the
+    raster gives is written as X-Plane writes it, raw 0 in a pool whose height plane is
+    ``(65535, -32768)`` (:data:`RASTER_HEIGHT`); the others, in pools of their own over the same
+    cells, take the finest height plane their heights allow (:func:`_height_planes`): a whole metre
+    stays whole. A triangle with points of both is written across pools."""
     t0 = time.perf_counter()
     stats: dict[str, object] = {}
     side = 1 << mesh.level
@@ -779,7 +784,7 @@ def build_dsf_on_grid(
     return _encode(
         tile,
         _Placed(rm, part, altmin, scale_z, icoords, water),
-        None,
+        masked,
         params,
         rasters,
         creation_agent="osxp",
@@ -792,7 +797,7 @@ def build_dsf_on_grid(
 def _encode(
     tile: TileRef,
     placed: _Placed,
-    masks: MaskLookup | None,
+    masked: MaskedSea | None,
     params: DsfParams,
     rasters: Xp12Rasters | None,
     *,
@@ -805,7 +810,7 @@ def _encode(
     and atoms, the terrain files and textures it names, its land on the textures of ``tmap``."""
     rm, part = placed.rm, placed.part
     t2 = time.perf_counter()
-    terrains = _terrains(tile, rm, params, masks, tmap)
+    terrains = _terrains(tile, rm, params, masked, tmap)
     stats["terrains_s"] = time.perf_counter() - t2
 
     t3 = time.perf_counter()

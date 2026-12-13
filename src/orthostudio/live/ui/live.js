@@ -1570,11 +1570,11 @@ function drawRivers(status) {
   }
 }
 
-/** The question's words on ``mesh`` (live, xplane, folder). It is about Live's squares alone: on
- * Live's mesh every one, rivers and lakes (the sea fading always); on X-Plane's, whose photos stop at
- * its shore, or another tool's, those Live's regions give: ``applies`` false without one. « Soft
- * banks » says what it downloads for the regions installed (each region's rivers_bytes,
- * orthostudio/live/control.py). */
+/** The question's words on ``mesh`` (live, xplane, folder): on Live's mesh, its rivers and lakes
+ * (the sea fading always); on X-Plane's, whose photos stop at its shore, all its water faded through
+ * the masks of Live's regions; on another tool's, the squares Live's regions give: on those two,
+ * ``applies`` false without one. « Soft banks » says what it downloads for the regions installed
+ * (each region's rivers_bytes, orthostudio/live/control.py). */
 export function riversWords({ mesh, regions }) {
   const own = mesh !== "xplane" && mesh !== "folder";
   const bytes = regions.reduce((sum, r) => sum + (r.rivers_bytes || 0), 0);

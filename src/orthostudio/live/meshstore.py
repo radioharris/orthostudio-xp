@@ -852,17 +852,32 @@ def masks_of(ter: str) -> tuple[str, ...]:
 
 def prune(folder: Path) -> int:
     """The region's masks no square's terrain list names, taken away: what a square put in place
-    again no longer needs. How many."""
-    named: set[str] = set()
-    with contextlib.suppress(OSError):
-        for lst in (folder / TERRAIN_LISTS).glob("*.txt"):
-            for name in lst.read_text(encoding="ascii").split():
-                named.update(masks_of(name))
-    gone = 0
+    again no longer needs. How many. No list is read where the region holds no mask, and nothing
+    is taken where one cannot be read."""
+    masks: list[tuple[str, Path]] = []
     for sub in ("textures", "rivers/textures"):
         with contextlib.suppress(OSError):
-            for path in (folder / sub).glob("*_ZL*.png"):
-                if f"{sub}/{path.name}" not in named:
-                    path.unlink(missing_ok=True)
-                    gone += 1
+            masks += [(sub, path) for path in (folder / sub).glob("*_ZL*.png")]
+    if not masks:
+        return 0
+    try:
+        with os.scandir(folder / TERRAIN_LISTS) as entries:
+            lists = [Path(e.path) for e in entries if e.name.endswith(".txt")]
+    except FileNotFoundError:
+        lists = []  # none: no mask named
+    except OSError:
+        return 0
+    named: set[str] = set()
+    try:
+        for lst in lists:
+            for name in lst.read_text(encoding="ascii").split():
+                named.update(masks_of(name))
+    except OSError:
+        return 0
+    gone = 0
+    for sub, path in masks:
+        if f"{sub}/{path.name}" not in named:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+                gone += 1
     return gone

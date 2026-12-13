@@ -25,10 +25,13 @@ from orthostudio.dsf.strips import read_pool
 from orthostudio.dsf.xp12 import Raster, raster_height, read_global_scenery_dsf
 from orthostudio.dsf.zones import AirportCover, texture_map
 from orthostudio.imagery.grid import parse_texture_name, wgs84_to_tile
+from orthostudio.live.names import mask_name
 from orthostudio.live.xpmesh import (
+    _link,
     cut_ground,
     live_params,
     make_square,
+    masks_in,
     read_ground,
     square_dsf,
     texture_borders,
@@ -735,3 +738,80 @@ def test_a_real_square_s_overlay() -> None:
     assert gone and after == [p for p in before if p[1] not in gone]
     assert made.stats["chains"] == sum(p[0] == "chain" for p in before)
     assert len(made.data) < len(data) / 3
+
+
+def test_soft_banks_fade_x_plane_s_water_through_live_s_masks(
+    source: Source, tmp_path: Path
+) -> None:
+    """With soft banks, the square's water is cut along the textures too and, where Live's regions
+    have a texture's mask, laid with the photo through it, the mask linked into the square's
+    ``textures``; a texture they have none of keeps X-Plane's water, as without soft banks."""
+    dsf = tmp_path / "x" / "+47+011.dsf"
+    dsf.parent.mkdir()
+    dsf.write_bytes(source.data)
+    live = tmp_path / "live"
+    live.mkdir()
+
+    def every(name: str) -> Path:
+        path = live / name
+        path.write_bytes(b"mask")
+        return path
+
+    region = tmp_path / "region"
+    made = make_square(TILE, dsf, region, airports=[AIRPORT], masks=every)
+    sea = [n for n in made.terrain_list.read_text().split() if n.endswith("_sea_overlay.ter")]
+    assert sea
+    for name in sea:
+        png = mask_name(name.replace("_sea_overlay.ter", ".dds"))
+        assert (region / "textures" / png).samefile(live / png)
+    assert made.stats["water_triangles"] > int(source.water.sum())  # the lake cut too
+    one = mask_name(sea[0].replace("_sea_overlay.ter", ".dds"))
+    alone = make_square(
+        TILE, dsf, tmp_path / "one", masks=lambda name: every(name) if name == one else None
+    )
+    names = alone.terrain_list.read_text().split()
+    assert [n for n in names if n.endswith("_sea_overlay.ter")] == [sea[0]]
+    none = make_square(TILE, dsf, tmp_path / "none", masks=lambda name: None)
+    assert not [n for n in none.terrain_list.read_text().split() if n.endswith("_sea_overlay.ter")]
+
+
+def test_a_mask_is_taken_from_the_first_folder_that_has_it_and_linked_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``masks_in`` looks in Live's regions in order, each region's sea masks before its rivers', as
+    Live's own mesh reads them; ``_link`` makes the mask the same file (a hard link, a copy where a
+    link cannot be made), leaves it where it is that file already, puts a new one in place whole,
+    and fails where it can put none."""
+    eur, afr = tmp_path / "z_osxp_eur", tmp_path / "z_osxp_afr"
+    sea, rivers = eur / "textures", eur / "rivers" / "textures"
+    for folder, data in ((sea, b"sea"), (rivers, b"rivers"), (afr / "textures", b"africa")):
+        folder.mkdir(parents=True)
+        (folder / "1_2_ZL16.png").write_bytes(data)
+    (rivers / "3_4_ZL16.png").write_bytes(b"river only")
+    (afr / "textures" / "7_8_ZL16.png").write_bytes(b"africa only")
+    find = masks_in([eur, afr])
+    assert find("1_2_ZL16.png") == sea / "1_2_ZL16.png"
+    assert find("3_4_ZL16.png") == rivers / "3_4_ZL16.png"
+    assert find("7_8_ZL16.png") == afr / "textures" / "7_8_ZL16.png"
+    assert find("5_6_ZL16.png") is None
+    out = tmp_path / "out"
+    out.mkdir()
+    _link(sea / "1_2_ZL16.png", out / "1_2_ZL16.png")
+    assert (out / "1_2_ZL16.png").samefile(sea / "1_2_ZL16.png")
+    _link(sea / "1_2_ZL16.png", out / "1_2_ZL16.png")  # the same file: left
+    assert (out / "1_2_ZL16.png").samefile(sea / "1_2_ZL16.png")
+    _link(rivers / "1_2_ZL16.png", out / "1_2_ZL16.png")  # another: in its place
+    assert (out / "1_2_ZL16.png").read_bytes() == b"rivers"
+
+    def refused(src, dst):
+        raise OSError("no links here")
+
+    monkeypatch.setattr("os.link", refused)
+    _link(rivers / "3_4_ZL16.png", out / "3_4_ZL16.png")
+    assert (out / "3_4_ZL16.png").read_bytes() == b"river only"
+    assert not (out / "3_4_ZL16.png").samefile(rivers / "3_4_ZL16.png")  # a copy
+    assert sorted(p.name for p in out.iterdir()) == ["1_2_ZL16.png", "3_4_ZL16.png"]
+    with pytest.raises(OSError):  # neither link nor copy, none there: raised
+        _link(rivers / "gone_ZL16.png", out / "5_6_ZL16.png")
+    _link(rivers / "gone_ZL16.png", out / "3_4_ZL16.png")  # one there: left as it is
+    assert (out / "3_4_ZL16.png").read_bytes() == b"river only"

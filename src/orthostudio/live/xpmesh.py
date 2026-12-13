@@ -13,9 +13,11 @@ its overlay:
   Which texture a place takes is the rule of Live's own mesh, shared: ``dsf.zones.texture_map``
   with its zooms and its airports' (:func:`live_params`), the airports from X-Plane's own list
   (``dsf.zones.listed_airport_covers``), Live's own mesh reading them from OSM's outlines. X-Plane's
-  water stays on ``terrain_Water``, as X-Plane draws it, no photo laid on it. X-Plane's blends
-  of one land class into the next (overlay patches over the same triangles) are dropped: the photo
-  shows the ground. X-Plane's rasters (elevation, sea level, sound, seasons) are copied unchanged.
+  water stays on ``terrain_Water``, as X-Plane draws it; with soft banks, by its shores it takes the
+  photo through the masks of Live's regions (:func:`write_masks`), as Live's own mesh's sea.
+  X-Plane's blends of one land class into the next (overlay patches over the same triangles) are
+  dropped: the photo shows the ground. X-Plane's rasters (elevation, sea level, sound, seasons)
+  are copied unchanged.
 - **The heights.** X-Plane's points keep their place on its pool grid and their height as X-Plane
   gives it, « from the raster » or its own, so that its relief and its flattened airports stay
   its own (``dsf.encode.build_dsf_on_grid``). A point the cut makes takes its height
@@ -28,9 +30,10 @@ its overlay:
 
 from __future__ import annotations
 
+import contextlib
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -318,30 +321,41 @@ def _line(axis: int, at: float, starts: np.ndarray, ends: np.ndarray, corner: in
     )
 
 
-def cut_ground(tile: TileRef, ground: Ground, lines: Sequence[Line]) -> CutMesh:
+def cut_ground(
+    tile: TileRef, ground: Ground, lines: Sequence[Line], *, water_too: bool = False
+) -> CutMesh:
     """X-Plane's ``ground`` of ``tile`` cut flat along ``lines``, the borders of Live's textures
     (:func:`texture_borders`): its points in X-Plane's order first, then those the cut made, each
-    with its height, normal and water planes."""
+    with its height, normal and water planes; each piece's ``kind`` whether it is water. The land
+    alone is cut, the water too with ``water_too``: its pieces by a shore then take the photo
+    through its mask."""
     xy = np.stack([tile.lon + ground.gx * ground.step, tile.lat + ground.gy * ground.step], axis=1)
     values = np.column_stack(
         [ground.raster_heights(tile), ground.normals, ground.water_planes]
     ).astype(np.float64)
-    mesh = CutMesh(xy, values, ground.tris, ~ground.water)
+    cuttable = np.ones(len(ground.tris), dtype=bool) if water_too else ~ground.water
+    mesh = CutMesh(xy, values, ground.tris, cuttable, ground.water)
     # a point within half a step of a line is on it: no piece thinner than the grid's step
     return cut(mesh, lines, eps=ground.step / 2)
 
 
 def square_dsf(
-    tile: TileRef, ground: Ground, *, airports: Sequence[AirportCover] = ()
+    tile: TileRef,
+    ground: Ground,
+    *,
+    airports: Sequence[AirportCover] = (),
+    masks: MaskFiles | None = None,
 ) -> tuple[DsfBuild, dict[str, float]]:
     """The DSF of ``tile`` on X-Plane's ``ground`` (the module's docstring), its ground cut
-    (:func:`cut_ground`), and the time of each step."""
+    (:func:`cut_ground`), and the time of each step; with ``masks`` (:func:`masks_in`), the water
+    of each texture they have a mask of laid with the photo through it, as Live's own mesh lays its
+    sea, the rest on ``terrain_Water``."""
     times: dict[str, float] = {}
     t0 = time.perf_counter()
     params = live_params()
     tmap = texture_map(tile, params, airports=airports)
     lines = texture_borders(tile, tmap)
-    done = cut_ground(tile, ground, lines)
+    done = cut_ground(tile, ground, lines, water_too=masks is not None)
     t1 = time.perf_counter()
     times["cut_s"] = t1 - t0
     n = len(ground.gx)
@@ -358,17 +372,84 @@ def square_dsf(
         normals=np.round(np.nan_to_num(done.values[:, 1:3])).astype(np.uint16),
         water_planes=np.round(np.nan_to_num(done.values[:, 3:5])).astype(np.uint16),
         tris=done.tris[:, [0, 2, 1]],  # X-Plane winds clockwise, the encoder counter-clockwise
-        water=~done.cuttable,
+        water=done.kind,
     )
-    build = build_dsf_on_grid(tile, grid, params, ground.rasters, tmap)
+    masked = None
+    if masks is not None:
+        from orthostudio.pipeline.textures import border_mask_filename
+
+        def masked(texture) -> bool:
+            return masks(border_mask_filename(texture)) is not None
+
+    build = build_dsf_on_grid(tile, grid, params, ground.rasters, tmap, masked)
     times["encode_s"] = time.perf_counter() - t1
     build.stats.update(
         lines=len(lines),
-        land_triangles=int(done.cuttable.sum()),
-        water_triangles=int((~done.cuttable).sum()),
+        land_triangles=int((~done.kind).sum()),
+        water_triangles=int(done.kind.sum()),
         points_made=len(done.xy) - n,
     )
     return build, times
+
+
+MaskFiles = Callable[[str], "Path | None"]
+"""Where the disk has a texture's water mask, by its file name (``100000_148176_ZL18.png``): the
+masks of Live's regions (:func:`masks_in`); None for a texture it has none of."""
+
+
+def masks_in(regions: Sequence[Path]) -> MaskFiles:
+    """A texture's mask in the first of Live's ``regions`` that has it, as Live's own mesh reads a
+    region's (``names._water_mask``): its ``textures``, its sea's, then its rivers'."""
+    from .names import RIVER_MASKS
+
+    folders = [
+        folder for region in regions for folder in (region / "textures", region / RIVER_MASKS)
+    ]
+
+    def find(name: str) -> Path | None:
+        for folder in folders:
+            path = folder / name
+            if path.is_file():
+                return path
+        return None
+
+    return find
+
+
+def write_masks(build: DsfBuild, region: Path, masks: MaskFiles) -> None:
+    """Each texture of ``build`` whose water is faded (its ``_sea_overlay`` terrain) gets its mask
+    in ``region``'s ``textures``, linked to the file of Live's region (copied where a link cannot
+    be made), where Live's own mesh has a region's (``names._water_mask``). A texture across the
+    square's edge names the same mask from its neighbour."""
+    from orthostudio.pipeline.textures import border_mask_filename
+
+    from .names import SEA_OVERLAY_TER
+
+    textures = region / "textures"
+    textures.mkdir(parents=True, exist_ok=True)
+    for terrain in build.terrains:
+        if not terrain.ter_name.endswith(SEA_OVERLAY_TER):
+            continue
+        name = border_mask_filename(terrain.texture)
+        source = masks(name)
+        if source is not None:
+            _link(source, textures / name)
+
+
+def _link(source: Path, path: Path) -> None:
+    """``path`` the same file as ``source``: a hard link, or a copy, put in place whole
+    (``fsutil.atomic_link_or_copy``); nothing done where it is that file already, one there left
+    where it cannot be replaced. OSError where none is there: the square fails, tried again."""
+    from orthostudio.fsutil import atomic_link_or_copy
+
+    with contextlib.suppress(OSError):
+        if path.samefile(source):
+            return
+    try:
+        atomic_link_or_copy(source, path)
+    except OSError:
+        if not path.exists():
+            raise
 
 
 # --------------------------------------------------------------------------- the files
@@ -386,7 +467,9 @@ class SquareMade:
     overlay_error: str | None = None
 
 
-def write_square(tile: TileRef, build: DsfBuild, region: Path) -> tuple[Path, Path]:
+def write_square(
+    tile: TileRef, build: DsfBuild, region: Path, masks: MaskFiles | None = None
+) -> tuple[Path, Path]:
     """The square's files in ``region``, its DSF last, as Live places a square's DSF after the
     files it names: ``textures/water_transition.png``, which Live places from every region of
     its own mesh (``names.Names.make``), and its terrain list, the photos' terrain files its DSF
@@ -394,6 +477,8 @@ def write_square(tile: TileRef, build: DsfBuild, region: Path) -> tuple[Path, Pa
     from orthostudio.pipeline.textures import ensure_water_transition
 
     ensure_water_transition(region)
+    if masks is not None:  # each faded texture's mask beside it, as in Live's own regions
+        write_masks(build, region, masks)
     names = sorted(t.ter_name for t in build.terrains)
     terrain_list = region / TERRAIN_LISTS / f"{tile.name}.txt"
     atomic_write_text(terrain_list, "".join(f"{name}\n" for name in names), encoding="ascii")
@@ -420,20 +505,23 @@ def make_square(
     overlays: Path | None = None,
     *,
     airports: Sequence[AirportCover] = (),
+    masks: MaskFiles | None = None,
 ) -> SquareMade:
     """The square ``tile`` of X-Plane's mesh under Live's photos, from X-Plane's Global Scenery
     DSF ``source`` (a 7z archive or a plain DSF, only read): its DSF and terrain list in
-    ``region``, then its overlay in ``overlays`` (none without), from the same bytes. An overlay
-    that fails leaves the ground written, its error kept (``SquareMade.overlay_error``)."""
+    ``region``, then its overlay in ``overlays`` (none without), from the same bytes. With
+    ``masks`` (soft banks, :func:`masks_in`), its water fades into the photo by the shores of each
+    texture they have a mask of, the mask beside it (:func:`write_masks`). An overlay that fails
+    leaves the ground written, its error kept (``SquareMade.overlay_error``)."""
     t0 = time.perf_counter()
     data = read_global_scenery_dsf(source, tile)
     t1 = time.perf_counter()
     atoms = parse_dsf(data)
     ground = read_ground(data, tile, atoms)
     t2 = time.perf_counter()
-    build, times = square_dsf(tile, ground, airports=airports)
+    build, times = square_dsf(tile, ground, airports=airports, masks=masks)
     t3 = time.perf_counter()
-    dsf, terrain_list = write_square(tile, build, region)
+    dsf, terrain_list = write_square(tile, build, region, masks)
     t4 = time.perf_counter()
     overlay = overlay_error = None
     if overlays is not None:

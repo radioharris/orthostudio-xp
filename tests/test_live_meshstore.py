@@ -423,6 +423,22 @@ def test_a_start_takes_away_the_masks_no_square_names(tmp_path: Path, host: Host
     orphan.write_bytes(b"of a texture gone")
     assert meshstore.prune(folder) == 1
     assert not orphan.exists() and (folder / f"textures/{TEX[:12]}ZL16.png").exists()
+    orphan.write_bytes(b"again")
+    (folder / meshstore.TERRAIN_LISTS / "+47+012.txt").mkdir()  # a list that cannot be read
+    assert meshstore.prune(folder) == 0 and orphan.exists()  # nothing taken then
+
+
+def test_a_folder_without_masks_has_none_of_its_lists_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    folder = tmp_path / "z_xplane_mesh"
+    (folder / meshstore.TERRAIN_LISTS).mkdir(parents=True)
+    (folder / meshstore.TERRAIN_LISTS / "+47+011.txt").write_text("1_2_BI16_sea_overlay.ter\n")
+    (folder / "textures").mkdir()
+    (folder / "textures" / "water_transition.png").write_bytes(b"png")
+    read = []
+    monkeypatch.setattr(meshstore, "masks_of", lambda name: read.append(name) or ())
+    assert meshstore.prune(folder) == 0 and read == []
 
 
 @pytest.mark.parametrize(

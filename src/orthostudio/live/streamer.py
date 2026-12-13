@@ -106,6 +106,7 @@ from .region import (
     night_block,
     night_on,
     pack_held,
+    soft_banks,
     sources_of_pack,
     ter_lines_on,
     water_record,
@@ -674,6 +675,7 @@ class Streamer:
             self.index.by_tile.add if region is not None else (lambda square, i: None),
             log,
             self.plans,
+            soft_banks=soft_banks(pack_dir),
         )
         # the files of the squares round the aircraft, a start and the camera (_want_squares)
         self.names: Names | None = None

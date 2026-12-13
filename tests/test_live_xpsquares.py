@@ -23,7 +23,13 @@ from orthostudio.live import names as live_names
 from orthostudio.live.aoregions import lists_dir, regions_dir
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.geo import dsf_rel_path
-from orthostudio.live.names import SquareWaitError, holds_square, named_by, square_list
+from orthostudio.live.names import (
+    SquareWaitError,
+    holds_square,
+    mask_name,
+    named_by,
+    square_list,
+)
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import changed_regions, owners
 from orthostudio.live.settings import (
@@ -85,7 +91,12 @@ def xplane_with(tmp_path: Path, squares: dict) -> Path:
 
 def live_region(root: Path, *squares) -> Path:
     """Live's own region ``eur`` holding ``squares``, as its download leaves it."""
-    eur = meshstore.mesh_dir(root, "eur")
+    return live_region_named(root, "eur", *squares)
+
+
+def live_region_named(root: Path, region: str, *squares) -> Path:
+    """Live's own region ``region`` holding ``squares``, as its download leaves it."""
+    eur = meshstore.mesh_dir(root, region)
     (eur / meshstore.TERRAIN_LISTS).mkdir(parents=True)
     for sq in squares:
         put(eur, sq)
@@ -299,9 +310,11 @@ def test_x_plane_s_mesh_comes_first_and_live_s_regions_fill_what_it_lacks(
     assert scenery.base_sources(xp, home) == [eur]
     choose(home)
     assert scenery.base_sources(xp, home) == [mesh, eur]
-    xpsquares.settle(home, xp, quiet, running=False)  # as a start readies it
+    pack = tmp_path / "pack"
+    # as a start readies it
+    xpsquares.settle(home, xp, quiet, running=False, soft_banks=False, pack=pack)
     sources = scenery.base_sources(xp, home)
-    held = scenery.live_held(home, tmp_path / "pack")
+    held = scenery.live_held(home, pack)
     assert held[str(mesh)] == {SQ, BESIDE} and held[str(eur)] == {BESIDE, SEA}
     own = owners(sources, held)
     assert (own[SQ], own[BESIDE], own[SEA]) == (0, 0, 1)
@@ -580,7 +593,8 @@ def test_a_square_is_made_as_its_files_go_in_kept_then_made_again_once_x_plane_c
 
     at = source.stat().st_mtime_ns + 10**9  # X-Plane's scenery updated
     os.utime(source, ns=(at, at))
-    xpsquares.settle(home, xp, quiet, running=True)  # X-Plane running: nothing replaced
+    # X-Plane running: nothing replaced
+    xpsquares.settle(home, xp, quiet, running=True, soft_banks=False, pack=pack)
     assert made_dsf.is_file() and "+47+011" in meshstore.squares_of(mesh)
     lines: list[str] = []
     session.prepare(options, log=lines.append)
@@ -594,6 +608,120 @@ def test_a_square_is_made_as_its_files_go_in_kept_then_made_again_once_x_plane_c
         assert meshstore.squares_of(mesh)["+47+011"]["mesh"] == xpsquares.made_from(source)
     finally:
         close(st)
+
+
+def test_soft_banks_fade_x_plane_s_water_through_live_s_masks_each_change_making_it_again(
+    tmp_path: Path, home: Path, square: bytes
+) -> None:
+    """X-Plane's square made with soft banks and no region of Live's: as without; Live's region
+    installed, holding its textures' masks as its download leaves them: the square made again at
+    the next start with X-Plane closed, its water faded through them, its record saying where they
+    came from, each mask linked beside it and not counted with it, the pack's own copy of the
+    square placed again, its terrain files naming their water photos; nothing changed, its masks
+    kept; the region updated, made again; soft banks off, made again, its masks gone."""
+    xp = xplane_with(tmp_path, {SQ: square})
+    source = xp / "Global Scenery" / "X-Plane 12 Global Scenery" / dsf_rel_path(*SQ)
+    pack = tmp_path / "pack"
+    mesh = xpsquares.mesh_dir(home)
+    choose(home)
+
+    def start(soft_banks: bool, fly: bool = True) -> list[str]:
+        lines: list[str] = []
+        options = session.Options(xplane=xp, pack=pack, no_plugin=True, rivers_fade=soft_banks)
+        session.prepare(options, log=lines.append)
+        if fly:
+            st = stream(pack, tmp_path, [])
+            try:
+                made(st)
+            finally:
+                close(st)
+        return lines
+
+    start(True)
+    plain = xpsquares.made_from(source)
+    assert meshstore.squares_of(mesh)["+47+011"]["mesh"] == plain
+    before = (pack / dsf_rel_path(*SQ)).read_bytes()  # the pack's copy, placed in flight
+    eur = live_region(home, SQ)
+    (eur / "textures").mkdir()
+    for name in square_list(mesh, SQ).read_text().split():
+        (eur / "textures" / mask_name(name.removesuffix(".ter") + ".dds")).write_bytes(b"mask")
+
+    assert any("1 square made again" in line for line in start(True))
+    soft = xpsquares.made_from(source, xpsquares.mask_stamps([eur])["+47+011"])
+    assert soft.startswith(f"{plain} soft ")
+    assert meshstore.squares_of(mesh)["+47+011"]["mesh"] == soft
+    placed = (pack / dsf_rel_path(*SQ)).read_bytes()  # taken out at the start, placed again
+    assert placed == (mesh / dsf_rel_path(*SQ)).read_bytes() != before
+    sea = [n for n in square_list(mesh, SQ).read_text().split() if n.endswith("_sea_overlay.ter")]
+    assert sea
+    masks = sorted((mesh / "textures").glob("*_ZL*.png"))
+    assert [p.name for p in masks] == sorted(
+        mask_name(n.removesuffix("_sea_overlay.ter") + ".dds") for n in sea
+    )
+    assert all(p.samefile(eur / "textures" / p.name) for p in masks)
+    files = sum(p.stat().st_size for p in xpsquares._files(mesh, SQ) if p.exists())
+    assert xpsquares.on_disk(mesh)[SQ][0] == files  # its masks, links, not counted
+    for name in sea:
+        assert "_water.dds" in (pack / "terrain" / name).read_text(encoding="ascii")
+
+    assert not any("made again" in line for line in start(True, fly=False))  # nothing changed
+    assert sorted((mesh / "textures").glob("*_ZL*.png")) == masks  # its masks kept
+    meshstore.write_marker(
+        eur, {"world": "2026-12-11", "squares": {"+47+011": {"mesh": "2026-12-11"}}}
+    )
+    assert any("1 square made again" in line for line in start(True))
+
+    assert any("1 square made again" in line for line in start(False, fly=False))
+    assert not (mesh / dsf_rel_path(*SQ)).exists()
+    assert not list((mesh / "textures").glob("*_ZL*.png"))  # no square names them any more
+    assert len(list((eur / "textures").glob("*_ZL*.png"))) > len(sea)  # the region's own kept
+
+
+def test_a_square_s_masks_stamp_names_its_regions_and_its_neighbours(home: Path) -> None:
+    """A square's stamp: the regions holding it or a square beside it, each with the worlds of its
+    files that hold masks, an overlay's left out, longitude wrapped; none without soft banks or
+    without a region, and none for a square no region holds or lies beside: made as without."""
+    assert xpsquares.mask_regions(home, True) is None and xpsquares.mask_stamps(None) is None
+    eur = live_region(home, SQ)
+    assert xpsquares.mask_regions(home, False) is None
+    assert xpsquares.mask_regions(home, True) == (eur,)
+    stamps = xpsquares.mask_stamps([eur])
+    assert stamps["+47+011"] == stamps["+46+010"] == stamps["+48+012"]
+    assert "+47+013" not in stamps
+    squares = {"+47+011": {"mesh": "2026-11-18", "overlay": "2026-12-11"}}
+    meshstore.write_marker(eur, {"world": "2026-11-18", "squares": squares})
+    assert xpsquares.mask_stamps([eur]) == stamps  # an overlay updated: the same
+    squares["+47+011"]["rivers"] = "2026-12-11"
+    meshstore.write_marker(eur, {"world": "2026-11-18", "squares": squares})
+    assert xpsquares.mask_stamps([eur])["+47+012"] != stamps["+47+012"]
+    east = live_region_named(home, "afr", (0, 179))
+    assert "+00-180" in xpsquares.mask_stamps([east])
+    stamp = xpsquares.mask_stamps([eur])
+    assert xpsquares.square_masks((eur,), stamp, SQ) == ((eur,), stamp["+47+011"])
+    assert xpsquares.square_masks((eur,), stamp, (10, 10)) == (None, None)  # far: as without
+    assert xpsquares.square_masks(None, None, SQ) == (None, None)  # no soft banks
+
+
+def test_a_square_whose_pack_copy_cannot_go_keeps_its_record(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A square to make again whose copy in the pack cannot be taken out (a file in use) keeps its
+    record and its files, said: found again at the next start, never left as the old copy."""
+    xp = xplane_with(tmp_path, {SQ: b"XPLNEDSF"})
+    choose(home)
+    mesh = xpsquares.mesh_dir(home)
+    xpsquares.settle(home, xp, quiet, running=False, soft_banks=False, pack=tmp_path / "pack")
+    meshstore.write_marker(
+        mesh, {**meshstore.read_marker(mesh), "squares": {"+47+011": {"mesh": "old"}}}
+    )
+    monkeypatch.setattr(xpsquares, "_out_of", lambda pack, tile: False)
+    lines: list[str] = []
+    xpsquares.settle(
+        home, xp, lines.append, running=False, soft_banks=False, pack=tmp_path / "pack"
+    )
+    assert meshstore.squares_of(mesh)["+47+011"] == {"mesh": "old"}
+    assert any("+47+011 kept as it is" in line for line in lines)
+    assert not any("made again" in line for line in lines)
 
 
 def test_a_square_that_cannot_be_made_is_tried_again_later(tmp_path: Path, home: Path) -> None:

@@ -281,14 +281,15 @@ def setup(
     force: Annotated[bool, typer.Option(help="set it up again")] = False,
 ) -> None:
     """Make the pack hold a whole AutoOrtho region, once (stream does it too)."""
-    from orthostudio.live.region import Zooms, remove_aside, setup_region
+    from orthostudio.live.region import Zooms, remove_aside, setup_region, soft_banks
     from orthostudio.live.scenery import start_meshes
     from orthostudio.live.settings import settings_at_start
 
     saved = settings_at_start(xplane)
     xp_dir = _xplane(xplane)
     target = pack or default_pack_dir()
-    held, _, (sources, front) = start_meshes(xp_dir, target, source, typer.echo)
+    # soft banks as the pack says them: what its terrain files and Live's maker follow
+    held, _, (sources, front) = start_meshes(xp_dir, target, source, typer.echo, soft_banks(target))
     if not sources:
         raise typer.Exit(
             _fail("no AutoOrtho region installed: install one first (Europe: z_ao_eur)")
@@ -398,6 +399,10 @@ def xplane_mesh(
     overlays: Annotated[
         bool, typer.Option(help="X-Plane's roads, forests and buildings of the square too")
     ] = True,
+    soft_banks: Annotated[
+        bool,
+        typer.Option(help="its water faded through the masks of Live's regions, as soft banks"),
+    ] = False,
 ) -> None:
     """Make one square of X-Plane's own mesh under Live's photos, to try it by hand: X-Plane's
     ground cut along Live's textures (``orthostudio.live.xpmesh``), written into ``--out`` alone,
@@ -405,6 +410,7 @@ def xplane_mesh(
     from orthostudio.errors import OsxpError
     from orthostudio.install.xplane import global_scenery_dir
     from orthostudio.live import xpsquares
+    from orthostudio.live.pack import live_root
     from orthostudio.model import TileRef
 
     try:
@@ -415,6 +421,10 @@ def xplane_mesh(
     if xp is not None and out.resolve().is_relative_to(xp.resolve()):
         raise typer.Exit(_fail(f"{out} is in X-Plane's folder: give a folder of your own"))
     src = source or xpsquares.source_of(global_scenery_dir(xp), (tile.lat, tile.lon))
+    regions = xpsquares.mask_regions(live_root(), soft_banks)
+    regions, _stamp = xpsquares.square_masks(
+        regions, xpsquares.mask_stamps(regions), (tile.lat, tile.lon)
+    )
     try:
         made = xpsquares.make(
             tile,
@@ -422,6 +432,7 @@ def xplane_mesh(
             out / "region",
             out / "overlays" if overlays else None,
             xpsquares.airport_list(typer.echo),
+            regions=regions,
         )
     except (OsxpError, ValueError) as exc:
         raise typer.Exit(_fail(f"{tile.name}: {exc}")) from exc

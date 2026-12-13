@@ -42,6 +42,8 @@ class CutMesh:
     """``(M, 3)`` int64."""
     cuttable: np.ndarray
     """``(M,)`` bool."""
+    kind: np.ndarray
+    """``(M,)``: each triangle's label, which its pieces keep."""
 
 
 class Line(NamedTuple):
@@ -112,6 +114,7 @@ def _cut_axis(mesh: CutMesh, lines: list[Line], eps: float) -> CutMesh:
     near = first < last
     points = _Points(mesh.xy, mesh.values)
     tris, cuttable = mesh.tris[near], mesh.cuttable[near]
+    kind = mesh.kind[near]
     alive = np.ones(len(tris), dtype=bool)
     waiting: list[list[np.ndarray]] = [[] for _ in lines]  # each line's triangles, in order
     _wait(waiting, np.arange(len(tris)), first[near], last[near])
@@ -129,6 +132,7 @@ def _cut_axis(mesh: CutMesh, lines: list[Line], eps: float) -> CutMesh:
         start = len(tris)
         tris = np.concatenate([tris, pieces])
         cuttable = np.concatenate([cuttable, cuttable[rows[of]]])
+        kind = np.concatenate([kind, kind[rows[of]]])
         alive = np.concatenate([alive, np.ones(len(pieces), dtype=bool)])
         p_first, p_last = _crossed(at, points.xy, pieces, axis, eps)
         _wait(waiting, start + np.arange(len(pieces)), np.maximum(p_first, k + 1), p_last)
@@ -138,6 +142,7 @@ def _cut_axis(mesh: CutMesh, lines: list[Line], eps: float) -> CutMesh:
         values=points.values[: points.n],
         tris=np.concatenate([mesh.tris[~near], tris[alive]]),
         cuttable=np.concatenate([mesh.cuttable[~near], cuttable[alive]]),
+        kind=np.concatenate([mesh.kind[~near], kind[alive]]),
     )
 
 

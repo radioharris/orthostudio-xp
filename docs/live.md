@@ -451,8 +451,8 @@ own photo, so the bank keeps its colours and the season's, and it counts in Live
 (about 5.6 MB a sharp one).
 
 **Water's edge** (the Settings tab): how the photo meets rivers and lakes on Live's squares. With
-X-Plane's mesh or another tool's, it applies only where a region of Live's gives the ground, its
-answers greyed while none is installed.
+X-Plane's mesh or another tool's, see what changes with them below; its answers are greyed while
+no region of Live's is installed.
 
 - **Default (recommended)**: the photo lies evenly see-through over rivers and lakes: no mask, no
   water photo for them.
@@ -460,7 +460,8 @@ answers greyed while none is installed.
   adds one more image on every river and lake: graphics memory goes up, by up to 0.7 GB over
   regions full of water (measured over Stockholm, against the default).
 
-The sea, and lakes over 200 km², always fade softly. The choice applies to the regions of the new
+On Live's mesh the sea, and lakes over 200 km², always fade softly. The choice applies to the
+regions of the new
 mesh, whose rivers and lakes are drawn apart from the sea: update them in « The mesh, by region ».
 Regions installed before have every water body drawn as the sea, so each gets its water photo
 whatever the choice. A new choice takes effect at the next start with X-Plane not running, as the
@@ -777,7 +778,9 @@ switch, Live does not start while X-Plane is open.
 - The hills, the valleys and the airports are X-Plane's, the same as without Live: its flattened
   airports and its runways, its own roads, forests and buildings.
 - The photos stop at X-Plane's shoreline: the sea, the rivers and the lakes are X-Plane's own
-  water. Soft banks does not apply on its squares.
+  water. With Soft banks, where a region of Live's is installed, its water fades into the photo by
+  the shores, the sea and the big lakes too, through that region's masks: nothing is made in
+  flight, and a square made before is made again at Live's next start with X-Plane closed.
 - At night, the street lamps follow NASA's night map only where a region of Live's is on your
   disk; elsewhere every street lamp is on, a little dimmer, out in the open country too.
 - A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads

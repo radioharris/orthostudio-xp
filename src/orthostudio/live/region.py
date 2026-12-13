@@ -1051,6 +1051,13 @@ def write_borders(pack_dir: Path) -> None:
         replace_file(tmp, path)
 
 
+def soft_banks(pack_dir: Path) -> bool:
+    """Whether the pack's water terrain files fade rivers and lakes (:func:`water_record`), what
+    its squares of X-Plane's mesh are made with (``xpsquares``)."""
+    water = water_record(pack_dir)
+    return water is not None and water.rivers_fade
+
+
 def set_water(
     pack_dir: Path,
     rivers_fade: bool,

@@ -413,7 +413,9 @@ def prepare(options: Options, log: Log) -> Prepared:
     # what Live's own regions hold, the other tools' meshes as they are now (their meshes and
     # their roads go together) and the meshes in their order, once for the start: its flight reads
     # what the pack was set up with (scenery.start_meshes, region.start_held)
-    held, other, (sources, front) = start_meshes(xp_dir, pack_dir, options.source, log)
+    held, other, (sources, front) = start_meshes(
+        xp_dir, pack_dir, options.source, log, options.rivers_fade
+    )
     from orthostudio.live.names import terrain_folder
 
     if other.chosen is not None:  # the mesh chosen as the ground: there, with a mesh, or no start
