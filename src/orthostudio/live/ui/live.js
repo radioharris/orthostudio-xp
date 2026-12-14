@@ -223,7 +223,8 @@ function regionName(id) {
 }
 
 /** Why the start sets the pack up, once, and for which regions (session.prepare): the regions
- * converted after the update, regions installed or updated, the meshes changed. */
+ * converted after the update, a region's newer mesh installed, regions installed or updated, the
+ * meshes changed. */
 export function workLead(work) {
   if (work.why === "meshes") return t("state.starting_meshes");
   const names = work.regions.map(regionName);
@@ -1245,8 +1246,15 @@ export function regionsDue(regions) {
     && !rows.get(id).queued && !(downloadRunning(progress) && progress.region === id));
 }
 
-/** A download's progress in words: its bytes, its pace once it has one, its squares. */
+/** Whether a download puts its newer files in place, counted (meshstore.py Download.snapshot). */
+const installing = (progress) => progress.phase === "installing" && progress.to_install > 0;
+
+/** A download's progress in words: its bytes, its pace once it has one, its squares; once
+ * downloaded, its newer files being put in place, square by square. */
 function progressWords(progress) {
+  if (installing(progress)) {
+    return t("regions.installing", { done: number(progress.installed), total: number(progress.to_install) });
+  }
   const pace = progress.mbs >= 0.05 ? progress.mbs : 0;
   return t(pace ? "regions.progress_pace" : "regions.progress", { done: amount(progress.done_bytes),
     total: amount(progress.total_bytes), mbs: number(pace, 1), squares_done: progress.squares_done, squares: progress.squares });
@@ -1255,8 +1263,9 @@ function progressWords(progress) {
 /** What the window's top says of a newer mesh for the regions on the disk: the regions due and how
  * much to download, with the Update that queues them (`ids`), greyed while Live runs (`off`, said
  * beside it), and why the last one stopped (r.failed); else the update downloading, its progress
- * once its size is known; else updates queued behind another download; else the newer files
- * waiting for Live's next start. Nothing where Live's folder is unfit, which Settings say.
+ * once its size is known, then its newer files put in place, counted; else updates queued behind
+ * another download; else the newer files waiting for Live's next start. Nothing where Live's
+ * folder is unfit, which Settings say.
  * {text, ids, off} or null. */
 export function meshUpdateView(status) {
   const regions = status.regions;
@@ -1275,6 +1284,11 @@ export function meshUpdateView(status) {
   }
   const progress = regions.progress;
   const id = downloadRunning(progress) ? progress.region : null;
+  if (id && installing(progress)) { // downloaded, its newer files put in place
+    const text = t("mesh_update.installing", { names: names([id]),
+      done: number(progress.installed), total: number(progress.to_install) });
+    return { text, ids: [], off: false };
+  }
   if (id && regionUpdating(ours.has(id), rows.get(id))) {
     const text = progress.total_bytes
       ? t("mesh_update.running", { names: names([id]), progress: progressWords(progress) })
@@ -1532,7 +1546,8 @@ function drawRegions(status) {
   if (running && $("region-progress")) { // the download under way's progress, its end said by its row
     $("region-progress").textContent = progressWords(progress);
     if ($("region-bar")) {
-      const share = progress.total_bytes ? progress.done_bytes / progress.total_bytes : 0;
+      const share = installing(progress) ? progress.installed / progress.to_install
+        : progress.total_bytes ? progress.done_bytes / progress.total_bytes : 0;
       $("region-bar").style.width = `${Math.round(share * 1000) / 10}%`;
     }
   }

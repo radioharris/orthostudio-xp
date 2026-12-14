@@ -1,28 +1,31 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """What a start of Live does that takes long, said in the window while it goes: why the pack is
-set up (a released Live's regions converted once after the update, a region installed or updated
-since, the meshes otherwise changed), for which regions, and how far the step under way is, with a
-bar."""
+set up (a released Live's regions converted once after the update, a region's newer files put in
+place, a region installed or updated since, the meshes otherwise changed), for which regions, and
+how far the step under way is, with a bar. A region's download counts the same way the newer files
+it puts in place as it ends (``meshstore.Download``)."""
 
 from __future__ import annotations
 
 import threading
 from typing import Any
 
-UPDATE, REGION, MESHES = "update", "region", "meshes"
-"""Why a start sets the pack up: a released Live's regions converted, once after the update
-(``meshstore.settle``); regions installed, updated, or in a pack of before; the meshes otherwise
-changed (a region deleted, a disk unplugged, another tool's mesh): ``region.setup_why``."""
+UPDATE, NEWER, REGION, MESHES = "update", "newer", "region", "meshes"
+"""Why a start sets the pack up: a released Live's regions converted, once after the update, or a
+region's newer files put in place (``meshstore.settle``); regions installed, updated, or in a pack
+of before; the meshes otherwise changed (a region deleted, a disk unplugged, another tool's
+mesh): ``region.setup_why``."""
 
-CONVERT, LIST, SETUP = "convert", "list", "setup"
+CONVERT, INSTALL, LIST, SETUP = "convert", "install", "list", "setup"
 """Its long steps, each counted: a released region turned into squares (``meshstore.convert``),
-a region's terrain lists read (``names.one_region``), the pack's textures sorted
-(``region._to_squares``)."""
+a region's newer files put in place square by square (``meshstore.install_newer``), a region's
+terrain lists read (``names.one_region``), the pack's textures sorted (``region._to_squares``)."""
 
 
 class StartWork:
-    """The start under way's long work, read by the window (``control.status``); a start nobody
+    """The long work of the start under way, read by the window (``control.status``), or of a
+    region's download putting its newer files in place (``meshstore.Download``); a start nobody
     watches counts it all the same (:data:`UNSEEN`)."""
 
     def __init__(self) -> None:

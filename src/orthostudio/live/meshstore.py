@@ -52,7 +52,7 @@ from .aoregions import MARKER, regions_dir
 from .evict import tiles_of
 from .filesystem import replace
 from .geo import dsf_rel_path, dsf_tile_of, parse_texture_name, tile_name
-from .startwork import CONVERT, UNSEEN, UPDATE, StartWork
+from .startwork import CONVERT, INSTALL, NEWER, UNSEEN, UPDATE, StartWork
 
 ENTRY = "live.json"
 """Live's one entry on the host, named so for good: a new world or format changes its content,
@@ -547,7 +547,7 @@ class Progress:
     """A region's download as the window shows it (:meth:`Download.snapshot`)."""
 
     region: str
-    phase: str = "starting"  # downloading, done, waiting, failed, cancelled
+    phase: str = "starting"  # downloading, installing, done, waiting, failed, cancelled
     done_bytes: int = 0
     total_bytes: int = 0
     squares: int = 0  # to download
@@ -565,8 +565,9 @@ class Download:
     failing stops it the same way; :meth:`snapshot` its progress (:class:`Progress`). Its squares
     are used from Live's next start, which sets the pack up from the regions on the disk. New files
     of a square on the disk wait for the next start with X-Plane not running, or are put in place
-    at the end where ``may_settle`` says Live is stopped and X-Plane not running; the phase is then
-    ``done``, else ``waiting``."""
+    at the end where ``may_settle`` says Live is stopped and X-Plane not running, its region's
+    alone (:func:`install_newer`), the phase ``installing`` meanwhile, counted square by square;
+    the phase is then ``done``, else ``waiting``."""
 
     def __init__(
         self,
@@ -588,14 +589,21 @@ class Download:
         self.cancelled = False  # the window's Stop, which a square failing is not
         self.lock = threading.Lock()
         self.progress = Progress(region)
+        self.work = StartWork()  # its newer files put in place as it ends, counted
 
     def cancel(self) -> None:
         self.cancelled = True
         self.stop.set()
 
     def snapshot(self) -> dict:
+        """Its progress; while it installs, the squares put in place (``installed``) of those
+        to put (``to_install``)."""
+        work = self.work.snapshot()
         with self.lock:
-            return dataclasses.asdict(self.progress)
+            snap = dataclasses.asdict(self.progress)
+        if work is not None and work["step"] == INSTALL:
+            snap["installed"], snap["to_install"] = work["done"], work["total"]
+        return snap
 
     def _set(self, **changes) -> None:
         with self.lock:
@@ -664,7 +672,9 @@ class Download:
             if self.progress.squares_done < len(squares):
                 raise HostError("stopped")
             if waiting(self.root, self.region_id) and self.may_settle():
-                settle(self.root, self.log)
+                self._set(phase="installing")
+                self.work.said(NEWER, [mesh_dir(self.root, self.region_id).name])
+                install_newer(self.root, self.region_id, self.log, self.work)
             left = waiting(self.root, self.region_id)
             self._set(phase="waiting" if left else "done")
             self.log(
@@ -703,14 +713,13 @@ class Download:
 
 def settle(root: Path, log: Log = print, work: StartWork = UNSEEN) -> None:
     """Every region in today's form (:func:`convert`), and the new files kept in :data:`NEXT` put
-    in place, the region's masks no square names then taken away (:func:`prune`). Only with
-    X-Plane not running: files are replaced here. A file Windows refuses to replace (another program
-    holding it) stops that region where it is: that square's file kept and its marker unchanged,
-    the rest at the next start. A file kept that does not unpack (cut short, damaged) is deleted,
-    downloaded again by its region's Update. Whatever else fails is said and leaves that region as
-    it is for the next start, the others going on: never a start stopped. ``work``: the regions
+    in place region by region (:func:`install_newer`). Only with X-Plane not running. Whatever
+    fails is said and leaves that region as it is for the next start, the others going on: never a
+    start stopped. ``work``: the regions
     a released Live installed said first (:data:`~orthostudio.live.startwork.UPDATE`), then each
-    one's conversion counted, for the window."""
+    one's conversion counted; then the regions with newer files
+    (:data:`~orthostudio.live.startwork.NEWER`), each one's squares counted as they are put in
+    place, for the window."""
     regions = regions_dir(root)
     with contextlib.suppress(OSError):
         folders = sorted(p for p in regions.glob("z_osxp_*") if p.is_dir())
@@ -724,51 +733,69 @@ def settle(root: Path, log: Log = print, work: StartWork = UNSEEN) -> None:
             except Exception as e:
                 log(f"  {folder.name}: read by square at the next start ({type(e).__name__}: {e})")
     with contextlib.suppress(OSError):
-        for region_dir in sorted(p for p in (regions / NEXT).glob("*") if p.is_dir()):
-            try:
-                _settle_region(root, region_dir, log)
-            except Exception as e:
-                log(
-                    f"  {region_dir.name}: its new files wait for the next start "
-                    f"({type(e).__name__}: {e})"
-                )
+        newer = sorted(p.name for p in (regions / NEXT).glob("*") if waiting(root, p.name))
+        if newer:
+            work.said(NEWER, [mesh_dir(root, region).name for region in newer])
+        for region in newer:
+            install_newer(root, region, log, work)
 
 
-def _settle_region(root: Path, region_dir: Path, log: Log) -> None:
-    region = region_dir.name
+def install_newer(root: Path, region: str, log: Log, work: StartWork) -> None:
+    """A region's newer files kept in :data:`NEXT` put in place square by square, the region's
+    masks no square names then taken away (:func:`prune`), counted for the window (step
+    :data:`~orthostudio.live.startwork.INSTALL`; its why,
+    :data:`~orthostudio.live.startwork.NEWER`, said by the caller): by a start (:func:`settle`), or
+    by the region's own download as it ends (:class:`Download`). Only with X-Plane not running:
+    files are replaced here. A file Windows refuses to replace (another program holding it) stops
+    the region where it is: that square's file kept and its marker unchanged, the rest at the next
+    start. A file kept that does not unpack (cut short, damaged) is deleted, downloaded again by
+    its region's Update. Whatever else fails is said and leaves the rest for the next start."""
+    try:
+        _install_newer(root, region, log, work)
+    except Exception as e:
+        log(f"  {region}: its new files wait for the next start ({type(e).__name__}: {e})")
+
+
+def _install_newer(root: Path, region: str, log: Log, work: StartWork) -> None:
     folder = mesh_dir(root, region)
-    files = sorted(region_dir.glob("*.zip"))
-    if not files:
-        return
-    with _lock(folder):
+    with _lock(folder):  # the files listed and counted once another install of them is over
+        squares: dict[str, list[tuple[str, Path]]] = {}
+        for path in sorted((regions_dir(root) / NEXT / region).glob("*.zip")):
+            square, _, kind = path.stem.rpartition("-")
+            squares.setdefault(square, []).append((kind, path))
+        if not squares:
+            return
+        work.begin(INSTALL, folder.name, len(squares))
         marker = read_marker(folder) or {"world": OLDEST, "squares": {}}
         placed = 0
-        for path in files:
-            square, _, kind = path.stem.rpartition("-")
-            kept = (marker.get("waiting") or {}).get(square, {})
-            # one its marker waits for no more is one put in place already, whose delete Windows
-            # refused, or one whose marker was never written: never put in place over a newer one
-            if kind in kept:
-                dest = regions_dir(root) / OVERLAYS if kind == "overlay" else folder
-                try:
-                    unpack(path.read_bytes(), dest, over=True)
-                except Exception as e:
-                    if failure(e) != FILE:  # the disk, a file held: the region stops, kept
-                        raise
-                    # not a zip, or not whole (failure's word): its square keeps its file, Update
-                    # downloads it again
-                    log(f"  {region}: {path.name} does not unpack ({type(e).__name__}: {e})")
-                    since = None
-                else:
-                    since = kept[kind]
-                del kept[kind]
-                if not kept:
-                    del marker["waiting"][square]
-                if since is not None:
-                    marker.setdefault("squares", {}).setdefault(square, {})[kind] = since
-                    placed += 1
-                write_marker(folder, marker)
-            path.unlink()
+        for square, files in squares.items():
+            for kind, path in files:
+                kept = (marker.get("waiting") or {}).get(square, {})
+                # one its marker waits for no more is one put in place already, whose delete
+                # Windows refused, or one whose marker was never written: never put in place over
+                # a newer one
+                if kind in kept:
+                    dest = regions_dir(root) / OVERLAYS if kind == "overlay" else folder
+                    try:
+                        unpack(path.read_bytes(), dest, over=True)
+                    except Exception as e:
+                        if failure(e) != FILE:  # the disk, a file held: the region stops, kept
+                            raise
+                        # not a zip, or not whole (failure's word): its square keeps its file,
+                        # Update downloads it again
+                        log(f"  {region}: {path.name} does not unpack ({type(e).__name__}: {e})")
+                        since = None
+                    else:
+                        since = kept[kind]
+                    del kept[kind]
+                    if not kept:
+                        del marker["waiting"][square]
+                    if since is not None:
+                        marker.setdefault("squares", {}).setdefault(square, {})[kind] = since
+                        placed += 1
+                    write_marker(folder, marker)
+                path.unlink()
+            work.advance()
         prune(folder)
     if placed:
         log(f"  {region}: {placed} squares' files of a newer world put in place")

@@ -1411,7 +1411,8 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> None:
     """While Live starts: why it sets the pack up, once, naming the regions (the regions converted
-    after the update, regions installed or updated, the meshes changed), with how far its step is;
+    after the update, a region's newer mesh installed, regions installed or updated, the meshes
+    changed), with how far its step is;
     else the night textures compressed on Windows (the status's nights), the textures set to the
     size of a new zoom (its relayout), else the pack put in X-Plane."""
     starting = {"state": "starting", "checks": {}, "relayout": False, "start_work": None}
@@ -1432,6 +1433,7 @@ def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> 
     statuses = [
         work("update", ["eur"], "convert", "eur", 3100, 9400),
         work("update", ["eur", "na", "asi"], "list", "na", 12, 1500),
+        work("newer", ["eur"], "install", "eur", 1200, 2574),
         work("region", ["eur"], "setup", "", 5000, 6400),
         work("region", ["eur", "Alps-mesh"]),
         work("meshes", []),
@@ -1461,6 +1463,10 @@ def test_a_start_says_what_it_does_the_textures_set_to_a_new_zoom_included() -> 
             "Conversion des régions Europe, Amérique du Nord et Asie au nouveau format, une seule "
             "fois.",
             "Amérique du Nord : lecture, 12 carrés sur 1 500",
+        ],
+        [
+            "Installation du mesh plus récent de la région Europe, une seule fois.",
+            "Europe : installation, 1 200 carrés sur 2 574",
         ],
         [
             "Mise en place de la région Europe, une seule fois.",
@@ -2745,9 +2751,10 @@ def test_a_newer_mesh_is_offered_on_live_s_screen() -> None:
     """The window's top offers the regions on the disk whose Update is to click, in the regions'
     order, their sizes summed, its button queuing them (``ids``), greyed while Live runs and saying
     why, why the last try stopped beside it; else the update downloading, its progress once its
-    size is known, another region due before it; else updates queued behind another download;
-    else the newer files waiting for Live's next start. Nothing for an Install, a region not on the
-    disk, a released Live's, nor where Live's folder is unfit."""
+    size is known, another region due before it, then its newer files put in place, counted; else
+    updates queued behind another download; else the newer files waiting for Live's next start.
+    Nothing for an Install, a region not on the disk, a released Live's, nor where Live's folder is
+    unfit."""
     eur = {"id": "eur", "download": 2e9, "update": 2e9}
     na = {"id": "na", "download": 1e9, "update": 1e9}
     mine = [{"id": "eur"}, {"id": "na"}]
@@ -2782,6 +2789,11 @@ def test_a_newer_mesh_is_offered_on_live_s_screen() -> None:
         status(mine, [{**eur, "failed": "the disk is full"}], {**running, "phase": "failed"}),
         status(mine, [{**eur, "queued": 1}], {**running, "region": "afr"}),  # behind an Install
         status(mine, [eur], state="streaming"),  # in flight: greyed, saying why
+        status(  # downloaded, its newer files put in place
+            mine,
+            [{"id": "eur", "download": 0, "update": 0, "waiting": True}],
+            {**running, "phase": "installing", "installed": 1200, "to_install": 2574},
+        ),
     ]
     views = _page("meshUpdateView", cases)
     assert views[0] == {
@@ -2825,6 +2837,11 @@ def test_a_newer_mesh_is_offered_on_live_s_screen() -> None:
         " Update once Live is stopped: in flight, the download would slow the photos.",
         "ids": ["eur"],
         "off": True,
+    }
+    assert views[17] == {
+        "text": "Installing the newer mesh: Europe, 1,200 of 2,574 squares.",
+        "ids": [],
+        "off": False,
     }
 
 

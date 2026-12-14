@@ -610,16 +610,21 @@ tool's](#lives-mesh-x-planes-or-another-tools)).
 
 **Updates.** When squares are made again on the server (a new world), Live always takes the
 server's latest: **Update** downloads only the squares made again, the region's line saying how
-much that is. A square X-Plane may be reading is never replaced while it runs: its new file waits,
-the panel saying « Update ready », and takes its place at Live's next start with X-Plane closed
-(one found damaged then is deleted, and the region offers **Update** again). The top of the
+much that is. An update that ends with Live stopped and X-Plane closed installs its new files at
+once, the window counting the squares (« Installing the newer mesh: Europe, 1,200 of 2,574
+squares. »). A square X-Plane may be reading is never replaced while it runs: with X-Plane open or
+Live running as the update ends, its new file waits, the panel saying « Update ready », and takes
+its place at Live's next start
+with X-Plane closed, counted the same way under « Starting » (one found damaged then is deleted,
+and the region offers **Update** again). The top of the
 window says it too, over both screens (under the new version's banner when there is one), with
 no need to open the Settings: « A newer mesh is ready: Europe, 2.00 GB to download. », its
 **Update** queuing every region due as **Update all** does (greyed while Live runs: in flight the
 download would slow the photos), and beside it why the last try stopped (a full disk). Once no
 region waits for its Update, it shows the download's progress while it runs, « The newer mesh
-waits its turn: Europe. » while it is queued, then « The newer mesh is downloaded: Europe, in
-place at Live's next start, X-Plane closed. » until that start.
+waits its turn: Europe. » while it is queued, then, where it could not install as it ended, « The
+newer mesh is downloaded: Europe, in place at Live's next start, X-Plane closed. » until that
+start.
 When the meshes Live streams onto changed since its last start (squares put in place
 again, a region deleted, another tool's mesh or an AutoOrtho region changed, a disk holding a
 mesh not connected, the first start after an update that lays Live's scenery out anew, river masks
@@ -636,8 +641,9 @@ update OrthoStudio XP to download it ») and downloads no mesh; what is on its d
 **Several regions in a row.** Live downloads one region at a time, but you need not wait for one to
 end before clicking the next: **Install** or **Update** while another download runs puts the
 region in a queue. Its row says it waits and its place, with **Cancel** to take it out; each one starts as the
-one before ends, whether that one ended well or not. **Stop** stops the download under way and
-empties the queue; quitting the app does the same, and the region goes on from where it stopped
+one before ends, whether that one ended well or not. **Stop** stops the download under way (an
+install of its newer files goes to its end) and empties the queue; quitting the app does the same,
+and the region goes on from where it stopped
 the next time you click it. A region that fails, or cannot start at its turn (Live's folder
 unplugged meanwhile), says why on its row; click its button again.
 

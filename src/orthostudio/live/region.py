@@ -1318,7 +1318,7 @@ def setup_region(
     if changed:
         log(f"the region {changed[0].name} changed since the pack was set up: set up again")
     why = setup_why(sources, pack_dir, front, held=held)
-    if why is not None and not work.why:  # after a conversion, its set-up is part of it
+    if why is not None and not work.why:  # after a conversion or an install, part of it
         work.said(*why)
     redo = force or why is not None
     if old and not redo and had == keys:

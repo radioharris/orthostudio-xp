@@ -1112,10 +1112,11 @@ line takes. On it, Live flies on the regions on the disk; where none has a squar
 another mesh you have gives it (AutoOrtho's regions, a folder of another tool's), else X-Plane shows its own scenery there, and
 Live says which region to install. A region downloaded while Live runs comes into
 Live's scenery at its next start with X-Plane closed. Live always takes the server's latest mesh: when squares are made
-again there, the region says « Update: 800 MB » and its **Update** downloads only those; a square
-X-Plane may be reading is never
-replaced while it runs: its new file waits (« Update ready ») and takes its place at Live's next start
-with X-Plane closed. A region clicked while another downloads waits in a queue and starts as the one
+again there, the region says « Update: 800 MB » and its **Update** downloads only those, and
+installs them as it ends when Live is stopped and X-Plane closed, the window counting the squares; a
+square X-Plane may be reading is never replaced while it runs: its new file waits (« Update ready »)
+and takes its place at Live's next start with X-Plane closed, counted the same way. A region clicked
+while another downloads waits in a queue and starts as the one
 before ends. Stop, or quitting the app, stops the download and empties the queue; the region goes on
 from there the next time you click it. Live's own mesh comes first, on every square its regions
 have, unless another tool's mesh of a continent or the world is chosen as the mesh: then that one

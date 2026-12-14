@@ -775,7 +775,7 @@ class LiveControl:
 
     def _may_settle(self) -> bool:
         """Whether a region's files kept for the next start may be put in place now: Live stopped
-        and X-Plane not running, which may be reading them (``meshstore.settle``)."""
+        and X-Plane not running, which may be reading them (``meshstore.install_newer``)."""
         return self._state == IDLE and not xplane_running()
 
     def quit(self, *, force: bool = False) -> bool:

@@ -128,6 +128,82 @@ def test_a_newer_file_waits_for_the_next_start(tmp_path: Path, host: Host):
     assert not pending.exists() and not meshstore.read_marker(folder).get("waiting")
 
 
+def test_newer_files_put_in_place_are_counted_square_by_square(tmp_path: Path, host: Host):
+    """A start with newer files says so for the window (``startwork.NEWER``), its regions by
+    folder, and counts the squares put in place, a square's files counted once."""
+    from orthostudio.live.startwork import INSTALL, NEWER, StartWork
+
+    def run() -> None:
+        with host.client() as c:
+            meshstore.Download(tmp_path, "eur", ("mesh", "overlay"), url=URL, client=c).run()
+
+    other = "+46+005"
+    roads = zipped({DSF: b"roads"})
+    host.world({SQ: {"mesh": mesh_zip(), "overlay": roads}, other: {"mesh": mesh_zip()}})
+    run()
+    newer = {"mesh": mesh_zip(b"new dsf"), "overlay": zipped({DSF: b"new roads"})}
+    host.world({SQ: newer, other: {"mesh": mesh_zip(b"new dsf")}}, world="2026-12-20")
+    run()
+    assert meshstore.waiting(tmp_path, "eur") == 3  # three files, two squares
+    work = StartWork()
+    meshstore.settle(tmp_path, log=lambda _: None, work=work)
+    said = work.snapshot()
+    assert said is not None
+    assert (said["why"], said["regions"]) == (NEWER, ["z_osxp_eur"])
+    assert (said["step"], said["region"], said["done"], said["total"]) == (
+        INSTALL,
+        "z_osxp_eur",
+        2,
+        2,
+    )
+    assert meshstore.waiting(tmp_path, "eur") == 0
+
+
+def test_an_update_puts_its_own_newer_files_in_place_as_it_ends_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An Update ending with Live stopped and X-Plane closed puts its region's newer files in place
+    at once, its phase ``installing`` meanwhile with its squares counted, then ``done``; another
+    region's newer files, kept from an update that ended with X-Plane open, wait for the next
+    start."""
+    host, newer, far = Host(), "2026-12-20", "+40-100"
+
+    def run(region: str, may_settle: bool) -> meshstore.Download:
+        with host.client() as c:
+            download = meshstore.Download(
+                tmp_path, region, ("mesh",), url=URL, client=c, may_settle=lambda: may_settle
+            )
+            download.run()
+        return download
+
+    host.world({SQ: {"mesh": mesh_zip()}})
+    run("eur", False)
+    host.world({SQ: {"mesh": mesh_zip(b"new dsf")}}, world=newer)
+    run("eur", False)  # X-Plane open as it ended: kept
+    host.world({far: {"mesh": zipped({"x.dsf": b"old"})}}, region="na")
+    run("na", False)
+    host.world({far: {"mesh": zipped({"x.dsf": b"new"})}}, world=newer, region="na")
+    phases: list[str] = []
+    real = meshstore.install_newer
+
+    def install_newer(root, region, log, work):
+        phases.append(download.snapshot()["phase"])
+        real(root, region, log, work)
+
+    monkeypatch.setattr(meshstore, "install_newer", install_newer)
+    with host.client() as c:
+        download = meshstore.Download(
+            tmp_path, "na", ("mesh",), url=URL, client=c, may_settle=lambda: True
+        )
+        assert download.run().phase == "done"
+    assert phases == ["installing"]
+    done = download.snapshot()
+    assert (done["installed"], done["to_install"]) == (1, 1)  # its own square alone
+    assert (meshstore.mesh_dir(tmp_path, "na") / "x.dsf").read_bytes() == b"new"
+    assert meshstore.waiting(tmp_path, "eur") == 1  # the other region's, for the next start
+    assert (meshstore.mesh_dir(tmp_path, "eur") / DSF).read_bytes() == b"dsf"
+
+
 def test_a_kept_file_takes_the_world_it_came_from(tmp_path: Path, host: Host):
     """A file kept for the next start is recorded at the world it was downloaded from, whatever
     list the start reads then: a newer world published meanwhile leaves it due."""
