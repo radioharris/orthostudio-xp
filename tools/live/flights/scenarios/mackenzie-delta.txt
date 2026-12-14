@@ -1,0 +1,18 @@
+# X-Plane's mesh with soft banks over the Mackenzie delta, a land of lakes: from just west of
+# Inuvik over the delta towards Aklavik, 2500 ft, 180 kt, 10 min, a summer noon.
+title Delta du Mackenzie, maillage d'X-Plane, rives adoucies
+start 68.25 -133.9 2500 265 180
+weather clear
+zulu 21 200
+camera 0 120 chase 400 120 160
+camera 120 240 chase 3000 900 180
+camera 240 420 chase 600 200 140
+camera 420 99999 chase 3000 900 180
+leg 600 0 0
+screenshot 60
+screenshot 150
+screenshot 240
+screenshot 330
+screenshot 420
+screenshot 510
+screenshot 590

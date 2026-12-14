@@ -296,6 +296,8 @@ def live_runs() -> bool:
 
 KEEP_SIMBRIEF = False  # --keep-simbrief: the cold home keeps the user's SimBrief name
 XPLANE_MESH = False  # --mesh xplane: the cold home's Live on X-Plane's own mesh
+SOFT_BANKS: bool | None = None  # --soft-banks / --no-soft-banks: the cold home's, else the user's
+SEED_REGION: Path | None = None  # --seed-region: a region folder copied into the cold home's Live
 
 
 def cold_home(home: Path) -> Path:
@@ -334,7 +336,12 @@ def cold_mesh(home: Path) -> None:
     path = home / "live.toml"
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     data.setdefault("stream", {})["mesh"] = "xplane" if XPLANE_MESH else "live"
+    if SOFT_BANKS is not None:
+        data["stream"]["rivers_fade"] = SOFT_BANKS
     path.write_text(toml_dumps(data), encoding="utf-8")
+    if SEED_REGION is not None:  # a copy, never the user's own region: a start prunes its masks
+        dest = home / "live" / "regions" / SEED_REGION.name
+        shutil.copytree(SEED_REGION, dest, dirs_exist_ok=True)
     if XPLANE_MESH:
         with contextlib.suppress(OSError):
             shutil.copy2(default_index_path(), home / "airports.sqlite")
@@ -1413,9 +1420,11 @@ def run(a: argparse.Namespace) -> int:
     up = xplane_up()
     if up and READY not in log_text(xp):
         raise RefusedError("X-Plane runs without the test pilot: quit it, the series starts it")
-    global KEEP_SIMBRIEF, STOP_AFTER_LOADS, XPLANE_MESH
+    global KEEP_SIMBRIEF, STOP_AFTER_LOADS, XPLANE_MESH, SOFT_BANKS, SEED_REGION
     KEEP_SIMBRIEF = bool(getattr(a, "keep_simbrief", False))
     XPLANE_MESH = getattr(a, "mesh", None) == "xplane"
+    SOFT_BANKS = getattr(a, "soft_banks", None)
+    SEED_REGION = getattr(a, "seed_region", None)
     STOP_AFTER_LOADS = int(getattr(a, "stop_after_loads", 0) or 0)
     running = {"live": live_runs(), "autoortho": autoortho_runs(), "xpme": xpme_runs()}
     running["app"] = running["live"] or _port_open(LIVE_PORT) or _port_open(APP_PORT)
@@ -1889,6 +1898,17 @@ def parser() -> argparse.ArgumentParser:
         choices=("live", "xplane"),
         default="live",
         help="with --cold: Live's own mesh, or X-Plane's own, each square made in flight",
+    )
+    p.add_argument(
+        "--soft-banks",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="with --cold: soft banks on or off in its Live's settings (default: the user's)",
+    )
+    p.add_argument(
+        "--seed-region",
+        type=Path,
+        help="with --cold: a region folder (z_osxp_<id>) copied into its Live's regions",
     )
     p.add_argument("--keep-open", action="store_true", help="X-Plane stays up after the series")
     p.add_argument(
