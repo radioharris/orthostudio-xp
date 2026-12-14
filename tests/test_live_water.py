@@ -536,9 +536,9 @@ def test_the_water_photos_are_made_before_the_terrain_files_naming_them(tmp_path
     names._run_ops = lambda ops: calls.append([op[0] for op in ops]) or real(ops)
     names.make(TILE)
     first, then = calls
-    assert set(first) == {"file", "fit", "water"} and "make" in then and "water" not in then
+    assert set(first) == {"mask", "fit", "water"} and "make" in then and "water" not in then
     assert first.index("water") > max(i for i, kind in enumerate(first) if kind == "fit")
-    assert max(i for i, kind in enumerate(first) if kind == "file") < first.index("fit")
+    assert max(i for i, kind in enumerate(first) if kind == "mask") < first.index("fit")
 
 
 def test_a_square_of_a_region_of_before_or_of_autoortho_is_as_it_was(tmp_path: Path) -> None:

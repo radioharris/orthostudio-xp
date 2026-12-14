@@ -1269,6 +1269,7 @@ class StartBarTest(unittest.TestCase):
             urgent_building=lambda: 0,
             built_copy=lambda: {},
             squares_left=lambda *points: 0,
+            grounds_left=lambda *points: 0,
             stalled_s=lambda: 0.0,
         )
         a = Arrival(43.63, 1.37, "LFBO", "plugin", 0.0)
@@ -1294,6 +1295,7 @@ class StartBarTest(unittest.TestCase):
             urgent_building=lambda: 0,
             built_copy=lambda: {},
             squares_left=lambda *points: 0,
+            grounds_left=lambda *points: 0,
             stalled_s=lambda: quiet[0],
         )
         a = Arrival(46.24, 6.11, "LSGG", "plugin", 0.0)
@@ -1330,6 +1332,7 @@ class StartBarTest(unittest.TestCase):
             urgent_building=lambda: 0,
             built_copy=lambda: {},
             squares_left=lambda *points: 0,
+            grounds_left=lambda *points: 0,
             stalled_s=lambda: STALL_S + 1,
             plan=plan,
         )
@@ -1599,6 +1602,7 @@ class NightDiskTest(unittest.TestCase):
             urgent_building=lambda: 0,
             built_copy=lambda: {},
             squares_left=lambda *points: 0,
+            grounds_left=lambda *points: 0,
             stalled_s=lambda: 0.0,
         )
         a = Arrival(46.24, 6.11, "LSGG", "plugin", 0.0, held_time=(171, 15.5))

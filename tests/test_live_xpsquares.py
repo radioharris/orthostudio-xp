@@ -1308,3 +1308,76 @@ def test_one_overlay_a_square_x_plane_s_mesh_s_first(tmp_path: Path, home: Path)
     assert overlays.build(xp, pack, out, [mesh, eur], home, {}, log=quiet) == 2
     placed = {p.name: p.read_bytes() for p in (out / "Earth nav data").rglob("*.dsf")}
     assert placed == {"+47+011.dsf": b"X-Plane's, cut here", "+45+011.dsf": b"Live's"}
+
+
+def test_a_held_start_makes_its_squares_on_more_cores(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At a start X-Plane is held for, every core but two make squares, six at most, one for
+    each 3 GB of memory, MAKERS at least."""
+    from orthostudio.live import machine
+
+    for cores, ram, expected in ((8, 16.0, 5), (14, 48.0, 6), (4, 8.0, 2), (8, 6.0, 2)):
+        monkeypatch.setattr(machine, "machine", lambda c=cores, r=ram: (c, r))
+        assert xpsquares.start_makers() == expected
+
+
+def test_a_square_s_bytes_are_read_once_until_its_list_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The disk the squares take, asked every few seconds while a start makes them, reads each
+    square's files and masks once, again only once its terrain list changed."""
+    mesh = tmp_path / "mesh"
+    (mesh / meshstore.TERRAIN_LISTS).mkdir(parents=True)
+    listed = mesh / meshstore.TERRAIN_LISTS / "+46+002.txt"
+    listed.write_text("")
+    read: list = []
+    monkeypatch.setattr(xpsquares, "_SIZES", {})
+    monkeypatch.setattr(xpsquares, "_size", lambda m, sq: read.append(sq) or 100)
+    assert xpsquares.on_disk(mesh)[(46, 2)][0] == 100
+    assert xpsquares.on_disk(mesh)[(46, 2)][0] == 100
+    assert len(read) == 1
+    later = time.time() + 5
+    os.utime(listed, (later, later))  # made again, or used
+    xpsquares.on_disk(mesh)
+    assert len(read) == 2
+
+
+def test_a_start_counts_a_square_s_ground_until_its_textures_are_planned(tmp_path: Path) -> None:
+    """A square of X-Plane's mesh counts as preparing its ground until its textures are known:
+    made, its terrain list read and a plan begun after that done; never until its files are."""
+    plans = {"done": 3}
+    maker = xpsquares.Maker(
+        tmp_path / "mesh",
+        0,
+        lambda square: 0 if square != (10, 10) else None,
+        lambda square: None,
+        lambda text: None,
+        plans=lambda: (5, plans["done"]),
+    )
+    maker.scenery = tmp_path  # X-Plane's own there
+    here, east, north, other = (46, 2), (46, 3), (47, 2), (10, 10)
+    maker.made = {here, east, north}
+    maker.unjoined = {east}
+    maker.just_made = {north: 4}  # planned once a plan begun after 4 is done
+    assert maker.grounds_left([here, east, north, (48, 2), other]) == 3
+    plans["done"] = 5
+    assert maker.grounds_left([here, east, north, (48, 2), other]) == 2  # north known now
+
+
+def test_in_flight_squares_are_made_two_at_once_whatever_a_start_left(tmp_path: Path) -> None:
+    """A start makes its squares on more cores; in flight no more than MAKERS are made at once,
+    the others waiting for their turn, X-Plane keeping its cores."""
+    from concurrent.futures import Future
+
+    maker = xpsquares.Maker(
+        tmp_path / "mesh",
+        0,
+        lambda square: 0,
+        lambda square: None,
+        lambda text: None,
+        plans=lambda: (0, 0),
+    )
+    maker.scenery = tmp_path
+    maker.making = {(40, i): Future() for i in range(xpsquares.MAKERS)}
+    with pytest.raises(live_names.SquareWaitError) as caught:
+        maker.come((41, 0))
+    assert caught.value.why == "its ground waiting for its turn"

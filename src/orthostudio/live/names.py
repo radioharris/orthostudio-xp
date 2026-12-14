@@ -10,7 +10,8 @@ its DSF at once and its other files :data:`FILES_AFTER_S` later, the textures bu
 disk budget's, ``orthostudio.live.evict``).
 
 A square's files come from the regions whose DSFs the pack holds there and next to it
-(:meth:`RegionTextures.owner`): its ``.ter`` files and water masks copied, or made from their
+(:meth:`RegionTextures.owner`): its ``.ter`` files and water masks copied (masks linked on
+Windows, :func:`_place_mask`), or made from their
 names (Live's own mesh); each texture not built, a name of the neutral texture of its size (a hard
 link, :class:`NeutralPool`). A thread decides, a process of its own does the file operations
 (:func:`run_ops`), and a square whose files fail is tried again later, never stopping the others.
@@ -45,6 +46,7 @@ from orthostudio.textures.ter import (
 )
 from orthostudio.textures.ter import with_night as ter_with_night
 
+from . import filesystem
 from .evict import HYSTERESIS_DEG, tiles_of, xplane_tiles
 from .filesystem import BINARY, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name, tile_name
@@ -72,6 +74,12 @@ FAIL_RETRY_S = 10.0  # a square whose files could not all be made is tried again
 FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this
 WAIT_RETRY_S = 1.0  # a square waiting for a texture being built at its old size: tried again
 GIVE_UP_S = 60.0  # a square failing this long holds X-Plane no more at a start: the log says it
+# at a start the plugin holds X-Plane for (Names.waiting's patient), a square of its window still
+# being made (its ground, its masks, its textures planned), no error met, holds it this long at most
+WAIT_GIVE_UP_S = 300.0
+# a batch of squares' files ends after this, the squares to make sorted again (Names._order): a
+# square of X-Plane's window ready meanwhile goes before the ring's still to make
+MAKE_BATCH_S = 2.0
 LIST_VERSION = 2  # of a region's list kept (one_region): another one is listed again
 
 
@@ -657,13 +665,16 @@ class SquareError(Exception):
         self.errors = errors
 
 
+BUILDING = "a texture being built"  # why a square waits for a texture at its old size
+
+
 class SquareWaitError(Exception):
     """A square whose files wait: a texture on it, being built, still has its old zoom's size
     (orthostudio.live.region.set_zooms), or its ground is being made or its terrain list read
     (X-Plane's own mesh, orthostudio.live.xpsquares); made a moment later. ``why``: which, as the
     log says it of a start that goes on without the square."""
 
-    def __init__(self, *args: object, why: str = "a texture being built"):
+    def __init__(self, *args: object, why: str = BUILDING):
         super().__init__(*args)
         self.why = why
 
@@ -792,10 +803,24 @@ def _copy_small(src: str, dst: str) -> None:
     """A small file (a ``.ter``, a water mask) copied, never over another one. A copy is the
     fastest there is on APFS and writes the least: 0.11 ms and 4.8 KB for a ``.ter``, against 0.17
     ms and 7 KB for a clone and 0.26 ms and 11.7 KB for a hard link (2026-09-30); and the same on
-    every disk, across disks too."""
+    every disk, across disks too. On Windows a mask is linked instead (:func:`_place_mask`)."""
     with open(src, "rb") as f:
         data = f.read()
     _write_new(dst, data)
+
+
+def _place_mask(src: str, dst: str) -> None:
+    """A water mask put into the pack, never over another one: a hard link on Windows where the
+    disk allows one, else a copy (:func:`_copy_small`). Masks alone: a ``.ter`` stays a copy."""
+    if filesystem.WINDOWS:
+        try:
+            os.link(src, dst)
+            return
+        except FileExistsError:
+            raise
+        except OSError:  # another disk: a copy
+            pass
+    _copy_small(src, dst)
 
 
 def _write_new(dst: str, data: bytes) -> None:
@@ -911,7 +936,8 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     process they waited for Python's lock after each system call, 5.8 s alone becoming 14.3 s at a
     real start, several minutes behind a busy thread (the review of 2026-09-30).
 
-    ``ops``: ("file", source, destination), a ``.ter`` or a water mask copied if not there;
+    ``ops``: ("file", source, destination), a ``.ter`` or the water transition copied if not
+    there; ("mask", source, destination), a water mask placed if not there (:func:`_place_mask`);
     ("ter", source, destination, lines), a ``.ter`` copied with the lines the pack's record says
     (``region.TerLines``); ("make", source, destination, lines), the same made from its name (a
     region naming its terrain files); ("name", top, destination), a name of the neutral texture
@@ -960,9 +986,9 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     for op in ops:
         kind = op[0]
         try:
-            if kind == "file":
+            if kind in ("file", "mask"):
                 if not os.path.lexists(op[2]):
-                    _copy_small(op[1], op[2])
+                    (_place_mask if kind == "mask" else _copy_small)(op[1], op[2])
                     placed += 1
             elif kind in ("ter", "make"):
                 lit, now = (op[4], op[5]) if len(op) > 5 else (None, False)
@@ -1111,7 +1137,7 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
         except FileExistsError:
             pass
         except FileNotFoundError as e:
-            if kind in ("file", "ter"):
+            if kind in ("file", "mask", "ter"):
                 missing.append(op[1])
             elif kind in ("make", "fit", "check", "place"):  # never a square readable without them
                 errors.append((str(op[2]), f"{type(e).__name__}: {e}"))
@@ -1143,7 +1169,8 @@ class Names:
     built, queued or building, never taken away. ``forget(name)``, under ``lock`` too: a texture
     whose file was missing and got a neutral name, built again if it was recorded as built.
     A square whose files could not all be made is tried again later (:data:`FAIL_RETRY_S`), and
-    holds a start no longer than :data:`GIVE_UP_S`. One being taken away, or whose files could
+    holds a start no longer than :data:`GIVE_UP_S` (:data:`WAIT_GIVE_UP_S` for one of X-Plane's
+    window still being made, the plugin holding X-Plane). One being taken away, or whose files could
     not all be, is ``present``, never ``done``: wanted again, it is made at once, its files gone
     made again; else its take-away is tried again later. So is one whose DSF went, its files
     still there until their time (:attr:`leaving`).
@@ -1229,6 +1256,7 @@ class Names:
         self.target: set[Square] = set()
         self.keep: set[Square] = set()
         self.center: tuple[float, float] | None = None
+        self.first: set[Square] = set()  # X-Plane's window: made before the others (want)
         self.failing: dict[Square, list] = {}  # square: [first failure, next try, tries, error]
         self.failing_away: dict[Square, list] = {}  # the same, of the squares' take-away
         self.leaving: dict[Square, float] = {}  # DSF gone: its files go then (FILES_AFTER_S)
@@ -1241,6 +1269,11 @@ class Names:
         self._thread: threading.Thread | None = None
         self._workers = None  # the process of the file operations, once started
         self.crashed: BaseException | None = None
+        # read by the builder without the lock (:meth:`awaits_files`): the squares wanted whose
+        # files are not made yet, and those made
+        self._unmade: frozenset[Square] = frozenset()
+        self._made_now: frozenset[Square] = frozenset()
+        self._made_run = [0.0, 0, 0, 0]  # since the last log line: began, files, names, squares
 
     # --- what a square holds -----------------------------------------------------------------
 
@@ -1407,7 +1440,7 @@ class Names:
 
         # the masks first: a water photo is made from its land and its mask
         result = self._run_held(
-            [("file", str(mask), str(textures / mask.name)) for mask in masks.values()]
+            [("mask", str(mask), str(textures / mask.name)) for mask in masks.values()]
             + [("fit", self.top_of(n), str(textures / n), levels[n]) for n in claimed]
             + [("check", self.top_of(n), str(textures / n)) for n in building]
             + [water_op(n, levels.get(n)) for n in masks],
@@ -1467,8 +1500,8 @@ class Names:
                     shared.add(i)
                 elif (self.lines != THEIR_LINES or self.night) and file.endswith(".ter"):
                     ops.append(("ter", src, dst, self.lines, lit, self.named))
-                else:
-                    ops.append(("file", src, dst))
+                else:  # a .ter copied as it is, or a mask (textures)
+                    ops.append(("mask" if folder == "textures" else "file", src, dst))
         for i in sorted(shared):  # what every terrain file Live makes may name
             ops.append(
                 (
@@ -1511,6 +1544,7 @@ class Names:
             return
         self.named = not self.named
         made, self.done = self.done, set()
+        self._seen_made()
         self.present |= made
         self.log(
             f"  night near: the ground of {len(made)} squares made names its night textures again"
@@ -1641,21 +1675,28 @@ class Names:
         target: set[Square],
         keep: set[Square],
         center: tuple[float, float] | None = None,
+        first: set[Square] | frozenset[Square] = frozenset(),
     ) -> None:
-        """The squares to make (nearest ``center`` first), and those to keep: the rest lose their
-        files."""
+        """The squares to make, those of ``first`` (X-Plane's window) before the others, each
+        nearest ``center`` first; and those to keep: the rest lose their files."""
         with self._cond:
-            if target == self.target and keep == self.keep:
+            if target == self.target and keep == self.keep and set(first) == self.first:
                 return
             self.target, self.keep, self.center = set(target), set(keep) | set(target), center
+            self.first = set(first)
+            self._seen_made()
             self._cond.notify_all()
 
-    def waiting(self, squares: Iterable[Square]) -> set[Square]:
+    def waiting(
+        self, squares: Iterable[Square], patient: bool = False, say: bool = True
+    ) -> set[Square]:
         """Those of ``squares`` whose files are not made yet: what a start waits for, which the
         plugin's loading window counts down; every one while X-Plane's night turned and the
         squares' thread has not made the squares again yet (:meth:`_named_turned`). A square
         failing for :data:`GIVE_UP_S` counts as made, so that X-Plane is not held for ever (the
-        log says so, once)."""
+        log says so, once, with ``say``); one only waiting, being made, no error met, after
+        :data:`WAIT_GIVE_UP_S` where ``patient``, the plugin holding X-Plane for a start
+        (``Streamer.squares_left``)."""
         now = time.monotonic()
         left: set[Square] = set()
         with self._cond:
@@ -1664,16 +1705,32 @@ class Names:
                 if square in self.done and not turned:
                     continue
                 failing = self.failing.get(square)
-                if failing is None or now - failing[0] < GIVE_UP_S:
+                waits = failing is not None and not failing[2] and patient
+                if failing is None or now - failing[0] < (WAIT_GIVE_UP_S if waits else GIVE_UP_S):
                     left.add(square)
                     continue
-                if square not in self._given_up:
+                if say and square not in self._given_up:
                     self._given_up.add(square)
                     self.log(
                         f"  X-Plane goes on without the files of square {square[0]:+03d}"
                         f"{square[1]:+04d}: they could not all be made ({failing[3]})"
                     )
         return left
+
+    def _seen_made(self) -> None:
+        """Under ``_cond``, once the squares wanted or made change: what :meth:`awaits_files`
+        reads."""
+        # one waiting for a texture being built at its old size (a new zoom) not waited for by
+        # its textures (awaits_files): they would wait for each other
+        building = {s for s, failing in self.failing.items() if failing[3] == BUILDING}
+        self._unmade = frozenset(self.target - self.done - building)
+        self._made_now = frozenset(self.done)
+
+    def awaits_files(self, squares: frozenset[Square]) -> bool:
+        """Whether a texture lying on ``squares`` (``evict.tiles_of``) waits for its files: on a
+        square wanted whose files are not made yet, on none made (its name, its water photo's
+        place, made with the first of them). Read without the lock, by the builder."""
+        return bool(squares & self._unmade) and not squares & self._made_now
 
     def wait_ready(self, squares: Iterable[Square], timeout: float) -> bool:
         wanted = set(squares)
@@ -1688,12 +1745,13 @@ class Names:
             )
 
     def _todo(self) -> tuple[list[Square], list[Square]]:
-        """(squares to make, nearest first; squares to take away, farthest first), those failing
+        """(squares to make, X-Plane's window first, each nearest first (:meth:`_order`); squares
+        to take away, farthest first), those failing
         not before their next try, those whose DSF went not before their files' time
         (:attr:`leaving`); a take-away failing holds back no making."""
         now = time.monotonic()
         later = {s for s, f in self.failing.items() if f[1] > now}
-        make = sorted(self.target - self.done - later, key=self._distance)
+        make = sorted(self.target - self.done - later, key=self._order)
         gone = []
         if self._may_go():
             later |= {s for s, f in self.failing_away.items() if f[1] > now}
@@ -1715,6 +1773,8 @@ class Names:
         now = time.monotonic()
         with self._cond:
             first, _, tries, _ = record.get(square, [now, now, 0, ""])
+            if not tries:  # its first error, after waits maybe: GIVE_UP_S counted from it
+                first = now
             wait = min(FAIL_RETRY_MAX_S, FAIL_RETRY_S * 2**tries)
             record[square] = [first, now + wait, tries + 1, str(error)]
         if tries == 0:
@@ -1722,6 +1782,9 @@ class Names:
                 f"  the files of square {square[0]:+03d}{square[1]:+04d} could not all be made or "
                 f"taken away ({error}): tried again in {wait:.0f} s"
             )
+
+    def _order(self, square: Square) -> tuple[bool, float]:
+        return square not in self.first, self._distance(square)
 
     def _distance(self, square: Square) -> float:
         return 0.0 if self.center is None else distance(square, self.center)
@@ -1752,6 +1815,7 @@ class Names:
             if make:
                 self._make_batch(make)
             else:
+                self._said_made()
                 for square in gone:
                     ground = square not in self.leaving  # its DSF first, its files later
                     with self._cond:  # wanted again or X-Plane about to load meanwhile: kept
@@ -1760,6 +1824,7 @@ class Names:
                         if square in self.keep:
                             continue
                         self.done.discard(square)  # not made from its first file gone
+                        self._seen_made()
                         self.present.add(square)
                     try:
                         (self.take_ground if ground else self.take_away)(square)
@@ -1778,7 +1843,8 @@ class Names:
 
     def _make_batch(self, squares: list[Square]) -> None:
         t0 = time.monotonic()
-        placed = named = count = 0
+        if not self._made_run[3]:
+            self._made_run[0] = t0
         for square in squares:
             with self._cond:
                 self._named_turned()  # between two squares: a batch may take minutes
@@ -1795,23 +1861,38 @@ class Names:
                 with self._cond:
                     first, _, tries, _ = self.failing.get(square, [now, now, 0, ""])
                     self.failing[square] = [first, now + WAIT_RETRY_S, tries, e.why]
+                    self._seen_made()
                 continue
-            placed, named, count = placed + files, named + names, count + 1
+            run = self._made_run
+            run[1], run[2], run[3] = run[1] + files, run[2] + names, run[3] + 1
             with self._cond:
                 self.done.add(square)
+                self._seen_made()
                 self.present.discard(square)
                 self.failing.pop(square, None)
                 self.failing_away.pop(square, None)
                 self.made += 1
                 self._cond.notify_all()
-        if placed or named:
-            from . import writes
+            if time.monotonic() - t0 >= MAKE_BATCH_S:
+                break  # the squares sorted again: a nearer one may be ready now
+        with self._cond:
+            finished = not self.target - self.done
+        if finished:  # said now, never after a wait for the next squares
+            self._said_made()
 
-            writes.add("terrain files and masks (a 4 KB block each)", placed * 4096, placed)
-            self.log(
-                f"  files of {count} squares round the aircraft made: {named} textures, "
-                f"{placed} terrain files and masks, in {time.monotonic() - t0:.1f} s"
-            )
+    def _said_made(self) -> None:
+        """The squares made since the last said, said once none is left to make."""
+        began, placed, named, count = self._made_run
+        if not count:
+            return
+        self._made_run = [0.0, 0, 0, 0]
+        from . import writes
+
+        writes.add("terrain files and masks (a 4 KB block each)", placed * 4096, placed)
+        self.log(
+            f"  files of {count} squares round the aircraft made: {named} textures, "
+            f"{placed} terrain files and masks, in {time.monotonic() - began:.1f} s"
+        )
 
     def start(self, own_process: bool = True) -> None:
         """The thread, and the process of its file operations (Live's fork server's); without

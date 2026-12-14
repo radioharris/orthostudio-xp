@@ -405,6 +405,45 @@ def test_a_start_is_not_held_for_ever_by_a_failing_square(
     assert sum("X-Plane goes on without the files" in line for line in logged) == 1
 
 
+def test_a_square_still_being_made_holds_a_start_past_a_failing_one_s_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A square only waiting, its ground being made, no error met, holds a start the plugin
+    holds X-Plane for past GIVE_UP_S, up to WAIT_GIVE_UP_S; a failing one goes at GIVE_UP_S."""
+    pack = region(tmp_path)
+    logged: list[str] = []
+    names = live_names(pack, log=logged.append)
+    now = time.monotonic()
+    names.failing[HERE] = [now - 1.0, now + 1.0, 0, "its ground being made from X-Plane's"]
+    names.failing[EAST] = [now - 1.0, now + 60.0, 1, "EPERM"]
+    monkeypatch.setattr(names_module, "GIVE_UP_S", 0.5)
+    assert names.waiting({HERE, EAST}, say=False) == set()  # not a start held for: GIVE_UP_S
+    assert names.waiting({HERE, EAST}, patient=True) == {HERE}  # the window of one held for
+    monkeypatch.setattr(names_module, "WAIT_GIVE_UP_S", 0.5)
+    assert not names.waiting({HERE, EAST}, patient=True)
+    assert sum("X-Plane goes on without the files" in line for line in logged) == 2
+
+
+def test_a_texture_awaits_files_until_a_square_it_lies_on_has_them(tmp_path: Path) -> None:
+    """A texture waits for its files while it lies on a square wanted whose files are not made,
+    on none made: its names and its water photo's place come with the first square made."""
+    names = live_names(region(tmp_path))
+    names.want({HERE, EAST}, {HERE, EAST}, (46.5, 2.5))
+    assert names.awaits_files(frozenset({HERE}))
+    assert names.awaits_files(frozenset({HERE, EAST}))
+    assert not names.awaits_files(frozenset({(10, 10)}))  # on no square wanted
+    with names._cond:
+        names.done.add(EAST)
+        names._seen_made()
+    assert names.awaits_files(frozenset({HERE}))
+    assert not names.awaits_files(frozenset({HERE, EAST}))  # made with EAST's files
+    assert not names.awaits_files(frozenset({EAST}))
+    with names._cond:  # HERE waits for a texture being built at its old size: never each other
+        names.failing[HERE] = [time.monotonic(), time.monotonic() + 1.0, 0, names_module.BUILDING]
+        names._seen_made()
+    assert not names.awaits_files(frozenset({HERE}))
+
+
 def test_a_square_partly_taken_away_is_made_again_when_wanted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1230,3 +1269,70 @@ def test_the_mesh_comes_for_the_squares_within_reach_of_the_textures() -> None:
     assert (47, -2) in lfpg and (46, -2) not in lfpg  # a corner beyond reach
     fiji = squares_within(-17.5, 179.5)
     assert (-18, -180) in fiji and (-18, 179) in fiji
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_a_water_mask_is_linked_on_windows_and_copied_elsewhere_a_ter_always_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+) -> None:
+    """A mask goes into the pack as a hard link on Windows and as a copy elsewhere; a .ter is
+    copied everywhere; on Windows a disk refusing the link gets a copy, and a mask there already
+    stays."""
+    from orthostudio.live import filesystem
+    from orthostudio.live.names import run_ops
+
+    monkeypatch.setattr(filesystem, "WINDOWS", windows)
+    region = tmp_path / "region"
+    (region / "textures").mkdir(parents=True)
+    (region / "terrain").mkdir()
+    mask = region / "textures" / "22320_9984_ZL14.png"
+    mask.write_bytes(b"mask")
+    ter = region / "terrain" / "22320_9984_BI16.ter"
+    ter.write_bytes(b"A\n800\nTERRAIN\n")
+    pack = tmp_path / "pack"
+    (pack / "textures").mkdir(parents=True)
+    (pack / "terrain").mkdir()
+    ops = [
+        ("mask", str(mask), str(pack / "textures" / mask.name)),
+        ("file", str(ter), str(pack / "terrain" / ter.name)),
+    ]
+    result = run_ops(str(pack), ops)
+    assert not result["errors"] and result["placed"] == 2
+    linked = os.path.samefile(mask, pack / "textures" / mask.name)
+    assert linked is windows
+    assert not os.path.samefile(ter, pack / "terrain" / ter.name)
+    assert (pack / "textures" / mask.name).read_bytes() == b"mask"
+    assert run_ops(str(pack), ops)["placed"] == 0  # there already: left as it is
+    if windows:  # a disk refusing hard links: the mask copied all the same
+        (pack / "textures" / mask.name).unlink()
+
+        def refused(src, dst):
+            raise OSError(errno.EPERM, "no hard links here")
+
+        monkeypatch.setattr(os, "link", refused)
+        assert run_ops(str(pack), ops[:1])["placed"] == 1
+        assert not os.path.samefile(mask, pack / "textures" / mask.name)
+        assert (pack / "textures" / mask.name).read_bytes() == b"mask"
+
+
+def test_x_plane_s_window_is_made_before_the_ring_however_near(tmp_path: Path) -> None:
+    """The squares of X-Plane's window come before the ring's, each nearest first: far north
+    a ring square east of the aircraft is nearer than the window's corners."""
+    names = live_names(region(tmp_path))
+    corner, ring_east, near = (69, -136), (68, -132), (68, -134)
+    names.want({corner, ring_east, near}, {corner, ring_east, near}, (68.25, -133.9))
+    assert names._todo()[0] == [near, ring_east, corner]  # by distance alone
+    window = {corner, near}
+    names.want({corner, ring_east, near}, {corner, ring_east, near}, (68.25, -133.9), first=window)
+    assert names._todo()[0] == [near, corner, ring_east]
+
+
+def test_a_first_error_after_long_waits_counts_its_own_minute(tmp_path: Path) -> None:
+    """A square of X-Plane's window waiting past GIVE_UP_S for its ground, then failing once,
+    still has GIVE_UP_S from that error: never left out at its first error."""
+    names = live_names(region(tmp_path))
+    now = time.monotonic()
+    names.failing[HERE] = [now - 70.0, now, 0, "its ground being made from X-Plane's"]
+    names._failed(HERE, SquareError([("x", "the maker's process died")]), names.failing)
+    assert names.waiting({HERE}, patient=True) == {HERE}
+    assert names.failing[HERE][2] == 1 and names.failing[HERE][0] >= now

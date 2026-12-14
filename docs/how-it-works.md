@@ -1135,8 +1135,11 @@ and buildings lie under Live's photos, each square made on your
 computer from the scenery X-Plane has as you fly towards it, nothing downloaded for the mesh. The
 photos then stop at X-Plane's shoreline, or with Soft banks fade into its water through Live's
 masks, the sea's too, downloaded for each square as you fly (about 1 MB a square, kept and deleted
-with it); a region of Live's on the disk fills the squares
-X-Plane's scenery lacks, and the Settings say when X-Plane's scenery lacks continents, some (the
+with it). At a start, the squares round the departure are made several at once, and X-Plane
+waits on its loading screen until every square it shows and every texture there is built: its
+loading panel counts the squares being made, then the textures. A region of Live's on the disk
+fills the squares X-Plane's scenery lacks, and the Settings say when X-Plane's scenery lacks
+continents, some (the
 map shows in red where there is no mesh) or all, nothing when every continent is there. The squares made count
 in Live's disk space with the textures, those used longest ago deleted first when room is needed
 and made again when flown over. Live chooses once, when its window opens or a setting is saved

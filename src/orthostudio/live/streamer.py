@@ -182,6 +182,48 @@ EVICT_EVERY_S = 10.0
 # textures encoded at once while X-Plane flies, all workers while it waits: by default the share of
 # a computer of 14 cores, each computer's own from its cores (orthostudio.live.machine)
 FLIGHT_ENCODES = 4
+# At a start X-Plane is held for, textures go to an encoder in batches of up to this many, this
+# many pieces at most (a 4096 px texture alone), each batch one round trip to its encoder
+START_BATCH = 8
+START_BATCH_PIECES = 256
+# At a start X-Plane is held for, a texture waits for its square's files this long at most before
+# it is encoded: its water photo's place is then there, and its encoder makes the water photo
+FILES_FIRST_S = 30.0
+# A start whose squares' grounds are being made shows them first, this share of its bar going with
+# them (Arrival.progress)
+GROUND_SHARE = 0.3
+
+
+def _batches(items: list) -> Iterator[list]:
+    """``items`` (job, arguments), in their order, in batches of :data:`START_BATCH` textures at
+    most and :data:`START_BATCH_PIECES` pieces at most: a texture of more alone."""
+    group: list = []
+    pieces = 0
+    for item in items:
+        n = len(item[0].keys)
+        if group and (len(group) >= START_BATCH or pieces + n > START_BATCH_PIECES):
+            yield group
+            group, pieces = [], 0
+        group.append(item)
+        pieces += n
+    if group:
+        yield group
+
+
+def _settle(whole: Future, each: list[Future]) -> None:
+    """A batch's textures, each given its own result (``texture.build_jobs``), or the batch's
+    failure: their futures are the builder's alone, never cancelled nor set elsewhere."""
+    try:
+        results = whole.result()
+    except BaseException as e:  # its process lost: each of its textures failed with it
+        results = [(False, f"{type(e).__name__}: {e}")] * len(each)
+    for fut, (ok, got) in zip(each, results, strict=True):
+        if ok:
+            fut.set_result(got)
+        else:
+            fut.set_exception(RuntimeError(got))
+
+
 # 8192 px textures encoded at once at most, each in a process of its own, which ends with it and
 # gives its memory back: twelve workers kept 14 GB after such textures, and a user's Mac, short of
 # memory, froze X-Plane (2026-09-28). By default a computer of 48 GB's, each one's own from its
@@ -381,6 +423,8 @@ class _Job:
     top: int = 0  # its file's sharpest level, and the level it held when sent (writes.py)
     built: int | None = None
     read_now: bool = False  # encoded as one X-Plane reads now (Streamer.choose_encodes)
+    squares: frozenset | None = None  # the squares it lies on (Streamer._files_first)
+    held_since: float | None = None  # waiting for its square's files since (Streamer._files_first)
 
 
 class TextureIndex:
@@ -485,7 +529,10 @@ class Streamer:
         self.tint_8192 = tint_8192  # the test: the 8192 px levels built pink (texture.tinted)
         # X-Plane flies (not waiting on a start, not away): the encoders leave it its cores
         self.flying = False
-        self.starting = False  # a start X-Plane is held for: from expect to arrived
+        self.starting = False  # the plugin holds X-Plane, at a start or a jump: expect to arrived
+        # the plugin holding X-Plane on its loading screen for it, not a jump in flight: the
+        # squares' files before their textures, those in batches
+        self.start_held = False
         # the time a start's squares wait for their masks until (xpsquares.MASKS_WAIT_S), None in
         # flight and at a jump
         self.masks_until: float | None = None
@@ -881,7 +928,12 @@ class Streamer:
         if self.standby in (FINISHING, PAUSED):  # no square laid, X-Plane's window alone kept
             self.names.want(set(), squares_round(points, 0), center)
             return
-        self.names.want(squares_round(points, RING), squares_round(points, KEEP), center)
+        self.names.want(
+            squares_round(points, RING),
+            squares_round(points, KEEP),
+            center,
+            first=squares_round(points, 0),  # X-Plane's window before the ring
+        )
 
     def hold_at(self, lat: float, lon: float) -> None:
         """Where X-Plane says it loads the flight it holds (the plugin's HOLD): its squares made
@@ -896,10 +948,23 @@ class Streamer:
         kept only as the aircraft's."""
         self._points.pop("start", None)
         self._points.pop("hold", None)
-        self.starting = False
+        self.starting = self.start_held = False
         self.masks_until = None
         if self.night is not None:  # its team, if any, ends with its jobs
             self.night.arrived()
+
+    def grounds_left(self, *points: tuple[float, float]) -> int:
+        """At a start the plugin holds X-Plane for, how many of its squares (its window and the
+        ring round it) still have their textures unknown, their ground being made from X-Plane's
+        mesh on this computer (``xpsquares.Maker.grounds_left``): what it shows first, its
+        textures counted once they are all known, never a count going up. Those failing or
+        waiting past ``names.GIVE_UP_S`` not counted (``Names.waiting``, unsaid); none at a jump
+        or in flight. ``points``: the start's, as :meth:`squares_left`'s."""
+        names = self.names
+        if not self.start_held or names is None or names.crashed is not None:
+            return 0
+        squares = names.waiting(squares_round(points, RING), say=False)
+        return self.xplane_mesh.grounds_left(squares)
 
     def squares_left(self, *points: tuple[float, float]) -> int:
         """How many squares of X-Plane's window round the ``points`` a start waits for have files
@@ -910,7 +975,7 @@ class Streamer:
         names = self.names
         if names is None or names.crashed is not None:
             return 0
-        return len(names.waiting(squares_round(points, 0, lag=0)))
+        return len(names.waiting(squares_round(points, 0, lag=0), patient=self.start_held))
 
     # --- planning -----------------------------------------------------------------------------
 
@@ -978,12 +1043,15 @@ class Streamer:
     def level_of(self, name: str) -> int:
         return self.built.get(name, NEUTRAL_LEVEL)
 
-    def encode_cap(self) -> int:
-        """Textures encoded at once: all the workers while X-Plane waits on a start or is away,
+    def encode_cap(self, held: bool | None = None) -> int:
+        """Textures encoded at once: all the workers while X-Plane is away or waits on a jump, two
+        batches an encoder's worth at a start it is held for (``submit_ready``),
         this computer's share while it flies (``flight_encodes``), its cores left to it; one while
-        the computer is short of memory (:meth:`memory_state`)."""
-        if not self.flying:
-            return self.workers
+        the computer is short of memory (:meth:`memory_state`). ``held``: the start's state as
+        the caller read it once (``submit_ready``), else read now."""
+        held = self.start_held if held is None else held
+        if not self.flying:  # a start's in batches (submit_ready): up to two batches an encoder
+            return self.workers * START_BATCH * 2 if held else self.workers
         if self.memory_state() >= machine.SHORT:
             return 1
         return min(self.workers, self.flight_encodes)
@@ -998,21 +1066,44 @@ class Streamer:
         """How many 8192 px levels are encoded at once: their own pool's size."""
         return min(self.sharp_builds, self.workers)
 
+    def _files_first(self, job: _Job) -> bool:
+        """Whether a texture waits for its square's files before it is encoded: at a start X-Plane
+        is held for, on a square wanted whose files are not made yet (``Names.awaits_files``),
+        :data:`FILES_FIRST_S` at most, never one built before (its file there, of any size)."""
+        if not self.start_held or self.names is None or self.xplane_mesh.masks is None:
+            return False  # no water photo to make with it: nothing gained by waiting
+        if job.name in self.built:
+            return False
+        if job.squares is None:
+            tex = parse_texture_name(job.name)
+            job.squares = frozenset(tiles_of(tex)) if tex is not None else frozenset()
+        if not self.names.awaits_files(job.squares):
+            return False
+        now = time.monotonic()
+        if job.held_since is None:
+            job.held_since = now
+        return now - job.held_since < FILES_FIRST_S
+
     def choose_encodes(
-        self, ready: list, running: Iterable = (), skip: Collection[str] = ()
+        self,
+        ready: list,
+        running: Iterable = (),
+        skip: Collection[str] = (),
+        held: bool | None = None,
     ) -> list:
         """The most urgent of the textures ``ready`` (all their photos in) to encode now, beside
         those ``running`` (their ``read_now`` and ``level``). Those X-Plane reads now (urgency
         <= 0) take every encoder there is, in the pool at X-Plane's own priority
         (``texture.worker_ignores_ctrl_c``), whatever the rest holds. The rest, as many as the
         encoders may take beside them (:meth:`encode_cap`), none while one read now waits for an
-        encoder. One budget for all while X-Plane waits on a start (every encoder) or the computer
-        is short of memory (one at a time). An 8192 px level in its own pool
+        encoder. One budget for all while X-Plane waits on a start (every encoder, two batches
+        each at a start it is held for) or the computer is short of memory (one at a time); never
+        one waiting for its square's files (:meth:`_files_first`). An 8192 px level in its own pool
         (:meth:`sharp_at_once`), chosen apart so that those waiting for it never hold the others'
         places: read now in flight, beside what X-Plane reads now; farther, counted with the rest
         too. Never one in ``skip`` (getting its copy up), being set to a new zoom's size or held
         (:meth:`may_encode`). Two partial sorts: thousands may wait."""
-        cap = self.encode_cap()  # the memory's state read with it (self.pressure)
+        cap = self.encode_cap(held)  # the memory's state read with it (self.pressure)
         shared = not self.flying or self.pressure >= machine.SHORT
         running = list(running)
         busy_now = sum(j.read_now and j.level >= 0 for j in running)
@@ -1030,6 +1121,7 @@ class Streamer:
             if j.name not in skip
             and not self._fitting(j.name)
             and self.may_encode(j.urgency, j.level)
+            and not self._files_first(j)
         ]
         urgency = operator.attrgetter("urgency")
         sharp_jobs = heapq.nsmallest(
@@ -1700,32 +1792,46 @@ class Streamer:
                 "there if it loaded them first, until it loads them again"
             )
 
-    def shows(self, name: str, held: Collection[tuple[int, int]]) -> bool:
+    def shows(self, name: str, held: Collection[tuple[int, int]], seen: dict | None = None) -> bool:
         """Whether a DSF of the squares ``held`` names texture ``name``: a square of Live's own
         mesh by its list (``names.named_by``, kept until that list changes), never every texture
         on it, one on its edge being named by the square beside it alone; a square of another
         region every texture on it, its region's files not saying which DSF names which; none on a
-        square no mesh gives, where X-Plane shows its own ground."""
+        square no mesh gives, where X-Plane shows its own ground. ``seen``: what a count of many
+        textures read already, each region's kind and each square's list read once for all of
+        them (:meth:`snapshot`)."""
         texture = parse_texture_name(name)
         if texture is None or self.region is None:
             return False
+        seen = {} if seen is None else seen
+        owns, named_on = seen.setdefault("own", {}), seen.setdefault("named", {})
         for square in tiles_of(texture) & set(held):
             i = self.region.owner(square)
             if i is None:
                 continue  # no mesh gives it: X-Plane shows its own ground there
-            if not own_mesh(self.region.sources[i]):
+            if i not in owns:
+                owns[i] = own_mesh(self.region.sources[i])
+            if not owns[i]:
                 return True
-            source = self.region.sources[i]
-            try:
-                stamp = square_list(source, square).stat().st_mtime_ns
-                kept = self._named.get(square)
-                if kept is None or kept[0] != stamp:
-                    kept = self._named[square] = (stamp, named_by(source, square))
-            except OSError:
-                continue  # not come, X-Plane showing its own ground there, or not readable yet
-            if name in kept[1]:
+            if square not in named_on:
+                named_on[square] = self._named_on(self.region.sources[i], square)
+            named = named_on[square]
+            if named is not None and name in named:
                 return True
         return False
+
+    def _named_on(self, source: Path, square: tuple[int, int]):
+        """The textures a square of Live's own mesh names (``names.named_by``), kept until its
+        list changes; None where it has none yet (not come, X-Plane showing its own ground there,
+        or not readable yet)."""
+        try:
+            stamp = square_list(source, square).stat().st_mtime_ns
+            kept = self._named.get(square)
+            if kept is None or kept[0] != stamp:
+                kept = self._named[square] = (stamp, named_by(source, square))
+        except OSError:
+            return None
+        return kept[1]
 
     def x_plane_holds(self) -> set[tuple[int, int]]:
         """The squares X-Plane may hold now: its window round the aircraft, wherever its lag may
@@ -2055,7 +2161,7 @@ class Streamer:
     def _build_loop(self) -> None:
         """Each texture on its own: its pieces from the cache or asked for, then parents for pieces
         without imagery, then the encoding pool as soon as it has them all."""
-        from .texture import build_job, copy_up
+        from .texture import build_job, build_jobs, copy_up
 
         answers: queue.Queue[tuple[Key, int, bytes | None] | None] = queue.Queue()
         self.downloader = self.downloader_factory(
@@ -2123,11 +2229,13 @@ class Streamer:
             """The textures to encode now (:meth:`choose_encodes`), once a pass; an 8192 px level
             in a process of its own (``sharp_pool``, ``sharp_builds`` of them), one getting its
             copy only once it has it. Urgent as the last plan says (``follow``)."""
-            chosen = self.choose_encodes(ready, encoding.values(), copying)
+            held = self.start_held  # read once: the cap and the batches alike
+            chosen = self.choose_encodes(ready, encoding.values(), copying, held)
             if not chosen:
                 return
             taken = {id(j) for j in chosen}
             ready[:] = [j for j in ready if id(j) not in taken]
+            batched: list[tuple] = []  # a start's: [(job, its arguments)], one pool for them
             for job in chosen:
                 job.stage = "encoding"
                 top = self.top_of(job.name)
@@ -2139,25 +2247,34 @@ class Streamer:
                     built = None if job.name in self.patchy else self.built.get(job.name)
                 job.top, job.built = top, built
                 job.read_now = job.urgency <= 0
-                fut = (
-                    sharp_pool if job.level < 0 else urgent_pool if job.read_now else pool
-                ).submit(
-                    build_job,
-                    (
-                        job.name,
-                        job.level,
-                        job.pieces,
-                        job.parents,
-                        str(self.pack_dir / "textures" / job.name),
-                        self.neutral_for(top),
-                        top,
-                        self.tint_8192,
-                        built,
-                        None if look.unchanged else look.values(),
-                    ),
+                target = sharp_pool if job.level < 0 else urgent_pool if job.read_now else pool
+                args = (
+                    job.name,
+                    job.level,
+                    job.pieces,
+                    job.parents,
+                    str(self.pack_dir / "textures" / job.name),
+                    self.neutral_for(top),
+                    top,
+                    self.tint_8192,
+                    built,
+                    None if look.unchanged else look.values(),
                 )
+                if held and job.level >= 0:  # X-Plane waiting: all in the urgent pool
+                    batched.append((job, args))
+                    continue
+                fut = target.submit(build_job, args)
                 encoding[fut] = job
                 fut.add_done_callback(lambda _: answers.put(None))  # the loop woken
+            for group in _batches(batched):
+                whole = urgent_pool.submit(build_jobs, [args for _, args in group])
+                each = []
+                for job, _ in group:
+                    fut = Future()  # each texture's own, as if encoded alone
+                    encoding[fut] = job
+                    fut.add_done_callback(lambda _: answers.put(None))
+                    each.append(fut)
+                whole.add_done_callback(lambda w, each=each: _settle(w, each))
 
         def copy_late(pool) -> None:
             """The late 8192 px levels the planner found (``to_copy``): the 4096 px level copied
@@ -2692,7 +2809,8 @@ class Streamer:
             built = dict(self.built)
             done = dict(self.done)
             patched = self.patched_built
-        urgent = sum(1 for name in pressing if self.shows(name, held))
+        seen: dict = {}
+        urgent = sum(1 for name in pressing if self.shows(name, held, seen))
         dl = self.downloader
         return {
             "first_level": MIN_LEVEL,  # the lists below: levels -1 (8192 px) to 4 (256 px)
@@ -2888,6 +3006,7 @@ class Arrival:
     most: int = 0
     most_night: int = 0
     bar: float = 0.0  # the bar as last shown, which never goes back (progress)
+    most_grounds: int = 0  # the most squares seen with their ground being made
     # what is left, as the plugin, the pause window and Live's window all show it (start_count)
     shown: dict | None = None
     counted: float = 0.0  # when it was worked out
@@ -2903,19 +3022,28 @@ class Arrival:
     left_from: tuple[float, float] | None = None
     left_at: float = 0.0
 
-    def progress(self, left: int, night_left: int, night: bool, squares: int = 0) -> float:
+    def progress(
+        self, left: int, night_left: int, night: bool, squares: int = 0, grounds: int = 0
+    ) -> float:
         """The bar: the share done of the count the start shows, its textures and, while it waits
         for them, its night ones, each part's whole the most seen while it is wanted, never full
         with work left or while ``squares`` round it have files not made yet. It never goes back:
         work added holds it until the share done passes it. The night found at the HOLD is a new
         whole: the bar starts again from it, never full or held while every night texture is to
-        make."""
+        make. While ``grounds`` squares have their ground being made (X-Plane's mesh made on this
+        computer), its first :data:`GROUND_SHARE` goes with them, the textures' after it."""
+        if grounds:
+            self.most_grounds = max(self.most_grounds, grounds)
+            self.bar = max(self.bar, GROUND_SHARE * (1.0 - grounds / self.most_grounds))
+            return self.bar
+        base = GROUND_SHARE if self.most_grounds else 0.0
         if night and night_left and not self.most_night:
-            self.bar = 0.0  # the night found: a new whole
+            self.bar = base  # the night found: a new whole
         self.most = max(self.most, left)
         self.most_night = max(self.most_night, night_left) if night else 0
         whole = self.most + self.most_night
         done = 1.0 - (left + night_left) / whole if whole else 1.0
+        done = base + (1.0 - base) * done
         if left + night_left or squares:
             done = min(done, 0.99)
         self.bar = max(self.bar, done)
@@ -3022,6 +3150,10 @@ def start_count(streamer: Streamer, arrival: Arrival, now: float, fresh: bool = 
         night_left = streamer.night.start_left(0 if nothing_comes else left)
         night = streamer.night.start_night
     held_at = [arrival.held_at] if arrival.held_at is not None else []
+    grounds = streamer.grounds_left((arrival.lat, arrival.lon), *held_at)
+    if grounds:  # its textures not all known: the squares whose ground is being made, alone
+        done = arrival.progress(0, 0, night, grounds=grounds)
+        return arrival.count(0, 0, 0, done, grounds, False)
     squares = streamer.squares_left((arrival.lat, arrival.lon), *held_at)
     done = arrival.progress(left, night_left, night, squares)
     return arrival.count(left, streamer.urgent_building(), night_left, done, squares, nothing_comes)
@@ -3290,6 +3422,7 @@ def run(
         streamer.starting = gate is not None  # X-Plane held by the plugin, before the plan
         held = gate is not None and how != "jump"
         streamer.masks_until = time.time() + xpsquares.MASKS_WAIT_S if held else None
+        streamer.start_held = held
         start_season(how, lat, day)
         if streamer.night is not None:  # night at the start's time: its lights made first
             streamer.night.start(lat, lon, streamer.built_copy)
@@ -3622,6 +3755,7 @@ def run(
                 and start_count(streamer, arrival, now, fresh=True)["ready"]  # night, squares too
             ):
                 arrival.ready_at = now
+                streamer.start_held = False  # X-Plane loads its scenery now: no more batches
                 log(f"  everything X-Plane will read around {arrival.name} is built")
             if now - last_packet > 5 and now - last_subscribe > 5:
                 xp.subscribe()

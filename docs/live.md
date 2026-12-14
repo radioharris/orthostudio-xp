@@ -135,6 +135,9 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
    where you have flown before, a minute or two the first time in a new area. Live's window and a
    small panel over X-Plane count down the textures left, with the download
    rate, or « every photo in, building » once only the building is left; the bar never goes back.
+   On X-Plane's mesh, the first time in an area, both first count down « Preparing the ground:
+   24 squares » while Live makes the ground of the squares round you from X-Plane's own scenery,
+   then the textures down to none.
    After a region update or a change of *Rivers
    and lakes*, both may then say « Preparing the ground: 36 squares » for a few seconds at the
    first flight, while the files X-Plane reads for the squares round you are made. X-Plane's own

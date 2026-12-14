@@ -18,9 +18,10 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   own regions on the disk give the squares X-Plane has none of, the squares put in front of Live
   another tool's mesh (``region.owners``).
 - *When.* A square is made when Live puts its files into the pack, as every square's
-  (``names.Names.make``, :meth:`Maker.come`): X-Plane's window and a ring round it, nearest the
-  aircraft first, those of a start before the plugin lets X-Plane load them. The square waits
-  while :data:`MAKERS` processes make it in the background, tried again a second later; made, its
+  (``names.Names.make``, :meth:`Maker.come`): X-Plane's window and a ring round it, the window
+  first, each nearest the aircraft first, those of a start before the plugin lets X-Plane load
+  them. The square waits while processes make it in the background (:func:`start_makers` at a
+  start, :data:`MAKERS` in flight), tried again a second later; made, its
   terrain list joins the regions' textures (``names.SquareTextures.add``), and its files go in
   once a plan of the stream begun after that is done, its textures queued by it
   (:meth:`Maker.come`). Made once, kept.
@@ -48,7 +49,7 @@ import contextlib
 import os
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Executor, Future
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -74,9 +75,19 @@ ENGINE = 1
 """The engine's version a square is made with: another makes every square again at the next start
 with X-Plane not running (:func:`settle`)."""
 MAKERS = 2
-"""Squares made at once, each in a process of its own, below X-Plane's priority: in flight beside
-X-Plane, at a start beside the encoders, which build nothing of a square before its textures are
-known. The processes end once no square is being made (:meth:`Maker._collect`)."""
+"""Squares made at once in flight and at a jump (:meth:`Maker.come`), each in a process of its own,
+below X-Plane's priority, beside X-Plane; a start the plugin holds X-Plane for makes
+:func:`start_makers` at once, beside the encoders, which build nothing of a square before its
+textures are known. The processes end once no square is being made (:meth:`Maker._collect`)."""
+
+
+def start_makers() -> int:
+    """Squares made at once at a start X-Plane is held for: every core but two, six at most, one
+    for each 3 GB of memory; :data:`MAKERS` at least."""
+    from . import machine
+
+    cores, ram_gb = machine.machine()
+    return max(MAKERS, min(6, cores - 2, int(ram_gb // 3)))
 
 
 def mesh_dir(root: Path) -> Path:
@@ -188,7 +199,7 @@ MASK_FILES = ("sea", "rivers")
 MASKS_WAIT_S = 20.0
 """At a start the plugin holds X-Plane for, the squares wait for their masks being downloaded this
 long at most, counted from its beginning, one limit for the whole start: a square holds a start
-``names.GIVE_UP_S`` at most, masks and making must fit. In flight and at a jump, never."""
+``names.WAIT_GIVE_UP_S`` at most, masks and making must fit. In flight and at a jump, never."""
 
 
 def masks_of(mesh: Path, square: Square) -> Path:
@@ -377,11 +388,20 @@ def on_disk(mesh: Path) -> dict[Square, tuple[int, float]]:
             if square is None:
                 continue
             try:
-                used = entry.stat().st_mtime
+                st = entry.stat()
             except OSError:
                 continue
-            out[(square.lat, square.lon)] = (_size(mesh, square), used)
+            key = (str(mesh), square.lat, square.lon)
+            known = _SIZES.get(key)
+            if known is None or known[0] != st.st_mtime_ns:  # made, made again or used since
+                known = _SIZES[key] = (st.st_mtime_ns, _size(mesh, square))
+            out[(square.lat, square.lon)] = (known[1], st.st_mtime)
     return out
+
+
+# each square's bytes as last counted, with its terrain list's time then: a square's files and
+# masks read once, not at each count, which a start asks every few seconds while it makes them
+_SIZES: dict[tuple[str, int, int], tuple[int, int]] = {}
 
 
 _sized: tuple[tuple[str, int], int] = (("", 0), 0)
@@ -592,6 +612,29 @@ class Maker:
             wait_until=wait_until,
         )
 
+    def grounds_left(self, squares: Iterable[Square]) -> int:
+        """How many of ``squares`` are X-Plane's mesh made on this computer whose textures are not
+        known yet (:meth:`_known`): a start counts them before its textures, which come with them.
+        Read without the lock, which a square's making holds while it writes: one membership test
+        each, which another thread's change of a set never breaks."""
+        if self.index is None or self.scenery is None:
+            return 0
+        done = self.plans()[1]
+        return sum(
+            1
+            for square in squares
+            if self.owner(square) == self.index and not self._known(square, done)
+        )
+
+    def _known(self, square: Square, done: int) -> bool:
+        """Whether a square's textures are known: made, its terrain list read (:meth:`_join`) and
+        a plan begun after that done (``done``, the last plan's number)."""
+        return (
+            square in self.made
+            and square not in self.unjoined
+            and self.just_made.get(square, -1) < done
+        )
+
     def come(self, square: Square) -> None:
         """Before a square's files go into the pack (``names.Names.make``): nothing where its
         ground is not X-Plane's mesh's, or is made (its DSF and its terrain list on the disk); else
@@ -613,11 +656,9 @@ class Maker:
             if square in self.made and all(f.is_file() for f in files):
                 if square in self.unjoined and not self._join(square):
                     raise SquareWaitError(why="its terrain list being read")
-                begun = self.just_made.get(square)
-                if begun is not None:
-                    if self.plans()[1] <= begun:
-                        raise SquareWaitError(why="its textures being planned")
-                    del self.just_made[square]
+                if not self._known(square, self.plans()[1]):
+                    raise SquareWaitError(why="its textures being planned")
+                self.just_made.pop(square, None)
                 self._used(square)
                 return
             why = self.failed.pop(square, None)
@@ -628,6 +669,8 @@ class Maker:
                 masks = self.masks
                 if until is not None and time.time() < until and masks and masks.coming(square):
                     raise SquareWaitError(why="its masks being downloaded")
+                if until is None and len(self.making) >= MAKERS:  # in flight: X-Plane's cores
+                    raise SquareWaitError(why="its ground waiting for its turn")
                 self.making[square] = self._submit(square)
             raise SquareWaitError(why="its ground being made from X-Plane's")
 
@@ -675,17 +718,18 @@ class Maker:
                 from . import pools
                 from .texture import worker_ignores_ctrl_c
 
+                at_once = start_makers()  # its processes started as asked: MAKERS in flight (come)
                 self._own = pools.RenewingPool(
                     lambda: ProcessPoolExecutor(
-                        max_workers=MAKERS,
+                        max_workers=at_once,
                         mp_context=pools.context(),
                         initializer=worker_ignores_ctrl_c,  # below X-Plane's threads
                     ),
                     self.log,
                 )
                 self._say(
-                    f"X-Plane's mesh: its squares made on this computer as X-Plane comes, {MAKERS} "
-                    "at once"
+                    f"X-Plane's mesh: its squares made on this computer as X-Plane comes, "
+                    f"{at_once} at once at a start, {MAKERS} in flight"
                 )
             pool = self._own
         assert self.scenery is not None

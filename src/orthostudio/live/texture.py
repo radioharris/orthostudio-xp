@@ -433,6 +433,18 @@ def encode_levels(img, tint_top: bool = False, look=None, top: int | None = None
     return [look_blocks(encode_bc1(level), look) for level in levels]
 
 
+def build_jobs(jobs: list) -> list[tuple[bool, object]]:
+    """Worker: several :func:`build_job` in one call (a start's batch, ``streamer.START_BATCH``),
+    each (True, its result) or (False, why it failed), one failing never the others."""
+    out: list[tuple[bool, object]] = []
+    for job in jobs:
+        try:
+            out.append((True, build_job(job)))
+        except Exception as e:  # said as a string: an error of the app's may not cross processes
+            out.append((False, f"{type(e).__name__}: {e}"))
+    return out
+
+
 def build_job(job) -> tuple[str, int, int, int, int | str | None]:
     """Worker: (name, top level, pieces, parents, path[, base[, file top[, tint[, built[, look]]]]])
     -> (name, top level, from parent, blank, water). ``base``: the neutral texture the file
