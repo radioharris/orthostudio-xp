@@ -10,15 +10,22 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    name: tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    name: tests (${{ matrix.os }} ${{ matrix.share }})
+    runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # macOS is tested on the developer's machine (with the tests that read its X-Plane); its
-        # runners cost ten times the minutes of Linux ones.
-        os: [ubuntu-latest, windows-latest]
+        # The tests shared between machines (tests/conftest.py). macOS is tested on the developer's
+        # machine (with the tests that read its X-Plane); its runners cost ten times the minutes of
+        # Linux ones.
+        os: [windows]
+        share: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+        include:
+          - { os: ubuntu, share: 1/4 }
+          - { os: ubuntu, share: 2/4 }
+          - { os: ubuntu, share: 3/4 }
+          - { os: ubuntu, share: 4/4 }
     steps:
       - uses: actions/checkout@v7
       # setup-uv publishes no major tag since v8: an immutable release is pinned instead
@@ -38,4 +45,13 @@ jobs:
       - run: uv run orthostudio doctor
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest -n auto -m "not network"
+      - name: The tests' files on D:, faster than C:
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p /d/t
+          echo 'TEMP=D:\t' >> "$GITHUB_ENV"
+          echo 'TMP=D:\t' >> "$GITHUB_ENV"
+      - run: uv run pytest -n logical -m "not network" --durations=5
+        env:
+          OSXP_TEST_SHARE: ${{ matrix.share }}

@@ -27,6 +27,13 @@ if str(_REPO) not in sys.path:
 os.environ.setdefault("OSXP_RELIEF", "view")
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """The share of the tests ``OSXP_TEST_SHARE`` asks for, "2/8" the second of eight: the CI's
+    machines, each with its own."""
+    share, _, shares = os.environ.get("OSXP_TEST_SHARE", "1/1").partition("/")
+    items[:] = items[int(share) - 1 :: int(shares)]
+
+
 @pytest.fixture(autouse=True)
 def _no_sources_of_this_machine(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
