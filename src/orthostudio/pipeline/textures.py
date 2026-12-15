@@ -615,6 +615,7 @@ class WorkerResult:
 
 
 _WORKER_STORE: Store | None = None
+_WORKER_STORE_LOCK = threading.Lock()  # the encoders are threads of one process with no worker
 
 
 def _worker_init() -> None:
@@ -627,11 +628,12 @@ def _worker_init() -> None:
 
 def _worker_store(root: Path, fsync: bool) -> Store:
     global _WORKER_STORE
-    if _WORKER_STORE is None or _WORKER_STORE.root != Path(root).expanduser().resolve():
-        if _WORKER_STORE is not None:
-            _WORKER_STORE.close()
-        _WORKER_STORE = Store(root, fsync=fsync)
-    return _WORKER_STORE
+    with _WORKER_STORE_LOCK:
+        if _WORKER_STORE is None or _WORKER_STORE.root != Path(root).expanduser().resolve():
+            if _WORKER_STORE is not None:
+                _WORKER_STORE.close()
+            _WORKER_STORE = Store(root, fsync=fsync)
+        return _WORKER_STORE
 
 
 def _worker_run(job: WorkerJob) -> WorkerResult:

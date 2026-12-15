@@ -225,19 +225,26 @@ class XPlaneStandIn:
     sys.platform == "linux" and shutil.which("Xvfb"), "an X server to start: Xvfb on Linux"
 )
 class WindowOverXPlaneTest(unittest.TestCase):
-    def setUp(self) -> None:
+    def x_server(self) -> str:
+        """An X server of the test's own started: its display's number, "" where it went at once."""
         read, write = os.pipe()
-        self.server = subprocess.Popen(
+        server = subprocess.Popen(
             ["Xvfb", "-displayfd", str(write), "-screen", "0", "1600x1000x24", "-nolisten", "tcp"],
             pass_fds=[write],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         os.close(write)
-        self.addCleanup(self.server.wait)
-        self.addCleanup(self.server.terminate)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.terminate)
         number = os.read(read, 16).strip().decode()
         os.close(read)
+        return number
+
+    def setUp(self) -> None:
+        # several started at once may want the same display: those that lose it go
+        number = next((n for _ in range(5) if (n := self.x_server())), "")
+        self.assertTrue(number, "no X server started")
         env = mock.patch.dict(os.environ, {"DISPLAY": f":{number}"})
         env.start()
         self.addCleanup(env.stop)
