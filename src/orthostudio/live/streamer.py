@@ -85,6 +85,7 @@ from .names import (
     Entry,
     Names,
     RegionTextures,
+    Square,
     SquareTextures,
     built_files,
     entries_on,
@@ -533,9 +534,10 @@ class Streamer:
         # the plugin holding X-Plane on its loading screen for it, not a jump in flight: the
         # squares' files before their textures, those in batches
         self.start_held = False
-        # the time a start's squares wait for their masks until (xpsquares.MASKS_WAIT_S), None in
-        # flight and at a jump
-        self.masks_until: float | None = None
+        self.jumping = False  # whether the plugin holds X-Plane for a jump
+        # when squares stop waiting for their masks (xpsquares.MASKS_WAIT_S). Not reset on arrival,
+        # because some squares are still being made then
+        self.masks_until = 0.0
         self.load_until = 0.0  # monotonic: Live holds back until then (x_plane_loads)
         self._pool: deque[int] = deque(maxlen=POOL_WINDOW)  # X-Plane's workers running, read
         self._busy_since: float | None = None  # monotonic: Live stopped for them then
@@ -728,6 +730,7 @@ class Streamer:
             self.plans,
             soft_banks=soft_banks(pack_dir),
             wait_until=lambda: self.masks_until,
+            at_once=self.squares_at_once,
         )
         # the files of the squares round the aircraft, a start and the camera (_want_squares)
         self.names: Names | None = None
@@ -949,8 +952,7 @@ class Streamer:
         kept only as the aircraft's."""
         self._points.pop("start", None)
         self._points.pop("hold", None)
-        self.starting = self.start_held = False
-        self.masks_until = None
+        self.starting = self.start_held = self.jumping = False
         if self.night is not None:  # its team, if any, ends with its jobs
             self.night.arrived()
 
@@ -967,6 +969,21 @@ class Streamer:
         squares = names.waiting(squares_round(points, RING), say=False)
         return self.xplane_mesh.grounds_left(squares)
 
+    def squares_at_once(self, square: Square) -> float:
+        """Return how many squares may be in progress for ``square`` to be started too. In
+        flight it is only a few, so that X-Plane keeps its cores."""
+        if not self.starting:
+            return xpsquares.MAKERS
+        if self.jumping and square not in self.start_window():
+            return 0
+        return math.inf
+
+    def start_window(self) -> set[Square]:
+        """Return the squares X-Plane needs around the start or the jump's destination."""
+        points = dict(self._points)
+        points.pop("aircraft", None)
+        return squares_round(points.values(), 0, lag=0)
+
     def squares_left(self, *points: tuple[float, float]) -> int:
         """How many squares of X-Plane's window round the ``points`` a start waits for have files
         not made yet, which the plugin waits for before it lets X-Plane go: the window X-Plane
@@ -976,7 +993,7 @@ class Streamer:
         names = self.names
         if names is None or names.crashed is not None:
             return 0
-        return len(names.waiting(squares_round(points, 0, lag=0), patient=self.start_held))
+        return len(names.waiting(squares_round(points, 0, lag=0), patient=self.starting))
 
     # --- planning -----------------------------------------------------------------------------
 
@@ -1836,11 +1853,9 @@ class Streamer:
 
     def x_plane_holds(self) -> set[tuple[int, int]]:
         """The squares X-Plane may hold now: its window round the aircraft, wherever its lag may
-        have left it, and round a start it loads, which it takes from the aircraft's position there
-        (``lag`` 0: the squares the start waits for, :meth:`squares_left`)."""
-        points = dict(self._points)
-        aircraft = [points.pop("aircraft")] if "aircraft" in points else []
-        return squares_round(aircraft, 0) | squares_round(points.values(), 0, lag=0)
+        have left it, and round a start it loads (:meth:`start_window`)."""
+        at = self._points.get("aircraft")
+        return squares_round([at] if at else [], 0) | self.start_window()
 
     def urgent_building(self) -> int:
         """Of the textures X-Plane may already be showing, those with all their photos, being
@@ -3422,10 +3437,12 @@ def run(
         )
         if gate is not None:  # the gate's word to a waiting X-Plane while this start is planned
             gate.hold_at(name, language())
-        streamer.starting = gate is not None  # X-Plane held by the plugin, before the plan
-        held = gate is not None and how != "jump"
-        streamer.masks_until = time.time() + xpsquares.MASKS_WAIT_S if held else None
-        streamer.start_held = held
+        # set these before the plan, because the plan asks for the squares
+        held = gate is not None
+        streamer.starting = held
+        streamer.jumping = held and how == "jump"
+        streamer.start_held = held and not streamer.jumping
+        streamer.masks_until = time.time() + xpsquares.MASKS_WAIT_S if held else 0.0
         start_season(how, lat, day)
         if streamer.night is not None:  # night at the start's time: its lights made first
             streamer.night.start(lat, lon, streamer.built_copy)
@@ -3613,7 +3630,8 @@ def run(
                         # start was chosen and where X-Plane says it loads it (shown["squares"],
                         # which the plugin counts down once every texture is built)
                         squares, ready = shown["squares"], shown["ready"]
-                        go = ready or stalled
+                        # never finish a jump without its squares, even without internet
+                        go = ready or (stalled and not (arrival.how == "jump" and squares))
                         if go and arrival.how == "jump":  # the ground there, before the move
                             if ground_refused(arrival.name, arrival.lat, arrival.lon):
                                 gate.stay(addr, "ground")

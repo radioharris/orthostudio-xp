@@ -32,6 +32,7 @@ from orthostudio.live.names import (
     OTHER,
     RING,
     TERRAIN_LISTS,
+    WAIT_GIVE_UP_S,
     Names,
     NeutralPool,
     RegionTextures,
@@ -1336,3 +1337,16 @@ def test_a_first_error_after_long_waits_counts_its_own_minute(tmp_path: Path) ->
     names._failed(HERE, SquareError([("x", "the maker's process died")]), names.failing)
     assert names.waiting({HERE}, patient=True) == {HERE}
     assert names.failing[HERE][2] == 1 and names.failing[HERE][0] >= now
+
+
+def test_x_plane_waits_its_whole_time_for_a_square_that_was_further_out(tmp_path: Path) -> None:
+    """A square that waited long outside X-Plane's window is not given up at once when a start
+    or a jump brings it inside."""
+    s = streamer(tmp_path)
+    names, square = s.names, (46, 2)
+    names.want({square}, {square}, (46.5, 2.5))
+    long_ago = time.monotonic() - 2 * WAIT_GIVE_UP_S
+    names.failing[square] = [long_ago, long_ago, 0, "its ground waiting for its turn"]
+    assert names.waiting({square}, patient=True, say=False) == set()
+    names.want({square}, {square}, (46.5, 2.5), first={square})
+    assert names.waiting({square}, patient=True, say=False) == {square}

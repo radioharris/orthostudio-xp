@@ -73,9 +73,9 @@ FILES_AFTER_S = 180.0
 FAIL_RETRY_S = 10.0  # a square whose files could not all be made is tried again after this...
 FAIL_RETRY_MAX_S = 300.0  # ... doubled each time, up to this
 WAIT_RETRY_S = 1.0  # a square waiting for a texture being built at its old size: tried again
-GIVE_UP_S = 60.0  # a square failing this long holds X-Plane no more at a start: the log says it
-# at a start the plugin holds X-Plane for (Names.waiting's patient), a square of its window still
-# being made (its ground, its masks, its textures planned), no error met, holds it this long at most
+# a square that keeps failing stops holding X-Plane after this long, and the log says so
+GIVE_UP_S = 60.0
+# a square that is only slow to make, without an error, may hold X-Plane longer
 WAIT_GIVE_UP_S = 300.0
 # a batch of squares' files ends after this, the squares to make sorted again (Names._order): a
 # square of X-Plane's window ready meanwhile goes before the ring's still to make
@@ -1683,6 +1683,12 @@ class Names:
             if target == self.target and keep == self.keep and set(first) == self.first:
                 return
             self.target, self.keep, self.center = set(target), set(keep) | set(target), center
+            now = time.monotonic()
+            for square in set(first) - self.first:
+                # X-Plane waits for this square now, so its time starts again
+                failing = self.failing.get(square)
+                if failing is not None and not failing[2]:
+                    failing[0] = now
             self.first = set(first)
             self._seen_made()
             self._cond.notify_all()
@@ -1694,9 +1700,8 @@ class Names:
         plugin's loading window counts down; every one while X-Plane's night turned and the
         squares' thread has not made the squares again yet (:meth:`_named_turned`). A square
         failing for :data:`GIVE_UP_S` counts as made, so that X-Plane is not held for ever (the
-        log says so, once, with ``say``); one only waiting, being made, no error met, after
-        :data:`WAIT_GIVE_UP_S` where ``patient``, the plugin holding X-Plane for a start
-        (``Streamer.squares_left``)."""
+        log says so, once, with ``say``). With ``patient``, a square that is only slow to make has
+        :data:`WAIT_GIVE_UP_S` instead."""
         now = time.monotonic()
         left: set[Square] = set()
         with self._cond:

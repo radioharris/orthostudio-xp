@@ -731,7 +731,7 @@ switch, Live does not start while X-Plane is open.
   too, through Live's masks, nothing to install: each square's are downloaded as you fly, about
   1 MB a square, kept with the square in Live's disk space and deleted with it. A square whose
   masks are not on the disk yet keeps X-Plane's shores until Live's next start with X-Plane
-  closed; X-Plane never waits for them in flight, and a start waits for them 20 seconds at most.
+  closed. A start or a jump waits a moment for them, the rest of the flight never does.
   Where they cannot be downloaded, the shores stay X-Plane's, and so do those of a few lakes. Soft
   banks takes more graphics memory here than on Live's mesh: best left off on a graphics card short
   of memory.

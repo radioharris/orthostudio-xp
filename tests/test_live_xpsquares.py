@@ -10,10 +10,11 @@ X-Plane writes its own (``test_live_xpmesh.xplane_square``)."""
 from __future__ import annotations
 
 import itertools
+import math
 import os
 import shutil
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import numpy as np
@@ -509,8 +510,6 @@ class MadeAtOnce:
         self.mesh = mesh
 
     def submit(self, fn: object, square: tuple[int, int], *args: object):
-        from concurrent.futures import Future
-
         future: Future = Future()
         future.set_result(made_in(self.mesh, square))
         return future
@@ -763,12 +762,11 @@ def test_a_square_is_made_again_once_its_masks_came_never_for_them_missing(
     assert not kept(False, soft) and not list((mesh / xpsquares.MASKS).iterdir())
 
 
-def test_a_start_waits_for_a_square_s_masks_till_its_limit_a_flight_never(
+def test_a_square_waits_for_its_masks_until_the_limit(
     tmp_path: Path, home: Path, square: bytes
 ) -> None:
-    """A square whose masks are being downloaded waits for them at a start until its limit
-    (``wait_until``); past it, in flight or at a jump (no limit), it is made at once, without them
-    where they are not on the disk."""
+    """A square waits for the masks being downloaded until ``wait_until``. Past it, the square is
+    made at once without them."""
     from orthostudio.install.xplane import global_scenery_dir
 
     xp = xplane_with(tmp_path, {SQ: square})
@@ -798,7 +796,7 @@ def test_a_start_waits_for_a_square_s_masks_till_its_limit_a_flight_never(
             maker.come(SQ)
         assert waited.value.why == "its masks being downloaded" and SQ not in maker.making
         assert maker.masks.asked == [SQ]
-        until[0] = None  # in flight
+        until[0] = time.time() - 1  # past the limit
         with pytest.raises(SquareWaitError):
             maker.come(SQ)
         assert SQ in maker.making
@@ -1391,11 +1389,9 @@ def test_a_start_counts_a_square_s_ground_until_its_textures_are_planned(tmp_pat
     assert maker.grounds_left([here, east, north, (48, 2), other]) == 2  # north known now
 
 
-def test_in_flight_squares_are_made_two_at_once_whatever_a_start_left(tmp_path: Path) -> None:
-    """A start makes its squares on more cores; in flight no more than MAKERS are made at once,
-    the others waiting for their turn, X-Plane keeping its cores."""
-    from concurrent.futures import Future
-
+def test_a_square_waits_for_its_turn(tmp_path: Path) -> None:
+    """A square waits for its turn when ``at_once`` squares are already in progress."""
+    limit = [xpsquares.MAKERS]
     maker = xpsquares.Maker(
         tmp_path / "mesh",
         0,
@@ -1403,9 +1399,42 @@ def test_in_flight_squares_are_made_two_at_once_whatever_a_start_left(tmp_path: 
         lambda square: None,
         lambda text: None,
         plans=lambda: (0, 0),
+        at_once=lambda square: limit[0],
     )
     maker.scenery = tmp_path
     maker.making = {(40, i): Future() for i in range(xpsquares.MAKERS)}
-    with pytest.raises(live_names.SquareWaitError) as caught:
-        maker.come((41, 0))
-    assert caught.value.why == "its ground waiting for its turn"
+    maker._submit = lambda square: Future()
+    for allowed, why in ((2, "waiting for its turn"), (3, "being made from X-Plane's")):
+        limit[0] = allowed
+        with pytest.raises(live_names.SquareWaitError) as caught:
+            maker.come((41, 0))
+        assert caught.value.why == f"its ground {why}"
+
+
+def test_the_squares_made_at_once_in_flight_at_a_start_and_at_a_jump(
+    tmp_path: Path, home: Path
+) -> None:
+    """Check how many squares may be in progress in flight, at a start and at a jump."""
+    choose(home)
+    pack = tmp_path / "pack"
+    session.prepare(
+        session.Options(xplane=xplane_with(tmp_path, {}), pack=pack, no_plugin=True), log=quiet
+    )
+    st = stream(pack, tmp_path, [])
+    try:
+        maker, near, far = st.xplane_mesh, (46, 2), (44, 2)
+        assert maker.at_once(near) == maker.at_once(far) == xpsquares.MAKERS
+        st.starting = True
+        assert maker.at_once(near) == maker.at_once(far) == math.inf
+        st.jumping, st._points["start"] = True, (46.5, 2.5)
+        assert maker.at_once(near) == math.inf and maker.at_once(far) == 0
+        # a square still being made after a minute holds X-Plane at a jump too
+        st.names.failing[near] = [time.monotonic() - 100, 0.0, 0, "its ground being made"]
+        assert near in st.names.waiting(st.start_window(), patient=True)
+        assert st.squares_left((46.5, 2.5)) == len(st.start_window())
+        st.masks_until = 1234.5
+        st.arrived()
+        assert maker.at_once(near) == maker.at_once(far) == xpsquares.MAKERS
+        assert maker.wait_until() == 1234.5  # the squares further out still wait for their masks
+    finally:
+        close(st)

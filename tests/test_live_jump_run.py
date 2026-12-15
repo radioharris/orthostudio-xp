@@ -210,12 +210,30 @@ class JumpRunTest(JumpRun):
             said = self.ordered(p)
             self.assertEqual(said, f"LIVE1 JUMP {self.to[0]:.6f} {self.to[1]:.6f} 0.0")
             self.assertEqual(self.streamer.jump["state"], "holding")
+            self.assertTrue(self.streamer.jumping)
+            # its squares wait for their masks
+            self.assertGreater(self.streamer.masks_until, time.time())
             self.hold_until(p, "LIVE1 GO")
             self.assertEqual(self.streamer.jump["state"], "done")
             self.assertEqual(set(self.streamer.built.values()), {0})  # as a start: 4096 px
             self.say(p, CAN + b" dirto=ok")  # the plugin's word on its DIRECT TO
             self.assertEqual(self.streamer.jump["fms"], "ok")
         self.assertEqual(self.seasons, [])  # the flight's season kept: its HOLD's date unread
+
+    def test_a_jump_waits_for_its_squares_without_internet(self):
+        """A jump waits for its squares even when no photo arrives."""
+        shown = dict(left=5, building=0, night=0, progress=0.0, squares=3)
+        shown.update(ready=False, stalled=True)
+        counted = mock.patch.object(streamer_module, "start_count", lambda *a, **k: dict(shown))
+        with counted, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as p:
+            p.connect(("127.0.0.1", self.port))
+            p.settimeout(2)
+            self.assertTrue(self.ordered(p).startswith("LIVE1 JUMP"))
+            for _ in range(5):
+                self.assertTrue(self.say(p, self.hold).startswith("LIVE1 WAIT"))
+                time.sleep(0.1)
+            shown["squares"] = 0
+            self.hold_until(p, "LIVE1 GO")
 
     def test_x_plane_s_plugins_menu(self):
         """X-Plane's Plugins menu: with each answer Live says which jumps can be made (no plan:

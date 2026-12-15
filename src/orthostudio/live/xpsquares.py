@@ -21,7 +21,7 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   (``names.Names.make``, :meth:`Maker.come`): X-Plane's window and a ring round it, the window
   first, each nearest the aircraft first, those of a start before the plugin lets X-Plane load
   them. The square waits while processes make it in the background (:func:`start_makers` at a
-  start, :data:`MAKERS` in flight), tried again a second later; made, its
+  start or a jump, :data:`MAKERS` in flight), tried again a second later; made, its
   terrain list joins the regions' textures (``names.SquareTextures.add``), and its files go in
   once a plan of the stream begun after that is done, its textures queued by it
   (:meth:`Maker.come`). Made once, kept.
@@ -34,9 +34,9 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   (``xpmesh.masks_in``), the mask linked beside it (``xpmesh.write_masks``), or made there from
   those of the other zoom where X-Plane's airports are not Live's own mesh's. Its masks are the
   host's files of the square, downloaded ahead, apart from its making (:class:`Masks`, its folder
-  :func:`masks_of`); the square takes them where its folder is whole, else none, waiting for them
-  only at a start, :data:`MASKS_WAIT_S` at most for the whole start. Without soft banks, all its
-  water stays X-Plane's.
+  :func:`masks_of`); the square takes them where its folder is whole, else none. While the plugin
+  holds X-Plane, at a start or a jump, it waits for them, up to :data:`MASKS_WAIT_S`. Without soft
+  banks, all its water stays X-Plane's.
 - *Room.* The squares made are a cache counted in Live's disk space with its textures, whatever
   the mesh Live streams onto (``evict.pick``, :meth:`Maker.drop`): the least recently used go
   first when room is needed, never one X-Plane may hold or the pack holds, their records kept, so
@@ -79,15 +79,13 @@ MASKED_ENGINE = ENGINE + 1
 """The same for the squares that take masks (:func:`made_from`): raised alone, it makes those
 again, the others kept."""
 MAKERS = 2
-"""Squares made at once in flight and at a jump (:meth:`Maker.come`), each in a process of its own,
-below X-Plane's priority, beside X-Plane; a start the plugin holds X-Plane for makes
-:func:`start_makers` at once, beside the encoders, which build nothing of a square before its
-textures are known. The processes end once no square is being made (:meth:`Maker._collect`)."""
+"""How many squares are made at once in flight, each in its own process with a lower priority than
+X-Plane. :func:`start_makers` gives the number while the plugin holds X-Plane."""
 
 
 def start_makers() -> int:
-    """Squares made at once at a start X-Plane is held for: every core but two, six at most, one
-    for each 3 GB of memory; :data:`MAKERS` at least."""
+    """Return how many squares to make at once while the plugin holds X-Plane, from the computer's
+    cores and memory."""
     from . import machine
 
     cores, ram_gb = machine.machine()
@@ -202,9 +200,7 @@ STAMP = "stamp"
 MASK_FILES = ("sea", "rivers")
 """The host's files of a square that hold its masks for X-Plane's mesh: its sea's, its rivers'."""
 MASKS_WAIT_S = 20.0
-"""At a start the plugin holds X-Plane for, the squares wait for their masks being downloaded this
-long at most, counted from its beginning, one limit for the whole start: a square holds a start
-``names.WAIT_GIVE_UP_S`` at most, masks and making must fit. In flight and at a jump, never."""
+"""How long the squares of a start or a jump wait for their masks, counted from its beginning."""
 
 
 def masks_of(mesh: Path, square: Square) -> Path:
@@ -534,15 +530,16 @@ class Maker:
     """The squares of X-Plane's mesh ``mesh`` made on this computer, kept in Live's disk space
     whatever the mesh Live streams onto (:meth:`kept`, :meth:`drop`). Where it is the ``index``-th
     of the pack's meshes (None where it is not), they are made as Live puts their files into the
-    pack (:meth:`come`), :data:`MAKERS` at once in processes of their own, started for them and
-    ended once none is left to make (``pool``: another executor, the tests', kept), in the
-    background: Live's thread of the squares' files goes on with the others meanwhile.
+    pack (:meth:`come`), as many at once as ``at_once`` says, in processes of their own, started
+    for them and ended once none is left to make (``pool``: another executor, the tests', kept),
+    in the background: Live's thread of the squares' files goes on with the others meanwhile.
     ``owner``: each square's mesh (``names.RegionTextures.owner``); ``added(square)``: its terrain
     list made, into the regions' textures (``names.SquareTextures.add``); ``plans()``: how many of
     the stream's plans have begun, and the number of the last one done (``Streamer.plans``);
     ``masks``: with soft banks, the squares' masks downloaded ahead (:class:`Masks`), None without;
-    ``wait_until()``: the time a start's squares wait for their masks until (:data:`MASKS_WAIT_S`),
-    None in flight and at a jump. Used from that one thread, and by the disk budget, under
+    ``wait_until()``: when the squares stop waiting for their masks (:data:`MASKS_WAIT_S`);
+    ``at_once(square)``: how many squares may be in progress for this one to be started too
+    (``Streamer.squares_at_once``). Used from that one thread, and by the disk budget, under
     :attr:`lock`."""
 
     def __init__(
@@ -557,11 +554,13 @@ class Maker:
         airports: Path | None = None,
         pool: Executor | None = None,
         masks: Masks | None = None,
-        wait_until: Callable[[], float | None] = lambda: None,
+        wait_until: Callable[[], float] = lambda: 0.0,
+        at_once: Callable[[Square], float] = lambda square: MAKERS,
     ):
         self.mesh = mesh
         self.masks = masks
         self.wait_until = wait_until
+        self.at_once = at_once
         self.index = index
         self.owner = owner
         self.added = added
@@ -596,13 +595,14 @@ class Maker:
         log: Log,
         plans: Callable[[], tuple[int, int]],
         soft_banks: bool = False,
-        wait_until: Callable[[], float | None] = lambda: None,
+        wait_until: Callable[[], float] = lambda: 0.0,
+        at_once: Callable[[Square], float] = lambda square: MAKERS,
     ) -> Maker:
         """The maker of X-Plane's mesh in Live's folder ``root``, making its squares where it is
         one of the pack's ``sources``; ``added_to(square, index)``: a square's terrain list into
         the regions' textures; with ``soft_banks``, their water faded through their masks
-        downloaded ahead (:class:`Masks`), waited for until ``wait_until()``. X-Plane's airport
-        list where it is, its absence said once."""
+        downloaded ahead (:class:`Masks`), waited for until ``wait_until()``. ``at_once`` is
+        :class:`Maker`'s. X-Plane's airport list where it is, its absence said once."""
         index = next((i for i, source in enumerate(sources) if is_mesh(source)), None)
         if index is None:
             return cls(mesh_dir(root), None, owner, lambda square: None, log, plans=plans)
@@ -616,6 +616,7 @@ class Maker:
             airports=airport_list(log),
             masks=Masks(sources[index], root, log) if soft_banks else None,
             wait_until=wait_until,
+            at_once=at_once,
         )
 
     def grounds_left(self, squares: Iterable[Square]) -> int:
@@ -650,8 +651,8 @@ class Maker:
         Made just now, it waits until its terrain list is read (:meth:`_join`), then until a plan
         begun after that is done: the stream plans its textures, known now, before its files
         count as made, which may end a start's wait (``streamer.start_count``). With soft banks, its
-        masks and its neighbours' asked first (:class:`Masks`); at a start, until ``wait_until()``,
-        it waits while its own are being downloaded."""
+        masks and its neighbours' are asked first (:class:`Masks`), and it waits for its own until
+        ``wait_until()``."""
         if self.index is None or self.owner(square) != self.index or self.scenery is None:
             return
         if self.masks is not None:
@@ -671,12 +672,11 @@ class Maker:
             if why is not None:
                 raise SquareError([(str(self.mesh / dsf_rel_path(*square)), why)])
             if square not in self.making:
-                until = self.wait_until()
-                masks = self.masks
-                if until is not None and time.time() < until and masks and masks.coming(square):
-                    raise SquareWaitError(why="its masks being downloaded")
-                if until is None and len(self.making) >= MAKERS:  # in flight: X-Plane's cores
+                if len(self.making) >= self.at_once(square):
                     raise SquareWaitError(why="its ground waiting for its turn")
+                masks = self.masks
+                if masks and time.time() < self.wait_until() and masks.coming(square):
+                    raise SquareWaitError(why="its masks being downloaded")
                 self.making[square] = self._submit(square)
             raise SquareWaitError(why="its ground being made from X-Plane's")
 
@@ -724,7 +724,7 @@ class Maker:
                 from . import pools
                 from .texture import worker_ignores_ctrl_c
 
-                at_once = start_makers()  # its processes started as asked: MAKERS in flight (come)
+                at_once = start_makers()  # the pool's size, self.at_once may use less of it
                 self._own = pools.RenewingPool(
                     lambda: ProcessPoolExecutor(
                         max_workers=at_once,
@@ -735,7 +735,7 @@ class Maker:
                 )
                 self._say(
                     f"X-Plane's mesh: its squares made on this computer as X-Plane comes, "
-                    f"{at_once} at once at a start, {MAKERS} in flight"
+                    f"{at_once} at once at a start or a jump, {MAKERS} in flight"
                 )
             pool = self._own
         assert self.scenery is not None
@@ -891,7 +891,7 @@ class Masks:
 
     def coming(self, square: Square) -> bool:
         """Whether ``square``'s masks are being downloaded or wait their turn, the host not given
-        up on: what a start's square waits for (:meth:`Maker.come`)."""
+        up on: what a square waits for at a start or a jump (:meth:`Maker.come`)."""
         with self._cond:
             if self._off or time.monotonic() < self._quiet_until:
                 return False
