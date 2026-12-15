@@ -8305,11 +8305,34 @@ function applyTheme(theme) {
   } catch (_e) {
     // ignore
   }
+  drawThemeButton();
+}
+
+/** The theme the button moves to from ``theme`` ("", "dark" or "light"), a loop over all three:
+ * from the system's to the opposite of the screen (``systemDark``), from that to the other forced
+ * theme, and from that back to the system's. The frame's button cycles the same
+ * (live/ui/frame/frame.js nextTheme). */
+export function nextTheme(theme, systemDark) {
+  const opposite = systemDark ? "light" : "dark"; // the theme the system's screen does not show
+  if (theme === "") return opposite;
+  if (theme === opposite) return systemDark ? "dark" : "light";
+  return "";
+}
+
+/** Write the theme in use on the button: its title, the tooltip, names the choice from i18n.js's
+ * app.theme_* keys, and data-i18n-title is kept in step so the language's next applyStatic
+ * re-applies that key in the new language instead of the HTML's generic app.theme. */
+function drawThemeButton() {
+  const button = $("theme-btn");
+  if (!button) return;
+  const theme = document.documentElement.dataset.theme || "";
+  const key = theme === "dark" ? "app.theme_dark" : theme === "light" ? "app.theme_light" : "app.theme_auto";
+  button.dataset.i18nTitle = key;
+  button.title = tOpt(key) ?? key; // tOpt, not t: dynamic keys go through tOpt in the page's modules
 }
 
 function toggleTheme() {
-  const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
-  applyTheme(dark ? "light" : "dark");
+  applyTheme(nextTheme(document.documentElement.dataset.theme || "", matchMedia("(prefers-color-scheme: dark)").matches));
 }
 
 // ------------------------------------------------------------------ text size
@@ -8433,6 +8456,7 @@ async function boot() {
   } catch (_e) {
     // ignore
   }
+  drawThemeButton(); // names the system mode too: applyTheme is skipped when no theme is kept
   applyStatic(document);
   bindFind(); // the bar's own field and buttons: the same page runs in a browser
   textSizeRefresh = bindTextSize($("text-size"));

@@ -498,7 +498,7 @@ def test_a_page_in_the_frame_leaves_it_its_bars_and_follows_it(tmp_path: Path) -
 
 
 FRAME_SCRIPT = """
-import { PARTS, WORDS, messageDate, stateWord, zoomKey } from "./frame/frame.js";
+import { PARTS, WORDS, messageDate, stateWord, zoomKey, nextTheme } from "./frame/frame.js";
 import { TEXT_SIZES } from "./static/textsize.js";
 process.stdout.write(JSON.stringify({
   parts: PARTS,
@@ -509,6 +509,8 @@ process.stdout.write(JSON.stringify({
     stateWord("live", "idle"), stateWord("live", ""), stateWord("live", "leaving", "fr"),
   ],
   zoom: [zoomKey(1), zoomKey(-1), zoomKey(0)],
+  theme: [nextTheme("", false), nextTheme("dark", false), nextTheme("light", false),
+          nextTheme("", true), nextTheme("light", true), nextTheme("dark", true)],
   sizes: TEXT_SIZES,
   dates: [messageDate("2026-11-29", "fr"), messageDate("2026-11-29", "en"), messageDate("soon")],
 }));
@@ -524,6 +526,9 @@ def test_the_frame_s_own_words_and_steps(tmp_path: Path) -> None:
     assert got["keys"][0] == got["keys"][1]  # every word in both languages
     assert got["words"] == ["build en cours", "", "en vol", "in flight", "", "", "attend X-Plane"]
     assert got["zoom"] == ["=", "-", "0"]
+    # the theme button's loop, on a light machine and on a dark one: from the system's, the
+    # opposite of what is on screen, then the theme the loop skipped, then the system's
+    assert got["theme"] == ["dark", "light", "", "light", "dark", ""]
     assert got["sizes"] == list(frame_module.TEXT_SIZES)  # what the app keeps, as the page offers
     assert got["dates"] == ["29 novembre 2026", "29 November 2026", "soon"]
 

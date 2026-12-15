@@ -3895,7 +3895,10 @@ def test_quit_and_the_file_manager_from_the_page() -> None:
     # had two strokes and never showed, a review, 2026-11-07)
     from xml.dom import minidom
 
-    drawn = r'^\.icon-[\w-]+ \{ --icon: url\("data:image/svg\+xml,(.+?)"\); \}$'
+    drawn = (
+        r"^(?::root:not\(\[data-theme\]\) )?\.icon-[\w-]+ "
+        r'\{ --icon: url\("data:image/svg\+xml,(.+?)"\); \}$'
+    )
     drawings = re.findall(drawn, css, re.M)
     assert len(drawings) == css.count("--icon: url(") >= 11
     for svg in drawings:
@@ -9425,6 +9428,27 @@ def test_the_build_page_keeps_its_choices_through_kept_js_alone() -> None:
             continue
         uses = re.findall(r"localStorage\.\w+\(([^)]*)\)", path.read_text(encoding="utf-8"))
         assert all('"osxp.theme"' in u for u in uses), (path.name, uses)
+
+
+def test_the_theme_button_moves_through_light_dark_and_the_system() -> None:
+    """Test cycling the theme through light, dark and matching the system's settings."""
+    got = _node_json(
+        "app.js",
+        "[m.nextTheme('', false), m.nextTheme('dark', false), m.nextTheme('light', false),"
+        " m.nextTheme('', true), m.nextTheme('light', true), m.nextTheme('dark', true)]",
+    )
+    assert got == ["dark", "light", "", "light", "dark", ""]
+    tables = _i18n_tables()
+    keys = ("app.theme_light", "app.theme_dark", "app.theme_auto")
+    for lang in ("fr", "en"):
+        missing = [k for k in keys if k not in tables[lang]]
+        assert not missing, (lang, missing)
+    code = (UI / "app.js").read_text(encoding="utf-8")
+    assert "applyTheme(nextTheme(document.documentElement.dataset.theme" in code
+    assert "button.dataset.i18nTitle = key;" in code
+    styles = (UI / "styles.css").read_text(encoding="utf-8")
+    assert ":root:not([data-theme]) .icon-theme {" in styles
+    assert "\n.icon-theme { --icon:" in styles
 
 
 def test_the_changes_reach_the_server_one_after_the_other_in_the_order_made() -> None:
