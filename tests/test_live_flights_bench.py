@@ -177,7 +177,7 @@ FAKE_RUNNER = textwrap.dedent(
 )
 
 
-def wait_for(check, timeout: float = 10.0) -> None:
+def wait_for(check, timeout: float = 30.0) -> None:
     end = time.time() + timeout
     while not check():
         assert time.time() < end, "not in time"

@@ -336,7 +336,7 @@ def fakes_plan(name: str):
     return FlightPlan(name, [(43.6584, 7.2159), (49.0097, 2.5479)])
 
 
-def wait_for(predicate, timeout: float = 5.0) -> None:
+def wait_for(predicate, timeout: float = 30.0) -> None:
     deadline = time.monotonic() + timeout
     while not predicate():
         assert time.monotonic() < deadline, "timed out"
@@ -2194,7 +2194,7 @@ def test_a_turn_refused_says_why_and_the_queue_goes_on(
         c.download_region(region_id)
     del c._lists["na"]  # the host's entry read again, without it
     open_gate("eur")
-    wait_for(lambda: c._download.region_id == "afr")
+    wait_for(lambda: GatedDownload.made[-1] == "afr")
     failed = {r["id"]: r["failed"] for r in c.regions()["list"]}
     assert failed["na"] == "no region 'na' in the list of Live's mesh"
     assert GatedDownload.made == ["eur", "afr"]

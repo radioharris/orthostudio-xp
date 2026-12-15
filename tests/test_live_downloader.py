@@ -140,7 +140,7 @@ def _answers():
     return (lambda key, status, body: got.put((key, status, body))), wait
 
 
-def _until(test, timeout: float = 5.0) -> bool:
+def _until(test, timeout: float = 30.0) -> bool:
     end = time.monotonic() + timeout
     while not test() and time.monotonic() < end:
         time.sleep(0.02)

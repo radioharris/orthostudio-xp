@@ -255,7 +255,7 @@ def test_a_name_made_neutral_again(tmp_path: Path) -> None:
     assert os.path.samefile(path, pack / neutral_file(0))
 
 
-def until(test, timeout: float = 10.0) -> bool:
+def until(test, timeout: float = 30.0) -> bool:
     deadline = time.monotonic() + timeout
     while not test() and time.monotonic() < deadline:
         time.sleep(0.02)

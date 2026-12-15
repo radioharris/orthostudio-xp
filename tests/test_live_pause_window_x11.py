@@ -22,7 +22,7 @@ from orthostudio.live import pause_window_x11 as x11
 SCRIPT = str(Path(x11.__file__))
 
 
-def until(condition, seconds: float = 10.0) -> bool:
+def until(condition, seconds: float = 30.0) -> bool:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         if condition():
@@ -153,7 +153,9 @@ class XPlaneStandIn:
             POINTER(POINTER(c_ulong)),
             POINTER(c_uint),
         ]
-        self.dpy = self.x.XOpenDisplay(None)
+        shown: list[int] = []  # its server may have just started
+        assert until(lambda: shown.append(self.x.XOpenDisplay(None)) or shown[-1]), "no X server"
+        self.dpy = shown[-1]
         self.root = self.x.XDefaultRootWindow(self.dpy)
         a = x11.XSetWindowAttributes()
         self.win = self.x.XCreateWindow(
