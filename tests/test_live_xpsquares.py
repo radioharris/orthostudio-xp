@@ -697,7 +697,9 @@ def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
         masks.ask(SQ)  # not asked again this session
         time.sleep(0.2)
         assert host.asked.count(missing) == before + 1
-        assert not folder.exists() and not list((mesh / xpsquares.MASKS).glob(".*"))
+        assert not folder.exists()
+        # its neighbours' may still be coming
+        assert not list(folder.parent.glob(f".{folder.name}.*"))
     finally:
         masks.close()
 
