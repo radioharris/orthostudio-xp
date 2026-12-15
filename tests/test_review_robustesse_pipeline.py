@@ -61,6 +61,7 @@ class _State:
         self.rate_limit_first_n = 0  # the first N requests get 429 + Retry-After: 1
         self.delay_s = 0.0
         self.die_after: int | None = None  # after N requests: drop connections, close listener
+        self.answered_first: frozenset[Key] = frozenset()  # not before these were answered
         self.dead = False
         self.on_hit: threading.Event | None = None
         self.on_hit_at = 0
@@ -74,6 +75,16 @@ class _State:
 
     def total_hits(self) -> int:
         return sum(self.hits.values())
+
+    def wait_to_die(self) -> None:
+        """Until :attr:`answered_first` are all answered: one whose connection is slow to open
+        comes after hundreds of others."""
+        end = time.monotonic() + 30.0
+        while time.monotonic() < end:
+            with self.lock:
+                if self.answered_first <= {k for _, k, s in self.log if s == 200}:
+                    return
+            time.sleep(0.01)
 
     def hits_with_status(self, status: int) -> list[float]:
         return [t for t, _, s in self.log if s == status]
@@ -112,10 +123,12 @@ class _Handler(BaseHTTPRequestHandler):
             st.total += 1
             n = st.total
             rate_limited = n <= st.rate_limit_first_n
-            if st.die_after is not None and n > st.die_after:
-                st.dead = True
+            dying = st.die_after is not None and n > st.die_after and key not in st.answered_first
         if st.on_hit is not None and n >= st.on_hit_at:
             st.on_hit.set()
+        if dying:
+            st.wait_to_die()
+            st.dead = True
         if st.dead:
             self.server_ref.kill_listener()
             self.close_connection = True  # no answer at all: the peer sees a dropped connection
@@ -250,6 +263,7 @@ def test_server_dies_mid_run_containers_persist_and_resume_fetches_only_the_rest
     pauses = tuple(p / 100 for p in tex_mod.SECOND_PASS_PAUSES_S)
     st = server.state
     st.die_after = 470  # T_SEA complete (256), T_LAND 214 tiles in, then nothing answers
+    st.answered_first = frozenset((ZL, x, y) for x in range(16, 32) for y in range(16, 32))
     t0 = time.perf_counter()
     report = build_textures(
         make_spec(server, tmp_path, mask_dir, workers=2, second_pass_pauses_s=pauses)

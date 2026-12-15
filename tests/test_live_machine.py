@@ -289,7 +289,10 @@ def test_x_plane_s_workers_read_from_outside() -> None:
         t.start()
         try:
             assert named.wait(5)
-            assert machine.xplane_pool(os.getpid()) == (running, 1)
+            end = time.monotonic() + 10  # the thread goes on to run, or to wait, a moment after
+            while (pool := machine.xplane_pool(os.getpid())) != (running, 1):
+                assert time.monotonic() < end, pool
+                time.sleep(0.01)
         finally:
             stop.set()
             t.join()

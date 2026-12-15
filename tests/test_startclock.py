@@ -213,15 +213,21 @@ def _free_port() -> int:
         return int(probe.getsockname()[1])
 
 
-def _post(port: int, path: str, body: dict[str, Any]) -> int:
+def _post(port: int, path: str, body: dict[str, Any], tries: int = 3) -> int:
+    """The answer's status; asked again where the system cut the connection."""
     request = urllib.request.Request(
         f"http://{serve_mod.HOST}:{port}{path}",
         data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=10) as answer:
-        return int(answer.status)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return int(answer.status)
+    except ConnectionAbortedError:
+        if tries == 1:
+            raise
+        return _post(port, path, body, tries - 1)
 
 
 def test_the_engine_says_when_its_port_opened_and_when_its_page_came(
