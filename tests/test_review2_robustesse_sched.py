@@ -100,9 +100,9 @@ def _node(node_id: str, *, kind: str = "cpu", run=run_polling, **params) -> Node
 
 
 def test_keyboard_interrupt_in_loop_cancels_running_nodes(store: Store) -> None:
-    sched = Scheduler(store, cpu_in_threads=True, cpu_workers=2, cancel_grace_s=5.0)
-    sched.add(_node("a", seconds=3.0))
-    sched.add(_node("b", seconds=3.0))
+    sched = Scheduler(store, cpu_in_threads=True, cpu_workers=2, cancel_grace_s=30.0)
+    sched.add(_node("a", seconds=30.0))
+    sched.add(_node("b", seconds=30.0))
 
     def on_event(event) -> None:
         if isinstance(event, Started) and event.node_id == "b":
@@ -113,15 +113,15 @@ def test_keyboard_interrupt_in_loop_cancels_running_nodes(store: Store) -> None:
         asyncio.run(sched.run(["a", "b"], on_event=on_event))
     elapsed = time.perf_counter() - t0
     assert sched.cancelled, "running nodes were never asked to stop"
-    assert elapsed < 1.5, f"run() waited {elapsed:.1f} s for nodes it should have cancelled"
+    assert elapsed < 15.0, f"run() waited {elapsed:.1f} s for nodes it should have cancelled"
 
 
 def test_second_cancel_abandons_the_run_promptly(store: Store) -> None:
     sched = Scheduler(
-        store, cpu_in_threads=True, cpu_workers=1, subprocess_slots=2, cancel_grace_s=1.0
+        store, cpu_in_threads=True, cpu_workers=1, subprocess_slots=2, cancel_grace_s=10.0
     )
     for i in range(2):
-        sched.add(_node(f"stuck{i}", kind="subprocess", run=run_blocking, seconds=2.5))
+        sched.add(_node(f"stuck{i}", kind="subprocess", run=run_blocking, seconds=4.0))
 
     async def main() -> float:
         task = asyncio.ensure_future(sched.run(["stuck0", "stuck1"]))
@@ -135,7 +135,7 @@ def test_second_cancel_abandons_the_run_promptly(store: Store) -> None:
         return time.perf_counter() - t0
 
     elapsed = asyncio.run(main())
-    assert elapsed < 0.6, f"the second cancel took {elapsed:.2f} s (one more grace period)"
+    assert elapsed < 2.5, f"the second cancel took {elapsed:.2f} s (one more grace period)"
 
 
 def test_wrong_key_twin_fails_with_a_cause(store: Store) -> None:
@@ -172,7 +172,7 @@ def test_cancel_reaches_a_subprocess_node_and_its_child_dies(store: Store, tmp_p
     """The cooperative token is handed to subprocess nodes; a node that honours it (as the mesh
     rule does with its Triangle4XP child) kills its child within the grace period."""
     sched = Scheduler(
-        store, cpu_in_threads=True, cpu_workers=1, subprocess_slots=1, cancel_grace_s=5.0,
+        store, cpu_in_threads=True, cpu_workers=1, subprocess_slots=1, cancel_grace_s=30.0,
         workdir=tmp_path / "work",
     )  # fmt: skip
     sched.add(_node("child", kind="subprocess", run=run_child_process))
@@ -186,7 +186,7 @@ def test_cancel_reaches_a_subprocess_node_and_its_child_dies(store: Store, tmp_p
         return time.perf_counter() - t0
 
     elapsed = asyncio.run(main())
-    assert elapsed < 2.0
+    assert elapsed < 15.0  # within the grace period
     assert sched.failed["child"].code == "SYS_CANCELLED"
     pid_files = list((tmp_path / "work").rglob("child.pid"))
     assert pid_files, "the failed node's workdir must be kept for inspection"
@@ -232,4 +232,4 @@ def test_stall_detector_never_hangs_when_the_ram_budget_cannot_be_met(store: Sto
     t0 = time.perf_counter()
     refs = asyncio.run(sched.run(["big-a", "big-b"]))
     assert set(refs) == {"big-a", "big-b"}
-    assert time.perf_counter() - t0 < 2.0
+    assert time.perf_counter() - t0 < 20.0

@@ -245,13 +245,13 @@ def test_a_second_launch_recognises_an_osxp_slow_to_give_its_status(
 
     engine = {"root": str(serve_mod.package_root()), "pid": 1, "code": code_mark()}
     doc = {"api_level": API_LEVEL, "engine": engine}
-    running = _Answering({"/api/engine": (0.0, 200, doc), "/api/status": (3.0, 200, doc)})
+    running = _Answering({"/api/engine": (0.0, 200, doc), "/api/status": (10.0, 200, doc)})
     opened: list[str] = []
     monkeypatch.setattr(serve_mod.webbrowser, "open", opened.append)
     try:
         started = time.monotonic()
         assert serve_mod.running_osxp(running.port) == doc
-        assert time.monotonic() - started < 1.5
+        assert time.monotonic() - started < 8.0
         serve_mod.serve(port=running.port, open_browser=True)  # returns: nothing starts
         assert opened == [f"http://127.0.0.1:{running.port}/"]
     finally:

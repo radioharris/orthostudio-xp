@@ -2265,7 +2265,7 @@ def test_the_process_end_waits_for_a_download_a_bounded_time(
     c.close()
     began = time.monotonic()
     assert not c.wait_idle()
-    assert time.monotonic() - began < 2
+    assert time.monotonic() - began < 8  # of the download's 10 s
     open_gate("eur")
     wait_for(lambda: not c.downloading())
     later = threading.Thread(target=lambda: None)

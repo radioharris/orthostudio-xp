@@ -52,8 +52,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(200, BODY)
         elif self.path == "/slow":  # 40 steady pieces, piece_s apart: longer than the limit
             self._trickle(BODY, 40)
-        elif self.path == "/late":  # the headers after a second, then ten seconds of pieces
-            time.sleep(1.0)
+        elif self.path == "/late":  # the headers after three seconds, then ten of pieces
+            time.sleep(3.0)
             self._trickle(BODY * 5, 100)
         elif self.path in ("/stall", "/silent"):  # a first piece, or none, then nothing
             self.send_response(200)
@@ -218,7 +218,7 @@ def test_cancel_stops_a_transfer_at_once(server: str) -> None:
     with pytest.raises(OsxpError) as err:
         sources.http_download(f"{server}/slow", timeout_s=2.0, cancel=cancel)
     assert err.value.code == "SYS_CANCELLED"
-    assert time.monotonic() - started < 1.5
+    assert time.monotonic() - started < 3.0  # the whole file takes longer
     assert _cut("/slow", 2.0), "the file went on arriving after the cancel"
     cancel.set()
     with pytest.raises(OsxpError, match="SYS_CANCELLED"):  # already cancelled: nothing is asked
@@ -235,5 +235,5 @@ def test_cancel_before_the_headers_stops_the_transfer_at_them(server: str) -> No
     started = time.monotonic()
     with pytest.raises(OsxpError, match="SYS_CANCELLED"):
         sources.http_download(f"{server}/late", timeout_s=4.0, cancel=cancel)
-    assert time.monotonic() - started < 1.0, "the headers were waited for"
-    assert _cut("/late", 4.0), "the file went on arriving after the cancel"
+    assert time.monotonic() - started < 2.5, "the headers were waited for"
+    assert _cut("/late", 10.0), "the file went on arriving after the cancel"

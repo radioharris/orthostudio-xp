@@ -822,7 +822,7 @@ async def test_the_answer_never_waits_for_a_picture(
     async with client_for(app) as c:
         t = time.monotonic()
         a = (await c.get("/api/clouds/+43+005")).json()
-        assert time.monotonic() - t < 2 and a["busy"] is True  # the page reads again
+        assert time.monotonic() - t < 8 and a["busy"] is True  # the page reads again
         assert a["picture"] is None and a["after"] is None  # none drawn yet: nothing to show
         assert a["views"] == {"after": "clouds.drawing", "before": "clouds.drawing"}
         assert a["allowed"] == ["find", "outline"]  # the tile's actions wait for no picture

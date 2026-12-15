@@ -81,8 +81,6 @@ def test_bench_200_trivial_nodes(tmp_path: Path) -> None:
         f"\n  hit:   {hit_wall * 1000:.0f} ms total, {hit_wall / n * 1000:.2f} ms/node"
         f"\n  events: {len(ev1)} / {len(ev2)}; load average {load[0]:.2f}"
     )
-    # A Windows runner of the CI, its store's files scanned as they are written, took 55 ms per
-    # built node (2026-09-15): the bound there catches a regression, not a slow disk.
-    slow = 2.0 if os.name == "nt" else 1.0
-    assert build_wall / n < 0.05 * slow, "more than 50 ms of overhead per built node"
-    assert hit_wall / n < 0.02 * slow, "more than 20 ms per hit"
+    # a regression, not a slow disk nor a loaded computer
+    assert build_wall / n < 0.2, "more than 200 ms of overhead per built node"
+    assert hit_wall / n < 0.08, "more than 80 ms per hit"

@@ -347,7 +347,7 @@ def test_a_follow_stopped_waits_for_an_apply_without_spinning() -> None:
     threading.Timer(1.0, release.set).start()
     used = time.process_time()
     assert not tasks.settle("+43+005", stop)
-    assert not tasks.busy("+43+005") and time.process_time() - used < 0.3
+    assert not tasks.busy("+43+005") and time.process_time() - used < 0.6  # of 1 s
 
 
 def test_one_follow_at_a_time_gets_its_images_a_stopped_one_never() -> None:
