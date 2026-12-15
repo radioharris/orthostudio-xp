@@ -1710,7 +1710,7 @@ async def test_stop_ends_find_and_apply_before_its_apply(
         await c.post("/api/cloud-searches", json={"tiles": ["+43+005"], "apply": True})
         for _ in range(400):
             s = await _searches(c)
-            if asking.is_set() and s and s[0]["step"] == "images":
+            if asking.is_set() and s and s[0]["step"] == "images" and s[0]["images"] == 1:
                 break
             await anyio.sleep(0.01)
         assert s[0]["step"] == "images" and s[0]["images"] == 1, s
