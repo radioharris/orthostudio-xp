@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
   workflow_dispatch:
