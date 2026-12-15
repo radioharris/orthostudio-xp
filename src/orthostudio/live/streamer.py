@@ -970,13 +970,12 @@ class Streamer:
         return self.xplane_mesh.grounds_left(squares)
 
     def squares_at_once(self, square: Square) -> float:
-        """Return how many squares may be in progress for ``square`` to be started too. In
-        flight it is only a few, so that X-Plane keeps its cores."""
+        """Return how many squares may be in progress for ``square`` to be started too."""
         if not self.starting:
-            return xpsquares.MAKERS
+            return xpsquares.MAKERS  # X-Plane is flying, so leave it most of the cores
         if self.jumping and square not in self.start_window():
-            return 0
-        return math.inf
+            return 0  # X-Plane does not need this one to finish the jump, so it can wait
+        return math.inf  # X-Plane is on hold and needs this square to go on
 
     def start_window(self) -> set[Square]:
         """Return the squares X-Plane needs around the start or the jump's destination."""

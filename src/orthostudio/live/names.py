@@ -1685,7 +1685,7 @@ class Names:
             self.target, self.keep, self.center = set(target), set(keep) | set(target), center
             now = time.monotonic()
             for square in set(first) - self.first:
-                # X-Plane waits for this square now, so its time starts again
+                # X-Plane waits for this square now, so restart its time unless it has failed
                 failing = self.failing.get(square)
                 if failing is not None and not failing[2]:
                     failing[0] = now
