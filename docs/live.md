@@ -792,9 +792,10 @@ switch, Live does not start while X-Plane is open.
   1 MB a square, kept with the square in Live's disk space and deleted with it. A square whose
   masks are not on the disk yet keeps X-Plane's shores until Live's next start with X-Plane
   closed; X-Plane never waits for them in flight, and a start waits for them 20 seconds at most.
-  Where they cannot be downloaded, the shores stay X-Plane's. Every shore then has a water photo,
-  the sea's too: graphics memory goes up more than on Live's mesh, by about 1.4 GB over a land of
-  lakes, and the frames stay as smooth. Best left off on a graphics card short of memory.
+  Where they cannot be downloaded, the shores stay X-Plane's. Water that OpenStreetMap does not
+  have gets no fade. Nearly every other shore then has a water photo, the sea's too: graphics
+  memory goes up more than on Live's mesh, by about 1.4 GB over a land of lakes, and the frames
+  stay as smooth. Best left off on a graphics card short of memory.
 - At night, the street lamps follow NASA's night map only where a region of Live's is on your
   disk; elsewhere every street lamp is on, a little dimmer, out in the open country too.
 - A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads

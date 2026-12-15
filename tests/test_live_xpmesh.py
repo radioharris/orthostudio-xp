@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 from typer.testing import CliRunner
 
 from orthostudio.dsf.commands import command_end
@@ -24,7 +25,7 @@ from orthostudio.dsf.networks import read_pool32
 from orthostudio.dsf.strips import read_pool
 from orthostudio.dsf.xp12 import Raster, raster_height, read_global_scenery_dsf
 from orthostudio.dsf.zones import AirportCover, texture_map
-from orthostudio.imagery.grid import parse_texture_name, wgs84_to_tile
+from orthostudio.imagery.grid import TextureId, parse_texture_name, wgs84_to_tile
 from orthostudio.live.names import mask_name
 from orthostudio.live.xpmesh import (
     _link,
@@ -38,6 +39,7 @@ from orthostudio.live.xpmesh import (
 )
 from orthostudio.model import TileRef
 from orthostudio.overlays import OverlayExclusions, overlay_dsf
+from orthostudio.pipeline.textures import border_mask_filename, write_border_mask
 
 TILE = TileRef(47, 11)
 CELLS = 8  # X-Plane 12's pools: 1/8 degree
@@ -775,6 +777,114 @@ def test_soft_banks_fade_x_plane_s_water_through_live_s_masks(
     assert not [n for n in none.terrain_list.read_text().split() if n.endswith("_sea_overlay.ter")]
 
 
+def _masks(folder: Path, masks: dict[tuple[int, int, int], np.ndarray]) -> None:
+    """Masks ``{(til_x, til_y, zl): pixels}`` in a square's ``rivers/textures``."""
+    for (x, y, zl), pixels in masks.items():
+        write_border_mask(folder / "rivers", TextureId(x, y, zl, "BI"), pixels)
+
+
+def _corner(lat: float, lon: float) -> tuple[int, int]:
+    """The ZL16 texture that holds a place."""
+    x, y = wgs84_to_tile(lat, lon, 16)
+    return int(x) // 16 * 16, int(y) // 16 * 16
+
+
+def _finder(folder: Path, masks: dict[tuple[int, int, int], np.ndarray]):
+    """The pixels of a texture's mask with those ``masks`` alone, None for none."""
+    _masks(folder / "host", masks)
+    find = masks_in([folder / "host"], TILE, folder / "made")
+
+    def mask_of(x: int, y: int, zl: int) -> np.ndarray | None:
+        path = find(border_mask_filename(TextureId(x, y, zl, "BI")))
+        return None if path is None else np.asarray(Image.open(path))
+
+    return mask_of
+
+
+def test_an_airport_s_texture_without_a_mask_takes_its_part_of_the_one_over_it(
+    tmp_path: Path,
+) -> None:
+    """None where that part holds no shore, all land or all water, where there is none over it, or
+    where it does not read; written among the square's own files, never with the host's."""
+    x, y = _corner(TILE.lat + 0.5, TILE.lon + 0.5)
+    whole = np.full((64, 64), 255, np.uint8)
+    whole[16:32, 32:48] = np.arange(256).reshape(16, 16)  # a shore in its row 1, column 2
+    whole[:16, :16] = 0  # open water
+    mask_of = _finder(tmp_path, {(x, y, 16): whole})
+    assert (mask_of(4 * x + 32, 4 * y + 16, 18) == whole[16:32, 32:48]).all()
+    assert mask_of(4 * x, 4 * y, 18) is None
+    assert mask_of(4 * x + 48, 4 * y + 48, 18) is None  # land
+    assert mask_of(4 * x + 64, 4 * y, 18) is None  # none over it
+    host = list((tmp_path / "host").rglob("*.png"))
+    assert [p.name for p in host] == [f"{y}_{x}_ZL16.png"]
+    assert [p.name for p in (tmp_path / "made").rglob("*.png")] == [
+        f"{4 * y + 16}_{4 * x + 32}_ZL18.png"
+    ]
+    host[0].write_bytes(host[0].read_bytes()[:60])  # cut short
+    find = masks_in([tmp_path / "host"], TILE, tmp_path / "made")
+    assert find(f"{4 * y + 16}_{4 * x + 32}_ZL18.png") is None
+
+
+def test_a_texture_without_a_mask_takes_those_of_the_airports_textures_under_it(
+    tmp_path: Path,
+) -> None:
+    """Land elsewhere; none where their water goes on beyond them, on any side, nor where the
+    texture lies across the square's edge, on any side; two that share their water are enough."""
+    x, y = _corner(TILE.lat + 0.5, TILE.lon + 0.5)
+    pond = np.full((16, 16), 255, np.uint8)
+    pond[4:12, 4:12] = 40
+    at = (4 * x + 16, 4 * y + 32, 18)  # its row 2, column 1
+    made = np.full((64, 64), 255, np.uint8)
+    made[32:48, 16:32] = pond
+    mask_of = _finder(tmp_path / "pond", {at: pond})
+    assert (mask_of(x, y, 16) == made).all()
+    assert mask_of(x + 16, y, 16) is None  # none under it
+    spill = pond.copy()
+    spill[4:12, 12:] = 40  # to one side, then to each other
+    for side in range(4):
+        assert _finder(tmp_path / f"spill{side}", {at: np.rot90(spill, side)})(x, y, 16) is None
+    half = pond.copy()
+    half[4:12, 4:] = 40  # to its eastern side, the other half beside it
+    both = _finder(tmp_path / "both", {at: half, (at[0] + 16, at[1], 18): half[:, ::-1]})(x, y, 16)
+    assert both is not None and (both[36:44, 20:44] == 40).all()
+    for n, place in enumerate([(0.5, 0.0), (0.5, 1.0), (0.0, 0.5), (1.0, 0.5)]):
+        ex, ey = _corner(TILE.lat + place[0], TILE.lon + place[1])
+        edge = _finder(tmp_path / f"edge{n}", {(4 * ex + 16, 4 * ey + 32, 18): pond})
+        assert edge(ex, ey, 16) is None
+
+
+def test_a_square_s_water_fades_by_an_airport_its_masks_know_nothing_of(
+    source: Source, tmp_path: Path
+) -> None:
+    """A square cut along X-Plane's airport, its masks all of the zoom around: the airport's water
+    textures fade too, each one's part of the mask beside it."""
+    dsf = tmp_path / "x" / "+47+011.dsf"
+    dsf.parent.mkdir()
+    dsf.write_bytes(source.data)
+    shore = np.tile(np.arange(64, dtype=np.uint8) * 4, (64, 1))
+    by_the_lake = AirportCover(0.40, 0.60, 0.43, 0.63, True)
+    region, host = tmp_path / "region", tmp_path / "host"
+    west, north = _corner(TILE.lat + 1, TILE.lon)
+    east, south = _corner(TILE.lat, TILE.lon + 1)
+    _masks(
+        host,
+        {
+            (x, y, 16): shore
+            for x in range(west, east + 16, 16)
+            for y in range(north, south + 16, 16)
+        },
+    )
+    made = make_square(
+        TILE, dsf, region, airports=[by_the_lake], masks=masks_in([host], TILE, region)
+    )
+    names = made.terrain_list.read_text().split()
+    airport = [n for n in names if n.endswith("BI18_sea_overlay.ter")]
+    assert airport
+    for name in airport:
+        mask = Image.open(region / "textures" / mask_name(name.replace("_sea_overlay.ter", ".dds")))
+        assert mask.size == (16, 16)
+
+
 def test_a_mask_is_taken_from_the_first_folder_that_has_it_and_linked_whole(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -789,11 +899,11 @@ def test_a_mask_is_taken_from_the_first_folder_that_has_it_and_linked_whole(
         (folder / "1_2_ZL16.png").write_bytes(data)
     (rivers / "3_4_ZL16.png").write_bytes(b"river only")
     (afr / "textures" / "7_8_ZL16.png").write_bytes(b"africa only")
-    find = masks_in([eur, afr])
+    find = masks_in([eur, afr], TILE, tmp_path / "made")
     assert find("1_2_ZL16.png") == sea / "1_2_ZL16.png"
     assert find("3_4_ZL16.png") == rivers / "3_4_ZL16.png"
     assert find("7_8_ZL16.png") == afr / "textures" / "7_8_ZL16.png"
-    assert find("5_6_ZL16.png") is None
+    assert find("32_48_ZL16.png") is None
     out = tmp_path / "out"
     out.mkdir()
     _link(sea / "1_2_ZL16.png", out / "1_2_ZL16.png")

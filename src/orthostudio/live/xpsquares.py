@@ -27,11 +27,12 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   (:meth:`Maker.come`). Made once, kept.
 - *Made again.* At a start with X-Plane not running, a square whose X-Plane DSF changed since it
   was made (an update of X-Plane's scenery), made by another version of the engine
-  (:data:`ENGINE`), with soft banks the other way, or whose masks came, or newer ones, since it
-  was made (:func:`settle`), is taken away: made again as X-Plane comes. Never because its masks
-  are missing: a host that does not answer changes nothing.
+  (:data:`ENGINE`, :data:`MASKED_ENGINE`), with soft banks the other way, or whose masks came, or
+  newer ones, since it was made (:func:`settle`), is taken away: made again as X-Plane comes. Never
+  because its masks are missing: a host that does not answer changes nothing.
 - *Soft banks.* Its water fades into the photo by the shores of each texture it has a mask of
-  (``xpmesh.masks_in``), the mask linked beside it (``xpmesh.write_masks``): its masks are the
+  (``xpmesh.masks_in``), the mask linked beside it (``xpmesh.write_masks``), or made there from
+  those of the other zoom where X-Plane's airports are not Live's own mesh's. Its masks are the
   host's files of the square, downloaded ahead, apart from its making (:class:`Masks`, its folder
   :func:`masks_of`); the square takes them where its folder is whole, else none, waiting for them
   only at a start, :data:`MASKS_WAIT_S` at most for the whole start. Without soft banks, all its
@@ -72,8 +73,11 @@ Log = Callable[[str], None]
 MESH = "z_xplane_mesh"  # in Live's regions folder, beside its own regions (z_osxp_<id>)
 OVERLAYS = "y_xplane_overlays"  # their roads, forests and buildings, as y_osxp_overlays
 ENGINE = 1
-"""The engine's version a square is made with: another makes every square again at the next start
-with X-Plane not running (:func:`settle`)."""
+"""The engine's version a square is made with: raised, it makes every square again at the next
+start with X-Plane not running (:func:`settle`)."""
+MASKED_ENGINE = ENGINE + 1
+"""The same for the squares that take masks (:func:`made_from`): raised alone, it makes those
+again, the others kept."""
 MAKERS = 2
 """Squares made at once in flight and at a jump (:meth:`Maker.come`), each in a process of its own,
 below X-Plane's priority, beside X-Plane; a start the plugin holds X-Plane for makes
@@ -178,15 +182,16 @@ def scenery_cover(xplane: Path) -> str:
 
 
 def made_from(source: Path, stamp: str | None = None) -> str:
-    """What a square is made from, as its marker keeps it: the engine's version, X-Plane's DSF's
-    size and time, and ``soft`` with the ``stamp`` of its masks where it takes some
-    (:func:`masks_state`); empty where X-Plane has none. The one fingerprint :func:`settle`
-    compares."""
+    """What a square is made from, as its marker keeps it: the engine's version (:data:`ENGINE`, or
+    :data:`MASKED_ENGINE`), X-Plane's DSF's size and time, and ``soft`` with the ``stamp`` of its
+    masks where it takes some (:func:`masks_state`); empty where X-Plane has none. The one
+    fingerprint :func:`settle` compares."""
     try:
         st = os.stat(source)
     except OSError:
         return ""
-    return f"{ENGINE} {st.st_size} {st.st_mtime_ns}" + ("" if stamp is None else f" soft {stamp}")
+    engine, soft = (ENGINE, "") if stamp is None else (MASKED_ENGINE, f" soft {stamp}")
+    return f"{engine} {st.st_size} {st.st_mtime_ns}{soft}"
 
 
 MASKS = "masks"
@@ -366,7 +371,8 @@ def _files(mesh: Path, square: Square) -> list[Path]:
 
 def _size(mesh: Path, square: Square) -> int:
     """The bytes of a made square's files (:func:`_files`) and of its masks downloaded
-    (:func:`masks_of`); not the links to them beside the textures."""
+    (:func:`masks_of`); not those beside the textures, links to them or small ones made from
+    them."""
     size = 0
     for path in _files(mesh, square):
         with contextlib.suppress(OSError):
@@ -427,7 +433,7 @@ def disk_bytes(root: Path) -> int:
 def drop_files(mesh: Path, square: Square, masks: bool = True) -> int:
     """A made square's files deleted, its DSF first: an :class:`OSError` there (X-Plane holding it
     open, on Windows) is raised, the square left whole; then, with ``masks``, its masks downloaded
-    (their links beside the textures go once no square names them, ``meshstore.prune``): not where
+    (those beside the textures go once no square names them, ``meshstore.prune``): not where
     it is made again for them (:func:`settle`). Its record is kept: the square is made again as
     X-Plane comes, the pack not set up again for it. The bytes freed."""
     import shutil
@@ -504,7 +510,7 @@ def make(
     if airports is not None:
         with contextlib.suppress(OSError, sqlite3.Error):
             covers = listed_airport_covers(AirportIndex(airports), tile)
-    masks = None if regions is None else masks_in(regions)
+    masks = None if regions is None else masks_in(regions, tile, mesh)
     return make_square(tile, source, mesh, overlays, airports=covers, masks=masks)
 
 

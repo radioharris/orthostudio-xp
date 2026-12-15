@@ -16,9 +16,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from live_helpers import FakeDownloader, MeshHost, make_xplane, put, zipped
+from orthostudio.imagery.grid import TextureId
 from orthostudio.live import aoregions, meshstore, overlays, scenery, session, xpsquares
 from orthostudio.live import names as live_names
 from orthostudio.live.aoregions import lists_dir, regions_dir
@@ -41,6 +43,8 @@ from orthostudio.live.settings import (
 )
 from orthostudio.live.streamer import Fix, Streamer
 from orthostudio.live.xpmesh import SquareMade
+from orthostudio.model import TileRef
+from orthostudio.pipeline.textures import border_mask_filename, write_border_mask
 from test_live_xpmesh import TILE, xplane_square
 
 SQ = (TILE.lat, TILE.lon)  # +47+011: X-Plane's square of the tests
@@ -718,8 +722,9 @@ def test_a_square_is_made_again_once_its_masks_came_never_for_them_missing(
     """At a start with X-Plane closed, a square made without masks is made again once its masks
     came, its masks kept for it; one made with them is kept while they are the same, or missing
     (never made again for that: a silent host changes nothing), and made again once the host
-    offers it none. Without soft banks, made again plain, every masks folder taken away; with them,
-    the folders of squares with no record and a download cut short taken away."""
+    offers it none, or where another version of the engine made it with them. Without soft banks,
+    made again plain, every masks folder taken away; with them, the folders of squares with no
+    record and a download cut short taken away."""
     xp = xplane_with(tmp_path, {SQ: square})
     source = xp / "Global Scenery" / "X-Plane 12 Global Scenery" / dsf_rel_path(*SQ)
     mesh = xpsquares.mesh_dir(home)
@@ -740,6 +745,8 @@ def test_a_square_is_made_again_once_its_masks_came_never_for_them_missing(
     masks_with("sea=2026-11-18")
     assert not kept(True, plain) and folder.is_dir()  # they came: made again, kept for it
     assert kept(True, soft)  # the same
+    older = soft.replace(f"{xpsquares.MASKED_ENGINE} ", f"{xpsquares.MASKED_ENGINE - 1} ", 1)
+    assert not kept(True, older) and folder.is_dir()
     shutil.rmtree(folder)
     assert kept(True, soft)  # missing: kept as made
     masks_with("")
@@ -795,6 +802,25 @@ def test_a_start_waits_for_a_square_s_masks_till_its_limit_a_flight_never(
         assert SQ in maker.making
         fingerprint, _made = maker.making[SQ].result(timeout=120)
         assert xpsquares.record_stamp({"mesh": fingerprint}) is None  # without them
+
+
+def test_a_mask_made_for_a_square_goes_with_its_files_never_with_those_downloaded(
+    tmp_path: Path, home: Path, square: bytes
+) -> None:
+    """The masks folder of a square stays as the host gave it: kept for the square made again, it
+    would give an older engine's masks back."""
+    source = tmp_path / "+47+011.dsf"
+    source.write_bytes(square)
+    mesh = xpsquares.mesh_dir(home)
+    folder = xpsquares.masks_of(mesh, SQ)
+    pond = np.full((16, 16), 255, np.uint8)
+    pond[4:12, 4:12] = 40
+    texture = TextureId(34848, 22864, 16, "BI")  # on the square's lake
+    under = TextureId(4 * texture.til_x, 4 * texture.til_y, 18, "BI")
+    given = write_border_mask(folder / "rivers", under, pond)
+    xpsquares.make(TileRef(*SQ), source, mesh, None, None, regions=(folder,))
+    assert (mesh / "textures" / border_mask_filename(texture)).is_file()
+    assert [p for p in folder.rglob("*") if p.is_file()] == [given]
 
 
 def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
