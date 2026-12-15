@@ -1035,6 +1035,117 @@ def nightwork_team_max():
     return TEAM_MAX
 
 
+class NightsKeptTest(unittest.TestCase):
+    """The night textures made, kept from one start of Live to the next (NightWork.recall)."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from orthostudio.live.geo import dsf_rel_path
+        from orthostudio.live.names import night_name
+        from orthostudio.live.region import NIGHT_FOLDER
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.said: list[str] = []
+        self.near, self.sea, self.edge, self.paris = (
+            f"{y}_{x}_BI16.dds"
+            for x, y in (
+                texture_at(43.70, 7.25),
+                texture_at(43.30, 7.60),
+                texture_at(43.70, 8.00),  # on two squares, Nice's and the next
+                texture_at(48.85, 2.35),
+            )
+        )
+        self.built = {self.near: 0, self.sea: 4, self.edge: 0, self.paris: 6}
+        self.dsf = self.root / "scenery" / dsf_rel_path(43, 7)
+        for file in (self.dsf, self.root / "scenery" / dsf_rel_path(48, 2)):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"dsf")
+        self.grids = self.root / "grids"
+        self.grids.mkdir()
+        night = self.root / NIGHT_FOLDER
+        night.mkdir()
+        self.lights = night / night_name(self.near)
+        for name in (self.near, self.edge, self.paris):
+            (night / night_name(name)).write_bytes(b"lights")
+
+        work = self.live()
+        pools: list[_Pool] = []
+        work._make_pool = lambda size: pools.append(_Pool(size)) or pools[-1]
+        work.tick((43.70, 7.25), (314, 20.0), lambda: self.built)
+        while work.wanted or work.running:
+            work._pumped = 0.0
+            work.pump()
+            for fut, jobs in pools[0].futures:
+                if not fut.done():
+                    fut.set_result([(job[1], 0.01, job[1] != self.sea) for job in jobs])
+        self.assertEqual(work.made, self.built)
+        self.meta = {"updated": "now", "nights": work.record("now")}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def live(self, gain=0.75):
+        from orthostudio.live.nightwork import NightWork
+
+        return NightWork(self.root, self.root / "scenery", None, [self.grids],
+                         log=self.said.append, make_pool=_Pool, gain=gain)  # fmt: skip
+
+    def wanted(self, **how):
+        """What a new start of Live makes as night comes, its record read from the disk."""
+        import json
+
+        self.work = work = self.live(**how)
+        work.recall(json.loads(json.dumps(self.meta)))
+        work.tick((43.70, 7.25), (314, 20.0), lambda: self.built)
+        return work.wanted
+
+    def test_none_is_made_again_while_nothing_changed(self):
+        self.said.clear()
+        self.assertEqual(self.wanted(), {})
+        self.assertIn("night textures made before: 4 of 4 kept", self.said)
+        self.assertEqual(self.work.record("now"), self.meta["nights"])  # and so at the next
+
+    def test_those_of_a_square_drawn_from_something_else_are(self):
+        from unittest import mock
+
+        from orthostudio.live import night
+
+        nice = {self.near: 0, self.sea: 4, self.edge: 0}
+        self.assertEqual(self.wanted(gain=1.0), self.built)  # the lights' strength
+        with mock.patch.object(night, "DRAWN", night.DRAWN + 1):
+            self.assertEqual(self.wanted(), self.built)
+        grid = self.grids / "+43+007.png"
+        grid.write_bytes(b"grid")
+        self.assertEqual(self.wanted(), nice)
+        grid.unlink()
+        self.dsf.write_bytes(b"a newer dsf")
+        self.assertEqual(self.wanted(), nice)
+
+    def test_one_whose_lights_are_gone_is(self):
+        """Put back black by a Live that stopped before it said so, or deleted; one that never had
+        any has none to lose."""
+        from orthostudio.live.names import NightPool
+
+        NightPool(self.root).replace(0, self.lights)
+        self.assertEqual(self.wanted(), {self.near: 0})
+        self.lights.unlink()
+        self.assertEqual(self.wanted(), {self.near: 0})
+
+    def test_one_put_back_black_is_made_no_more(self):
+        """Made again meanwhile too, while Windows held its file."""
+        self.assertEqual(self.wanted(), {})
+        self.work._black(self.near)
+        self.assertNotIn(self.near, self.work.record("now")["made"])
+
+    def test_all_are_after_an_older_live(self):
+        """It keeps what it does not know in the record, and puts nights back black."""
+        self.meta["updated"] = "later"
+        self.assertEqual(self.wanted(), self.built)
+
+
 class PlanNightTest(unittest.TestCase):
     """The night textures :meth:`Streamer.plan` wants, at night only; a start waits for those
     round it."""
@@ -1093,6 +1204,29 @@ class PlanNightTest(unittest.TestCase):
         near = self.s.plan(self.fix(), x_plane_there=False)
         self.assertEqual(self.night.wanted, self.levels(near))
         self.assertTrue(all(self.levels(near)[n] < self.levels(far)[n] for n in self.names))
+
+    def test_the_next_start_of_live_has_those_made(self):
+        """That of a season before too, its day texture not built again yet; not one whose day
+        texture a set-up meanwhile took away, its file gone with it."""
+        from orthostudio.live.nightwork import NightWork
+        from orthostudio.live.region import _drop_orphan_nights
+        from orthostudio.live.streamer import Streamer
+
+        kept, gone = self.names
+        self.s.stale.update({kept: 3, gone: 3})
+        for name in (kept, gone):
+            self.night._job(name, 2, False)
+            self.night.made[name] = self.night.lit[name] = 2
+            self.night._file(name).parent.mkdir(exist_ok=True)
+            self.night._file(name).write_bytes(b"lights")
+            (self.s.pack_dir / "textures" / name).write_bytes(b"photo")
+        self.s.save()
+        (self.s.pack_dir / "textures" / gone).unlink()
+        _drop_orphan_nights(self.s.pack_dir)
+        night = NightWork(self.s.pack_dir, None, None, [], log=lambda _: None, make_pool=_Pool)
+        Streamer(self.s.pack_dir, self.cache, lambda on: None, workers=1, log=lambda _: None,
+                 night=night)  # fmt: skip
+        self.assertEqual(night.made, {kept: 2})
 
     def test_a_start_waits_for_the_nights_its_plan_wants_round_it(self):
         lat, lon = self.fix().lat, self.fix().lon
@@ -1407,8 +1541,8 @@ class ReviewTest(unittest.TestCase):
         with mock.patch.object(nightwork, "read_roads", lambda path: night.Roads.empty()):
             self.assertEqual(len(nightwork._roads_of(dsf, pack, apart=False)), 0)
         self.assertEqual(len(list((pack / nightwork.ROADS_FOLDER).glob("*.npz"))), 1)
-        missing = self.root / "+44+007.dsf"
-        self.assertEqual(len(nightwork._roads_of(missing, pack)), 0)  # no DSF there: no lights
+        with self.assertRaises(FileNotFoundError):  # X-Plane's disk gone for a while
+            nightwork._roads_of(self.root / "+44+007.dsf", pack)
 
     def test_no_light_greener_or_bluer_than_red_out_of_bc1(self):
         from orthostudio.live.imaging import encode_bc1

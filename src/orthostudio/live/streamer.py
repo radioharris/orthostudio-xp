@@ -768,6 +768,7 @@ class Streamer:
                 self.names.named_now = night.named  # the land's .ter: near night alone
             lit = self.meta.get("lit")
             night.lit = dict(lit) if isinstance(lit, dict) else {}  # made before (evict.usage)
+            night.recall(self.meta)
         self._points: dict[str, tuple[float, float]] = {}  # "aircraft", "start", "hold"
 
     # --- the season ---------------------------------------------------------------------------
@@ -2789,6 +2790,8 @@ class Streamer:
             meta["lit"], meta["copied"] = lit, copied  # what their files hold besides (evict.usage)
             meta["water"] = water
             meta["updated"] = meta["copied_with"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            if self.night is not None:  # made still at the next start (NightWork.recall)
+                meta["nights"] = self.night.record(meta["updated"])
             size = save_built(self.pack_dir, meta)
         except OSError as e:  # held by another program: as a stop between two saves, never fatal
             self.log(f"  Live's record of its textures not saved ({e}): saved whole next time")

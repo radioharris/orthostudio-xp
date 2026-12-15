@@ -414,6 +414,9 @@ night.
   most together for those seconds, as Activity Monitor counts it). Whether it is night there is known exactly once X-Plane loads the flight:
   before, Live takes the time X-Plane saved with the start, its time zone's, and counts it night
   if it may be.
+- Those made are kept from one flight to the next, while Live's disk space holds them: a start
+  where you flew at night before waits only for those it lacks. They are made again where X-Plane's
+  roads, NASA's map or the lights' strength (below) changed.
 - Far away they are made small first, as the photos are. Seen from far, a town has about the same
   light as up close, or a little less, up to a third less round airports (computed): for towns
   that show from farther, choose "Strong" (below).

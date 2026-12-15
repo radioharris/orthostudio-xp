@@ -1102,8 +1102,8 @@ it stays there.
 
 At night Live lights the towns on its photos, street lamps and windows along X-Plane's roads: it
 makes these lights from two hours before sunset in X-Plane, and X-Plane shows them from dusk.
-Soft, Normal, Strong or No in its Settings (the guide's "Towns at night"). On Windows it keeps them
-compressed, in more than ten times less space.
+Soft, Normal, Strong or No in its Settings (the guide's "Towns at night"). Those made are kept for
+the next flights, on Windows compressed, in more than ten times less space.
 
 Live lays its photos on X-Plane's own mesh, or on its own mesh of the world (**Mesh** in its
 Settings, below). Its own comes by region (Europe, North America...), downloaded before flying

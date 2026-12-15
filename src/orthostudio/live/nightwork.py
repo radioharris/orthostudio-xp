@@ -12,8 +12,9 @@ processes make the night textures (a team at a start at night, one in flight, no
 textures they get, and what is done with what they made. The processes' jobs only say they ended.
 A texture's night is made from X-Plane's roads of its squares (the Global Scenery's DSF, else the
 overlays of Live's regions) and NASA's grid of the square (``<region>/night/<square>.png``,
-installed with the region). ``OSXP_LIVE_NIGHT_GRIDS`` names another folder of grids, looked in
-first: the test flights'.
+installed with the region), and kept from one start of Live to the next while those and the lights
+are the same (:meth:`NightWork.recall`). ``OSXP_LIVE_NIGHT_GRIDS`` names another folder of grids,
+looked in first: the test flights'.
 """
 
 from __future__ import annotations
@@ -209,17 +210,12 @@ def roads_from(paths: Iterable[Path], pack: Path | None = None, apart: bool = Tr
 
 
 def _roads_of(dsf: Path, pack: Path | None, apart: bool = True):
-    from .night import Roads
-
     def read():
         return _read_apart(dsf) if apart else read_roads(str(dsf))
 
     if pack is None:
         return read()
-    try:
-        file = roads_file(pack, dsf)
-    except OSError:  # the DSF gone: no lights from it
-        return Roads.empty()
+    file = roads_file(pack, dsf)  # raises for a DSF gone: not a square without roads
     roads = _load_roads(file)
     if roads is not None:
         return roads
@@ -461,9 +457,10 @@ class NightWork:
         self.lock = threading.Lock()
         self.wanted: dict[str, int] = {}  # name: the level its night is wanted from
         self.running: dict[str, int] = {}
-        self.made: dict[str, int] = {}
+        self.made: dict[str, int] = {}  # with lights or none: kept in the record (:meth:`record`)
         self.changed: set[str] = set()  # made neutral or coarser while its night was being made
         self.tries: dict[str, int] = {}
+        self.this_session: set[str] = set()  # those made since Live started, for its log
         self.failed = 0
         self.seconds = 0.0
         self.broken = False  # processes lost too often: no more night for the flight
@@ -483,6 +480,7 @@ class NightWork:
         self._at: tuple[float, float] | None = None  # where the aircraft is
         self._centres: dict[str, tuple[float, float] | None] = {}
         self._dsfs: dict[tuple[int, int], Path | None] = {}
+        self._drawn: dict[tuple[int, int], str] = {}  # :meth:`_drawn_from`, read once
         self._pool_names: NightPool | None = None
         # a start: where, X-Plane's squares round it, since when only its nights are awaited
         self.start_at: tuple[float, float] | None = None
@@ -490,6 +488,77 @@ class NightWork:
         self._waited_since: float | None = None
         self.gave_up = False
         self.waiting = False  # the start waits for its photos or its night textures: the team
+
+    # --- from one start of Live to the next ------------------------------------------------
+
+    def record(self, saved: str) -> dict[str, Any]:
+        """For the textures' record saved at ``saved``: the night textures made, each with its level
+        and whether it has lights, and what their squares were drawn from (:meth:`_drawn_from`)."""
+        with self.lock:
+            made = {name: [level, name in self.lit] for name, level in self.made.items()}
+            drawn = {square_name(*sq): what for sq, what in self._drawn.items()}
+        return {"saved": saved, "made": made, "drawn": drawn}
+
+    def recall(self, meta: dict[str, Any]) -> None:
+        """The night textures of the textures' record ``meta`` still made (:meth:`record`): their
+        squares would be drawn from the same now, and the file of one with lights has them still.
+        None from a record an older Live saved since: it does not follow them."""
+        from .names import NIGHT_BLACK, _inodes
+
+        nights = meta.get("nights")
+        if not isinstance(nights, dict) or nights.get("saved") != meta.get("updated"):
+            return
+        dark = _inodes(self.pack_dir, NIGHT_BLACK)
+        for name, (level, lights) in nights["made"].items():
+            same = all(
+                nights["drawn"].get(square_name(*sq)) == self._drawn_from(sq)
+                for sq in self._squares(name)
+            )
+            if same and (not lights or self._holds_lights(name, dark)):
+                self.made[name] = level
+                if lights:  # counted, whatever the record's other list says
+                    self.lit.setdefault(name, level)
+        if nights["made"]:
+            self.log(f"night textures made before: {len(self.made)} of {len(nights['made'])} kept")
+
+    def _file(self, name: str) -> Path:
+        """``name``'s night file."""
+        from orthostudio.textures.ter import night_name
+
+        from .region import NIGHT_FOLDER
+
+        return self.pack_dir / NIGHT_FOLDER / night_name(name)
+
+    def _holds_lights(self, name: str, dark: set[tuple[int, int]]) -> bool:
+        """Whether ``name``'s night file is there and is none of the black ones, ``dark``."""
+        try:
+            st = os.stat(self._file(name))
+        except OSError:
+            return False
+        return (st.st_dev, st.st_ino) not in dark
+
+    @staticmethod
+    def _squares(name: str) -> list[tuple[int, int]]:
+        """The squares whose roads a night texture is drawn from."""
+        tex = parse_texture_name(name)
+        return sorted(tiles_of(tex)) if tex is not None else []
+
+    def _drawn_from(self, square: tuple[int, int]) -> str:
+        """What a square's night textures are drawn from, read once: the drawing's version, the
+        lights' strength, its roads' DSF and its density grid, by their path, size and time."""
+        from .night import DRAWN
+
+        if square not in self._drawn:
+            parts = [str(DRAWN), str(self.gain)]
+            for path in (self._dsf(*square), self._grid(*square)):
+                try:
+                    st = None if path is None else os.stat(path)
+                except OSError:
+                    st = None
+                parts.append("none" if st is None else f"{path} {st.st_size} {st.st_mtime_ns}")
+            with self.lock:
+                self._drawn[square] = " | ".join(parts)
+        return self._drawn[square]
 
     # --- what the streamer says ------------------------------------------------------------
 
@@ -668,6 +737,7 @@ class NightWork:
                     else:
                         self.made[name] = min(level, self.made.get(name, 99))
                         self.tries.pop(name, None)
+                        self.this_session.add(name)
                         self.seconds += said
                         if lit:  # its file written again: what it holds now
                             self.lit[name] = level
@@ -800,12 +870,9 @@ class NightWork:
         square made meanwhile named it all the same (discussion 37). Its day file gone, read
         from the disk then, its name goes where its land ``.ter`` is gone, else with it
         (:attr:`day_gone`)."""
-        from orthostudio.textures.ter import night_name
-
         from .names import NightPool
-        from .region import NIGHT_FOLDER
 
-        path = self.pack_dir / NIGHT_FOLDER / night_name(name)
+        path = self._file(name)
         if path.exists():
             if self._pool_names is None:
                 self._pool_names = NightPool(self.pack_dir)
@@ -815,14 +882,15 @@ class NightWork:
         with self.lock:  # once done (refused, Windows: it still holds its lights), none running
             if name not in self.running:  # (one running writes its lights after: pump then)
                 self.lit.pop(name, None)
+                self.made.pop(name, None)  # made again while Windows held its file
 
     def _job(self, name: str, level: int, apart: bool) -> tuple:
-        tex = parse_texture_name(name)
-        squares = sorted(tiles_of(tex)) if tex is not None else []
+        squares = self._squares(name)
+        for square in squares:
+            self._drawn_from(square)  # before it is read
         dsfs = [str(p) for p in (self._dsf(lat, lon) for lat, lon in squares) if p is not None]
-        lat, lon = (math.floor(v) for v in tex.center) if tex is not None else (0, 0)
-        file = f"{square_name(lat, lon)}.png"
-        grid = next((d / file for d in self.grids if (d / file).is_file()), None)
+        centre = self._centre(name)
+        grid = self._grid(*(math.floor(v) for v in centre)) if centre is not None else None
         return (
             str(self.pack_dir),
             name,
@@ -847,6 +915,11 @@ class NightWork:
                     break
         self._dsfs[(lat, lon)] = found
         return found
+
+    def _grid(self, lat: int, lon: int) -> Path | None:
+        """NASA's density grid of a square."""
+        file = f"{square_name(lat, lon)}.png"
+        return next((d / file for d in self.grids if (d / file).is_file()), None)
 
     def _order(self, name: str, level: int, at: tuple[float, float] | None) -> tuple:
         """The start's first (X-Plane's squares round it), then the near ones (:data:`NEAR_LEVEL`),
@@ -887,7 +960,7 @@ class NightWork:
     def close(self) -> None:
         with self.lock:
             self.closed = True
-            made, failed = len(self.made), self.failed
+            made, failed = len(self.this_session), self.failed
             pool, self._pool = self._pool, None
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=True)

@@ -112,6 +112,10 @@ liked them, and wanted a choice for those who find them too bright or too faint 
 
 GAIN = LIGHTS["normal"]
 
+DRAWN = 1
+"""The version of the drawing (here and ``orthostudio.live.nightwork.make_night``): raised, Live
+makes again the night textures it kept, from the roads it kept (``nightwork.roads_file``)."""
+
 LUMINANCE = {"soft": 12, "normal": 20, "strong": 34}
 """The ``LUMINANCE`` line of a terrain file that shows night textures drawn at full strength
 (gain 1.0) as bright as those drawn at each choice of :data:`LIGHTS`: how OrthoStudio XP's own
