@@ -615,7 +615,7 @@ class WorkerResult:
 
 
 _WORKER_STORE: Store | None = None
-_WORKER_STORE_LOCK = threading.Lock()  # the encoders are threads of one process with no worker
+_WORKER_STORE_LOCK = threading.Lock()  # with --workers 0, threads share the store
 
 
 def _worker_init() -> None:
