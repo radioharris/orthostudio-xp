@@ -121,7 +121,8 @@ class WhatLiveSaysTest(unittest.TestCase):
     def test_a_process_that_ended_by_itself_is_not_started_again(self) -> None:
         panel = self.stand_in("pass")  # what it does without libX11
         panel.show("a", "b", 0.0)
-        self.assertTrue(until(lambda: panel._child.poll() is not None))
+        # None: the panel has already seen it end
+        self.assertTrue(until(lambda: panel._child is None or panel._child.poll() is not None))
         for _ in range(5):
             panel.show("a", "b", 0.0)
         panel.hide()
@@ -225,26 +226,20 @@ class XPlaneStandIn:
     sys.platform == "linux" and shutil.which("Xvfb"), "an X server to start: Xvfb on Linux"
 )
 class WindowOverXPlaneTest(unittest.TestCase):
-    def x_server(self) -> str:
-        """An X server of the test's own started: its display's number, "" where it went at once."""
+    def setUp(self) -> None:
         read, write = os.pipe()
-        server = subprocess.Popen(
+        self.server = subprocess.Popen(
             ["Xvfb", "-displayfd", str(write), "-screen", "0", "1600x1000x24", "-nolisten", "tcp"],
             pass_fds=[write],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         os.close(write)
-        self.addCleanup(server.wait)
-        self.addCleanup(server.terminate)
-        number = os.read(read, 16).strip().decode()
-        os.close(read)
-        return number
-
-    def setUp(self) -> None:
-        # several started at once may want the same display: those that lose it go
-        number = next((n for _ in range(5) if (n := self.x_server())), "")
-        self.assertTrue(number, "no X server started")
+        self.addCleanup(self.server.wait)
+        self.addCleanup(self.server.terminate)
+        # read the whole line: Xvfb stops if the pipe closes before it has written it all
+        with os.fdopen(read) as line:
+            number = line.readline().strip()
         env = mock.patch.dict(os.environ, {"DISPLAY": f":{number}"})
         env.start()
         self.addCleanup(env.stop)

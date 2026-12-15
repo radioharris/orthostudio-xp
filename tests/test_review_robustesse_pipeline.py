@@ -61,7 +61,7 @@ class _State:
         self.rate_limit_first_n = 0  # the first N requests get 429 + Retry-After: 1
         self.delay_s = 0.0
         self.die_after: int | None = None  # after N requests: drop connections, close listener
-        self.answered_first: frozenset[Key] = frozenset()  # not before these were answered
+        self.answered_first: frozenset[Key] = frozenset()  # keys to answer before dying
         self.dead = False
         self.on_hit: threading.Event | None = None
         self.on_hit_at = 0
@@ -77,8 +77,7 @@ class _State:
         return sum(self.hits.values())
 
     def wait_to_die(self) -> None:
-        """Until :attr:`answered_first` are all answered: one whose connection is slow to open
-        comes after hundreds of others."""
+        """Wait until every key in ``answered_first`` has been answered."""
         end = time.monotonic() + 30.0
         while time.monotonic() < end:
             with self.lock:

@@ -100,9 +100,18 @@ def let_go(sock: socket.socket) -> None:
 
 @contextlib.contextmanager
 def live_port(port: int):
-    """Live's port, bound as the streamer binds it, let go of on the way out (:func:`let_go`)."""
+    """Bind Live's port as the streamer does, and release it on the way out."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("127.0.0.1", port))
+    end = time.monotonic() + 10
+    while True:
+        try:
+            sock.bind(("127.0.0.1", port))
+            break
+        except OSError:
+            # the previous test's thread may still hold the port, so retry for a few seconds
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.02)
     try:
         yield sock
     finally:
