@@ -45,7 +45,7 @@ jobs:
       - run: uv run orthostudio doctor
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - name: The tests' files on D:, faster than C:
+      - name: The tests' files on the faster disk
         if: runner.os == 'Windows'
         shell: bash
         run: |
