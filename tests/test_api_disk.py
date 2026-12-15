@@ -10,7 +10,9 @@ cache and the images from the page.
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -46,7 +48,7 @@ def _world(home: Path) -> dict[str, Path]:
     return {"chunks": chunks / "1_2.chunks", "mapcache": mapcache / "1470.jpg"}
 
 
-def _app(home: Path, build: FakeBuild | None = None) -> tuple[object, JobManager]:
+def _app(home: Path, build: Any = None) -> tuple[object, JobManager]:
     mgr = JobManager(jobs_dir=home / "jobs", build=build or FakeBuild(), env_factory=None)
     app = create_app(env_factory=BuildEnv.create, jobs=mgr, airports=FakeIndex(),
                      settings_path=home / "config.toml")  # fmt: skip
@@ -119,7 +121,13 @@ async def test_the_cache_of_the_tiles_filed_outside_is_measured_and_freed_on_req
 async def test_free_space_waits_for_builds_here_and_in_a_terminal(home: Path) -> None:
     """Without a grace period, a running build could lose what it is about to use."""
     files = _world(home)
-    app, mgr = _app(home, FakeBuild(delay_s=0.2))
+    seen = threading.Event()
+
+    def build(*args: Any, **kwargs: Any) -> Any:  # under way until it is seen
+        seen.wait(60)
+        return FakeBuild()(*args, **kwargs)
+
+    app, mgr = _app(home, build)
     try:
         async with client_for(app) as c:
             job = mgr.start([make_spec("+46+006", home=home)])
@@ -127,6 +135,7 @@ async def test_free_space_waits_for_builds_here_and_in_a_terminal(home: Path) ->
             r = await c.post("/api/clean", json={"images": True})
             assert r.status_code == 409 and r.json()["error"]["code"] == "SYS_BUSY"
             mgr.cancel(job.id)
+            seen.set()
             assert job.wait(30)
 
             with Store(home / "store", fsync=False) as s:
@@ -143,6 +152,7 @@ async def test_free_space_waits_for_builds_here_and_in_a_terminal(home: Path) ->
             r = await c.post("/api/clean", json={"images": True})
             assert r.status_code == 200 and not files["chunks"].exists()
     finally:
+        seen.set()
         mgr.close()
 
 
