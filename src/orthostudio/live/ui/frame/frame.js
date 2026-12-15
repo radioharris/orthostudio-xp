@@ -9,7 +9,7 @@
 // first time the part is shown and kept alive after: a build or a stream goes on while the other
 // part is shown.
 
-import { applyStatic, detectLanguage, language, setLanguage } from "../static/i18n.js";
+import { applyStatic, detectLanguage, language, setLanguage, t } from "../static/i18n.js";
 import { TEXT_SIZES, applyTextSize, bindTextSize, savedTextSize } from "../static/textsize.js";
 import { NORMAL, bindZoom, savedZoom } from "../static/zoom.js";
 
@@ -125,6 +125,29 @@ function applyTheme(theme) {
   } catch (_e) {
     // kept by the app all the same (keep)
   }
+  drawThemeButton();
+}
+
+/** The theme the button moves to from ``theme`` ("", "dark" or "light"), a loop over all three:
+ * from the system's to the opposite of the screen (``systemDark``), from that to the other forced
+ * theme, and from that back to the system's. */
+export function nextTheme(theme, systemDark) {
+  const opposite = systemDark ? "light" : "dark"; // the theme the system's screen does not show
+  if (theme === "") return opposite;
+  if (theme === opposite) return systemDark ? "dark" : "light";
+  return "";
+}
+
+/** Write the theme in use on the button: its title, the tooltip, names the choice from i18n.js's
+ * app.theme_* keys, and data-i18n-title is kept in step so the language's next applyStatic
+ * re-applies that key in the new language instead of the HTML's generic app.theme. */
+function drawThemeButton() {
+  const button = $("theme-btn");
+  if (!button) return;
+  const theme = document.documentElement.dataset.theme || "";
+  const key = theme === "dark" ? "app.theme_dark" : theme === "light" ? "app.theme_light" : "app.theme_auto";
+  button.dataset.i18nTitle = key;
+  button.title = t(key);
 }
 
 /** What the pilot chose here, as the app keeps it (frame.py clean_prefs). */
@@ -460,10 +483,8 @@ function boot() {
     keep();
   });
   $("theme-btn").addEventListener("click", () => {
-    const root = document.documentElement;
-    const dark = root.dataset.theme === "dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
     pending.delete("theme");
-    applyTheme(dark ? "light" : "dark");
+    applyTheme(nextTheme(document.documentElement.dataset.theme || "", matchMedia("(prefers-color-scheme: dark)").matches));
     tellPages();
     keep();
   });

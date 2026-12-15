@@ -10,7 +10,10 @@ const STRINGS = {
   fr: {
     "app.mock": "mode maquette",
     "app.language": "Langue",
-    "app.theme": "Thème clair / sombre",
+    "app.theme": "Thème clair / sombre / système",
+    "app.theme_light": "Mode clair",
+    "app.theme_dark": "Mode sombre",
+    "app.theme_auto": "Mode auto",
     "app.loading": "Chargement…",
     "app.error_network": "Le moteur ne répond pas ({status}).",
     "app.settings_unread": "Un réglage n'a pas pu être lu par cette version, et sa valeur par défaut est utilisée : {list}. Choisissez-le à nouveau pour le fixer.",
@@ -1449,7 +1452,10 @@ const STRINGS = {
   en: {
     "app.mock": "mock mode",
     "app.language": "Language",
-    "app.theme": "Light / dark theme",
+    "app.theme": "Light / dark / system theme",
+    "app.theme_light": "Light mode",
+    "app.theme_dark": "Dark mode",
+    "app.theme_auto": "Auto mode",
     "app.loading": "Loading…",
     "app.error_network": "The engine does not answer ({status}).",
     "app.settings_unread": "A setting could not be read by this version, so its default is used: {list}. Choose it again to settle it.",
