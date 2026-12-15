@@ -90,28 +90,30 @@ def free_port() -> int:
 
 
 def let_go(sock: socket.socket) -> None:
-    """Close a stand-in streamer's socket, waking first a thread that reads it: Linux keeps a
-    socket bound while a thread waits on it, closed or not, and the next test could not bind the
-    port (its read then gives no data)."""
+    """Close a stand-in streamer's socket and wait until its port is free. On Linux, a thread
+    still reading the socket keeps the port taken for a moment, and the plugin would think that
+    Live is running."""
+    if sock.fileno() == -1:  # already closed by the test
+        return
+    address = sock.getsockname()
     with contextlib.suppress(OSError):
-        sock.shutdown(socket.SHUT_RDWR)
+        sock.shutdown(socket.SHUT_RDWR)  # wakes the thread
     sock.close()
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.bind(address)
+                return
+            except OSError:
+                time.sleep(0.01)
 
 
 @contextlib.contextmanager
 def live_port(port: int):
     """Bind Live's port as the streamer does, and release it on the way out."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    end = time.monotonic() + 10
-    while True:
-        try:
-            sock.bind(("127.0.0.1", port))
-            break
-        except OSError:
-            # the previous test's thread may still hold the port, so retry for a few seconds
-            if time.monotonic() > end:
-                raise
-            time.sleep(0.02)
+    sock.bind(("127.0.0.1", port))
     try:
         yield sock
     finally:

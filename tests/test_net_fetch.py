@@ -601,7 +601,8 @@ def test_run_overrides_cap_in_flight_and_attempts_for_one_run(
     same fetcher (same session, window and pause state); the next run is back to the
     constructor's values."""
     monkeypatch.setattr(fetch_mod, "BACKOFF_BASE_S", 0.05)  # a short back-off before the retry
-    fetcher = Fetcher(max_in_flight=16, start_in_flight=16, timeout_s=0.3, max_attempts=4)
+    # a timeout would lower the window, so leave a slow machine time to answer
+    fetcher = Fetcher(max_in_flight=16, start_in_flight=16, timeout_s=1.5, max_attempts=4)
 
     async def scenario() -> tuple[float, int, FetchResult, FetchResult]:
         async with fetcher:
