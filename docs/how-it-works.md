@@ -15,8 +15,7 @@ how to get that space back.
   stores each corner to about 20 cm; a triangle thinner than that which the rounding stands on its
   edge is left out, because X-Plane's flight model stops on such a vertical face. Every point of
   a runway, taxiway, apron or levelled road carries the height it is flattened to; a point that
-  would come out with none keeps the height of the ground and the build log says so, because a
-  missing height made X-Plane on Windows stop loading the tile (Alderney and Saint-Brieuc, 2026).
+  would come out with none keeps the height of the ground, and the build log says so.
 - **Texture**: one aerial image of 4096 × 4096 pixels, stored as DDS (compressed for the graphics
   card, with its smaller versions for distance). At ZL16 a texture covers about 7 km on a side,
   so a tile uses about 180 to 230 of them, about 1.4 GB. Each comes with a small `.ter` file
@@ -57,20 +56,12 @@ A build shows seven steps per tile on the Works screen. A tile's OSM step reads 
 OpenStreetMap data when it does not have it yet. Where a prepared library covers the tile it takes
 about a second, because the same questions have already been answered for that square and the
 answers are files; at road level 5 a dense tile's small roads weigh tens of megabytes, and it
-takes up to ten seconds or so, two or three of them downloading (Switzerland, 2026-09-25).
-Elsewhere the public Overpass servers are asked, which is about 8 to 15 s a tile when they answer
-(measured 2026-09-14), with the download rate shown in the step and the layers received in its
-tooltip. The
-library's table of contents comes whole the first time only: after that a build just asks whether
-it changed, and the connections to the library stay open from one tile to the next. The relief
-and the tracing of the roads, water and airports for the mesh have steps of their own, Relief and
-Terrain: they take most of the time, 17 to 36 s of relief and 46 to 75 s of tracing on those
-Swiss tiles at road level 5, and with them in one Data step a map read in two seconds from the
-library read "Data 28 s" (2026-09-26). While a relief file downloads, Relief shows its speed as it
-arrives; then the speed leaves the step and its tooltip says the file is being read: a USGS square
-of 430 MB takes about half a minute to arrive at 16 MB/s and some 45 s more to read, and the speed
-of the finished download, left in place, made those seconds look stuck (2026-09-29). Its bar fills with the file
-as it arrives, then goes on by the time the reading takes.
+takes up to ten seconds or so. Elsewhere the public Overpass servers are asked, some 8 to 15 s a
+tile when they answer, with the download rate shown in the step and the layers received in its
+tooltip. The relief and the tracing of the roads, water and airports for the mesh have steps of
+their own, Relief and Terrain, which take longer. While a relief file downloads, Relief shows its
+speed; then its tooltip says the file is being read, which can take as long for a big one. Its bar
+fills with the file as it arrives, then goes on by the time the reading takes.
 
 Two places are looked in before those servers, in order: a folder of your own, if you named one in
 Settings, and the prepared library this version carries. Each one is taken whole or not at all, and
@@ -86,8 +77,7 @@ whose coastline in the library would not close, which OpenStreetMap sometimes ha
 hours, is taken from the servers instead, and one whose kept map data has such a coastline is
 asked for again at its next build. A coastline can also be wrong the other way: a building, a
 river island or a lake island tagged as a coastline in OpenStreetMap is read, as Ortho4XP reads
-it, as an island in the open sea, and the whole tile around it becomes sea at 0 m. Tehran, Manaus,
-Chengdu and Asuncion were drowned that way in October 2026. When a coastline would make a whole tile
+it, as an island in the open sea, and the whole tile around it becomes sea at 0 m. When a coastline would make a whole tile
 sea, its sea is checked against X-Plane's own scenery: if X-Plane draws more than half of it as
 land, the coastline is ignored, the tile is land, and Works says where that coastline is, so it
 can be corrected in OpenStreetMap. There is
@@ -102,7 +92,7 @@ tile fails for want of map data.
 | Step | What it does | Typical time (ZL16, one tile, M4 Pro) |
 |---|---|---|
 | **OSM** | Reads the OpenStreetMap airports, roads, coastline and water of the tile: from the prepared library, or from the public Overpass servers. | 1-4 s from the library, 8-15 s from Overpass when it answers |
-| **Relief** | Reads the elevation: X-Plane 12's own scenery from the disk, or the files Settings asks for (Copernicus, USGS, Canada's lidar), downloaded the first time, however long a big one takes, and kept. | 5-30 s when Copernicus files are downloaded (measured 2026-09-26) |
+| **Relief** | Reads the elevation: X-Plane 12's own scenery from the disk, or the files Settings asks for (Copernicus, USGS, Canada's lidar), downloaded the first time, however long a big one takes, and kept. | 5-30 s when Copernicus files are downloaded |
 | **Terrain** | Traces the lines the relief must follow (shores, flat runways, rivers, roads), then cuts the relief into triangles, finer where it matters: mountains, shores, airports. | 10-30 s: the tracing 5-20 s, up to a minute at road level 5, the mesh 4-10 s |
 | **Coast** | Builds the water masks: soft transitions between the photo and X-Plane's water. | 1-4 s |
 | **Imagery** | Downloads the image pieces, assembles them into textures, compresses them to DDS. | 30 s to 2 min if nothing is cached (the provider's speed and your connection decide), 10-15 s if the pieces are |
@@ -112,9 +102,7 @@ tile fails for want of map data.
 Several tiles are built at once: the relief of up to three tiles is computed at the same time,
 the masks and DSFs of the others alongside, and the image encoding uses all the cores but two
 (61 processes at most on Windows, which refuses more).
-Downloads go through one network lane: one tile's imagery after the other, with up to 128
-requests to the provider at the same time (a limit measured not to get throttled,
-`docs/benchmarks/network.md`). A relief you chose to download (Copernicus, USGS) has a lane of
+Downloads go through one network lane: one tile's imagery after the other. A relief you chose to download (Copernicus, USGS) has a lane of
 its own beside it, one tile at a time, so the images never wait for it. On a cold build the
 imagery is most of the time, and the processor mostly waits for the provider.
 
@@ -153,30 +141,20 @@ by default, as in Ortho4XP; a tile takes it at its next build, which makes its t
 *Rounded road ends* (Settings, for experts, Roads) gives them the round ends of Ortho4XP 1.30,
 which take out the bumps across a road where two roads meet. It costs nothing at the main roads;
 in a big city at the service roads, where nearly every house has its driveway, it doubles the time
-and memory the tracing takes (Atlanta: 25 min 38 s and 23.9 GB against 11 min 46 s and 14.5 GB). Off by
+and memory the tracing takes. Off by
 default, as in 1.1.0: a tile built with 1.1.0 keeps its terrain; one built with 1.2.0, which drew
 them round, keeps it with the box ticked and makes it again angular otherwise.
 
 **Each tracing in a program of its own.** The tracing of a tile runs in a program started for that
 tile alone, beside the one that builds and downloads, and closed when the tracing is done. All the
 memory it took goes back to the computer then, and the images of the batch keep downloading at full
-speed while tracings run. Until 1.2.1 it ran inside the app: a row of 23 dense tiles at the service
-roads ran out of 64 GB and went through once the app was started again, and the images came at 60 %
-of the line while tracings ran. A tracing that runs out of memory stops its tile, and the tiles
+speed while tracings run. A tracing that runs out of memory stops its tile, and the tiles
 that need it, with a message that says so; the rest of the batch goes on. A tracing waits for the
-memory its roads take, counted in the tile's map data once it is downloaded: a country tile at the
-service roads with round ends reserves 1.8 GB, Atlanta 6.4, about what they take on a Mac; on
-Windows, where the same tracings take about a fifth less, 1.4 and 5.0. A big city
+memory its roads take, counted in the tile's map data once it is downloaded. A big city
 waiting for that memory is not overtaken by the smaller tiles: it starts as soon as the room is
 there, and they follow beside it. The water masks reserve memory for the squares of photo where
-there is sea or a large lake to mask, a little for a lake, nothing more inland, and start as many
-workers as half of the memory holds: the heaviest fades (our own fade, the three steps, or any fade
-with the shallow water near the shore) get two or three on a computer of 16 GB instead of eight:
-measured on a tile of coasts and fjords, 2 to 4 seconds more a tile at the default mask level, 10
-to 19 at level 16. The default fade keeps its eight. A DSF
-reserves what its mesh takes, about 0.6 GB a million triangles, and the images start as many
-encoders as the memory holds: two on a computer of 8 GB, six on 16, twelve on a large Mac. Until
-1.2.1 every tracing counted 1.2 GB, and three big cities could start together whatever they took.
+there is sea or a large lake to mask, a little for a lake, nothing more inland. A DSF reserves what
+its mesh takes, and the images start as many encoders as the memory holds.
 
 **How much memory a build takes.** "Memory for building" (Settings, For experts, This app) lets a
 build reserve 80, 70 (the default) or 60 % of the computer's memory; the rest is room for X-Plane
@@ -184,14 +162,11 @@ opened during the build. Below that, a build takes only what is free when a step
 X-Plane, the browser or the app itself already hold is left to them, and a tenth of the memory is
 always left to the system. High may build faster on a computer of 16 GB or less: a big city and
 the next tile then trace side by side. X-Plane opened during such a build may stutter until the
-steps already started end, since a step keeps the memory it took. Until 1.2.1 a build reserved
-60 % of the memory whatever the other apps held.
+steps already started end, since a step keeps the memory it took.
 
 The tracings also have places of their own, so a tile is meshed as soon as it is traced, and its
 images start as soon as it and its neighbours are meshed, while the other tiles are still being
-traced. Until 1.2.1 every tile was traced before any was meshed, and the images waited for the
-whole batch's terrain: on 25 tiles at the service roads, the first images started after 3 min 13 s
-instead of 20 min 24 s, and the terrain was done after 8 min instead of 23.
+traced.
 
 **Why a tile's images wait for Coast, even with no water.** In Works, a tile's Imagery stays
 "waiting" until its Coast step is done, and Coast waits for the tile's eight neighbours to be
@@ -209,17 +184,13 @@ meanwhile, so that it does not stay idle: Works may then show two tiles' Imagery
 first at its last percent. It finishes as soon as its pieces arrive.
 
 **Big cities in pieces.** With the limit of road points raised above its 200 000 (Settings, for
-experts, Roads), a big city at the service roads has a network too large to trace in one piece: the
-roads of Atlanta, with two million points, took 23 minutes and close to 20 GB. Past 200 000
-segments, the network is then cut into 64 squares, traced side by side on a few cores and put
-together again: 1 min 27 s, and 2.1 GB for each of the four programs. The outlines of the flattened
-roads move by half a metre, 2 m at a few points. At the default limit nothing changes, and no tile
+experts, Roads), a big city at the service roads has a network too large to trace in one piece: it
+is cut up, traced on several cores and put together again, many times faster. The outlines of the
+flattened roads move by half a metre, 2 m at a few points. At the default limit nothing changes, and no tile
 is built again.
 
 The images of each tile are downloaded and converted in a program of their own too, so the rest of
-the work never holds the line back: while the terrain was built, the images of that batch came at
-two thirds of a slow line, and now at its full speed, without asking for any of them twice. On a
-fast line nothing changes but half a second a tile, the time that program takes to start.
+the work never holds the line back.
 
 **An image piece that does not arrive.** Out of tens of thousands of requests, a few can stall while
 the others flow. Once the rest of the tile's imagery is done, OrthoStudio XP asks for them again
@@ -229,10 +200,8 @@ then not installed, and *Retry the missing ones* fetches just those pieces. The 
 the pieces asked for again and those recovered.
 
 While the imagery flows, a piece much later than the others is asked for a second time at once,
-and the first answer wins. "Much later" is measured against the line itself: twice the time most
-pieces took, and at least a second. Until 1.2.1 it was a second for every line, and on a slow line,
-where every piece takes longer than that, nearly every piece was asked for twice and the line
-carried half of what it could (a source at 0.3 MB/s, 2026-10-28).
+and the first answer wins. "Much later" follows the pace of your own line, so that a slow one does
+not ask for everything twice.
 
 **What a build really wrote and downloaded.** The final report in Works says, for each step and
 in total, how much the build wrote on your disk and how much it downloaded: measured as it ran,
@@ -262,18 +231,15 @@ most of all. The download time starts from the speed your connection showed on y
 speed the build actually shows, moving smoothly rather than jumping. A step reads *running* only
 while it works, and *waiting* when part of it is done and the rest waits for its turn. A step far
 past its usual time that has stopped moving says *longer than usual*, and the time left then reads
-*longer than expected* rather than a range it can no longer keep. A tile's Vectors step once sat at
-10 % for twelve minutes on a large airport while the time left still promised a few (2026-10-19).
+*longer than expected* rather than a range it can no longer keep.
 
 **Every bar means something.** A step that counts what it does fills its bar with that: the map
 layers received, the megabytes of a relief file, the images done. The steps that count nothing,
 the meshing of the terrain, the coast masks, the writing of the X-Plane terrain, fill it with the
 time they have run against the time they usually take on your computer, which OrthoStudio XP
 learns from your builds: steadily, then slower if one takes longer than usual, never full before
-it has ended. Terrain used to sit at 56 % for the forty seconds of a mesh, then jump (2026-09-29).
-Hold the mouse over a step at work to read what it is doing, in a small bubble of two lines that
-keeps up with it: the step and how far it is, then what it does in words. The system's bubble
-blinked at each change of its words, four times a second (2026-10-02).
+it has ended. Hold the mouse over a step at work to read what it is doing, in a small bubble of two lines that
+keeps up with it: the step and how far it is, then what it does in words.
 
 **Several builds.** One build runs at a time, and takes up to 500 tiles. A build started while
 another runs waits in a queue and starts as soon as the one before it ends; the Plan stays open
@@ -445,9 +411,8 @@ cross: stop it first.
 
 **Imagery sources.** Bing Maps and Esri cover the whole world and come first in every list, then
 EOX's Sentinel-2 mosaic, the whole world too but at ZL14 at most, light for flying high; EOX
-refuses images when asked too fast, and OrthoStudio XP then waits, slows down and asks again. It
-serves about 60 images a second and refuses the rest (measured 2026-10-29), so OrthoStudio XP asks
-for 50 at most, about 0.5 MB/s: much slower than Bing, whatever your line. Above ZL14 EOX only
+refuses images when asked too fast, and OrthoStudio XP then waits, slows down and asks again: much
+slower than Bing, whatever your line. Above ZL14 EOX only
 enlarges its images, so the airports of an EOX tile are not made sharper than ZL14, whatever the
 airports' level in Settings: at ZL18 each would cost minutes for not one more detail. The
 other sources are a country's (the Netherlands, Spain, Luxembourg, Japan, the United States): the
@@ -481,8 +446,7 @@ The Plan recalls the answers in one sentence before you build, and works out the
 nothing to press first. *Build* waits only when the disk cannot hold the build, and says so.
 The photos of the airports made sharper count too: for a tile built before, from their outline in
 its OpenStreetMap data; for a tile never built, from X-Plane's own list of airports, their runways
-and 250 m around, which comes close (1 037 photos against 1 150 on 18 tiles). Until 1.1.0 the Plan
-of a tile never built left them out: 54 photos announced, 114 built (2026-10-15).
+and 250 m around, which comes close.
 Answers count once saved: until then the Settings tab carries a dot, and the Plan and the Library's
 *Build again…* say that a build uses the settings saved before.
 
@@ -517,14 +481,12 @@ takes the relief, roads, forests and buildings from X-Plane's own scenery, and a
 Custom Scenery. X-Plane's scenery is in `Global Scenery/X-Plane 12 Global Scenery`, except the
 regions of its demo (Maui to Kauai, the coast of Oregon and Washington, south-east Alaska), which
 its installer keeps in `Global Scenery/X-Plane 12 Demo Areas` only: OrthoStudio XP reads both, the
-first when a square is in both. Until 0.1.11 it read only the first, and said Hawaii's scenery was
-not installed to a user who had installed it all. It finds X-Plane by itself, first in the list
+first when a square is in both. It finds X-Plane by itself, first in the list
 X-Plane's installer keeps, then in the
 usual folders (`~/X-Plane 12` or `/Applications/X-Plane 12` on a Mac; `C:\X-Plane 12`, or
 `X-Plane 12` on the desktop or in your user folder, on Windows). With more than one X-Plane 12 on
 the computer it takes the first, names the others in Settings, and the Library says which one its
-*In X-Plane* column speaks of: a user installed a tile into an X-Plane 12 they had forgotten,
-and found nothing in the Custom Scenery of the one they fly. When it finds none, for example in
+*In X-Plane* column speaks of. When it finds none, for example in
 a virtual machine whose X-Plane is installed on the host, step 3 of the Plan says so before any
 estimate, and its button opens the Settings question *Where is X-Plane 12 installed?*, where
 *Choose the X-Plane folder…* opens the Finder's (or the File Explorer's) folder window: nothing is estimated
@@ -573,9 +535,8 @@ or ⌘ with plus, minus and 0 do the same), and `Aa` beside it makes the text al
 The window opens where you left it, the size it had, and in the middle of the screen the first time
 or when that screen is no longer there. On Linux the page opens in your browser instead: the web
 view a window needs there is built for the distribution's own Python, and OrthoStudio XP carries its
-own, so nothing a user installs would reach it. On Windows the window is drawn by Microsoft's
-WebView2, which must be version 101.0.1210.39 or later: with an older one, as on a cloud PC whose
-WebView2 had not been updated since 2022, the page opens in your browser too, and says how to update
+own. On Windows the window is drawn by Microsoft's
+WebView2, which must be version 101.0.1210.39 or later: with an older one, the page opens in your browser too, and says how to update
 it (Microsoft's installer, run as administrator), which the OrthoStudio XP installer also offers.
 The `window` line of *Checks*, at the foot of the page, says so, and the page says it once at the
 top. What the engine writes as it works goes to `serve.log`: `~/Library/Logs/OrthoStudio XP` on
@@ -595,11 +556,9 @@ takes space in its **data folder**: `~/.orthostudio` too, unless Settings name a
 *Where should the tiles and the downloaded imagery go?*, on an external disk for instance.
 The status bar names that folder at its right end, and the button beside it shows it in the
 Finder, the Windows File Explorer or the Linux file manager: `.orthostudio` starts with a dot,
-which hides it in the Finder, and a user looked for their tiles there in vain (2026-09-22).
+which hides it in the Finder.
 `~/.orthostudio` may itself be a link to another disk: the Library knows each tile by the folder
-the link leads to, and lists it once whether it was built alone or added to X-Plane. A tile built
-without installing, then built again with the install, had two rows until 2026-10-05; they become
-one when the app starts.
+the link leads to, and lists it once whether it was built alone or added to X-Plane.
 
 ```
 ~/.orthostudio/
@@ -670,8 +629,7 @@ exists: one not made yet is refused with the advice to make it first, and one wh
 unplugged with the advice to plug it in. A hard disk works, more slowly than an SSD: a build reads
 and writes thousands of files at a time. OrthoStudio XP writes the downloaded image pieces without
 forcing each one to the disk, and checks them whenever it reads them back (a damaged one is
-downloaded again); on a hard disk under Windows, forcing every file made the images several times
-slower (measured 2026-09-28). The textures and their small `.ter` files are not forced one by one
+downloaded again). The textures and their small `.ter` files are not forced one by one
 either: a tile's are forced as a group before the tile is handed to X-Plane, so X-Plane gets no
 file a power cut could still spoil, and a build that follows one cut short by a power cut, a
 crash of the system or a disk unplugged first checks what that build wrote since its last tile,
@@ -685,8 +643,7 @@ log names the file, and the next build checks it. At the start of the app, the L
 of the tiles but their folders: a tile's size, its colours and what it was built with are
 remembered, and read again when the tile is built again or changes, which is checked in the
 background; a size not known yet shows no figure a moment while it is measured, and the store keeps
-its own size up to date (on a hard disk the Plan and the Library waited minutes for these figures). The program itself starts faster
-from an SSD.
+its own size up to date. The program itself starts faster from an SSD.
 Nothing is moved: the tiles built before stay where they are and keep working in X-Plane, and the
 next ones go to the new folder, *Build again* included: it builds the same tiles with the same
 choices in the folders Settings name now (the data folder, X-Plane's, the patches'), and while the
@@ -717,8 +674,7 @@ the one a build would change is found at a glance among the chosen squares.
 source delivers it, tones it down a little, a lot, or by your own numbers (brightness, contrast and
 colour, under *For experts*). It is applied when the textures are encoded, which is the last step
 that reads the downloaded images: changing your mind builds the tile again **without downloading
-anything**, in about 15 s for a ZL16 tile. A user of the X-Plane.Org page asked for it after editing their
-screenshots by hand (2026-09-18).
+anything**, in about 15 s for a ZL16 tile.
 
 **Colours square by square, and zone by zone.** Settings answers for everything you build; step 1
 of the Plan sets the colours of the squares you chose (with the same sliders and the same preview);
@@ -1004,20 +960,14 @@ X-Plane reads: no file can have a name on two disks. The cache keeps a second co
 building the tile again takes them as they are. *Disk space* offers that copy in a box of its own,
 *Delete the textures kept here of the N tiles on another disk*: ticked, the cache's copy goes, and
 the tiles keep theirs. Building one of them again then makes its textures again from the
-downloaded images: nothing is downloaded, and the textures come out the very same (measured on a
-tile at ZL16 with 213 images: 9.8 s with the cache on the Mac's own disk, 42 s in a workshop whose
-cache is on an external USB disk, every image identical to the byte, 2026-10-23). Its tracing,
+downloaded images: nothing is downloaded, and the textures come out the very same. Its tracing,
 mesh, relief and DSF stay in the cache. If you delete the downloaded images too, at the same time
 or later, there is nothing left to prepare the images from: that build downloads them again, and
-the provider may have changed them since, as the words under the box say. A user had moved their
-`tiles` folder to another partition with a link, for room: every image was then on both, 358 GB
-twice, and the cache filled the disk the move was to free (2026-10-23).
+the provider may have changed them since, as the words under the box say.
 
 The cache counts on its own files only. It keeps nothing of where a tile's copies are, and takes
 nothing back from them: a tile is yours, and you may move it, retouch it, unplug its disk or delete
-it. A version for a few days of 2026-10 let the cache's copy go without being asked and took the
-images back from the tile; a review found cases where a build ran from a copy that was no longer
-there. A tile's folder is now never written from a source that has gone: a build whose results in
+it. A tile's folder is now never written from a source that has gone: a build whose results in
 the cache were deleted meanwhile by another program (a terminal's `osxp clean` beside the app)
 stops before touching the tile, which stays as it was.
 
@@ -1103,7 +1053,7 @@ it stays there.
 At night Live lights the towns on its photos, street lamps and windows along X-Plane's roads: it
 makes these lights from two hours before sunset in X-Plane, and X-Plane shows them from dusk.
 Soft, Normal, Strong or No in its Settings (the guide's "Towns at night"). Those made are kept for
-the next flights, on Windows compressed, in more than ten times less space.
+the next flights.
 
 Live lays its photos on X-Plane's own mesh, or on its own mesh of the world (**Mesh** in its
 Settings, below). Its own comes by region (Europe, North America...), downloaded before flying
