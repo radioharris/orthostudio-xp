@@ -26,6 +26,7 @@ from orthostudio.live import aoregions, meshstore, overlays, scenery, session, x
 from orthostudio.live import names as live_names
 from orthostudio.live.aoregions import lists_dir, regions_dir
 from orthostudio.live.cache import ChunkCache
+from orthostudio.live.flightplan import FlightPlan
 from orthostudio.live.geo import dsf_rel_path
 from orthostudio.live.names import (
     SquareWaitError,
@@ -33,6 +34,7 @@ from orthostudio.live.names import (
     mask_name,
     named_by,
     square_list,
+    squares_round,
 )
 from orthostudio.live.pack import live_root
 from orthostudio.live.region import changed_regions, owners
@@ -42,7 +44,7 @@ from orthostudio.live.settings import (
     save_language,
     settings_at_start,
 )
-from orthostudio.live.streamer import Fix, Streamer
+from orthostudio.live.streamer import PAUSED, Fix, Streamer
 from orthostudio.live.xpmesh import SquareMade
 from orthostudio.model import TileRef
 from orthostudio.pipeline.textures import border_mask_filename, write_border_mask
@@ -711,6 +713,7 @@ def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
         asked = len(host.asked)
         masks.ask(SQ)
         assert wait_for(lambda: len(host.asked) > asked and not masks.coming(SQ))  # RETRY_S
+        assert masks.coming(SQ, patient=True)  # they may still come
         host.down = False
         assert wait_for(lambda: xpsquares.masks_state(folder)[0])  # asked again after it
     finally:
@@ -780,23 +783,28 @@ def test_a_square_waits_for_its_masks_until_the_limit(
         def ask(self, sq) -> None:
             self.asked.append(sq)
 
-        def coming(self, sq) -> bool:
-            return True
+        def coming(self, sq, patient=False) -> bool:
+            return patient or not silent[0]
 
         def close(self) -> None:
             pass
 
-    until = [time.time() + 60]
+    until, early, silent = [time.time() + 60], [False], [False]
     with ThreadPoolExecutor(1) as pool:
         maker = xpsquares.Maker(
             mesh, 0, lambda sq: 0, lambda sq: None, quiet, plans=lambda: (0, 0),
-            pool=pool, masks=Coming(), wait_until=lambda: until[0],
+            pool=pool, masks=Coming(), wait_until=lambda: until[0], early=lambda sq: early[0],
         )  # fmt: skip
         with pytest.raises(SquareWaitError) as waited:
             maker.come(SQ)
         assert waited.value.why == "its masks being downloaded" and SQ not in maker.making
         assert maker.masks.asked == [SQ]
-        until[0] = time.time() - 1  # past the limit
+        # past the limit and the host silent, but nobody needs this square yet
+        until[0], early[0], silent[0] = time.time() - 1, True, True
+        with pytest.raises(SquareWaitError) as waited:
+            maker.come(SQ)
+        assert waited.value.why == "its masks being downloaded" and SQ not in maker.making
+        early[0] = False
         with pytest.raises(SquareWaitError):
             maker.come(SQ)
         assert SQ in maker.making
@@ -1436,5 +1444,74 @@ def test_the_squares_made_at_once_in_flight_at_a_start_and_at_a_jump(
         st.arrived()
         assert maker.at_once(near) == maker.at_once(far) == xpsquares.MAKERS
         assert maker.wait_until() == 1234.5  # the squares further out still wait for their masks
+    finally:
+        close(st)
+
+
+def test_the_top_of_descent_is_made_early_only_when_live_is_at_rest(
+    tmp_path: Path, home: Path
+) -> None:
+    """In cruise on the plan, the squares of a jump to the top of descent are made one at a time,
+    once Live has finished everything else and X-Plane loads nothing. Those made are kept."""
+    choose(home)
+    pack = tmp_path / "pack"
+    session.prepare(
+        session.Options(xplane=xplane_with(tmp_path, {}), pack=pack, no_plugin=True), log=quiet
+    )
+    st = stream(pack, tmp_path, [])
+    cruise = Fix(46.5, 2.5, gs_ms=230.0, trk_deg=0.0)
+    off_route = Fix(46.5, 2.8, gs_ms=230.0, trk_deg=0.0)  # 23 km beside it
+    descent = squares_round([(55.5 - 18.52 / 111.32, 2.5)], 0, lag=0)
+
+    def early(fix: Fix = cruise) -> set:
+        st.plan(fix, x_plane_there=False)
+        near = squares_round([(fix.lat, fix.lon)], live_names.RING)
+        assert near <= st.names.target and descent <= st.names.keep
+        assert len(st.names.target - near) <= 1 and st.names.target - near <= descent
+        return st.names.target - near
+
+    try:
+        st.plan(cruise, x_plane_there=False)
+        assert not st.names.keep & descent  # no plan yet
+        st.flight_plan = FlightPlan(
+            "A-B", [(45.0, 2.5), (55.5, 2.5), (57.0, 2.5)], "1", ["A", "TOD", "B"]
+        )
+        st.jump_can = {"ok": True, "why": None}
+        assert not early()  # the squares round the aircraft come first
+        st.names.done |= squares_round([(46.5, 2.5), (46.5, 2.8)], live_names.RING)
+        first = early()
+        assert first and early() == first
+        assert all(map(st.xplane_mesh.early, descent)) and not st.xplane_mesh.early((46, 2))
+        st.names.failing[next(iter(first))] = [0.0, 0.0, 1, "the disk is full"]
+        second = early()
+        assert second and second != first  # the failed one is tried again after the others
+        st.names.done |= descent - first
+        assert early() == first
+
+        assert not early(off_route)
+        st.jump_can = {"ok": False, "why": "low"}
+        assert not early()
+        st.jump_can = {"ok": True, "why": None}
+        st.jump = {"state": "holding"}
+        assert not early()
+        st.jump = {}
+        st.load_until = time.monotonic() + 60  # X-Plane has just loaded scenery
+        assert not early()
+        st.load_until, st._load_since = 0.0, time.monotonic() - 600  # it is still loading
+        assert not early()
+        st._load_since = None
+        st.in_flight["far.dds"] = (50.0, 1)  # a texture is being built, even one not needed yet
+        assert not early()
+        st.in_flight.clear()
+        assert early() == first
+        st.names.done |= descent
+        assert not early()
+
+        st.standby = PAUSED
+        st._want((cruise.lat, cruise.lon))
+        assert not st.names.target and not st.names.keep & descent
+        st.standby = None
+        st.plan(Fix(46.5, 2.5, gs_ms=230.0, trk_deg=180.0), x_plane_there=False)
+        assert not st.names.keep & descent  # flown the other way, so the plan is another flight's
     finally:
         close(st)

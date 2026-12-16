@@ -535,8 +535,10 @@ class Streamer:
         # squares' files before their textures, those in batches
         self.start_held = False
         self.jumping = False  # whether the plugin holds X-Plane for a jump
-        # when squares stop waiting for their masks (xpsquares.MASKS_WAIT_S). Not reset on arrival,
-        # because some squares are still being made then
+        self.early: set[Square] = set()  # the squares to make early, at the top of descent
+        self.at_rest = False  # whether Live had finished all its work when the last plan began
+        # when squares stop waiting for their masks (xpsquares.MASKS_WAIT_S), except the early ones.
+        # Not reset on arrival, because some squares are still being made then
         self.masks_until = 0.0
         self.load_until = 0.0  # monotonic: Live holds back until then (x_plane_loads)
         self._pool: deque[int] = deque(maxlen=POOL_WINDOW)  # X-Plane's workers running, read
@@ -730,6 +732,7 @@ class Streamer:
             self.plans,
             soft_banks=soft_banks(pack_dir),
             wait_until=lambda: self.masks_until,
+            early=lambda square: square in self.early,
             at_once=self.squares_at_once,
         )
         # the files of the squares round the aircraft, a start and the camera (_want_squares)
@@ -918,7 +921,8 @@ class Streamer:
         and a start X-Plane is loading, all kept until the flight is there (:meth:`arrived`); the
         rest a ring farther taken away (orthostudio.live.names). While Live's pause holds
         (FINISHING, PAUSED), none made and X-Plane's window round the aircraft alone kept
-        (:meth:`begin_standby`); while it waits, as without it."""
+        (:meth:`begin_standby`); while it waits, as without it. The squares at the top of descent
+        are made early, one at a time, when Live has nothing else to do (:meth:`may_prepare`)."""
         if self.names is None:
             return
         if starting:
@@ -932,11 +936,39 @@ class Streamer:
         if self.standby in (FINISHING, PAUSED):  # no square laid, X-Plane's window alone kept
             self.names.want(set(), squares_round(points, 0), center)
             return
+        near, descent = squares_round(points, RING), self.descent_squares()
+        self.early = descent - near
+        if self.may_prepare(near):
+            near |= self.names.next_to_make(self.early)
         self.names.want(
-            squares_round(points, RING),
-            squares_round(points, KEEP),
+            near,
+            squares_round(points, KEEP) | descent,  # those made early wait for the aircraft
             center,
             first=squares_round(points, 0),  # X-Plane's window before the ring
+        )
+
+    def descent_squares(self) -> set[Square]:
+        """Return the squares a jump to the top of descent needs, or none if there is no such jump
+        on this flight."""
+        here, fix = self._points.get("aircraft"), self.last_fix
+        if here is None or fix is None:
+            return set()
+        try:
+            to = destination("tod", None, self.flight_plan, *here, fix.trk_deg, fix.gs_ms)
+        except JumpRefusedError:
+            return set()
+        return squares_round([(to.lat, to.lon)], 0, lag=0)
+
+    def may_prepare(self, near: set[Square]) -> bool:
+        """Return whether Live may make a square at the top of descent now. Nobody is waiting for
+        it, so everything else comes first, including the squares ``near`` the aircraft."""
+        return (
+            self.on_route
+            and "tod" in self.jumps_open()
+            and self._load_since is None  # a long load may go on after Live is back to work
+            and not self.only_urgent()
+            and self.at_rest
+            and not self.names.waiting(near, say=False)
         )
 
     def hold_at(self, lat: float, lon: float) -> None:
@@ -1471,6 +1503,9 @@ class Streamer:
         with self.lock:
             self._plans_begun += 1
             number = self._plans_begun
+            # read now, because this plan is about to add more work
+            night = self.night is not None and self.night.busy()
+            self.at_rest = not (self.queue or self.in_flight or self.to_copy or night)
         came_from = self.last_fix
         jumped = x_plane_there and (
             self.last_fix is None

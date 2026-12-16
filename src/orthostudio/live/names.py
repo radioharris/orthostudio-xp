@@ -7,7 +7,8 @@ window round the aircraft (``orthostudio.live.evict``'s ``xplane_tiles``) and a 
 (:data:`RING`): made when the window comes near, for a start before the plugin lets X-Plane go, in
 flight a square of flight ahead; taken away once the window is two squares away (:data:`KEEP`),
 its DSF at once and its other files :data:`FILES_AFTER_S` later, the textures built kept (the
-disk budget's, ``orthostudio.live.evict``).
+disk budget's, ``orthostudio.live.evict``). In cruise, the squares at the top of descent are
+made early too, so that a jump there waits less (``Streamer.may_prepare``).
 
 A square's files come from the regions whose DSFs the pack holds there and next to it
 (:meth:`RegionTextures.owner`): its ``.ter`` files and water masks copied (masks linked on
@@ -1683,15 +1684,20 @@ class Names:
             if target == self.target and keep == self.keep and set(first) == self.first:
                 return
             self.target, self.keep, self.center = set(target), set(keep) | set(target), center
-            now = time.monotonic()
             for square in set(first) - self.first:
-                # X-Plane waits for this square now, so restart its time unless it has failed
-                failing = self.failing.get(square)
-                if failing is not None and not failing[2]:
-                    failing[0] = now
+                # X-Plane needs this square now, so forget its past failures and try again
+                self.failing.pop(square, None)
             self.first = set(first)
             self._seen_made()
             self._cond.notify_all()
+
+    def next_to_make(self, squares: set[Square]) -> set[Square]:
+        """Return the one of ``squares`` to make next, in a set, or an empty set if all are made.
+        Those that failed come last, so that they do not block the others."""
+        with self._cond:
+            left = sorted(squares - self.done)
+            left.sort(key=lambda s: self.failing[s][2] if s in self.failing else 0)
+        return set(left[:1])
 
     def waiting(
         self, squares: Iterable[Square], patient: bool = False, say: bool = True
@@ -1895,7 +1901,7 @@ class Names:
 
         writes.add("terrain files and masks (a 4 KB block each)", placed * 4096, placed)
         self.log(
-            f"  files of {count} squares round the aircraft made: {named} textures, "
+            f"  files of {count} squares made: {named} textures, "
             f"{placed} terrain files and masks, in {time.monotonic() - began:.1f} s"
         )
 

@@ -10,6 +10,7 @@ import errno
 import os
 import time
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -1340,13 +1341,39 @@ def test_a_first_error_after_long_waits_counts_its_own_minute(tmp_path: Path) ->
 
 
 def test_x_plane_waits_its_whole_time_for_a_square_that_was_further_out(tmp_path: Path) -> None:
-    """A square that waited long outside X-Plane's window is not given up at once when a start
-    or a jump brings it inside."""
+    """A square that waited long or failed outside X-Plane's window is not given up at once when a
+    start or a jump brings it inside."""
     s = streamer(tmp_path)
     names, square = s.names, (46, 2)
     names.want({square}, {square}, (46.5, 2.5))
     long_ago = time.monotonic() - 2 * WAIT_GIVE_UP_S
-    names.failing[square] = [long_ago, long_ago, 0, "its ground waiting for its turn"]
-    assert names.waiting({square}, patient=True, say=False) == set()
-    names.want({square}, {square}, (46.5, 2.5), first={square})
-    assert names.waiting({square}, patient=True, say=False) == {square}
+    for tries in (0, 3):
+        names.want({square}, {square}, (46.5, 2.5))
+        names.failing[square] = [long_ago, long_ago, tries, "its ground waiting for its turn"]
+        assert names.waiting({square}, patient=True, say=False) == set()
+        names.want({square}, {square}, (46.5, 2.5), first={square})
+        assert names.waiting({square}, patient=True, say=False) == {square}
+
+
+def test_live_is_at_rest_when_it_finished_what_the_last_plan_asked(tmp_path: Path) -> None:
+    """Each plan over new ground adds textures. Live is at rest if it made the last ones in time,
+    with no late copy and no night texture left."""
+    s = streamer(tmp_path)
+    fix = Fix(46.5, 2.9, gs_ms=230.0, trk_deg=90.0)
+    s.plan(fix, x_plane_there=False)
+    assert s.queue
+    s.plan(fix, x_plane_there=False)
+    assert not s.at_rest
+    s.queue.clear()  # all made
+    s.to_copy.add("a.dds")
+    s.plan(fix, x_plane_there=False)
+    assert not s.at_rest
+    s.queue.clear()
+    s.to_copy.clear()
+    s.night = mock.Mock(**{"busy.return_value": True})
+    s.plan(fix, x_plane_there=False)
+    assert not s.at_rest
+    s.queue.clear()
+    s.night.busy.return_value = False
+    s.plan(fix, x_plane_there=False)
+    assert s.queue and s.at_rest

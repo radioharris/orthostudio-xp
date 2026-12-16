@@ -35,8 +35,9 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   those of the other zoom where X-Plane's airports are not Live's own mesh's. Its masks are the
   host's files of the square, downloaded ahead, apart from its making (:class:`Masks`, its folder
   :func:`masks_of`); the square takes them where its folder is whole, else none. While the plugin
-  holds X-Plane, at a start or a jump, it waits for them, up to :data:`MASKS_WAIT_S`. Without soft
-  banks, all its water stays X-Plane's.
+  holds X-Plane, at a start or a jump, it waits for them, up to :data:`MASKS_WAIT_S`. A square made
+  early can wait longer, because nobody needs it yet. Without soft banks, all its water stays
+  X-Plane's.
 - *Room.* The squares made are a cache counted in Live's disk space with its textures, whatever
   the mesh Live streams onto (``evict.pick``, :meth:`Maker.drop`): the least recently used go
   first when room is needed, never one X-Plane may hold or the pack holds, their records kept, so
@@ -538,6 +539,7 @@ class Maker:
     the stream's plans have begun, and the number of the last one done (``Streamer.plans``);
     ``masks``: with soft banks, the squares' masks downloaded ahead (:class:`Masks`), None without;
     ``wait_until()``: when the squares stop waiting for their masks (:data:`MASKS_WAIT_S`);
+    ``early(square)``: whether a square is made ahead of time, so it can wait longer for its masks;
     ``at_once(square)``: how many squares may be in progress for this one to be started too
     (``Streamer.squares_at_once``). Used from that one thread, and by the disk budget, under
     :attr:`lock`."""
@@ -555,11 +557,13 @@ class Maker:
         pool: Executor | None = None,
         masks: Masks | None = None,
         wait_until: Callable[[], float] = lambda: 0.0,
+        early: Callable[[Square], bool] = lambda square: False,
         at_once: Callable[[Square], float] = lambda square: MAKERS,
     ):
         self.mesh = mesh
         self.masks = masks
         self.wait_until = wait_until
+        self.early = early
         self.at_once = at_once
         self.index = index
         self.owner = owner
@@ -596,6 +600,7 @@ class Maker:
         plans: Callable[[], tuple[int, int]],
         soft_banks: bool = False,
         wait_until: Callable[[], float] = lambda: 0.0,
+        early: Callable[[Square], bool] = lambda square: False,
         at_once: Callable[[Square], float] = lambda square: MAKERS,
     ) -> Maker:
         """The maker of X-Plane's mesh in Live's folder ``root``, making its squares where it is
@@ -616,6 +621,7 @@ class Maker:
             airports=airport_list(log),
             masks=Masks(sources[index], root, log) if soft_banks else None,
             wait_until=wait_until,
+            early=early,
             at_once=at_once,
         )
 
@@ -652,7 +658,7 @@ class Maker:
         begun after that is done: the stream plans its textures, known now, before its files
         count as made, which may end a start's wait (``streamer.start_count``). With soft banks, its
         masks and its neighbours' are asked first (:class:`Masks`), and it waits for its own until
-        ``wait_until()``."""
+        ``wait_until()``, or longer if it is made early."""
         if self.index is None or self.owner(square) != self.index or self.scenery is None:
             return
         if self.masks is not None:
@@ -674,8 +680,9 @@ class Maker:
             if square not in self.making:
                 if len(self.making) >= self.at_once(square):
                     raise SquareWaitError(why="its ground waiting for its turn")
-                masks = self.masks
-                if masks and time.time() < self.wait_until() and masks.coming(square):
+                masks, early = self.masks, self.early(square)
+                waits = early or time.time() < self.wait_until()
+                if masks and waits and masks.coming(square, patient=early):
                     raise SquareWaitError(why="its masks being downloaded")
                 self.making[square] = self._submit(square)
             raise SquareWaitError(why="its ground being made from X-Plane's")
@@ -889,11 +896,12 @@ class Masks:
                     self._threads.append(thread)
             self._cond.notify_all()
 
-    def coming(self, square: Square) -> bool:
-        """Whether ``square``'s masks are being downloaded or wait their turn, the host not given
-        up on: what a square waits for at a start or a jump (:meth:`Maker.come`)."""
+    def coming(self, square: Square, patient: bool = False) -> bool:
+        """Return whether ``square``'s masks are being downloaded or wait their turn
+        (:meth:`Maker.come`). If the host does not answer, return False so that the caller goes on
+        without them, unless it is ``patient``."""
         with self._cond:
-            if self._off or time.monotonic() < self._quiet_until:
+            if self._off or (time.monotonic() < self._quiet_until and not patient):
                 return False
             return square in self._busy or square in self._first or square in self._later
 

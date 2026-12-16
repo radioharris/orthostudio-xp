@@ -774,6 +774,24 @@ class NightWorkTest(unittest.TestCase):
         self.turn()
         self.assertEqual(self.pools[-1].given, [[self.paris]])
 
+    def test_busy_until_its_textures_are_made_and_never_by_day(self):
+        self.assertFalse(self.work.busy())
+        at_night(self.prefs)
+        self.work.start(43.70, 7.25, lambda: {self.near: 0})
+        self.assertTrue(self.work.busy())
+        self.turn()
+        self.assertEqual(self.work.wanted, {})  # its process has it
+        self.assertTrue(self.work.busy())
+        self.pools[0].finish()
+        self.turn()
+        self.assertFalse(self.work.busy())
+        self.work.wanted[self.far] = 4  # left over at sunrise
+        self.assertTrue(self.work.busy())
+        self.work.night = False
+        self.assertFalse(self.work.busy())
+        self.work.night, self.work.broken = True, True
+        self.assertFalse(self.work.busy())
+
     def test_a_team_while_a_start_at_night_waits_then_one_process(self):
         """Kept until X-Plane flew there, the team held its memory while X-Plane loaded once its
         night textures were made, and for good after a Prepare never flown (the review of

@@ -177,6 +177,11 @@ the ortho"). Then the aircraft is there, at the same height and speed, its verti
 and bank kept, on the route's track. The wait is a start's: a minute or two the first time in an
 area, a few seconds where you have flown.
 
+While you follow your SimBrief plan in cruise, Live makes the ground at the **top of descent** in the
+background, so that a jump there waits less. The photos still load at the jump. You can jump before
+the ground is ready, and Live then makes the rest during the jump. If you do not jump, the ground is
+used when you get there.
+
 - The **DIRECT TO**: in a ToLiss A319, A320 or A321, Live makes it itself in the MCDU, as you would
   (DIR, the point, then DIR TO INSERT), to your plan's next point past the jump's destination, not
   its top of climb or top of descent; the aircraft then reverts to NAV. The window says when it is
@@ -731,7 +736,8 @@ switch, Live does not start while X-Plane is open.
   too, through Live's masks, nothing to install: each square's are downloaded as you fly, about
   1 MB a square, kept with the square in Live's disk space and deleted with it. A square whose
   masks are not on the disk yet keeps X-Plane's shores until Live's next start with X-Plane
-  closed. A start or a jump waits a moment for them, the rest of the flight never does.
+  closed. A start or a jump waits a moment for them. The rest of the flight never does, except
+  for the ground made early for a jump.
   Where they cannot be downloaded, the shores stay X-Plane's, and so do those of a few lakes. Soft
   banks takes more graphics memory here than on Live's mesh: best left off on a graphics card short
   of memory.

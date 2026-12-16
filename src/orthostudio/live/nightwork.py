@@ -637,6 +637,11 @@ class NightWork:
         off in the settings, never once it is known (:meth:`_set_night`)."""
         return self.night or not self.known
 
+    def busy(self) -> bool:
+        """Return whether night textures are being made or will be soon. Those still wanted by day
+        do not count, because none is made then."""
+        return bool(self.running or (self.wanted and self.night and not self.broken))
+
     def start_left(self, day_left: int = 0) -> int:
         """Night textures still to make which a start waits for (0 by day): those of X-Plane's
         squares round it, wanted or being made. ``day_left``: the start's day textures still to
