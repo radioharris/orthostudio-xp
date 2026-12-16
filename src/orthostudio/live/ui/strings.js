@@ -7,6 +7,9 @@
 export const STRINGS = {
   en: {
     "app.language": "Language",
+    "app.theme_light": "Light mode",
+    "app.theme_dark": "Dark mode",
+    "app.theme_auto": "Auto mode",
     "nav.live": "Live",
     "nav.settings": "Settings",
 
@@ -653,6 +656,9 @@ export const STRINGS = {
   },
   fr: {
     "app.language": "Langue",
+    "app.theme_light": "Mode clair",
+    "app.theme_dark": "Mode sombre",
+    "app.theme_auto": "Mode auto",
     "nav.live": "Live",
     "nav.settings": "Réglages",
 

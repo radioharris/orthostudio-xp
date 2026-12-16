@@ -955,6 +955,10 @@ def test_the_foot_of_the_page_is_osxp_s_text_size_and_zoom() -> None:
     assert bar.index('id="text-size"') < bar.index('id="status-zoom"')  # as in OrthoStudio XP's
     js = (UI_DIR / "live.js").read_text()
     assert 'import("../static/textsize.js")' in js
+    assert 'import("../static/theme.js")' in js
+    assert 'id="theme-btn"' in (UI_DIR / "index.html").read_text()
+    assert "theme.applyTheme(theme.storedTheme());" in js
+    assert "themeTools?.applyTheme(themeTools.themeAsked())" in js
     assert "textSize.applyTextSize(textSize.savedTextSize());" in js
     assert 'textSizeRefresh = textSize.bindTextSize($("text-size"));' in js
     assert 'zoomRefresh = zoom.bindZoom(toast, $("status-zoom"));' in js
@@ -967,6 +971,9 @@ def test_the_foot_of_the_page_is_osxp_s_text_size_and_zoom() -> None:
     # its words are OrthoStudio XP's, in both languages
     keys = [
         "app.text_size",
+        "app.theme_auto",
+        "app.theme_dark",
+        "app.theme_light",
         "app.zoom_out",
         "app.zoom_out_mac",
         "app.zoom_level",

@@ -35,6 +35,7 @@ import { renderSubjects } from "./subjects.js";
 import { defaultsKeepingFolders, profileDiffers, profileDiffersText, profileNameProblem, refusedValueText, renderSettingsView, sameValue, settingsSummary } from "./settings.js";
 import { bindFind, bindFindKeys, findForget } from "./find.js";
 import { bindZoom } from "./zoom.js";
+import { applyTheme as keepTheme, storedTheme, themeAsked } from "./theme.js";
 import { applyTextSize, bindTextSize, savedTextSize } from "./textsize.js";
 import { bindFrame, inFrame } from "./embed.js";
 import { keepForThisVisit, keepPlace, pageKeep, pageKept, showPlace } from "./kept.js";
@@ -8370,45 +8371,10 @@ function renderPlanProfile() {
 
 // ------------------------------------------------------------------ theme + language
 
+/** Apply a theme to the page and to the Plan's map. */
 function applyTheme(theme) {
-  const root = document.documentElement;
-  if (theme === "dark" || theme === "light") root.dataset.theme = theme;
-  else delete root.dataset.theme;
+  keepTheme(theme);
   planMap?.themeChanged();
-  try {
-    if (theme) localStorage.setItem("osxp.theme", theme);
-    else localStorage.removeItem("osxp.theme");
-  } catch (_e) {
-    // ignore
-  }
-  drawThemeButton();
-}
-
-/** The theme the button moves to from ``theme`` ("", "dark" or "light"), a loop over all three:
- * from the system's to the opposite of the screen (``systemDark``), from that to the other forced
- * theme, and from that back to the system's. The frame's button cycles the same
- * (live/ui/frame/frame.js nextTheme). */
-export function nextTheme(theme, systemDark) {
-  const opposite = systemDark ? "light" : "dark"; // the theme the system's screen does not show
-  if (theme === "") return opposite;
-  if (theme === opposite) return systemDark ? "dark" : "light";
-  return "";
-}
-
-/** Write the theme in use on the button: its title, the tooltip, names the choice from i18n.js's
- * app.theme_* keys, and data-i18n-title is kept in step so the language's next applyStatic
- * re-applies that key in the new language instead of the HTML's generic app.theme. */
-function drawThemeButton() {
-  const button = $("theme-btn");
-  if (!button) return;
-  const theme = document.documentElement.dataset.theme || "";
-  const key = theme === "dark" ? "app.theme_dark" : theme === "light" ? "app.theme_light" : "app.theme_auto";
-  button.dataset.i18nTitle = key;
-  button.title = tOpt(key) ?? key; // tOpt, not t: dynamic keys go through tOpt in the page's modules
-}
-
-function toggleTheme() {
-  applyTheme(nextTheme(document.documentElement.dataset.theme || "", matchMedia("(prefers-color-scheme: dark)").matches));
 }
 
 // ------------------------------------------------------------------ text size
@@ -8451,15 +8417,6 @@ let textSizeRefresh = null;
 
 /** Gives the app's frame this page's screens again, when the page is shown in one (embed.js). */
 let tellFrame = null;
-
-/** The theme this page keeps, "dark", "light" or "" (the system's). */
-function storedTheme() {
-  try {
-    return localStorage.getItem("osxp.theme") || "";
-  } catch (_e) {
-    return "";
-  }
-}
 
 /**
  * What the pilot chose in the app's frame, applied as if chosen here: the frame shows the
@@ -8526,13 +8483,7 @@ async function boot() {
   setLanguage(detectLanguage());
   $("lang-select").value = language();
   applyTextSize(savedTextSize());
-  try {
-    const theme = localStorage.getItem("osxp.theme");
-    if (theme) applyTheme(theme);
-  } catch (_e) {
-    // ignore
-  }
-  drawThemeButton(); // names the system mode too: applyTheme is skipped when no theme is kept
+  applyTheme(storedTheme());
   applyStatic(document);
   bindFind(); // the bar's own field and buttons: the same page runs in a browser
   textSizeRefresh = bindTextSize($("text-size"));
@@ -8568,7 +8519,7 @@ async function boot() {
     setLanguage(ev.target.value, true);
     rerenderAll();
   });
-  $("theme-btn").addEventListener("click", toggleTheme);
+  $("theme-btn").addEventListener("click", () => applyTheme(themeAsked()));
 
   $("tiles-text").addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {

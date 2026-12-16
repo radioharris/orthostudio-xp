@@ -2570,6 +2570,7 @@ function toast(message) {
 let osxpWords = null; // OrthoStudio XP's words (static/i18n.js), which its find bar and zoom speak
 let updateBanner = null; // the new version's banner (static/update.js), once loaded
 let textSizeTools = null; // its text size (static/textsize.js), once loaded
+let themeTools = null; // its theme and its button (static/theme.js), once loaded
 let findTools = null; // its find bar (static/find.js), once loaded
 let zoomRefresh = null; // writes the zoom's level again in the page's language, once bound
 let textSizeRefresh = null; // writes the text size's choices again, once bound
@@ -2589,20 +2590,18 @@ async function bindDom() {
 }
 
 /**
- * OrthoStudio XP's find bar (Cmd+F, Ctrl+F), zoom (Cmd+plus, Cmd+minus, Cmd+0, and its control at
- * the foot) and text size (its own control at the foot), as they are (static/find.js,
- * static/zoom.js, static/textsize.js): Live's window has none of them, and a browser keeps its own
- * find and zoom; the text size works in a browser too. Loaded here rather than with the page, as
- * the map is: they speak OrthoStudio XP's own words, told the page's language. The user asked for
- * the foot of OrthoStudio XP's page in Live's (2026-10-03).
+ * Bind the find bar, the zoom, the text size and the theme, with the same modules as Build's page.
+ * Load them after the page, in its language, so that the page works without them. The find bar and
+ * the zoom are for the app's own window only, since a browser has its own.
  */
 async function bindPageTools() {
   try {
-    const [words, find, zoom, textSize, embed, update] = await Promise.all([
+    const [words, find, zoom, textSize, theme, embed, update] = await Promise.all([
       import("../static/i18n.js"),
       import("../static/find.js"),
       import("../static/zoom.js"),
       import("../static/textsize.js"),
+      import("../static/theme.js"),
       import("../static/embed.js"),
       import("../static/update.js"),
     ]);
@@ -2611,6 +2610,8 @@ async function bindPageTools() {
     textSizeTools = textSize;
     osxpWords.setLanguage(language());
     textSize.applyTextSize(textSize.savedTextSize());
+    themeTools = theme;
+    theme.applyTheme(theme.storedTheme());
     // the new version's banner, as on Build's page: its words are OrthoStudio XP's
     updateBanner = update.bindUpdate({
       request: osxpRequest,
@@ -2636,7 +2637,7 @@ async function bindPageTools() {
         if (shownScreen === "settings") readXplaneFolder();
       },
       prefs: framePrefs,
-      ownPrefs: () => ({ language: language(), textSize: textSize.savedTextSize() }), // no theme of its own
+      ownPrefs: () => ({ language: language(), textSize: textSize.savedTextSize() }), // no theme, so that the window takes Build's at its first start
       busy: () => last?.state || "",
       unsaved: () => (settingsChanged() ? t("settings.left_unsaved") : ""),
     });
@@ -2990,12 +2991,6 @@ function languageChanged() {
   tellFrame?.();
 }
 
-/** The theme chosen in the app's frame: Live's own page follows the system's. */
-function applyTheme(theme) {
-  if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;
-}
-
 /** What the pilot chose in the app's frame, applied as if chosen here (embed.js). */
 function framePrefs({ language: wanted, theme, textSize }) {
   if (wanted && wanted !== language()) {
@@ -3003,7 +2998,7 @@ function framePrefs({ language: wanted, theme, textSize }) {
     $("lang-select").value = language();
     languageChanged();
   }
-  if (theme !== undefined && theme !== null) applyTheme(theme);
+  if (theme !== undefined && theme !== null) themeTools?.applyTheme(theme);
   if (textSize) textSizeTools?.applyTextSize(textSize);
 }
 
@@ -3120,6 +3115,7 @@ function boot() {
     $("settings-status").textContent = "";
     $("settings-error").hidden = true;
   });
+  $("theme-btn").addEventListener("click", () => themeTools?.applyTheme(themeTools.themeAsked()));
   $("nav").addEventListener("click", (event) => {
     const btn = event.target.closest(".nav-btn");
     if (btn) showScreen(btn.dataset.screen);

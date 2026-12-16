@@ -51,6 +51,7 @@ PAGE_MODULES = (
     "sources.js",
     "subjects.js",
     "textsize.js",
+    "theme.js",
     "update.js",
     "zoom.js",
 )
@@ -9421,32 +9422,46 @@ def test_a_page_served_as_plain_files_or_as_the_demo_keeps_its_choices_for_the_v
 
 def test_the_build_page_keeps_its_choices_through_kept_js_alone() -> None:
     """One place: the language, the theme, the text size and the zoom are the frame's and stay in
-    their own modules (and the theme in app.js); every other choice of the page goes through
+    their own modules; every other choice of the page goes through
     kept.js."""
-    frames = {"i18n.js", "textsize.js", "zoom.js"}
+    frames = {"i18n.js", "textsize.js", "theme.js", "zoom.js"}
     for path in sorted(UI.glob("*.js")):
-        if path.name in frames:
-            continue
-        uses = re.findall(r"localStorage\.\w+\(([^)]*)\)", path.read_text(encoding="utf-8"))
-        assert all('"osxp.theme"' in u for u in uses), (path.name, uses)
+        if path.name not in frames:
+            assert "localStorage." not in path.read_text(encoding="utf-8"), path.name
 
 
 def test_the_theme_button_moves_through_light_dark_and_the_system() -> None:
-    """Test cycling the theme through light, dark and matching the system's settings."""
+    """From each theme, on a light and on a dark system, and the button's name in both languages."""
     got = _node_json(
-        "app.js",
+        "theme.js",
         "[m.nextTheme('', false), m.nextTheme('dark', false), m.nextTheme('light', false),"
         " m.nextTheme('', true), m.nextTheme('light', true), m.nextTheme('dark', true)]",
     )
     assert got == ["dark", "light", "", "light", "dark", ""]
-    tables = _i18n_tables()
-    keys = ("app.theme_light", "app.theme_dark", "app.theme_auto")
-    for lang in ("fr", "en"):
-        missing = [k for k in keys if k not in tables[lang]]
-        assert not missing, (lang, missing)
-    code = (UI / "app.js").read_text(encoding="utf-8")
-    assert "applyTheme(nextTheme(document.documentElement.dataset.theme" in code
-    assert "button.dataset.i18nTitle = key;" in code
+    script = """
+      const button = { dataset: {} }; const root = { dataset: {} }; const kept = {};
+      globalThis.document = { documentElement: root, getElementById: () => button };
+      globalThis.localStorage = {
+        getItem: (key) => kept[key] ?? null,
+        setItem: (key, value) => { kept[key] = value; }, removeItem: (key) => { delete kept[key]; },
+      };
+      const { applyTheme, storedTheme } = await import("./theme.js");
+      const { setLanguage } = await import("./i18n.js");
+      const out = [];
+      for (const language of ["en", "fr"]) for (const theme of ["dark", "light", ""]) {
+        setLanguage(language); applyTheme(theme);
+        out.push([root.dataset.theme ?? "", storedTheme(), button.title, button.dataset.i18nTitle]);
+      }
+      console.log(JSON.stringify(out));
+    """
+    assert _run_node(script) == [
+        ["dark", "dark", "Dark mode", "app.theme_dark"],
+        ["light", "light", "Light mode", "app.theme_light"],
+        ["", "", "Auto mode", "app.theme_auto"],
+        ["dark", "dark", "Mode sombre", "app.theme_dark"],
+        ["light", "light", "Mode clair", "app.theme_light"],
+        ["", "", "Mode auto", "app.theme_auto"],
+    ]
     styles = (UI / "styles.css").read_text(encoding="utf-8")
     assert ":root:not([data-theme]) .icon-theme {" in styles
     assert "\n.icon-theme { --icon:" in styles

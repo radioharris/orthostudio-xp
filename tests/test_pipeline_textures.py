@@ -16,6 +16,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -635,6 +636,34 @@ def test_fetcher_cancelled_before_workers_start_returns(server: TileServer) -> N
     cancelled = asyncio.run(asyncio.wait_for(run(), timeout=15))
     assert time.perf_counter() - t0 < 5.0
     assert cancelled >= 1
+
+
+def test_threads_that_start_together_open_the_store_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Path] = []
+
+    class SlowStore:
+        def __init__(self, root: Path, fsync: bool) -> None:
+            opened.append(root)
+            time.sleep(0.05)  # leave the other threads time to come in
+            self.root = root.resolve()
+
+    monkeypatch.setattr(textures_mod, "Store", SlowStore)
+    monkeypatch.setattr(textures_mod, "_WORKER_STORE", None)
+    start = threading.Barrier(8)
+    got: list[Any] = []
+
+    def ask() -> None:
+        start.wait()
+        got.append(textures_mod._worker_store(tmp_path, False))
+
+    threads = [threading.Thread(target=ask) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert opened == [tmp_path] and len(got) == 8 and len(set(map(id, got))) == 1
 
 
 def test_running_out_of_open_files_is_not_called_a_permission() -> None:

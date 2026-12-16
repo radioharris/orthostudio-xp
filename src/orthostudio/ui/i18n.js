@@ -10,7 +10,6 @@ const STRINGS = {
   fr: {
     "app.mock": "mode maquette",
     "app.language": "Langue",
-    "app.theme": "Thème clair / sombre / système",
     "app.theme_light": "Mode clair",
     "app.theme_dark": "Mode sombre",
     "app.theme_auto": "Mode auto",
@@ -1516,7 +1515,6 @@ const STRINGS = {
   en: {
     "app.mock": "mock mode",
     "app.language": "Language",
-    "app.theme": "Light / dark / system theme",
     "app.theme_light": "Light mode",
     "app.theme_dark": "Dark mode",
     "app.theme_auto": "Auto mode",

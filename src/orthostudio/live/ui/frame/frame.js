@@ -9,14 +9,14 @@
 // first time the part is shown and kept alive after: a build or a stream goes on while the other
 // part is shown.
 
-import { applyStatic, detectLanguage, language, setLanguage, t } from "../static/i18n.js";
+import { applyStatic, detectLanguage, language, setLanguage } from "../static/i18n.js";
 import { TEXT_SIZES, applyTextSize, bindTextSize, savedTextSize } from "../static/textsize.js";
+import { applyTheme, storedTheme, themeAsked } from "../static/theme.js";
 import { NORMAL, bindZoom, savedZoom } from "../static/zoom.js";
 
 export const PARTS = ["build", "live"];
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d+$/;
 const ZOOM_KEY = "osxp.zoom"; // zoom.js's own, read by it as it binds
-const THEME_KEY = "osxp.theme";
 
 /** The frame's own words; the rest are OrthoStudio XP's (static/i18n.js). */
 export const WORDS = {
@@ -106,49 +106,6 @@ function seed(prefs) {
   } catch (_e) {
     // the window says the zoom at its own size: nothing worse
   }
-}
-
-function storedTheme() {
-  try {
-    return localStorage.getItem(THEME_KEY) || "";
-  } catch (_e) {
-    return "";
-  }
-}
-
-function applyTheme(theme) {
-  const root = document.documentElement;
-  if (theme === "dark" || theme === "light") root.dataset.theme = theme;
-  else delete root.dataset.theme;
-  try {
-    if (theme) localStorage.setItem(THEME_KEY, theme);
-    else localStorage.removeItem(THEME_KEY);
-  } catch (_e) {
-    // kept by the app all the same (keep)
-  }
-  drawThemeButton();
-}
-
-/** The theme the button moves to from ``theme`` ("", "dark" or "light"), a loop over all three:
- * from the system's to the opposite of the screen (``systemDark``), from that to the other forced
- * theme, and from that back to the system's. */
-export function nextTheme(theme, systemDark) {
-  const opposite = systemDark ? "light" : "dark"; // the theme the system's screen does not show
-  if (theme === "") return opposite;
-  if (theme === opposite) return systemDark ? "dark" : "light";
-  return "";
-}
-
-/** Write the theme in use on the button: its title, the tooltip, names the choice from i18n.js's
- * app.theme_* keys, and data-i18n-title is kept in step so the language's next applyStatic
- * re-applies that key in the new language instead of the HTML's generic app.theme. */
-function drawThemeButton() {
-  const button = $("theme-btn");
-  if (!button) return;
-  const theme = document.documentElement.dataset.theme || "";
-  const key = theme === "dark" ? "app.theme_dark" : theme === "light" ? "app.theme_light" : "app.theme_auto";
-  button.dataset.i18nTitle = key;
-  button.title = t(key);
 }
 
 /** What the pilot chose here, as the app keeps it (frame.py clean_prefs). */
@@ -499,7 +456,7 @@ function boot() {
   });
   $("theme-btn").addEventListener("click", () => {
     pending.delete("theme");
-    applyTheme(nextTheme(document.documentElement.dataset.theme || "", matchMedia("(prefers-color-scheme: dark)").matches));
+    applyTheme(themeAsked());
     tellPages();
     keep();
   });

@@ -7,7 +7,7 @@
  *
  * Served as plain files, with nothing to keep them, or as the demo, the page keeps its choices for
  * the visit alone. The language, the theme, the text size and the zoom are the frame's, not the
- * page's (i18n.js, app.js, textsize.js, zoom.js).
+ * page's (i18n.js, theme.js, textsize.js, zoom.js).
  *
  * It also remembers where each subject of the settings was scrolled, until the page closes.
  */
