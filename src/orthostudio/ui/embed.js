@@ -42,9 +42,10 @@ export function zoomStep(e) {
  * `tabs()` its screens, [{id, label}], in its language; `current()` the one shown; `show(id)`;
  * `prefs({language, theme, textSize})`, what the pilot chose in the frame; `ownPrefs()`, what the
  * page had kept of its own, which the frame takes the first time it has none; `shown()`, told
- * when the frame shows the page again after the other part (a resize is sent first); and
+ * when the frame shows the page again after the other part (a resize is sent first);
  * `busy()`, what the page is doing in a word the frame says beside its name while the other part
- * is shown ("" for nothing worth saying).
+ * is shown ("" for nothing worth saying); and `unsaved()`, a text about unsaved settings ("" when
+ * all are saved), which the frame shows as a dot on the Settings tab.
  *
  * Returns `tell()`, which gives the frame the tabs again (a screen shown, the language changed)
  * and what the page is doing (each time it may have changed); nothing happens outside a frame.
@@ -55,7 +56,7 @@ export function bindFrame(page, win = typeof window !== "undefined" ? window : n
   win.document.documentElement.classList.add("in-frame");
   const post = (message) => win.parent.postMessage(message, origin);
   const tell = () =>
-    post({ type: "page:tabs", tabs: page.tabs(), current: page.current(), busy: page.busy ? page.busy() : "" });
+    post({ type: "page:tabs", tabs: page.tabs(), current: page.current(), busy: page.busy ? page.busy() : "", unsaved: page.unsaved ? page.unsaved() : "" });
   win.addEventListener("message", (event) => {
     if (event.origin !== origin || event.source !== win.parent) return;
     const data = event.data || {};

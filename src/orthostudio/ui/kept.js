@@ -8,6 +8,8 @@
  * Served as plain files, with nothing to keep them, or as the demo, the page keeps its choices for
  * the visit alone. The language, the theme, the text size and the zoom are the frame's, not the
  * page's (i18n.js, app.js, textsize.js, zoom.js).
+ *
+ * It also remembers where each subject of the settings was scrolled, until the page closes.
  */
 
 const ROUTE = "/api/page-kept";
@@ -52,4 +54,21 @@ export function pageKeep(key, value) {
     .catch(() => {
       // the server gone: kept for this visit (a refusal is an answer, and is not retried either)
     });
+}
+
+const places = new Map(); // how far each subject of the settings was scrolled, until the page closes
+
+/** Return how far the top of ``pane`` is scrolled past the top bar. */
+const scrolledPast = (pane) => parseFloat(getComputedStyle(pane).scrollMarginTop) - pane.getBoundingClientRect().top;
+
+/** Remember how far ``subject`` is scrolled, before another one is shown in ``pane``. */
+export function keepPlace(pane, subject) {
+  places.set(subject, Math.max(0, scrolledPast(pane)));
+}
+
+/** Scroll ``pane`` back to where ``subject`` was left, or to its top without one. */
+export function showPlace(pane, subject = null) {
+  const place = places.get(subject) ?? 0;
+  const now = scrolledPast(pane);
+  if (place > 0 || now > 0) window.scrollBy(0, place - now);
 }

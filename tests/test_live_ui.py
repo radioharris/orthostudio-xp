@@ -1043,7 +1043,7 @@ SUBJECTS = {
     "mesh": ["regions", "overlays", "own-tiles"],
     "season": ["season", "night"],
     "ground": ["rivers", "decal", "roughness"],
-    "computer": ["xplane", "disk", "folder", "plan", "home"],
+    "computer": ["xplane", "folder", "disk", "plan", "home"],
 }
 
 
@@ -1132,11 +1132,10 @@ class Box {
   querySelector() { return this.inside(".question").find((card) => !card.hidden) ?? null; }
   setAttribute() { this.marked = true; }
   removeAttribute() { this.marked = false; }
-  scrollIntoView() { scrolls += 1; }
+  scrollIntoView() {}
   getBoundingClientRect() { return { top }; }
 }
 let top = 200;
-let scrolls = 0;
 const byId = {};
 const make = (kind, id) => (byId[id] = new Box(kind, id));
 const form = make("form", "settings-form");
@@ -1159,16 +1158,26 @@ for (const name of CARDS) {
 make("", "settings-search").value = "";
 make("", "settings-search-note");
 make("", "settings-layout");
+make("", "disk-now");
+let space = ""; // whether the disk space in use is before or after its field
+const field = { before() { space = "before"; }, after() { space = "after"; } };
+make("", "set-disk").closest = () => field;
 make("", "page-kept").textContent = "null";
 const $ = (id) => byId[id];
 const shots = ["even", "soft"].map((name) => ({
   src: `live/images/rivers-${name}.jpg`,
   getAttribute() { return this.src; },
 }));
+// a text with a short version, one without, and one hidden by subject
+const STRINGS = { en: { "a.short_note": "" } };
+const said = ["a.note", "a.title", "a.restart"].map((i18n) => ({ dataset: { i18n } }));
+const words = () => said.map((one) => (one.hidden ? null : one.dataset.i18n));
 const document = {
   querySelector: () => old,
   querySelectorAll: (which) => {
     if (which === ".choice-shot") return shots;
+    if (which.includes(".restart")) return said.slice(2);
+    if (which.includes("data-i18n")) return said;
     return form.inside(which.endsWith(".question") ? ".question" : ".subject");
   },
 };
@@ -1192,7 +1201,8 @@ const getComputedStyle = () => ({ scrollMarginTop: "56px" });
 const setTimeout = () => {};
 const findTools = null;
 const kept = {};
-const keptTools = { pageKeep: (key, value) => { kept[key] = value; } };
+const keptTools = { pageKeep: (key, value) => { kept[key] = value; }, keepPlace, showPlace };
+const window = { scrollBy(_x, by) { top -= by; } };
 const opened = [];
 const folds = { regions: { searched() {}, open() { opened.push("regions"); } } };
 const search = (text) => { byId["settings-search"].value = text; drawSearch(); };
@@ -1220,6 +1230,8 @@ def _on_the_page(steps: str) -> dict[str, Any]:
     code += between("const LAYOUT_KEY", "export function subjectWords(")
     code += between("function showQuestion(", "function tellLanguage(")
     code += between("let seasonExample = null;", "function loadSeasonPhoto(")
+    kept = (UI_DIR.parents[1] / "ui" / "kept.js").read_text(encoding="utf-8")
+    code += kept[kept.index("const places") :].replace("export ", "")
     given = (
         f"const SUBJECT_NAMES = {json.dumps(list(SUBJECTS))}; const CARDS = {json.dumps(_cards())};"
     )
@@ -1238,9 +1250,6 @@ def test_one_subject_is_shown_at_a_time() -> None:
       search("nowhere"); out.nothing = seen();
       search("night"); chooseSubject("computer");
       out.ended = [...seen(), byId["settings-search"].value];
-      const before = scrolls;
-      chooseSubject("season"); out.scrolls = [scrolls - before];
-      top = 20; chooseSubject("season"); out.scrolls.push(scrolls - before);
       search("night"); showQuestion("regions"); out.pointed = [...seen(), opened];
     """)
     found = [card for cards in SUBJECTS.values() for card in cards if "o" in card]
@@ -1255,26 +1264,84 @@ def test_one_subject_is_shown_at_a_time() -> None:
         "search": [found, []],
         "nothing": [[], []],
         "ended": [SUBJECTS["computer"], ["computer"], ""],
-        "scrolls": [0, 1],  # only when the top bar would hide the title
         "pointed": [SUBJECTS["mesh"], ["mesh"], ["regions"]],
     }
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
-def test_the_old_layout_keeps_its_own_pictures() -> None:
-    """By subject, the water's edge has large pictures, and the season an example photo while Live
-    keeps none. The old layout has neither."""
+def test_a_subject_comes_back_where_it_was_left() -> None:
+    """``top`` is where the cards start on the screen, 56 right under the top bar."""
     got = _on_the_page("""
-      showKeptLayout(); out.by_subject = [pictures(), seasonPhoto.address];
-      changeLayout(); out.old = [pictures(), seasonPhoto];
+      showKeptLayout(); chooseFirstSubject("/X-Plane 12");
+      const go = (name, inList = true) => { chooseSubject(name, inList); return top; };
+      out.unscrolled = go("ground");
+      top = -300; out.first_visit = go("season");
+      top = -90; out.back = go("ground");
+      out.back_again = go("season");
+      out.same = go("season");
+      out.top_kept = [go("ground"), go("season")];
+      top = -500; search("night"); out.after_search = go("ground");
+      top = -500; out.pointed_at = go("season", false);
+    """)
+    assert got == {
+        "unscrolled": 200,
+        "first_visit": 56,
+        "back": -300,
+        "back_again": -90,
+        "same": 56,
+        "top_kept": [-300, 56],
+        "after_search": 56,
+        "pointed_at": 56,
+    }
+
+
+def test_only_notes_are_shortened_by_subject() -> None:
+    """The page's real texts with shorter words: a title or an answer must keep its name."""
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    strings = (UI_DIR / "strings.js").read_text(encoding="utf-8")
+    shown = set(re.findall(r'data-i18n="([^"]+)"', html))
+    shortened = {key for key in shown if f'"{key.replace(".", ".short_", 1)}"' in strings}
+    assert shortened == {
+        "disk.help",
+        "folder.help",
+        "folder.moved",
+        "overlays.help",
+        "own_tiles.first_note",
+        "own_tiles.help",
+        "own_tiles.under_note",
+        "plan.help",
+        "plan.privacy",
+        "rivers.soft_note",
+        "season.help",
+        "xplane.help",
+    }
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_old_layout_keeps_its_own_pictures() -> None:
+    """By subject, the water's edge has large pictures, the season an example photo while Live keeps
+    none, and some texts shorter words. The old layout has none of them."""
+    got = _on_the_page("""
+      showKeptLayout(); out.by_subject = [pictures(), seasonPhoto.address, words(), space];
+      changeLayout(); out.old = [pictures(), seasonPhoto, words(), space];
       seasonPhoto = "a photo kept";
       changeLayout(); out.flown = seasonPhoto;
       changeLayout(); out.flown_old = seasonPhoto;
     """)
     large = ["rivers-even-large.jpg", "rivers-soft-large.jpg"]
     assert got == {
-        "by_subject": [large, "static/images/ground-example.jpg"],
-        "old": [["rivers-even.jpg", "rivers-soft.jpg"], False],
+        "by_subject": [
+            large,
+            "static/images/ground-example.jpg",
+            ["a.short_note", "a.title", None],
+            "after",
+        ],
+        "old": [
+            ["rivers-even.jpg", "rivers-soft.jpg"],
+            False,
+            ["a.note", "a.title", "a.restart"],
+            "before",
+        ],
         "flown": "a photo kept",
         "flown_old": "a photo kept",
     }
@@ -1285,7 +1352,7 @@ def test_the_old_layout_keeps_its_own_pictures() -> None:
         r"/\*.*?\*/|@media[^{]*{", "", css[css.index("/* Settings by subject") :], flags=re.S
     )
     rules = [rule.strip() for rule in re.findall(r"([^{}]+){", added)]
-    assert rules and all(rule.startswith(".subject ") for rule in rules)
+    assert rules and all(re.match(r"\.subject\b", rule) for rule in rules)
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
@@ -1293,11 +1360,11 @@ def test_the_old_layout_shows_every_card_in_its_old_place() -> None:
     """The cards go back where index.html has them, however often the layout changes, and the layout
     chosen is kept."""
     got = _on_the_page("""
-      const places = () => old.kids.map((box) => box.id ?? box.kids.map((card) => card.id));
-      out.places = [places()];
-      showKeptLayout(); out.by_subject = places();
+      const order = () => old.kids.map((box) => box.id ?? box.kids.map((card) => card.id));
+      out.places = [order()];
+      showKeptLayout(); out.by_subject = order();
       const button = () => byId["settings-layout"].dataset.i18n;
-      changeLayout(); out.places.push(places()); out.old = [...seen(), button()];
+      changeLayout(); out.places.push(order()); out.old = [...seen(), button()];
       byId["settings-search"].value = "night"; chooseFirstSubject(null); out.first_status = seen();
       search("night"); out.search = seen();
       showQuestion("regions"); out.pointed = [...seen(), byId["settings-search"].value];
@@ -1305,10 +1372,10 @@ def test_the_old_layout_shows_every_card_in_its_old_place() -> None:
       out.kept_search.push(byId["settings-search"].value); search("");
       out.kept = { ...kept };
       changeLayout(); out.back = [...seen(), button(), kept[LAYOUT_KEY]];
-      changeLayout(); out.places.push(places());
+      changeLayout(); out.places.push(order());
       changeLayout();
       byId["page-kept"].textContent = JSON.stringify({ [LAYOUT_KEY]: "old" }); showKeptLayout();
-      out.places.push(places()); out.next = seen();
+      out.places.push(order()); out.next = seen();
     """)
     assert got["places"][0] and all(places == got["places"][0] for places in got["places"])
     assert got["by_subject"] == []
@@ -1987,7 +2054,8 @@ def test_a_click_on_a_field_title_is_left_to_its_text() -> None:
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_settings_search_reads_what_a_question_shows() -> None:
     """OrthoStudio XP's search (its settings.js), on the text a question shows: what is hidden
-    (the start's four choices with the package's zooms) is left out, a list's choices are in."""
+    (the start's four choices with the package's zooms) is left out, a list's choices and the full
+    words of a shortened text are in."""
     osxp = UI_DIR.parent.parent / "ui" / "settings.js"
     script = (
         f"import {{ shownText }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
@@ -1996,8 +2064,11 @@ def test_the_settings_search_reads_what_a_question_shows() -> None:
         "const el = (kids, hidden = false) => ({ nodeType: 1, hidden, childNodes: kids });"
         "const box = el([text('Zoom'), el([el([text('ZL17: sharper up close')])]),"
         " el([text('Full resolution')], true), text('Espace disque')]);"
+        "const note = (i18n, hidden) => ({ ...el([], hidden), dataset: { i18n } });"
+        "box.childNodes.push(note('overlays.short_help', false), note('folder.short_help', true));"
         "const seen = shownText(box);"
-        "console.log(JSON.stringify(['sharper', 'resolution', 'disques', 'ESPACE zoom']"
+        "console.log(JSON.stringify(['sharper', 'resolution', 'disques', 'ESPACE zoom',"
+        " 'forests', 'NTFS']"
         ".map((q) => matchesSearch(seen, searchWords(q)))));"
     )
     out = subprocess.run(
@@ -2006,7 +2077,7 @@ def test_the_settings_search_reads_what_a_question_shows() -> None:
         encoding="utf-8",
         check=True,
     )
-    assert json.loads(out.stdout) == [True, False, True, True]
+    assert json.loads(out.stdout) == [True, False, True, True, True, False]
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")

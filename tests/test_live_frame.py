@@ -444,7 +444,7 @@ const page = {
   tabs: () => [{ id: "plan", label: "Plan" }], current: () => "plan",
   show: (id) => seen.push(["show", id]), prefs: (p) => seen.push(["prefs", p]),
   ownPrefs: () => ({ language: "fr" }), shown: () => seen.push(["shown"]),
-  busy: () => "building",
+  busy: () => "building", unsaved: () => "Not saved",
 };
 const tell = bindFrame(page, f.win);
 let resized = 0;
@@ -490,7 +490,7 @@ def test_a_page_in_the_frame_leaves_it_its_bars_and_follows_it(tmp_path: Path) -
     assert bound["ready"]["prefs"] == {"language": "fr"}  # what it kept, for a first start
     tabs = bound["tabs"]  # its screens, the one shown, and what it is doing, said beside its name
     assert tabs["tabs"] == [{"id": "plan", "label": "Plan"}] and tabs["current"] == "plan"
-    assert tabs["busy"] == "building"
+    assert tabs["busy"] == "building" and tabs["unsaved"] == "Not saved"
     assert bound["seen"] == [["show", "works"], ["prefs", {"theme": "dark"}], ["shown"]]
     assert bound["style"] == {"--frame-foot-w": "241px"} and bound["resized"] == 1
     assert got["outside"] == ["function", 0, 0]  # outside the frame nothing changes
@@ -531,6 +531,35 @@ def test_the_frame_s_own_words_and_steps(tmp_path: Path) -> None:
     assert got["theme"] == ["dark", "light", "", "light", "dark", ""]
     assert got["sizes"] == list(frame_module.TEXT_SIZES)  # what the app keeps, as the page offers
     assert got["dates"] == ["29 novembre 2026", "29 November 2026", "soon"]
+
+
+def test_the_dot_of_unsaved_settings_leaves_the_tabs_in_place(tmp_path: Path) -> None:
+    """A tab drawn again during a press would lose the click."""
+    js = (FRAME_DIR / "frame.js").read_text(encoding="utf-8")
+    heard = js[
+        js.index("function heard(event) {") : js.index("// ---", js.index("function heard("))
+    ]
+    mark = js[js.index("function markUnsaved() {") :]
+    mark = mark[: mark.index("\n}\n") + 3]
+    got = _node(
+        "const PARTS = ['build'], LOOPBACK = /./, page = {};"
+        "const frames = { build: { contentWindow: page } };"
+        "const tabsOf = {}, currentOf = {}, busyOf = {}, unsavedOf = { build: '' };"
+        "const shownPart = 'build', out = []; let drawn = 0;"
+        "const button = { title: '', classList: { toggle: (_name, on) => { button.dot = on; } } };"
+        "const $ = () => ({ querySelector: () => button });"
+        "const drawTabs = () => { drawn += 1; markUnsaved(); }, drawStates = () => {};"
+        f"{heard}{mark}"
+        "for (const [current, unsaved] of [['plan', ''], ['plan', 'Not saved'], ['plan', ''],"
+        " ['settings', 'Not saved']]) {"
+        "  const data = { type: 'page:tabs', tabs: [], current, unsaved };"
+        "  heard({ source: page, origin: 'x', data });"
+        "  out.push([drawn, button.dot, button.title]);"
+        "}"
+        "process.stdout.write(JSON.stringify(out));",
+        tmp_path,
+    )
+    assert got == [[1, False, ""], [1, True, "Not saved"], [1, False, ""], [2, True, "Not saved"]]
 
 
 def test_the_pages_mark_what_they_leave_the_frame() -> None:

@@ -266,7 +266,7 @@ a { color: var(--accent); }
 }
 .nav-btn:hover { color: var(--fg); background: var(--bg-3); }
 .nav-btn[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
-/* Settings changed and not saved (app.js renderUnsaved): a dot on the tab, on every screen. */
+/* Put a dot on the Settings tab while there are unsaved settings (app.js, frame.js). */
 .nav-btn.is-unsaved::after {
   content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px;
   border-radius: 50%; background: var(--warn); vertical-align: middle;
@@ -1541,6 +1541,14 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 .subject-now { font-size: var(--fs-2); color: var(--fg-2); overflow-wrap: anywhere; }
 .subject:not([hidden]) ~ .subject { margin-top: var(--section-gap); }
 .subject-title { margin: 0 0 var(--gap); font-size: var(--fs-title-1); font-weight: 600; line-height: 1.25; }
+/* keep the button clear of the path, or under it when the path is long */
+.subject .question-detected:has(> .reveal-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+/* put the short cards of "This computer" side by side, or one under the other when narrow */
+#subject-computer { display: flex; flex-wrap: wrap; column-gap: var(--block-gap); }
+#subject-computer > * { flex: 1 0 100%; }
+#subject-computer > :is(#s-xplane, #s-data, #s-simbrief, .subject-fields) { flex: 1 1 300px; width: auto; min-width: 0; }
+#subject-computer > .subject-fields .form-grid { grid-template-columns: minmax(0, 1fr); }
+#subject-computer > .subject-fields .label-row label { font-size: var(--fs-title-2); color: var(--fg); }
 /* put the two photos at the right of their card, one above the other, when the window is wide
    enough. The card is at least as tall as both */
 @media (min-width: 900px) {

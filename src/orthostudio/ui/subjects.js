@@ -122,7 +122,7 @@ function reliefName(value, choices) {
 function card(view, id, ...body) {
   const { h } = view.dom;
   return h("fieldset", { class: "question", id: `s-${id}` },
-    h("legend", { class: "question-title" }, tOpt(`settings.q.${id}`)),
+    h("legend", { class: "question-title" }, tOpt(`settings.s.${id}_title`) ?? tOpt(`settings.q.${id}`)),
     h("p", { class: "question-help" }, tOpt(`settings.s.${id}_help`) ?? tOpt(`settings.q.${id}_help`)),
     ...body);
 }
@@ -386,22 +386,21 @@ function xplaneQuestion(view) {
     h("p", { class: "question-detected" }, now, found && view.reveal ? [" ", revealButton(view, "xplane", xp.path)] : null),
     found && xp.others?.length ? h("p", { class: "question-help" }, t("settings.q.xplane_others", { paths: xp.others.join(", ") })) : null,
     labelled(view, t("settings.q.xplane_other"), "xplane-dir",
-      h("div", { class: "path-row" }, field, folderButton(view, "xplane-dir", t("settings.q.xplane_choose"), t("settings.q.xplane_prompt"), path, field, xp?.path))));
+      h("div", { class: "path-row" }, field, folderButton(view, "xplane-dir", t("settings.x.patches_choose"), t("settings.q.xplane_prompt"), path, field, xp?.path))));
 }
 
 function dataQuestion(view) {
   const { h } = view.dom;
   const now = dataFolderLine(view.dataDir);
   const path = "essential.data_dir";
-  const field = textField(view, "data-dir", path, { placeholder: t("settings.q.data_placeholder", { path: homely(view.home) || "~/.orthostudio" }) });
+  const field = textField(view, "data-dir", path, { placeholder: t("settings.s.data_placeholder") });
   return card(view, "data",
-    now ? h("p", { class: now.warn ? "question-detected is-warn" : "question-detected" }, now.text,
+    now ? h("p", { class: now.warn ? "question-detected is-warn" : "question-detected" },
+      now.warn ? now.text : t("settings.q.data_now", { path: homely(view.dataDir.path) }),
       view.reveal && !now.warn ? [" ", revealButton(view, "data", view.dataDir.path)] : null) : null,
     labelled(view, t("settings.q.data_other"), "data-dir",
-      h("div", { class: "path-row" }, field, folderButton(view, "data-dir", t("settings.q.data_choose"), t("settings.q.data_prompt"), path, field, view.dataDir?.path))),
-    h("p", { class: "question-help" }, t("settings.q.data_kept")),
-    h("p", { class: "question-help" }, t("settings.q.data_disk", { formats: dataFormats(view.platform) })),
-    h("p", { class: "question-help" }, t("settings.q.data_outside")));
+      h("div", { class: "path-row" }, field, folderButton(view, "data-dir", t("settings.x.patches_choose"), t("settings.q.data_prompt"), path, field, view.dataDir?.path))),
+    h("p", { class: "question-help" }, t("settings.s.data_disk", { formats: dataFormats(view.platform) })));
 }
 
 function simbriefQuestion(view) {
@@ -409,7 +408,7 @@ function simbriefQuestion(view) {
   return card(view, "simbrief",
     labelled(view, t("settings.q.simbrief_name"), "simbrief-name",
       textField(view, "simbrief-name", "essential.simbrief_user", { placeholder: t("settings.q.simbrief_placeholder"), maxlength: "64" })),
-    h("p", { class: "question-help" }, t("settings.q.simbrief_sent")));
+    h("p", { class: "question-help" }, t("settings.s.simbrief_sent")));
 }
 
 // ---------------------------------------------------------------- the finer settings
@@ -497,12 +496,21 @@ function fieldOf(view, path, prop) {
 
 // ---------------------------------------------------------------- the screen
 
+/** The full texts of the questions that this screen shortens. */
+const FULL_TEXTS = {
+  xplane: ["xplane_choose"],
+  data: ["data_now_home", "data_placeholder", "data_choose", "data_kept", "data_disk", "data_outside"],
+  simbrief: ["simbrief_sent"],
+};
+
 /** Return more text to find a question by: its names in Ortho4XP, and the whole help and answers,
  * which this screen may shorten. */
 function searchText(view, id, leaves) {
   return [
     ...questionPaths(id).map((path) => leaves[path]?.ortho4xp),
+    tOpt(`settings.q.${id}`),
     tOpt(`settings.q.${id}_help`),
+    ...(FULL_TEXTS[id] || []).map((key) => tOpt(`settings.q.${key}`, { path: "", formats: dataFormats(view.platform) })),
     ...questionChoices(id, view.draft, { providers: view.providers }).flatMap((c) => [c.label, c.note]),
   ].filter(Boolean).join(" ");
 }

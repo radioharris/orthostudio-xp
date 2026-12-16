@@ -358,14 +358,18 @@ export const STRINGS = {
     "region_of.aus_pac": "of Australia and the Pacific",
     "own_tiles.title": "Your own tiles",
     "own_tiles.help": "Where you have your own ortho tiles: which ones X-Plane shows.",
+    "own_tiles.short_help": "Which ones X-Plane shows where you have your own.",
     "own_tiles.first": "Yours first (recommended)",
     "own_tiles.first_note":
       "X-Plane shows your tiles, Live the rest. A small step in the ground may show at their edges.",
+    "own_tiles.short_first_note": "Live fills in the rest. A small step may show.",
     "own_tiles.under": "Live everywhere",
     "own_tiles.under_note": "Live everywhere, no step. Your tiles come back when Live stops.",
+    "own_tiles.short_under_note": "No step. Your tiles come back when Live stops.",
     "own_tiles.restart": "From the next start.",
     "overlays.title": "Roads, forests and buildings",
     "overlays.help": "Add roads, forests and buildings on Live's photos?",
+    "overlays.short_help": "Add them on Live's photos?",
     "overlays.auto": "Yes (recommended)",
     "overlays.auto_note": "Keep this answer even with simHeaven X-World: listed above OrthoStudio XP in X-Plane's scenery list, it hides what it replaces.",
     "overlays.off": "No",
@@ -392,8 +396,8 @@ export const STRINGS = {
     "rivers.new_mesh": "Soft banks come with a region's download: click Install in The mesh, by region.",
     "rivers.short_xplane": "How the photos meet X-Plane's water. Soft banks download about 1 MB a square as you fly.",
     "rivers.short_folder": "Only where a Live region gives the ground: the other tool's mesh keeps its own water.",
-    "rivers.short_soft": "Fades near the banks. Uses more graphics memory.",
-    "rivers.short_soft_download": "{size} to download. Uses more graphics memory.",
+    "rivers.short_soft_note": "Fades near the banks. Uses more graphics memory.",
+    "rivers.short_soft_note_download": "{size} to download. Uses more graphics memory.",
     "checks.streamers": "No other program streaming ortho is running (XPME, AutoOrtho or another)",
     "checks.another_streamer": "another streamer",
     "checks.streamer_running": "{name} is running: quit it first, only one program may stream ortho to X-Plane.",
@@ -513,8 +517,10 @@ export const STRINGS = {
 
     "plan.title": "Flight plan",
     "plan.help": "With your SimBrief plan, Live prepares your route; without, what is straight ahead.",
+    "plan.short_help": "With your SimBrief plan, Live follows your route.",
     "plan.name": "SimBrief name or pilot ID",
     "plan.privacy": "Only this name is sent to simbrief.com. Empty: nothing is asked.",
+    "plan.short_privacy": "Only this name is sent to simbrief.com. Optional.",
     "plan.take": "Take OrthoStudio XP's: {name}",
 
     "state.season": "Season: {season}.",
@@ -522,6 +528,7 @@ export const STRINGS = {
     "season.title": "Season",
     "season.help":
       "Gives the photos, mostly taken in summer, the colours of another season. Your own scenery keeps its own.",
+    "season.short_help": "Gives the photos, mostly taken in summer, the colours of another season.",
     "season.auto": "Follow the date of the flight in X-Plane",
     "season.auto_help": "The season of the flight's date in X-Plane, by hemisphere.",
     "season.fixed": "Otherwise, always",
@@ -558,6 +565,7 @@ export const STRINGS = {
     "disk.title": "Disk space",
     "disk.help":
       "The space Live may take. Beyond it, it deletes the oldest and makes it again if you come back.",
+    "disk.short_help": "When it is full, Live deletes the oldest.",
     "disk.space": "Space for Live",
     "disk.raised": "At least {gb} GB with these zooms: the space is set to {gb} GB.",
     "disk.now": "Now: {gb} GB ({textures} GB of ortho, {imagery} GB of photos).",
@@ -575,6 +583,7 @@ export const STRINGS = {
 
     "xplane.title": "Where is X-Plane 12 installed?",
     "xplane.help": "Live installs itself in this X-Plane and starts it. It is the same setting as in Build: your tiles go to the same X-Plane.",
+    "xplane.short_help": "Live installs itself there. Build uses the same one.",
     "xplane.not_found": "Not found: choose its folder below.",
     "xplane.others": "Other X-Plane 12 found on this computer: {paths}. Live uses the one above; name the right one below if you fly another.",
     "xplane.placeholder": "empty = the detected folder",
@@ -583,6 +592,7 @@ export const STRINGS = {
     "folder.title": "Live's folder",
     "folder.help":
       "Where Live keeps its files: the computer's disk, or a disk in APFS (Mac), NTFS (Windows) or ext4 (Linux).",
+    "folder.short_help": "A disk in APFS (Mac), NTFS (Windows) or ext4 (Linux).",
     "folder.now": "Now: {path}",
     "reveal.mac": "Show in Finder",
     "reveal.win": "Show in File Explorer",
@@ -627,6 +637,7 @@ export const STRINGS = {
     "other_mesh.next_start": "Changes apply at Live's next start, X-Plane closed.",
     "other_mesh.gone_remove": "Removing a folder that is not there leaves its squares in front of Live: plug its disk in first.",
     "folder.moved": "A new folder is set up in a few seconds; the old one keeps what it holds.",
+    "folder.short_moved": "The old folder keeps what it holds.",
 
     "country.Spain": "Spain",
     "country.Netherlands": "Netherlands",
@@ -994,14 +1005,18 @@ export const STRINGS = {
     "region_of.aus_pac": "d'Australie et du Pacifique",
     "own_tiles.title": "Vos propres tuiles",
     "own_tiles.help": "Là où vous avez vos propres tuiles ortho : lesquelles X-Plane montre.",
+    "own_tiles.short_help": "Lesquelles X-Plane montre là où vous avez les vôtres.",
     "own_tiles.first": "Les vôtres d'abord (recommandé)",
     "own_tiles.first_note":
       "X-Plane montre vos tuiles, Live le reste. Une petite marche du sol peut se voir à leurs bords.",
+    "own_tiles.short_first_note": "Live complète. Une petite marche peut se voir.",
     "own_tiles.under": "Live partout",
     "own_tiles.under_note": "Live partout, sans marche. Vos tuiles reviennent quand Live s'arrête.",
+    "own_tiles.short_under_note": "Sans marche. Vos tuiles reviennent à l'arrêt de Live.",
     "own_tiles.restart": "Au prochain démarrage.",
     "overlays.title": "Routes, forêts et bâtiments",
     "overlays.help": "Ajouter les routes, forêts et bâtiments sur les photos de Live ?",
+    "overlays.short_help": "Les ajouter sur les photos de Live ?",
     "overlays.auto": "Oui (recommandé)",
     "overlays.auto_note": "Gardez cette réponse même avec simHeaven X-World : placé au-dessus d'OrthoStudio XP dans la liste des scènes d'X-Plane, il cache ce qu'il remplace.",
     "overlays.off": "Non",
@@ -1028,8 +1043,8 @@ export const STRINGS = {
     "rivers.new_mesh": "Les rives adoucies viennent avec le téléchargement d'une région : cliquez sur «\u00a0Installer\u00a0» dans Le mesh, par région.",
     "rivers.short_xplane": "Comment les photos rejoignent l'eau d'X-Plane. Rives adoucies télécharge environ 1 Mo par carré en vol.",
     "rivers.short_folder": "Seulement là où une région de Live donne le sol : le mesh de l'autre outil garde son eau.",
-    "rivers.short_soft": "Fondu aux rives. Prend plus de mémoire graphique.",
-    "rivers.short_soft_download": "{size} à télécharger, mémoire graphique en plus.",
+    "rivers.short_soft_note": "Fondu aux rives. Prend plus de mémoire graphique.",
+    "rivers.short_soft_note_download": "{size} à télécharger, mémoire graphique en plus.",
     "checks.streamers": "Aucun autre logiciel qui streame des orthos n'est lancé (XPME, AutoOrtho ou un autre)",
     "checks.another_streamer": "un autre streamer",
     "checks.streamer_running": "{name} est lancé : quittez-le d'abord, un seul logiciel peut streamer des orthos pour X-Plane.",
@@ -1153,8 +1168,10 @@ export const STRINGS = {
 
     "plan.title": "Plan de vol",
     "plan.help": "Avec votre plan SimBrief, Live prépare votre route ; sans, ce qui est droit devant.",
+    "plan.short_help": "Avec votre plan SimBrief, Live suit votre route.",
     "plan.name": "Nom SimBrief ou ID pilote",
     "plan.privacy": "Seul ce nom est envoyé à simbrief.com. Vide : rien n'est demandé.",
+    "plan.short_privacy": "Seul ce nom est envoyé à simbrief.com. Facultatif.",
     "plan.take": "Reprendre celui d'OrthoStudio XP : {name}",
 
     "state.season": "Saison : {season}.",
@@ -1162,6 +1179,7 @@ export const STRINGS = {
     "season.title": "Saison",
     "season.help":
       "Donne aux photos, prises surtout en été, les couleurs d'une autre saison. Vos propres scènes gardent les leurs.",
+    "season.short_help": "Donne aux photos, prises surtout en été, les couleurs d'une autre saison.",
     "season.auto": "Suivre la date du vol dans X-Plane",
     "season.auto_help": "La saison de la date du vol dans X-Plane, selon l'hémisphère.",
     "season.fixed": "Sinon, toujours",
@@ -1198,6 +1216,7 @@ export const STRINGS = {
     "disk.title": "Place sur le disque",
     "disk.help":
       "La place que Live peut prendre. Au-delà, il efface le plus ancien et le refait si vous y revenez.",
+    "disk.short_help": "Quand elle est pleine, Live efface le plus ancien.",
     "disk.space": "Place pour Live",
     "disk.raised": "Au moins {gb} Go avec ces zooms : l'espace est réglé à {gb} Go.",
     "disk.now": "En ce moment : {gb} Go ({textures} Go d'ortho, {imagery} Go de photos).",
@@ -1215,6 +1234,7 @@ export const STRINGS = {
 
     "xplane.title": "Où est installé X-Plane 12 ?",
     "xplane.help": "Live s'installe dans ce X-Plane et le démarre. C'est le même réglage que dans Build : vos tuiles vont dans le même X-Plane.",
+    "xplane.short_help": "Live s'y installe. C'est le même que dans Build.",
     "xplane.not_found": "Introuvable : choisissez son dossier ci-dessous.",
     "xplane.others": "Autres X-Plane 12 trouvés sur cet ordinateur : {paths}. Live utilise celui du dessus ; indiquez le bon ci-dessous si vous volez avec un autre.",
     "xplane.placeholder": "vide = le dossier détecté",
@@ -1223,6 +1243,7 @@ export const STRINGS = {
     "folder.title": "Dossier de Live",
     "folder.help":
       "Où Live range ses fichiers : le disque de l'ordinateur, ou un disque en APFS (Mac), NTFS (Windows) ou ext4 (Linux).",
+    "folder.short_help": "Un disque en APFS (Mac), NTFS (Windows) ou ext4 (Linux).",
     "folder.now": "En ce moment : {path}",
     "reveal.mac": "Afficher dans le Finder",
     "reveal.win": "Afficher dans l'Explorateur de fichiers",
@@ -1267,6 +1288,7 @@ export const STRINGS = {
     "other_mesh.next_start": "Les changements s'appliquent au prochain démarrage de Live, X-Plane fermé.",
     "other_mesh.gone_remove": "Retirer un dossier introuvable laisse ses carrés devant Live : branchez d'abord son disque.",
     "folder.moved": "Un nouveau dossier se prépare en quelques secondes ; l'ancien garde ce qu'il contient.",
+    "folder.short_moved": "L'ancien dossier garde ce qu'il contient.",
 
     "country.Spain": "Espagne",
     "country.Netherlands": "Pays-Bas",

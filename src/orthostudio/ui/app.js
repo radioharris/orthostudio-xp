@@ -37,7 +37,7 @@ import { bindFind, bindFindKeys, findForget } from "./find.js";
 import { bindZoom } from "./zoom.js";
 import { applyTextSize, bindTextSize, savedTextSize } from "./textsize.js";
 import { bindFrame, inFrame } from "./embed.js";
-import { keepForThisVisit, pageKeep, pageKept } from "./kept.js";
+import { keepForThisVisit, keepPlace, pageKeep, pageKept, showPlace } from "./kept.js";
 import { bindUpdate } from "./update.js";
 import { h } from "./dom.js";
 import { countryName, sourceAddressProblem, sourceGroups, sourceGroupTitle, sourceLabel, tilesNotCovered } from "./sources.js";
@@ -7734,7 +7734,7 @@ function renderSettingsBySubject() {
       draft: state.settingsDraft,
       search: state.subjectSearch,
       subject: state.settingsSubject,
-      chooseSubject,
+      chooseSubject: (id) => chooseSubject(id, true),
       isOpen: (id) => pageKept(`osxp.settings-open.${id}`) === "1",
       keepOpen: (id, open) => pageKeep(`osxp.settings-open.${id}`, open ? "1" : null),
       schema: state.schema,
@@ -7753,15 +7753,18 @@ function renderSettingsBySubject() {
   );
 }
 
-/** Show another subject from its top, and end a search. */
-function chooseSubject(id) {
+/** Show another subject and end a search. From the list (``inList``), go back to where the subject
+ * was left. Otherwise, after a search or on the subject already shown, start from its top. */
+function chooseSubject(id, inList = false) {
+  const pane = $("subject-pane");
+  const shown = state.settingsSubject || "photos";
+  const back = inList && !state.subjectSearch && id !== shown;
+  if (back) keepPlace(pane, shown);
   state.settingsSubject = id;
   state.subjectSearch = "";
   $("subject-search").value = "";
   renderSettings();
-  const pane = $("subject-pane");
-  const underBar = parseFloat(getComputedStyle(pane).scrollMarginTop); // above this, the top bar hides the title
-  if (pane.getBoundingClientRect().top < underBar) pane.scrollIntoView({ block: "start" });
+  showPlace(pane, back ? id : null);
 }
 
 /** Open Settings by subject on the field that has the id ``id`` in the old layout. */
@@ -7828,6 +7831,7 @@ function renderUnsaved() {
     if (dirty) tab.title = t("settings.unsaved");
     else tab.removeAttribute("title");
   }
+  tellFrame?.();
   $("plan-unsaved").hidden = !dirty;
   // a profile cannot be left with changes not saved: its lists wait, and say why
   renderProfiles();
@@ -8547,6 +8551,7 @@ async function boot() {
     prefs: framePrefs,
     ownPrefs: () => ({ language: language(), theme: storedTheme(), textSize: savedTextSize() }),
     busy: () => (activeJobs().length ? "building" : ""),
+    unsaved: () => (settingsUnsaved() ? t("settings.unsaved") : ""),
   });
   if (inFrame()) {
     stoppedInAWindow();

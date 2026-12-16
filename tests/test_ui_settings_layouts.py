@@ -186,6 +186,8 @@ REWORDED = {
     "q-coast:soft",
     "q-coast:3steps",
 }
+# The controls with a shorter label or placeholder by subject.
+SHORTENED = {"q:xplane-choose", "q:data", "q:data-choose"}
 
 
 @pytest.mark.parametrize("state", STATES)
@@ -200,6 +202,12 @@ def test_every_control_of_the_old_layout_is_in_the_new_one(state: str) -> None:
     for key, was, now in got:
         if key in REWORDED:
             assert now is not None, key
+        elif key in SHORTENED:
+            assert {**now, "options": None, "placeholder": None} == {
+                **was,
+                "options": None,
+                "placeholder": None,
+            }, key
         else:
             assert now == was, key
 
@@ -236,7 +244,8 @@ def test_a_control_writes_the_same_thing_in_both_layouts(state: str) -> None:
 
 def test_every_text_of_the_old_layout_is_in_the_new_one() -> None:
     """Only the texts listed here are worded otherwise: the coast, the lakes, two answers of the
-    relief and the titles of the old groups. The whole text of a relief shows once it is chosen."""
+    relief, the folders, SimBrief and the titles of the old groups. The whole text of a relief
+    shows once it is chosen."""
     reliefs = ("copernicus", "usgs", "usgs1", "canada", "south_america")
     got = _run(
         "const seen = {old: new Set(), subjects: new Set()};"
@@ -244,8 +253,9 @@ def test_every_text_of_the_old_layout_is_in_the_new_one() -> None:
         "  for (const text of texts(draw(state, layout, false))) seen[layout].add(text);"
         "const { t } = await import('./i18n.js');"
         "return {missing: [...seen.old].filter((text) => !seen.subjects.has(text)),"
-        " reworded: INPUT.reworded.map((key) => t(key))};",
+        " reworded: INPUT.reworded.map((key) => t(key, INPUT.filled))};",
         states=[*STATES.values(), *(_settings(essential__relief__source=r) for r in reliefs)],
+        filled={"formats": "APFS or Mac OS Extended", "path": "/h/.orthostudio"},
         reworded=[
             "settings.q.coast_soft",
             "settings.q.coast_3steps",
@@ -257,6 +267,17 @@ def test_every_text_of_the_old_layout_is_in_the_new_one() -> None:
             "settings.q.relief_auto_note",
             "settings.q.relief_file",
             "settings.q.relief_file_note",
+            "settings.q.xplane_help",
+            "settings.q.xplane_choose",
+            "settings.q.data",
+            "settings.q.data_help",
+            "settings.q.data_now_home",
+            "settings.q.data_choose",
+            "settings.q.data_kept",
+            "settings.q.data_disk",
+            "settings.q.data_outside",
+            "settings.q.simbrief_help",
+            "settings.q.simbrief_sent",
             "settings.x.group_look",
             "settings.x.group_objects",
             "settings.x.group_mapdata",

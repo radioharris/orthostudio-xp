@@ -290,9 +290,9 @@ to. The subjects:
 - *Mesh and scenery*: the mesh and its regions, the roads, forests and buildings, your own tiles.
 - *Season and night*: the season of the photos, the night lights.
 - *Ground and water*: the water's edge, the ground grain up close and its shine.
-- *This computer*: the X-Plane folder (one setting with Build's), Live's disk space (with what the
-  textures and the imagery take, and a button to delete either), Live's folder, your SimBrief name
-  and what the app opens on.
+- *This computer*: the X-Plane folder (one setting with Build's), Live's folder, its disk space (with
+  what the textures and the imagery take, and a button to delete either), your SimBrief name and what
+  the app opens on.
 
 The search looks in every subject. The settings apply with Save, at the next start. *Old layout*
 brings back every card on one page, with the same settings.

@@ -81,6 +81,7 @@ const currentOf = { build: "", live: "" };
 // each page's own foot (embed.js page:foot): its height, and the room its scroll bar takes on its right
 const footOf = { build: null, live: null };
 const busyOf = { build: "", live: "" }; // what each page said it is doing (embed.js page:tabs)
+const unsavedOf = { build: "", live: "" }; // each page's text about unsaved settings (embed.js page:tabs)
 const welcomeOnce = { live: Boolean(given.welcome) };
 // what nothing kept yet, taken once from the first page that has it (its own choices of before)
 const pending = new Set(given.kept ? [] : ["language", "theme", "textSize"]);
@@ -233,6 +234,7 @@ function forget(part) {
   currentOf[part] = "";
   footOf[part] = null;
   busyOf[part] = "";
+  unsavedOf[part] = "";
 }
 
 /** Take, once, what a page had kept of its own, where the app kept nothing yet. */
@@ -271,12 +273,15 @@ function heard(event) {
     const tabs = Array.isArray(data.tabs) ? data.tabs : [];
     const current = data.current || "";
     const busy = typeof data.busy === "string" ? data.busy : "";
+    const unsaved = typeof data.unsaved === "string" ? data.unsaved : "";
     const moved = JSON.stringify([tabs, current]) !== JSON.stringify([tabsOf[part], currentOf[part]]);
     const changed = busy !== busyOf[part];
     tabsOf[part] = tabs;
     currentOf[part] = current;
     busyOf[part] = busy;
+    unsavedOf[part] = unsaved;
     if (moved && part === shownPart) drawTabs();
+    else if (part === shownPart) markUnsaved();
     if (changed) drawStates();
   } else if (data.type === "page:zoom") {
     // the zoom's keys typed in a page: the window's zoom, which is the frame's (zoom.js)
@@ -315,6 +320,16 @@ function drawTabs() {
     button.addEventListener("click", () => post(part, { type: "frame:show", screen: id }));
     return button;
   }));
+  markUnsaved();
+}
+
+/** Put a dot on the Settings tab while its page has unsaved settings. Keep the same button, because
+ * a tab drawn again during a press loses the click. */
+function markUnsaved() {
+  const button = $("nav").querySelector("[data-screen='settings']");
+  if (!button) return;
+  button.classList.toggle("is-unsaved", Boolean(unsavedOf[shownPart]));
+  button.title = unsavedOf[shownPart];
 }
 
 /** The other part's state beside its name; nothing beside the part shown, whose page says it. */

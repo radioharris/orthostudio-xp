@@ -6,6 +6,7 @@
 
 import { DEFAULT_LOOKS, LOOK_VALUES, lookImageData } from "./look.js";
 import { applyStatic, countryName, detectLanguage, language, setLanguage, t } from "./strings.js";
+import { STRINGS } from "./strings.js";
 
 const POLL_MS = 1000;
 const MAP_DETAILS_KEY = "osxp.live.mapDetails"; // the bar over the map, shown or hidden
@@ -1602,7 +1603,7 @@ export function riversWords({ mesh, regions }) {
     byRegion: applies && mesh !== "xplane", // X-Plane's masks come as one flies, no region's
     short: { // each on one line, for the settings by subject
       help: t(own ? "rivers.help" : `rivers.short_${mesh}`),
-      soft: bytes > 0 ? t("rivers.short_soft_download", { size: amount(bytes) }) : t("rivers.short_soft"),
+      soft: bytes > 0 ? t("rivers.short_soft_note_download", { size: amount(bytes) }) : t("rivers.short_soft_note"),
     },
   };
 }
@@ -2204,6 +2205,7 @@ async function saveSettings(event) {
     await saveXplaneFolder();
     saved = await putSettings(body);
     fillSettings(saved);
+    tellFrame?.(); // take the dot off the tab
     $("settings-status").textContent = t("settings.saved");
     // under the floor of the zooms chosen: Live raised it, and says so beside the field
     $("disk-raised").hidden = !(saved.disk_gb > body.disk_gb);
@@ -2636,6 +2638,7 @@ async function bindPageTools() {
       prefs: framePrefs,
       ownPrefs: () => ({ language: language(), textSize: textSize.savedTextSize() }), // no theme of its own
       busy: () => last?.state || "",
+      unsaved: () => (settingsChanged() ? t("settings.left_unsaved") : ""),
     });
   } catch (_e) {
     // not there: the page works without them
@@ -2656,9 +2659,11 @@ function inAppFrame() {
 let searching = null; // OrthoStudio XP's settings search (static/settings.js), once loaded
 
 /** The text a reader sees in a question: what is hidden left out, a list's choices in. */
+// Add the full version of a shortened text, so that the search finds its words too.
 export function shownText(node) {
   let text = "";
   for (const child of node.childNodes) {
+    if (!child.hidden && child.dataset?.i18n?.includes(".short_")) text += ` ${t(fullKey(child))}`;
     if (child.nodeType === 3) text += ` ${child.nodeValue}`;
     else if (child.nodeType === 1 && !child.hidden) text += shownText(child);
   }
@@ -2715,7 +2720,7 @@ const SUBJECTS = {
   mesh: ["regions", "overlays", "own-tiles"],
   season: ["season", "night"],
   ground: ["rivers", "decal", "roughness"],
-  computer: ["xplane", "disk", "folder", "plan", "home"],
+  computer: ["xplane", "folder", "disk", "plan", "home"],
 };
 
 /** Lay out the cards by subject, or in the old layout. Move them rather than copy them, so that they
@@ -2736,9 +2741,29 @@ function showSettingsLayout() {
   button.textContent = t(button.dataset.i18n);
   showLargeShots(!oldLayout);
   showSeasonExample();
-  drawRivers(last); // the layout by subject has shorter words
+  showShortWords(!oldLayout);
+  drawRivers(last); // its words follow the mesh and the layout
+  // move the disk space in use under its field, so that the field lines up with the one beside it
+  $("set-disk").closest(".sub-question")[oldLayout ? "before" : "after"]($("disk-now"));
   drawSearch();
   findTools?.findForget(); // make an open find bar search the layout now shown
+}
+
+/** Return the key of an element's full text. */
+const fullKey = (words) => words.dataset.i18n.replace(".short_", ".");
+
+/** Show the short version of each text that has one ("x.short_y" for "x.y"), or the full text. */
+function showShortWords(short) {
+  for (const words of document.querySelectorAll("#settings-form [data-i18n]")) {
+    const full = fullKey(words);
+    const shorter = full.replace(".", ".short_");
+    const key = short && shorter in STRINGS.en ? shorter : full;
+    if (words.dataset.i18n === key) continue;
+    words.dataset.i18n = key;
+    words.textContent = t(key);
+  }
+  // hide "From the next start", which the top of the page already says
+  for (const said of document.querySelectorAll('#settings-form [data-i18n$=".restart"]')) said.hidden = short;
 }
 
 /** Show the large pictures of the water's edge, or the small ones of the old layout. */
@@ -2790,15 +2815,18 @@ function showSubjects(inSearch) {
   }
 }
 
-/** Show another subject from its top, and end a search. */
-function chooseSubject(name) {
+/** Show another subject and end a search. From the list (``inList``), go back to where the subject
+ * was left. Otherwise, after a search or on the subject already shown, start from its top. */
+function chooseSubject(name, inList = false) {
+  const pane = $("subject-pane");
+  const shown = subjectShown || FIRST_SUBJECT;
+  const back = inList && !$("settings-search").value.trim() && name !== shown;
+  if (back) keptTools?.keepPlace(pane, shown);
   subjectShown = name;
   $("settings-search").value = "";
   drawSearch();
   findTools?.findForget(); // make an open find bar search the subject now shown
-  const pane = $("subject-pane");
-  const underBar = parseFloat(getComputedStyle(pane).scrollMarginTop); // above this, the top bar hides the title
-  if (pane.getBoundingClientRect().top < underBar) pane.scrollIntoView({ block: "start" });
+  keptTools?.showPlace(pane, back ? name : null);
 }
 
 /** Say in a few words what each subject is set to. ``answers`` are the form's (formSettings);
@@ -3071,13 +3099,15 @@ function boot() {
   $("settings-form").addEventListener("submit", saveSettings);
   // on change too, because drawRivers greys its answers only then
   for (const type of ["input", "change"]) $("settings-form").addEventListener(type, drawSubjects);
+  // update the dot on the tab without waiting for the next status
+  $("settings-form").addEventListener("input", () => tellFrame?.());
   // keep the reader's subject when the first status comes late
   for (const type of ["pointerdown", "focusin"]) {
     $("subject-pane").addEventListener(type, () => { subjectShown ||= FIRST_SUBJECT; });
   }
   $("subject-list").addEventListener("click", (event) => {
     const link = event.target.closest(".subject-link");
-    if (link) chooseSubject(link.dataset.subject);
+    if (link) chooseSubject(link.dataset.subject, true);
   });
   $("settings-layout").addEventListener("click", changeLayout);
   bindSeason();
@@ -3086,6 +3116,7 @@ function boot() {
   $("settings-undo").addEventListener("click", () => {
     if (saved) fillSettings(saved);
     $("set-xplane").value = namedXplane;
+    tellFrame?.();
     $("settings-status").textContent = "";
     $("settings-error").hidden = true;
   });

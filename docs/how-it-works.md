@@ -488,7 +488,7 @@ the computer it takes the first, names the others in Settings, and the Library s
 *In X-Plane* column speaks of. When it finds none, for example in
 a virtual machine whose X-Plane is installed on the host, step 3 of the Plan says so before any
 estimate, and its button opens the Settings question *Where is X-Plane 12 installed?*, where
-*Choose the X-Plane folder…* opens the Finder's (or the File Explorer's) folder window: nothing is estimated
+*Choose…* opens the Finder's (or the File Explorer's) folder window: nothing is estimated
 or built until the folder is known. Live works with the same folder, and its Settings ask the same
 question: one answer for both.
 
@@ -617,7 +617,7 @@ X-Plane 12/Custom Scenery/
 Nothing takes its space twice. The files in a tile's folder are the same files as in the store
 (hard links, not copies), and X-Plane sees a link to the tile's folder, not a copy of it.
 
-**Another data folder.** Choose it in Settings, with *Choose the folder for the tiles…*; its disk must be able
+**Another data folder.** Choose it in Settings, *This computer*, *Folder of the tiles and photos*; its disk must be able
 to link one file into two places, as the store and the tiles share their textures: APFS or Mac OS
 Extended on a Mac, NTFS on Windows, ext4 on Linux. exFAT and FAT32, the format many external disks
 come in, cannot, nor can a folder shared over a network or with a virtual machine, whatever its
