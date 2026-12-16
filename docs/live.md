@@ -102,12 +102,12 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
 1. **The mesh, the ground's shape under the photos.** A new install flies on X-Plane's own
    mesh: nothing to download, Live makes each square from X-Plane's scenery as you fly. If you
    already have a mesh installed, Live's regions or AutoOrtho's, Live keeps flying on it. You can
-   switch at any time in Settings, The mesh, by region (see [Live's mesh, X-Plane's or another
+   switch at any time in Settings, Mesh and scenery (see [Live's mesh, X-Plane's or another
    tool's](#lives-mesh-x-planes-or-another-tools)); to fly on Live's own mesh, choose Live there,
    then install the regions you fly over before flying (**Install**).
 2. **Choose the photos and the zoom**, at the top of Live's tab: the photo source (Bing Maps by
    default), the zoom away from airports and the zoom around them (ZL16 and ZL18 by default).
-3. **Optionally, your SimBrief name** (Settings, Flight plan): Live then follows your plan in
+3. **Optionally, your SimBrief name** (Settings, This computer): Live then follows your plan in
    flight, and offers your last plan's departure to prepare. Only that name goes to simbrief.com:
    at each flight's start, and while Live's window is open (as it opens, when you come back to it,
    and every two minutes).
@@ -284,13 +284,20 @@ aircraft, and comes to it when a flight starts (about 60 km across); drag it awa
 to look elsewhere, and "Follow the aircraft" brings it back. The next flight is followed again by
 itself. Prepare brings the map to the departure, as close as a flight's start.
 
-**The Settings tab**, the most needed first: the X-Plane folder (one setting with Build's), the
-mesh's regions, Live's disk space (with what the textures and the imagery take, and a button to
-delete either) and Live's folder; then what the flight shows: the roads, forests and buildings,
-your own tiles, the season, the night lights, the water's edge, the ground grain up close; then
-the flight plan and what the app opens on. They apply with Save, at the next start.
+**The Settings tab** goes by subject. The list on the left shows each subject and what it is set
+to. The subjects:
 
-![Live's Settings: where X-Plane is installed, the mesh by region with what each downloads and an Install button, the disk space, the season and the night lights](images/live/settings.png)
+- *Mesh and scenery*: the mesh and its regions, the roads, forests and buildings, your own tiles.
+- *Season and night*: the season of the photos, the night lights.
+- *Ground and water*: the water's edge, the ground grain up close and its shine.
+- *This computer*: the X-Plane folder (one setting with Build's), Live's disk space (with what the
+  textures and the imagery take, and a button to delete either), Live's folder, your SimBrief name
+  and what the app opens on.
+
+The search looks in every subject. The settings apply with Save, at the next start. *Old layout*
+brings back every card on one page, with the same settings.
+
+![Live's Settings: the list of subjects, then the mesh by region with what each downloads and an Install button](images/live/settings.png)
 
 ## The zoom
 
@@ -325,7 +332,7 @@ downloaded again.
 ## The season
 
 The photos are mostly taken in summer. Live can give them the colours of another season
-(Settings, Season), as measured on satellite photos of the same places through the year:
+(Settings, Season and night), as measured on satellite photos of the same places through the year:
 
 - **Spring**: what is green a little yellower.
 - **Summer**: the photos as delivered.
@@ -347,7 +354,8 @@ Untick it to have always the season you choose.
 Each season has five sliders: brightness, contrast, saturation, temperature (colder or warmer) and
 vegetation (greener, or yellow and russet: only what is green in the photo, never fields, roofs,
 roads or water). A preview shows a place you flew over, from the photos Live keeps, as delivered
-and in the season; "Another place" shows another one, "Live's values" sets the season back.
+and in the season; "Another place" shows another one, "Live's values" sets the season back. Before
+your first flight, it shows an example (not in the old layout).
 
 The season is chosen when a flight starts and never changes in flight: X-Plane reads each texture
 once. When the season changes, Live builds the textures again as you fly: the far ones from the

@@ -31,6 +31,7 @@ import { PLAN_KEY, defaultLevels, excluding, groupsOf, levelOf, newFlightPlan, r
 import { createPlanMap, detailLabel, detailName } from "./map.js";
 import { createCloudMode, progressWords, taskWords } from "./clouds.js";
 import { colourPreview } from "./preview.js";
+import { renderSubjects } from "./subjects.js";
 import { defaultsKeepingFolders, profileDiffers, profileDiffersText, profileNameProblem, refusedValueText, renderSettingsView, sameValue, settingsSummary } from "./settings.js";
 import { bindFind, bindFindKeys, findForget } from "./find.js";
 import { bindZoom } from "./zoom.js";
@@ -3403,6 +3404,10 @@ function chooseXplaneFolder() {
 }
 
 function focusSettingsField(id) {
+  if (settingsBySubject()) {
+    focusSubjectField(id);
+    return;
+  }
   showScreen("settings");
   const field = $(id);
   if (!field) return;
@@ -7703,10 +7708,77 @@ function setDraft(next) {
   Object.assign(draft, next);
 }
 
+/** Whether Settings show the layout by subject, or the old one. */
+const settingsBySubject = () => pageKept("osxp.settings-layout") !== "old";
+
+function showSettingsLayout() {
+  const bySubject = settingsBySubject();
+  $("settings-subjects").hidden = !bySubject;
+  $("settings-old").hidden = bySubject;
+  const button = $("settings-layout");
+  button.dataset.i18n = bySubject ? "settings.layout_old" : "settings.layout_new";
+  setText(button, bySubject ? t("settings.layout_old") : t("settings.layout_new"));
+}
+
+/** Draw the settings by subject (subjects.js), on the same draft as the old layout. */
+function renderSettingsBySubject() {
+  if (!settingsBySubject()) return;
+  const status = state.status;
+  // This computer comes first when X-Plane is not found, because it asks for the folder. It is
+  // chosen once, so that saving the folder does not change the subject
+  if (!state.settingsSubject && status?.xplane) state.settingsSubject = status.xplane.detected ? "photos" : "computer";
+  renderSubjects(
+    { root: $("settings-subjects"), presets: $("subject-presets"), list: $("subject-list"), pane: $("subject-pane"), note: $("subject-search-note") },
+    {
+      dom: { h, morph: morphChildren },
+      draft: state.settingsDraft,
+      search: state.subjectSearch,
+      subject: state.settingsSubject,
+      chooseSubject,
+      isOpen: (id) => pageKept(`osxp.settings-open.${id}`) === "1",
+      keepOpen: (id, open) => pageKeep(`osxp.settings-open.${id}`, open ? "1" : null),
+      schema: state.schema,
+      providers: state.providers,
+      xplane: status?.xplane || null,
+      dataDir: status?.data_dir || null,
+      home: status?.home || null,
+      platform: status?.platform || null,
+      notHere: status?.settings_not_here,
+      reveal: status?.platform ? { label: revealLabel(status.platform), open: revealPath } : null,
+      chooseFolder: state.engineOutdated ? null : chooseFolder,
+      photoSample: photoSampleUrl,
+      patches: state.settingsPatches || null,
+      changed: (text, level) => renderSettings(text, level),
+    },
+  );
+}
+
+/** Show another subject from its top, and end a search. */
+function chooseSubject(id) {
+  state.settingsSubject = id;
+  state.subjectSearch = "";
+  $("subject-search").value = "";
+  renderSettings();
+  const pane = $("subject-pane");
+  const underBar = parseFloat(getComputedStyle(pane).scrollMarginTop); // above this, the top bar hides the title
+  if (pane.getBoundingClientRect().top < underBar) pane.scrollIntoView({ block: "start" });
+}
+
+/** Open Settings by subject on the field that has the id ``id`` in the old layout. */
+function focusSubjectField(id) {
+  showScreen("settings");
+  chooseSubject("computer"); // it holds the folder fields
+  const field = $(id.replace(/^q-/, "s-"));
+  field?.focus();
+  field?.scrollIntoView?.({ block: "center" });
+}
+
 function renderSettings(message, kind) {
+  showSettingsLayout();
   renderProfiles();
   if (!state.schema || !state.settingsDraft) return;
   loadSettingsPatches();
+  renderSettingsBySubject();
   renderSettingsView(
     { root: $("settings-form"), presets: $("settings-presets"), questions: $("settings-questions"), experts: $("settings-expert-fields"), note: $("settings-search-note") },
     {
@@ -8579,6 +8651,18 @@ async function boot() {
   });
   $("settings-search").addEventListener("input", (e) => {
     state.settingsSearch = e.target.value;
+    renderSettings();
+  });
+  $("subject-search").addEventListener("input", (e) => {
+    state.subjectSearch = e.target.value;
+    renderSettings();
+  });
+  // keep the reader's subject when the first status comes late
+  for (const type of ["pointerdown", "focusin"]) {
+    $("subject-pane").addEventListener(type, () => { state.settingsSubject ||= "photos"; });
+  }
+  $("settings-layout").addEventListener("click", () => {
+    pageKeep("osxp.settings-layout", settingsBySubject() ? "old" : null);
     renderSettings();
   });
   $("works-search").addEventListener("input", (e) => {

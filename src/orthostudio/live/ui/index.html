@@ -256,6 +256,7 @@
 
 <section id="screen-settings" class="screen" hidden aria-labelledby="settings-title">
   <div class="screen-head">
+    <button type="button" class="btn settings-layout" id="settings-layout" data-i18n="settings.layout_old">Old layout</button>
     <h1 id="settings-title" data-i18n="settings.title">Settings</h1>
     <p class="lead" data-i18n="settings.lead">They take effect at the next start.</p>
   </div>
@@ -264,6 +265,38 @@
       <input type="search" id="settings-search" class="settings-search-input" spellcheck="false" autocomplete="off"
              data-i18n-placeholder="settings.search_ph" data-i18n-aria-label="settings.search" placeholder="Search: zoom, disk, SimBrief…" aria-label="Search the settings">
       <p class="help settings-search-note" id="settings-search-note" aria-live="polite" hidden></p>
+    </div>
+    <!-- the settings by subject. live.js showSettingsLayout moves the cards below into these
+         sections, or back for the old layout -->
+    <div id="settings-subjects" class="subject-columns" hidden>
+      <nav id="subject-list" class="subject-list" data-i18n-aria-label="subject.list" aria-label="Subjects">
+        <button type="button" class="subject-link" data-subject="mesh">
+          <span class="subject-name" data-i18n="subject.mesh">Mesh and scenery</span>
+          <span class="subject-now"></span></button>
+        <button type="button" class="subject-link" data-subject="season">
+          <span class="subject-name" data-i18n="subject.season">Season and night</span>
+          <span class="subject-now"></span></button>
+        <button type="button" class="subject-link" data-subject="ground">
+          <span class="subject-name" data-i18n="subject.ground">Ground and water</span>
+          <span class="subject-now"></span></button>
+        <button type="button" class="subject-link is-apart" data-subject="computer">
+          <span class="subject-name" data-i18n="subject.computer">This computer</span>
+          <span class="subject-now"></span></button>
+      </nav>
+      <div id="subject-pane" class="subject-pane">
+        <section class="subject" data-subject="mesh">
+          <h2 class="subject-title" data-i18n="subject.mesh">Mesh and scenery</h2>
+        </section>
+        <section class="subject" data-subject="season">
+          <h2 class="subject-title" data-i18n="subject.season">Season and night</h2>
+        </section>
+        <section class="subject" data-subject="ground">
+          <h2 class="subject-title" data-i18n="subject.ground">Ground and water</h2>
+        </section>
+        <section class="subject" data-subject="computer">
+          <h2 class="subject-title" data-i18n="subject.computer">This computer</h2>
+        </section>
+      </div>
     </div>
     <div class="settings-questions">
       <!-- most needed first: where X-Plane is, the mesh, the room it takes; then what the

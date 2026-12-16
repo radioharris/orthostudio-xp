@@ -483,7 +483,7 @@
   },
   "expert": {
    "additionalProperties": false,
-   "description": "The expert parameters, under *For experts* on the Settings screen.",
+   "description": "The expert parameters, most of them under *More settings* on the Settings screen.",
    "properties": {
     "osm_folder": {
      "default": "",

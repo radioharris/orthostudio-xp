@@ -181,7 +181,8 @@ that builds them faster.
   download, time) before you build.
 - **Fast**: a ZL16 tile with nothing in the cache in 53 s, an unchanged tile again in under 0.1 s
   (Apple M4 Pro, home connection of 418 to 485 Mbit/s).
-- **Settings in plain words**, three presets, and every Ortho4XP setting still under "For experts".
+- **Settings in plain words**, sorted by subject, three presets, and every Ortho4XP setting, the
+  finer ones under "More settings".
 - **Installation handled**: each tile in Custom Scenery in the order X-Plane needs, with its roads,
   forests and buildings, and a Library of every tile on the computer.
 - **Towns at night**, if you tick it in the Plan: Live's night lights on the tiles you build, as

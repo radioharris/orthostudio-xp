@@ -16,7 +16,9 @@ its own licence, which forbids including it in a commercial product without the 
 agreement. DSFTool (native/dsftool) is Laminar Research's, under the MIT/X11 licence. The cloud
 detector, downloaded at the first cloud search, is the two networks of OmniCloudMask
 (https://github.com/DPIRD-DMA/OmniCloudMask), Copyright (c) 2025 DPIRD-DMA, under the MIT licence
-(tools/clouds/LICENSE-OmniCloudMask.txt).
+(tools/clouds/LICENSE-OmniCloudMask.txt). The example photo of the ground
+(src/orthostudio/ui/images/ground-example.jpg) is SWISSIMAGE, (c) swisstopo, open data
+free to use with its source named.
 
 Additional terms (section 7 of the GNU GPL v3)
 

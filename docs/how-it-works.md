@@ -110,7 +110,7 @@ imagery is most of the time, and the processor mostly waits for the provider.
 Ortho4XP, with one exception: the rainwater basins OpenStreetMap marks as dry most of the year
 (`water=basin` with `intermittent=yes`, often beside runways and motorways) keep the photo's ground,
 where Ortho4XP draws water over the grass. A treatment basin, or a lake that dries in summer, stays
-water. Water smaller than `min_area` (Settings, for experts) is left to the photo.
+water. Water smaller than `min_area` (Settings, Lakes and rivers) is left to the photo.
 
 **Depth at the shore.** X-Plane 12 draws the depth of the water from a map of the seabed each tile
 carries, and the mesh says, point by point, where the water is deep. A point of the water closer
@@ -127,18 +127,18 @@ the ground at its own place, and the tile carries the same maps as that file. Be
 of such a square stopped.
 
 **Flat ground.** Runways, taxiways, aprons and the helipads of OpenStreetMap are made flat, as in
-Ortho4XP. *Flatten OpenStreetMap's helipads* (Settings, for experts, Airports) leaves the helipads
+Ortho4XP. *Flatten OpenStreetMap's helipads* (Settings, Airports) leaves the helipads
 on the relief's slope, for a scenery that places its own helipad there; the rest stays flat.
 
 **Smooth roads.** Where the ground is flattened under the roads, it still follows the relief along
 them, small waves included, and X-Plane's roads, laid on the ground, bump over them. *Smooth the
-roads* (Settings, for experts, Roads) averages the height of each flattened road over 100 m
+roads* (Settings, Roads and buildings) averages the height of each flattened road over 100 m
 (light) or 250 m (strong), on whichever relief the tile is built. Light takes the bumps out and
 moves the roads little; strong smooths longer waves too, but begins to flatten real slopes. Off
 by default, as in Ortho4XP; a tile takes it at its next build, which makes its terrain again.
 
 **Rounded road ends.** The flattened roads become bands with angular ends, as in Ortho4XP 1.40.
-*Rounded road ends* (Settings, for experts, Roads) gives them the round ends of Ortho4XP 1.30,
+*Rounded road ends* (Settings, Roads and buildings) gives them the round ends of Ortho4XP 1.30,
 which take out the bumps across a road where two roads meet. It costs nothing at the main roads;
 in a big city at the service roads, where nearly every house has its driveway, it doubles the time
 and memory the tracing takes. Off by
@@ -156,7 +156,7 @@ there, and they follow beside it. The water masks reserve memory for the squares
 there is sea or a large lake to mask, a little for a lake, nothing more inland. A DSF reserves what
 its mesh takes, and the images start as many encoders as the memory holds.
 
-**How much memory a build takes.** "Memory for building" (Settings, For experts, This app) lets a
+**How much memory a build takes.** "Memory for building" (Settings, This computer) lets a
 build reserve 80, 70 (the default) or 60 % of the computer's memory; the rest is room for X-Plane
 opened during the build. Below that, a build takes only what is free when a step starts: what
 X-Plane, the browser or the app itself already hold is left to them, and a tenth of the memory is
@@ -183,8 +183,8 @@ images only wait for a few pieces to be asked again (below) lends the line to th
 meanwhile, so that it does not stay idle: Works may then show two tiles' Imagery under way, the
 first at its last percent. It finishes as soon as its pieces arrive.
 
-**Big cities in pieces.** With the limit of road points raised above its 200 000 (Settings, for
-experts, Roads), a big city at the service roads has a network too large to trace in one piece: it
+**Big cities in pieces.** With the limit of road points raised above its 200 000 (Settings, Roads
+and buildings), a big city at the service roads has a network too large to trace in one piece: it
 is cut up, traced on several cores and put together again, many times faster. The outlines of the
 flattened roads move by half a metre, 2 m at a few points. At the default limit nothing changes, and no tile
 is built again.
@@ -370,7 +370,7 @@ those still waiting are not searched. A tile *Find and apply…* is stopped on b
 is left as it was, and one whose *Apply* could not be done (X-Plane running) says why in its cell.
 
 The search and *Apply* use every core of the processor. On Windows and Linux, *Clouds: half of the
-processor* (Settings, For experts, This app) holds them to about half of it: they are slower,
+processor* (Settings, This computer) holds them to about half of it: they are slower,
 and the computer works less hard, for one that crashes or runs too hot while it works on the
 clouds. It is taken once OrthoStudio XP is quit and opened again (closing the window leaves it
 running), and every profile shares it. A Mac does not offer it.
@@ -436,11 +436,10 @@ how much photo on lakes, where the relief comes from (X-Plane 12's own, the Cope
 over North America, Canada's lidar or the ANADEM terrain of South America over Copernicus, or your
 own file), and whether OrthoStudio XP adds
 X-Plane's
-roads, forests and buildings. Three presets answer several questions at once; every other setting is
-under *For experts*, with its name in Ortho4XP. While *Fade lakes and rivers like the sea* is
-ticked there, the photo on lakes and rivers is greyed and says why: lakes and rivers then fade
-as the sea does, with no fixed share of photo. With a coast in three steps it stays open, since
-that fade takes the share for its middle band. A new install, and *Default values*, start with the
+roads, forests and buildings. Three presets answer several questions at once; nearly every other setting
+is under *More settings* in its subject, with its name in Ortho4XP. Lakes and rivers take a fixed share
+of photo, or fade from their banks as the sea does. With that fade and a coast in three steps, the
+share is asked apart, since the coast takes it for its middle band. A new install, and *Default values*, start with the
 main airports made sharper, the answer the page recommends, where Ortho4XP leaves them as the rest.
 The Plan recalls the answers in one sentence before you build, and works out the cost by itself as you choose: disk space, download and time, with
 nothing to press first. *Build* waits only when the disk cannot hold the build, and says so.
@@ -468,7 +467,7 @@ in a profile of their own, called *Main* the first time. From then on:
   it again in the Plan.
 
 Each profile keeps the look of the tiles: the questions, the presets' answers, the photo colours and
-every expert setting. What belongs to the computer is the same for all of them: the X-Plane folder,
+every other setting. What belongs to the computer is the same for all of them: the X-Plane folder,
 the data folder, SimBrief, the map data's folder and library, the patches folder, the update check
 and the memory a build may take. While answers are not saved, the lists wait: changing profile
 then would lose them, so save them or undo them first. Deleting a profile deletes only its settings,
@@ -672,9 +671,10 @@ the one a build would change is found at a glance among the chosen squares.
 
 **The colours of the photos.** *Are the photo colours right for you?* takes aerial imagery as the
 source delivers it, tones it down a little, a lot, or by your own numbers (brightness, contrast and
-colour, under *For experts*). It is applied when the textures are encoded, which is the last step
+colour). It is applied when the textures are encoded, which is the last step
 that reads the downloaded images: changing your mind builds the tile again **without downloading
-anything**, in about 15 s for a ZL16 tile.
+anything**, in about 15 s for a ZL16 tile. An answer that changes the colours shows the ground at the
+centre of the map in Plan, before and after, or an example where there is no photo.
 
 **Colours square by square, and zone by zone.** Settings answers for everything you build; step 1
 of the Plan sets the colours of the squares you chose (with the same sliders and the same preview);
@@ -689,7 +689,7 @@ tile you already have on the disk -- the Library says which tiles no longer matc
 you agree with them again without building anything.
 
 **The grain of the ground.** Seen from very low, a photo is blurred: at ZL16 a pixel covers about
-two metres of ground. Under *For experts*, *Light and ground*, *Fine ground detail at very low
+two metres of ground. In *Photos and ground*, under *More settings*, *Fine ground detail at very low
 height (decals)* has X-Plane lay a decal over it: a small image of grass, shrubs or stones repeated
 on the ground and mixed with the photo according to its colours, unseen from higher up. *Ground
 decal* chooses which one among those X-Plane 12 ships: Ortho4XP's `maquify_2_green_key.dcl` by
@@ -856,7 +856,7 @@ or aprons touch: the bridges are dry, and the photo of the place stays on the gr
 an air base's fence that no runway touches stays a lake, a seaplane base keeps its water, and
 elsewhere a tile comes out as it was.
 
-**Hand-made mesh patches.** Under *For experts*, *Folder of hand-made mesh patches* takes a folder
+**Hand-made mesh patches.** In *Terrain*, under *More settings*, *Folder of hand-made mesh patches* takes a folder
 of yours, with one directory per tile: `+46+006/my-relief.patch.osm`, the files JOSM writes. A patch
 published for Ortho4XP fits as it is, with the tree it comes in
 (`Patches/-20-050/-20-044/SBCF.patch.osm`): name that folder, or its `Patches`, or the tile's own

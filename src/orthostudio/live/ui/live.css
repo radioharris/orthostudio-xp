@@ -266,3 +266,14 @@
 .choices-boxed .choice:hover { background: var(--bg-3); }
 .choice-shot { display: block; width: 240px; max-width: 100%; height: auto; margin-top: 6px;
   border-radius: var(--radius); }
+
+/* Settings by subject: put the season's two pictures beside its sliders, one above the other, when
+   the window is wide enough. The card is at least as tall as both. */
+@media (min-width: 900px) {
+  .subject #q-season:has(#season-preview:not([hidden])) { position: relative; min-height: 536px; padding-right: 260px; }
+  .subject #season-preview { position: absolute; top: 14px; right: 14px; width: 226px; flex-flow: column; }
+  .subject #season-preview .photo-shot { flex: none; width: 100%; }
+}
+/* make each picture of the water's edge as wide as its choice */
+.subject .choice-text:has(.choice-shot) { flex: 1; }
+.subject .choice-shot { width: 100%; }

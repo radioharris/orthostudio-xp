@@ -277,7 +277,7 @@ class Advanced(BaseModel):
 
 
 class Expert(BaseModel):
-    """The expert parameters, under *For experts* on the Settings screen."""
+    """The expert parameters, most of them under *More settings* on the Settings screen."""
 
     model_config = _FROZEN
 

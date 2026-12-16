@@ -1524,6 +1524,54 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 .sub-question-title { display: block; margin-bottom: var(--label-gap); }
 .question-detected { margin: 0 0 var(--gap); overflow-wrap: anywhere; }
 .question-detected.is-warn { color: var(--warn); }
+/* Settings by subject (subjects.js, and Live's index.html). */
+.settings-layout { float: right; margin-right: max(0px, 100% - 1100px); } /* line up with the right edge of the settings */
+.subject-search { margin: 0 0 var(--block-gap); }
+.subject-columns { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
+.subject-list { position: sticky; top: calc(var(--topbar-h) + 12px); display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
+.subject-pane { scroll-margin-top: calc(var(--topbar-h) + 12px); }
+.subject-link { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.subject-link:hover { background: var(--bg-3); }
+.subject-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.subject-link[aria-current] { background: var(--accent-soft); }
+.subject-link[aria-current] .subject-name { color: var(--accent); }
+.subject-link.is-apart { margin-top: 17px; }
+.subject-link.is-apart::before { content: ""; position: relative; top: -17px; height: 1px; margin-bottom: -1px; background: var(--line); }
+.subject-name { font-weight: 600; }
+.subject-now { font-size: var(--fs-2); color: var(--fg-2); overflow-wrap: anywhere; }
+.subject:not([hidden]) ~ .subject { margin-top: var(--section-gap); }
+.subject-title { margin: 0 0 var(--gap); font-size: var(--fs-title-1); font-weight: 600; line-height: 1.25; }
+/* put the two photos at the right of their card, one above the other, when the window is wide
+   enough. The card is at least as tall as both */
+@media (min-width: 900px) {
+  #s-colours:has(.photo-shot:not(.is-quiet)) { position: relative; min-height: 482px; padding-right: 234px; }
+  #s-colours .photo-shot { position: absolute; top: 14px; right: 14px; width: 200px; }
+  #s-colours .photo-shot + .photo-shot { top: 248px; }
+}
+.subject-fields, .more-settings { margin: 0 0 var(--block-gap); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); --field-bg: var(--bg); }
+.subject-fields, .more-body { padding: var(--card-pad); }
+.more-body { border-top: 1px solid var(--line); }
+.more-lead { margin: 0 0 var(--gap); }
+.more-body > .question { margin: 0 0 var(--block-gap); padding: 0 0 var(--gap); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.more-settings > summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: var(--radius); list-style: none; cursor: pointer; }
+.more-settings > summary::-webkit-details-marker { display: none; }
+.more-settings > summary::before { content: "\25B8"; width: 12px; font-size: var(--fs-title-2); line-height: 1; text-align: center; color: var(--accent); transition: transform 0.12s ease; }
+.more-settings[open] > summary::before { transform: rotate(90deg); }
+.more-settings > summary:hover { background: var(--bg-3); }
+.more-settings > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.more-title { font-weight: 600; color: var(--accent); }
+.more-count { color: var(--fg-2); }
+.more-settings > summary > .choice-tag { margin-left: 0; }
+.nested-answers { margin: 2px 0 0 26px; padding-left: 10px; border-left: 2px solid var(--line); }
+.step-widths { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; align-items: end; padding: 6px; }
+.about-relief { margin: var(--gap) 6px 0; font-size: var(--fs-2); }
+.about-relief > summary { color: var(--accent); cursor: pointer; }
+@media (max-width: 760px) {
+  .subject-columns { grid-template-columns: minmax(0, 1fr); }
+  .subject-list { position: static; display: grid; grid-template-columns: 1fr 1fr; }
+  .subject-link.is-apart { margin-top: 0; }
+  .subject-link.is-apart::before { content: none; }
+}
 /* A band, not a discreet twisty: a user did not find the expert settings behind the old one-word
    summary (2026-09-18). The lead stays readable while it is closed, and the count says how much
    is in there. */

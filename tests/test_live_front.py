@@ -944,6 +944,13 @@ def test_the_water_s_edge_question_speaks_of_the_mesh_chosen() -> None:
     assert not folder["applies"] and folder_eur["applies"]
     assert live["byRegion"] and folder_eur["byRegion"] and not folder["byRegion"]
     assert "to download" in folder_eur["soft"]  # its regions' river masks
+    # by subject, shorter words that say the same
+    assert live["short"]["help"] == live["help"]
+    assert "as you fly" in xplane["short"]["help"] and "to download" not in xplane["short"]["soft"]
+    assert "Live region" in folder["short"]["help"]
+    assert "to download" in folder_eur["short"]["soft"]
+    for words in (*said["en"], *said["fr"]):
+        assert len(words["short"]["help"]) < 110 and len(words["short"]["soft"]) < 60  # a line each
     fr = said["fr"]
     assert fr[1]["help"].startswith("Avec le mesh d'X-Plane, les photos s'arrêtent")
     assert fr[3]["help"].startswith("Avec le mesh d'un autre outil")

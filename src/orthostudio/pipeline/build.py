@@ -347,7 +347,7 @@ def _pack_decals(cfg: Mapping[str, Any]) -> tuple[str, bool]:
             "CFG_VALUE_INVALID",
             context={"name": "decal", "value": decal, "type": "-", "range": "-"},
             message=f"decal={decal!r} is not one of the decals X-Plane 12 ships.",
-            remedy="Choose one in Settings, For experts, Light and ground.",
+            remedy="Choose one in Settings.",
         )
     return decal, bool(cfg.get("decal_on_sea"))
 
@@ -363,7 +363,7 @@ def _pack_roughness(cfg: Mapping[str, Any]) -> float:
             "CFG_VALUE_INVALID",
             context={"name": "ground_roughness", "value": value, "type": "float", "range": steps},
             message=f"ground_roughness={value!r} is not one of {steps}.",
-            remedy="Choose one in Settings, For experts, Light and ground.",
+            remedy="Choose one in Settings.",
         )
     return float(value)
 

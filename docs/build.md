@@ -13,9 +13,9 @@ keeps on the disk is in [how-it-works.md](how-it-works.md). To fly without build
 ### A lighter mesh
 
 Build's tiles follow X-Plane's relief and the water closely, up to 3 million triangles a tile by
-default. In VR or on a modest graphics card, X-Plane draws a lighter mesh faster. These settings,
-under Settings › For experts, make the tiles lighter; rebuild the tiles you fly over most after
-changing them.
+default. In VR or on a modest graphics card, X-Plane draws a lighter mesh faster. These settings
+make the tiles lighter. They are under *More settings* in Settings: the first two in Terrain, the
+last two in Lakes and rivers. Rebuild the tiles you fly over most after changing them.
 
 | Setting | Default | Lighter | What you give up |
 |---|---|---|---|
@@ -49,9 +49,11 @@ exclusion › Folder. It is a security setting for you to choose: the app never 
   runs in a program of its own, which gives its memory back when it is done, and starts only when
   the memory its roads take is free. "Memory for building" sets how much of the computer a build
   may take (80, 70 or 60 %), never more than what the other apps leave free.
-- **Settings in plain words.** Questions about what you want to see in X-Plane, three presets, and
-  every Ortho4XP setting under "For experts" with a plain label. The photo on lakes and rivers is
-  greyed, and says why, while an expert setting leaves it without effect.
+- **Settings in plain words.** Seven subjects, from the photos to this computer, each with its
+  answer in the list. A subject starts with questions about what you want to see in X-Plane, and
+  keeps its finer settings under "More settings", with a plain label and their name in Ortho4XP.
+  Three presets answer several questions at once, and a search finds a setting by either name.
+  "Old layout" brings back the single page, with the same settings.
 - **Settings profiles.** Keep a set of settings under a name ("Save as a new profile…"), then choose
   it in the Plan for each build: its source, detail level and every other setting come with it.
   Folders, X-Plane, the map data, SimBrief, the patches folder, the update check, the memory a
@@ -92,7 +94,7 @@ exclusion › Folder. It is a security setting for you to choose: the app never 
   tile's cell then showing how many clouds wait for a look; *Find and apply…* replaces them at once
   too, without a look (asked first); *Forget…* puts their photos back. The detection tool (OmniCloudMask's networks and OpenCV, about 110 MB) is not
   in the installer: it is downloaded once, when you ask. On Windows and Linux, *Clouds: half of
-  the processor* (Settings, For experts, This app) makes the search and *Apply* use about half of
+  the processor* (Settings, This computer, More settings) makes the search and *Apply* use about half of
   the processor, more slowly, for a computer that crashes or runs too hot meanwhile.
 - **Roads without bumps.** The ground flattened under the roads can be smoothed along them over
   100 or 250 m, so that X-Plane's roads no longer bump over the small waves of the relief, on
@@ -148,7 +150,7 @@ profiles, step by step: [manual.md](manual.md).
 
 | Library | Settings |
 |---|---|
-| ![The Library: tiles built by OrthoStudio XP and others imported from Ortho4XP, whether X-Plane shows them, their size, and the disk space used](images/library.png) | ![Settings: three presets and questions in plain words](images/settings.png) |
+| ![The Library: tiles built by OrthoStudio XP and others imported from Ortho4XP, whether X-Plane shows them, their size, and the disk space used](images/library.png) | ![Settings: three presets, the subjects, and the questions of the one chosen](images/settings.png) |
 
 ## Before a first build
 
@@ -214,7 +216,7 @@ and files every result under what produced it: it finds by itself the steps whos
 change, and does not run them again.
 
 **Twelve tiles at once, 1.3.0 against 1.2.1.** Around Atlanta, Bing at ZL16 and Copernicus
-relief, with heavy settings (For experts: roads flattened down to the service roads with rounded
+relief, with heavy settings (roads flattened down to the service roads with rounded
 ends, 2 000 000 road points, a denser mesh with `curvature_tol` 1 and `limit_tris` 5), the terrain
 of the twelve tiles was done in 8.8 min instead of 38.0 on the same Mac, which held 19.4 GB of
 memory at most instead of 41.6, and a Windows PC of 16 GB built them in 31.6 min where 1.2.1 ran
@@ -231,7 +233,7 @@ Other differences in use:
 
 | | Ortho4XP | OrthoStudio XP |
 |---|---|---|
-| Settings | 57 parameters in its configuration window, named as in its code | questions in plain words, three presets, every parameter still under "For experts" |
+| Settings | 57 parameters in its configuration window, named as in its code | questions in plain words, three presets, every parameter still there, the finer ones under "More settings" |
 | Errors | messages in its log | coded errors with a remedy, on the step that failed |
 | An image piece that does not arrive | tried at a lower zoom level, then filled with white, and said in the log | asked for again after a pause, from another server; a tile still missing some is not installed |
 | Progress | a bar per step of the tile being built, and the log | a bar per step of every tile, the whole build's progress and time left |

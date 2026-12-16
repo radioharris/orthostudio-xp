@@ -10,7 +10,7 @@
 // `app.js` builds from the map's centre or a square of the Plan.
 
 import { adjustImageData, photoUnchanged } from "./colour.js";
-import { fmtNum, t } from "./i18n.js";
+import { fmtNum, language, t } from "./i18n.js";
 
 export const PREVIEW_SIZE = 148;
 
@@ -21,7 +21,7 @@ export const PREVIEW_SIZE = 148;
  * or the colours, and the page jumped (a Windows VM, 2026-10-02). A failure is asked again after
  * a minute, a server that did not answer being no proof that there is no photo. */
 const SEEN = new Map();
-const SEEN_MAX = 24;
+const SEEN_MAX = 25; // 24 places and the example
 const FAILED_FOR_MS = 60_000;
 /** The requests under way, by address: a redraw while one is out waits for it, not for another. */
 const PENDING = new Map();
@@ -49,7 +49,8 @@ function known(url) {
  *
  * ``sample`` is ``{url, tile, lat, lon}``; ``look`` the three values to apply (``colour.js``
  * ``photoValues``). ``noteKey`` and ``whereKey`` are the two lines under the images, so that
- * Settings speaks of the map's centre and Plan of the square that was chosen.
+ * Settings speaks of the map's centre and Plan of the square that was chosen. ``example`` is the
+ * address of a photo to show when the place has none.
  */
 export function colourPreview(h, sample, look, options = {}) {
   const {
@@ -57,16 +58,17 @@ export function colourPreview(h, sample, look, options = {}) {
     noteKey = "settings.q.colours_preview_note",
     whereKey = "settings.q.colours_preview_where",
     wide = false, // the two fill the width they are given, up to `size`, the words under them
+    example = null,
   } = options;
-  if (!sample || !sample.url) return null;
+  if (!sample?.url) {
+    if (!example) return null;
+    sample = { url: example };
+  }
   const before = h("canvas", { width: size, height: size, class: "photo-canvas" });
   const after = h("canvas", { width: size, height: size, class: "photo-canvas" });
   const note = h("p", { class: "question-help" }, t("settings.q.colours_preview_wait"));
-  const words = [note];
-  if (whereKey) {
-    words.push(h("p", { class: "question-help photo-where" },
-      t(whereKey, { tile: sample.tile, lat: fmtNum(sample.lat, 3), lon: fmtNum(sample.lon, 3) })));
-  }
+  const where = whereKey && sample.tile ? h("p", { class: "question-help photo-where" },
+    t(whereKey, { tile: sample.tile, lat: fmtNum(sample.lat, 3), lon: fmtNum(sample.lon, 3) })) : null;
   // what the canvases show, drawn once the image is there: compared by it (app.js sameNode)
   const shots = [
     h("div", { class: "photo-shot" }, before,
@@ -74,10 +76,11 @@ export function colourPreview(h, sample, look, options = {}) {
     h("div", { class: "photo-shot" }, after,
       h("span", { class: "photo-label" }, t("settings.q.colours_preview_after"))),
   ];
-  const box = h("div", { class: wide ? "photo-preview is-wide" : "photo-preview", "data-version": JSON.stringify([sample.url, look, size]) },
+  const inLanguage = example ? language() : ""; // draw it again in a new language, except in the old layout
+  const box = h("div", { class: wide ? "photo-preview is-wide" : "photo-preview", "data-version": JSON.stringify([sample.url, look, size]) + inLanguage },
     ...shots,
-    h("div", { class: "photo-words" }, ...words));
-  const slot = `${noteKey}|${whereKey}`;
+    h("div", { class: "photo-words" }, note, where));
+  const slot = `${noteKey}|${whereKey}|${example}`;
   const paint = (image) => {
     for (const [canvas, applied] of [[before, null], [after, look]]) {
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -95,45 +98,49 @@ export function colourPreview(h, sample, look, options = {}) {
   const quiet = (hidden) => {
     for (const shot of shots) shot.classList[hidden ? "add" : "remove"]("is-quiet");
   };
-  const shown = (image) => {
-    paint(image);
-    quiet(false);
-    note.textContent = t(noteKey);
-    LAST.set(slot, { image });
-  };
-  const failed = () => {
-    quiet(true);
-    note.textContent = t("settings.q.colours_preview_failed");
-    LAST.set(slot, { failed: true });
-  };
-  const seen = known(sample.url);
-  if (seen?.image) shown(seen.image);
-  else if (seen?.failed) failed();
-  else {
-    // not known yet: what the preview showed last stays until this image has come
-    const last = LAST.get(slot);
-    if (last?.image) paint(last.image);
-    else if (last?.failed) quiet(true);
-    let image = PENDING.get(sample.url);
-    if (!image) {
-      // Same origin as the page (the engine, or a data: URL in the mock): no crossOrigin, which
-      // would only make the browser refuse a copy it already cached without it.
-      image = new Image();
-      const url = sample.url;
-      PENDING.set(url, image);
-      image.addEventListener("load", () => {
-        PENDING.delete(url);
-        remember(url, { image });
-      });
-      image.addEventListener("error", () => {
-        PENDING.delete(url);
-        remember(url, { failed: true, at: Date.now() });
-      });
-      image.src = url.startsWith("mock-photo:") ? mockPhoto(size, url) : url;
+  const show = (url) => {
+    const shown = (image) => {
+      paint(image);
+      quiet(false);
+      note.textContent = t(url === example ? "settings.q.colours_preview_example" : noteKey);
+      if (where) where.hidden = url === example; // hide the line on the place, because the example is elsewhere
+      LAST.set(slot, { image });
+    };
+    const failed = () => {
+      if (example && url !== example) return show(example);
+      quiet(true);
+      note.textContent = t("settings.q.colours_preview_failed");
+      LAST.set(slot, { failed: true });
+    };
+    const seen = known(url);
+    if (seen?.image) shown(seen.image);
+    else if (seen?.failed) failed();
+    else {
+      // not known yet: what the preview showed last stays until this image has come
+      const last = LAST.get(slot);
+      if (last?.image) paint(last.image);
+      else if (last?.failed) quiet(true);
+      let image = PENDING.get(url);
+      if (!image) {
+        // Same origin as the page (the engine, or a data: URL in the mock): no crossOrigin, which
+        // would only make the browser refuse a copy it already cached without it.
+        image = new Image();
+        PENDING.set(url, image);
+        image.addEventListener("load", () => {
+          PENDING.delete(url);
+          remember(url, { image });
+        });
+        image.addEventListener("error", () => {
+          PENDING.delete(url);
+          remember(url, { failed: true, at: Date.now() });
+        });
+        image.src = url.startsWith("mock-photo:") ? mockPhoto(size, url) : url;
+      }
+      image.addEventListener("load", () => shown(image));
+      image.addEventListener("error", failed);
     }
-    image.addEventListener("load", () => shown(image));
-    image.addEventListener("error", failed);
-  }
+  };
+  show(sample.url);
   return box;
 }
 

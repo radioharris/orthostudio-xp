@@ -1575,6 +1575,7 @@ function drawMesh(status) {
  * (riversWords), its answers greyed where it would change nothing. */
 function drawRivers(status) {
   const words = riversWords({ mesh: meshChosen(), regions: status?.regions?.list || [] });
+  if (!oldLayout) Object.assign(words, words.short);
   for (const [id, text] of [["rivers-help", words.help], ["rivers-soft-note", words.soft]]) {
     if ($(id).textContent !== text) $(id).textContent = text;
   }
@@ -1599,6 +1600,10 @@ export function riversWords({ mesh, regions }) {
     soft: bytes > 0 ? t("rivers.soft_note_download", { size: amount(bytes) }) : t("rivers.soft_note"),
     applies,
     byRegion: applies && mesh !== "xplane", // X-Plane's masks come as one flies, no region's
+    short: { // each on one line, for the settings by subject
+      help: t(own ? "rivers.help" : `rivers.short_${mesh}`),
+      soft: bytes > 0 ? t("rivers.short_soft_download", { size: amount(bytes) }) : t("rivers.short_soft"),
+    },
   };
 }
 
@@ -1623,6 +1628,8 @@ function draw(status) {
   liveMap?.update({ ...status, providers });
   if (status.decals) decalList = status.decals;
   if (status.roughness_steps) roughnessSteps = status.roughness_steps;
+  chooseFirstSubject(status.checks.xplane);
+  drawSubjects();
 }
 
 /** Settings saved outside the form (Live's screen, the mesh Live decided, another window): the
@@ -1921,6 +1928,10 @@ function paintSeason(soon = false) {
   $("season-preview").hidden = quiet;
   $("season-place").hidden = quiet;
   $("season-preview-note").textContent = t(quiet ? "season.preview_none" : "season.preview_note");
+  if (exampleShown()) {
+    $("season-place").hidden = true; // there is no other place to show
+    $("season-preview-note").textContent = t("season.preview_example");
+  }
   if (quiet || seasonPhoto === undefined) return; // none, or on its way
   cancelAnimationFrame(seasonFrame);
   const paint = () => {
@@ -1935,6 +1946,31 @@ function paintSeason(soon = false) {
   else paint();
 }
 
+let seasonExample = null; // the example photo, once loaded
+const exampleShown = () => Boolean(seasonExample) && seasonPhoto === seasonExample;
+
+/** Show an example photo while Live keeps none, except in the old layout. */
+function showSeasonExample() {
+  if (oldLayout) {
+    if (!seasonExample || (seasonPhoto && !exampleShown())) return; // leave a photo that Live keeps
+    seasonPhoto = false;
+    paintSeason();
+  } else if (seasonPhoto === false) {
+    const image = new Image();
+    image.addEventListener("load", () => {
+      if (oldLayout || seasonPhoto !== false) return; // a photo came, or the layout changed
+      seasonExample = seasonPhoto = image;
+      paintSeason();
+    });
+    image.src = "static/images/ground-example.jpg";
+  }
+}
+
+/** Ask for a photo again if the example is shown and Live keeps some now. */
+function replaceSeasonExample() {
+  if (exampleShown() && last?.checks.imagery_bytes) loadSeasonPhoto();
+}
+
 function loadSeasonPhoto() {
   const image = new Image();
   seasonPhoto = undefined; // on its way
@@ -1945,6 +1981,7 @@ function loadSeasonPhoto() {
   image.addEventListener("error", () => {
     seasonPhoto = false;
     paintSeason();
+    showSeasonExample();
   });
   image.src = `api/live/look/sample?index=${seasonPlace}`;
 }
@@ -2052,6 +2089,7 @@ function fillSettings(settings) {
   drawZooms();
   fillSeason(settings);
   if (providers.length) renderProviders(settings.provider);
+  drawSubjects();
 }
 
 /** The regions' list as the mesh shown wants it, open on Live's, folded on X-Plane's, each time
@@ -2171,6 +2209,8 @@ async function saveSettings(event) {
     $("disk-raised").hidden = !(saved.disk_gb > body.disk_gb);
     if (saved.disk_gb > body.disk_gb) {
       $("disk-raised").textContent = t("disk.raised", { gb: number(saved.disk_gb) });
+      // say it beside Save too when the field is in a subject not shown
+      if ($("disk-raised").closest(".subject")?.hidden) $("settings-status").textContent += ` ${$("disk-raised").textContent}`;
     }
     if (saved.simbrief_user !== before) suggestDeparture({ fresh: true, now: true }); // their plan
   } catch (error) {
@@ -2640,6 +2680,7 @@ function drawSearch() {
     if (box.hidden !== !hit) box.hidden = !hit;
     if (hit) shown += 1;
   }
+  showSubjects(on);
   for (const fold of Object.values(folds)) fold.searched(on); // its words found, shown
   const note = $("settings-search-note");
   note.hidden = !on;
@@ -2661,6 +2702,130 @@ async function bindSearch() {
     return;
   }
   drawSearch();
+}
+
+// --- the settings by subject --------------------------------------------------------------------
+
+const LAYOUT_KEY = "osxp.live.settings-layout"; // "old", or nothing for the layout by subject
+let oldLayout = false;
+let oldOrder = null; // the cards in the order of the old layout
+
+/** The cards of each subject, by their name in index.html. */
+const SUBJECTS = {
+  mesh: ["regions", "overlays", "own-tiles"],
+  season: ["season", "night"],
+  ground: ["rivers", "decal", "roughness"],
+  computer: ["xplane", "disk", "folder", "plan", "home"],
+};
+
+/** Lay out the cards by subject, or in the old layout. Move them rather than copy them, so that they
+ * keep what was typed in them. */
+function showSettingsLayout() {
+  const old = document.querySelector(".settings-questions");
+  oldOrder ??= [...old.children];
+  if (!oldLayout) {
+    for (const section of document.querySelectorAll("#subject-pane > .subject")) {
+      const cards = SUBJECTS[section.dataset.subject].map((name) => $(`q-${name}`));
+      section.append(...cards.map((card) => card.closest(".question-pair") || card));
+    }
+  } else if (!old.children.length) old.append(...oldOrder); // at the start the cards are still there
+  old.hidden = !oldLayout;
+  $("settings-subjects").hidden = oldLayout;
+  const button = $("settings-layout");
+  button.dataset.i18n = oldLayout ? "settings.layout_new" : "settings.layout_old";
+  button.textContent = t(button.dataset.i18n);
+  showLargeShots(!oldLayout);
+  showSeasonExample();
+  drawRivers(last); // the layout by subject has shorter words
+  drawSearch();
+  findTools?.findForget(); // make an open find bar search the layout now shown
+}
+
+/** Show the large pictures of the water's edge, or the small ones of the old layout. */
+function showLargeShots(large) {
+  for (const shot of document.querySelectorAll(".choice-shot")) {
+    const small = shot.getAttribute("src").replace("-large.jpg", ".jpg");
+    const src = large ? small.replace(".jpg", "-large.jpg") : small;
+    if (shot.getAttribute("src") !== src) shot.src = src;
+  }
+}
+
+/** Show the layout kept from the last visit. Read it from the page, because static/kept.js loads
+ * after the settings are first drawn. */
+function showKeptLayout() {
+  try {
+    oldLayout = JSON.parse($("page-kept").textContent)?.[LAYOUT_KEY] === "old";
+  } catch (_e) {
+    // nothing kept
+  }
+  showSettingsLayout();
+}
+
+function changeLayout() {
+  oldLayout = !oldLayout;
+  keptTools?.pageKeep(LAYOUT_KEY, oldLayout ? "old" : null);
+  showSettingsLayout();
+}
+
+const FIRST_SUBJECT = "mesh";
+let subjectShown = null; // null until one is chosen
+
+/** Choose the subject shown first, once. This computer comes first when X-Plane is not found,
+ * because it asks for the folder. */
+function chooseFirstSubject(xplane) {
+  if (subjectShown) return;
+  subjectShown = xplane ? FIRST_SUBJECT : "computer";
+  if (!oldLayout) drawSearch();
+}
+
+/** Show the subject chosen, or every subject with a question found during a search. */
+function showSubjects(inSearch) {
+  const current = subjectShown || FIRST_SUBJECT;
+  for (const section of document.querySelectorAll("#subject-pane > .subject")) {
+    section.hidden = inSearch ? !section.querySelector(".question:not([hidden])") : section.dataset.subject !== current;
+  }
+  for (const link of $("subject-list").children) {
+    if (!inSearch && link.dataset.subject === current) link.setAttribute("aria-current", "true");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+/** Show another subject from its top, and end a search. */
+function chooseSubject(name) {
+  subjectShown = name;
+  $("settings-search").value = "";
+  drawSearch();
+  findTools?.findForget(); // make an open find bar search the subject now shown
+  const pane = $("subject-pane");
+  const underBar = parseFloat(getComputedStyle(pane).scrollMarginTop); // above this, the top bar hides the title
+  if (pane.getBoundingClientRect().top < underBar) pane.scrollIntoView({ block: "start" });
+}
+
+/** Say in a few words what each subject is set to. ``answers`` are the form's (formSettings);
+ * ``softBanks`` is false on a mesh where they change nothing (riversWords). */
+export function subjectWords(answers, { xplane, softBanks }) {
+  const season = answers.season === "auto" ? "now.season_auto" : `season.${answers.season}`;
+  const said = {
+    mesh: [t(`now.mesh_${answers.mesh}`), t(`now.overlays_${answers.overlays}`)],
+    season: [t(season), t(`now.night_${answers.night ? answers.night_light : "off"}`)],
+    ground: [t(answers.rivers_fade && softBanks ? "rivers.soft" : "now.rivers_even")],
+    computer: [t(xplane ? "now.xplane_found" : "now.xplane_missing")],
+  };
+  if (answers.disk_gb > 0) said.computer.push(t("now.disk", { gb: number(answers.disk_gb) }));
+  return Object.fromEntries(Object.entries(said).map(([name, words]) => [name, words.join(", ")]));
+}
+
+/** Write what each subject is set to in the list, from the answers in the form, saved or not. */
+function drawSubjects() {
+  if (!saved) return;
+  const answers = formSettings();
+  const softBanks = !document.querySelector("#q-rivers input").disabled; // drawRivers greys them when they change nothing
+  const words = subjectWords(answers, { xplane: last?.checks.xplane, softBanks });
+  for (const link of $("subject-list").children) {
+    const now = link.querySelector(".subject-now");
+    const text = words[link.dataset.subject];
+    if (now.textContent !== text) now.textContent = text;
+  }
 }
 
 // --- the two screens, as OrthoStudio XP's -------------------------------------------------------
@@ -2723,6 +2888,7 @@ function showScreen(name, question = null) {
   tellFrame?.(); // the app's frame shows these screens as its tabs (embed.js)
   findTools?.findForget(); // an open find bar looks in the screen now shown
   if (name === "settings") readXplaneFolder();
+  if (name === "settings") replaceSeasonExample();
   if (name === "live") {
     measureMapTop(); // measured nothing while hidden
     liveMap?.shown();
@@ -2736,6 +2902,8 @@ function showScreen(name, question = null) {
 function showQuestion(question) {
   const box = $(`q-${question}`);
   if (!box) return;
+  const subject = box.closest(".subject"); // none in the old layout
+  if (subject) chooseSubject(subject.dataset.subject);
   if (box.hidden) {
     $("settings-search").value = "";
     drawSearch();
@@ -2901,6 +3069,17 @@ function boot() {
   $("delete-here").addEventListener("click", openDelete);
   $("delete-dialog").addEventListener("close", deleteClosed);
   $("settings-form").addEventListener("submit", saveSettings);
+  // on change too, because drawRivers greys its answers only then
+  for (const type of ["input", "change"]) $("settings-form").addEventListener(type, drawSubjects);
+  // keep the reader's subject when the first status comes late
+  for (const type of ["pointerdown", "focusin"]) {
+    $("subject-pane").addEventListener(type, () => { subjectShown ||= FIRST_SUBJECT; });
+  }
+  $("subject-list").addEventListener("click", (event) => {
+    const link = event.target.closest(".subject-link");
+    if (link) chooseSubject(link.dataset.subject);
+  });
+  $("settings-layout").addEventListener("click", changeLayout);
   bindSeason();
   $("regions-update-all").addEventListener("click", () => { updateAll(); });
   $("mesh-update-btn").addEventListener("click", () => { updateAll(); });
@@ -2919,6 +3098,7 @@ function boot() {
     showScreen(route.name, route.question);
   });
   const route = screenFromHash(location.hash);
+  showKeptLayout();
   showScreen(route.name, route.question);
   startMap();
   bindDom();

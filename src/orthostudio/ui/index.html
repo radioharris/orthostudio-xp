@@ -543,6 +543,7 @@
   <!-- ============================================================ Settings -->
   <section id="screen-settings" class="screen" hidden aria-labelledby="settings-title">
     <div class="screen-head">
+      <button type="button" class="btn settings-layout" id="settings-layout" data-i18n="settings.layout_old">Old layout</button>
       <h1 id="settings-title" data-i18n="settings.title">Settings</h1>
       <p class="lead" data-i18n="settings.lead">Answer in plain words what you want to see in X-Plane. The recommended answer is marked.</p>
     </div>
@@ -550,6 +551,21 @@
       <!-- The settings profiles, from the second one on: which one Save writes into, rename,
            delete (app.js renderSettingsProfile). -->
       <div class="settings-profile" id="settings-profile" hidden></div>
+      <!-- The settings by subject (subjects.js). -->
+      <div id="settings-subjects">
+        <div class="subject-search">
+          <input type="search" id="subject-search" class="settings-search-input" spellcheck="false" autocomplete="off"
+                 data-i18n-placeholder="settings.search_ph" data-i18n-aria-label="settings.search" placeholder="Search: rivers, water, min_area…" aria-label="Search the settings">
+          <p class="help settings-search-note" id="subject-search-note" aria-live="polite" hidden></p>
+        </div>
+        <div id="subject-presets" class="settings-presets"></div>
+        <div class="subject-columns">
+          <nav id="subject-list" class="subject-list" data-i18n-aria-label="settings.subjects" aria-label="Subjects"></nav>
+          <div id="subject-pane" class="subject-pane"></div>
+        </div>
+      </div>
+      <!-- The old layout (settings.js), shown on request. -->
+      <div id="settings-old" hidden>
       <div class="settings-search">
         <input type="search" id="settings-search" class="settings-search-input" spellcheck="false" autocomplete="off"
                data-i18n-placeholder="settings.search_ph" data-i18n-aria-label="settings.search" placeholder="Search: rivers, water, min_area…" aria-label="Search the settings">
@@ -568,6 +584,7 @@
         </summary>
         <div id="settings-expert-fields"></div>
       </details>
+      </div>
       <div class="actions settings-actions">
         <!-- Save names the profile it writes into once there are two (app.js renderSaveButtons). -->
         <button type="submit" class="btn btn-primary settings-main" id="settings-save" data-i18n="settings.save">Save</button>

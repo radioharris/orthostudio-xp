@@ -210,7 +210,7 @@ and **Delete** act on the one shown. **Save** says which profile it writes into,
 
 ![The top of Settings: the profile Sharp airports in use, with Rename and Delete, above the presets](images/manual/profile-settings.png)
 
-A profile keeps the look of the tiles: every question, the photo colours and the expert settings.
+A profile keeps the look of the tiles: every question, the photo colours and the finer settings.
 What belongs to the computer is the same for all of them: the X-Plane folder, the data folder,
 SimBrief, the map data, the patches folder, the update check and the memory a build may take.
 Deleting a profile deletes only its settings, never a tile.

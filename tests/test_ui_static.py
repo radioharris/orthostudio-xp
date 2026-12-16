@@ -49,6 +49,7 @@ PAGE_MODULES = (
     "map.js",
     "settings.js",
     "sources.js",
+    "subjects.js",
     "textsize.js",
     "update.js",
     "zoom.js",
