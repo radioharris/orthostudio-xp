@@ -120,7 +120,7 @@ def test_build_tiles_opens_osxp_here_before_anywhere_else(monkeypatch: pytest.Mo
     started: list[str] = []
     monkeypatch.setattr(app_start, "_other_window", lambda start, aside: started.append(start))
     monkeypatch.setattr(app_start, "_osxp_to_front", lambda port: False)
-    monkeypatch.setattr(app_start._opened_here, "is_set", lambda: False)
+    monkeypatch.setattr(app_start, "_opened_here", threading.Event())  # its own, left unset after
     monkeypatch.setattr(desktop, "open_osxp_here", lambda log=None: True)
     assert app_start.open_osxp() == "here" and started == []
     monkeypatch.setattr(desktop, "open_osxp_here", lambda log=None: False)
