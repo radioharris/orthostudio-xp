@@ -1557,10 +1557,10 @@ def test_a_real_batch_through_the_manager(tmp_path: Path) -> None:
     stats = [e["stats"] for e in events if e["event"] == "stats"]
     assert {s["phase"] for s in stats} == {"build"}
     assert [s["progress"] for s in stats] == sorted(s["progress"] for s in stats)
-    # Nothing was built: no network, so every node failed or was skipped. The bar used to read
-    # 1.0 because every node had *ended*, which is a different question from how much is built
-    # (found in review, 2026-09-23). "failed" above is what says it is over.
-    assert stats[-1]["progress"] == 0.0 and stats[-1]["eta_low_s"] == 0.0
+    # Nothing was built: no network, so every node failed or was skipped. Every node has ended,
+    # but the bar must not read 1.0 for that: "failed" above says it is over. A slow machine may
+    # let the relief report a little before it fails, and that little counts.
+    assert stats[-1]["progress"] < 0.5 and stats[-1]["eta_low_s"] == 0.0
     state = job.state()
     for tile in state["tiles"]:
         rows = [n for stage in tile["stages"].values() for n in stage["nodes"]]

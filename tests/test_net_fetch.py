@@ -508,7 +508,8 @@ def test_aimd_window_halves_on_latency_spike(server: LocalServer) -> None:
     fast = [FetchRequest(i, server.url(f"ok/{i}"), host_group="down") for i in range(300)]
     run(fetch(fetcher, fast))
     assert fetcher.windows()["down"] == 16
-    slow = [FetchRequest(i, server.url("delay/300"), host_group="down") for i in range(60)]
+    # slow enough to stand out even when a busy machine slows the fast answers too
+    slow = [FetchRequest(i, server.url("delay/1000"), host_group="down") for i in range(30)]
     results = run(fetch(fetcher, slow))
     assert all(r.status == 200 for r in results)
     assert fetcher.windows()["down"] < 16  # halved at least once (then at most +1 per round)
