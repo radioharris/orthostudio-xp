@@ -75,7 +75,7 @@ Python inside.
   *Windows protected your PC* window, click *More info*, then *Run anyway*. It installs for your
   user alone, without administrator rights, and adds OrthoStudio XP to the Start menu. Its window
   is drawn by Microsoft's WebView2 Runtime: the installer offers it when the PC lacks it, and offers
-  to update it when the PC's is too old (before version 101, of 2022), which Windows lets through
+  to update it when the PC's is too old (older than version 101), which Windows lets through
   only with an administrator's permission. Turned down, OrthoStudio XP opens in your browser.
 - **Linux**: extract `OrthoStudio-XP-<version>-linux-x86_64.tar.gz` where you want to keep it, then
   run `./install.sh` in the extracted folder for an entry in the applications menu, or start
@@ -115,7 +115,7 @@ X-Plane; that version calculates everything again to rebuild one, without downlo
 again unless you deleted them.
 
 At its first start the app asks what you want to do: build your tiles, or fly now with
-OrthoStudio XP Live (from 2.0). Both are in its one window, Build | Live at the top. To
+OrthoStudio XP Live. Both are in its one window, Build | Live at the top. To
 fly with Live: Start Live, then Start X-Plane; Live lays its photos on X-Plane's own ground, on
 its own mesh (choose Live under Mesh in its Settings, then install its regions, Install), or on a
 mesh you already have from another tool, for a continent or the world: Live takes several mesh
@@ -194,14 +194,14 @@ Its guide, with what you get, the measured build times and the comparison with O
 
 ## Flying with Live
 
-OrthoStudio XP Live, from 2.0, works as XPME and AutoOrtho do from the pilot's seat, with
+OrthoStudio XP Live works as XPME and AutoOrtho do from the pilot's seat, with
 no virtual disk between X-Plane and its textures: it builds them beside X-Plane as ordinary files.
 
 - **X-Plane never waits in flight.** It waits only on its loading screen at a flight's start; with
   "Prepare my departure before starting the flight", not even there.
 - **Jump ahead in flight**, from Live's window or X-Plane's Plugins menu: to 10 NM before your
   SimBrief plan's top of descent, a point of it, or some minutes along the route. X-Plane waits
-  while the ground there is built, then the aircraft is there, at the same height and speed; in
+  while the ground there is built, made early in cruise for the top of descent, then the aircraft is there, at the same height and speed; in
   a ToLiss Airbus, Live makes the DIRECT TO to the plan's next point in its FMS.
 - **Pause in flight**: Live first finishes the ground X-Plane has loaded around the aircraft, then
   downloads and builds nothing but what a turn needs on it; X-Plane flies on, with its own scenery

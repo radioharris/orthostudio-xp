@@ -123,8 +123,7 @@ drew blue triangles and needles along the shore. The open water keeps its depth.
 scenery file of each square. A file of an older X-Plane scenery, kept or copied from another
 installation, may hold its seabed map at another size than its relief, or name a map it does not
 hold, and X-Plane still draws it. OrthoStudio XP reads both all the same: each depth is kept below
-the ground at its own place, and the tile carries the same maps as that file. Before, every build
-of such a square stopped.
+the ground at its own place, and the tile carries the same maps as that file.
 
 **Flat ground.** Runways, taxiways, aprons and the helipads of OpenStreetMap are made flat, as in
 Ortho4XP. *Flatten OpenStreetMap's helipads* (Settings, Airports) leaves the helipads
@@ -142,8 +141,7 @@ by default, as in Ortho4XP; a tile takes it at its next build, which makes its t
 which take out the bumps across a road where two roads meet. It costs nothing at the main roads;
 in a big city at the service roads, where nearly every house has its driveway, it doubles the time
 and memory the tracing takes. Off by
-default, as in 1.1.0: a tile built with 1.1.0 keeps its terrain; one built with 1.2.0, which drew
-them round, keeps it with the box ticked and makes it again angular otherwise.
+default.
 
 **Each tracing in a program of its own.** The tracing of a tile runs in a program started for that
 tile alone, beside the one that builds and downloads, and closed when the tracing is done. All the
@@ -429,8 +427,10 @@ that asks too fast, and that line is the most requests a second OrthoStudio XP w
 source of yours downloads is kept under its address as well as its name, so if you change its
 address, or remove it and add another under the same name, the new address is the one asked.
 
-**Settings.** The Settings screen asks what you want to see in X-Plane rather than naming technical
-parameters: how much detail, sharper airports or not, how the coast fades into the sea, which water,
+**Settings.** The Settings screen goes by subject: Photos and ground, Terrain, Airports, Roads and
+buildings, Coast and sea, Lakes and rivers, and This computer, each with its current answer in the
+list on the left. *Old layout*, at the top, brings back the single page of before. It asks what you
+want to see in X-Plane rather than naming technical parameters: how much detail, sharper airports or not, how the coast fades into the sea, which water,
 how much photo on lakes, where the relief comes from (X-Plane 12's own, the Copernicus relief at
 1 arc-second, the USGS 3DEP at 1/3 arc-second over the United States, the USGS at 1 arc-second
 over North America, Canada's lidar or the ANADEM terrain of South America over Copernicus, or your
@@ -496,7 +496,8 @@ question: one answer for both.
 your computer except the downloads of imagery and map data. Open the OrthoStudio XP app to start it:
 a window opens saying "Opening OrthoStudio XP…", then shows the page as soon as it is ready. Opened
 again while it runs, the app brings its window back rather than opening a second one. *Quit*, at the
-top right of the page, stops it, after asking when a build is running. Closing the window does not
+top right of the page, stops it, after asking when a build is running. The button beside it
+chooses the theme: light, dark, or Auto, which follows your system. Closing the window does not
 stop OrthoStudio XP: the window goes out of sight, its icon stays in the Dock, a build goes on, and
 a click on the icon brings the window back where you left it, as does *OrthoStudio XP* in the
 *Window* menu, or Cmd+0. **Nothing closes the app but you**:
@@ -524,8 +525,7 @@ can turn it off.
 **Messages.** On macOS and Windows, the bell in the window's top bar opens the author's messages to OrthoStudio XP's
 users, newest first, each with its date, its title, its text and a link where it has one, opened in
 your browser; a red dot on the bell counts those you have not read, and opening them reads them for
-good. A message may be for some versions only, or until a given day. The app reads them from the
-host of Live's mesh every six hours at most, keeps them for a start without network, and sends
+good. A message may be for some versions only, or until a given day. The app reads them a few times a day, keeps them for a start without network, and sends
 nothing about you.
 
 The window is drawn by the web view your system already carries, so the page is the same one a
@@ -685,7 +685,7 @@ like it does. Changing your mind re-encodes the textures concerned and downloads
 zone with its own colours is repainted where it is, so you judge the result on the ground you fly
 over rather than on a thumbnail. Two buttons undo a choice: *Give the colours back to Settings*
 clears everything, and *Go back to the colours already built* gives each square the colours of the
-tile you already have on the disk -- the Library says which tiles no longer match, and this is how
+tile you already have on the disk. The Library says which tiles no longer match, and this is how
 you agree with them again without building anything.
 
 **The grain of the ground.** Seen from very low, a photo is blurred: at ZL16 a pixel covers about
@@ -792,8 +792,8 @@ every square inside it is chosen as you go, and drawing back the other way lets 
 you start on a square already chosen, the rectangle takes them out instead. A line says how many
 went in or out. A Shift+click without moving still puts a point of a free shape, as before.
 
-**A zone alone builds nothing.** A build makes whole tiles -- that is how X-Plane cuts its scenery
--- so a zone drawn where no tile is chosen simply waits: it is saved with the others, its row says
+**A zone alone builds nothing.** A build makes whole tiles, since that is how X-Plane cuts its scenery,
+so a zone drawn where no tile is chosen simply waits: it is saved with the others, its row says
 *outside the selected tiles*, and *Add N tile(s)* beside it chooses the tiles it falls in. Nothing
 is chosen for you: a zone can cover several tiles, and each tile is a download.
 
@@ -828,8 +828,8 @@ included, as long as the computer has the memory: the mesh holds the relief twic
 asks about 6 GB, as it does of Ortho4XP. A file too big for this computer is refused with the
 numbers, and Works says when a file of your folder could not be used, or had to be laid on a
 coarser grid for want of memory, and which relief answered instead. A relief that fine also makes
-the mesh finer: if it reaches the budget of triangles (*Maximum triangles per tile*, in the
-advanced settings, 3 million by default, up to 5), Works says so.
+the mesh finer: if it reaches the budget of triangles (*Maximum triangles per tile*, under
+*More settings* in Terrain, 3 million by default, up to 5), Works says so.
 
 **Lines that almost touch.** OpenStreetMap sometimes draws two shores, or a runway outline twice,
 a few millimetres apart without joining them. Left that way, the mesh fills the sliver between them
@@ -884,8 +884,7 @@ It downloads its own OpenStreetMap data and elevation files. The only time it lo
 folder is when you import the tiles Ortho4XP built there, from the Library (*Find tiles in a
 folder…*, which asks for the folder) or with `osxp import-ortho4xp <folder>`. The folder is
 Ortho4XP's own, the one holding `Ortho4XP.py`, where its `Tiles` and the build folder it remembers
-are read, or any folder holding ortho tiles, whatever it is called, such as a disk they were built on: a
-user's `M:\XPTilesZL14` was refused until 0.1.14. They are listed beside
+are read, or any folder holding ortho tiles, whatever it is called, such as a disk they were built on. They are listed beside
 yours, can be installed and compared, and nothing is written into that folder. *Remove from the
 list* takes an imported tile off the list again (once it is out of X-Plane), and leaves its files
 where they are.
@@ -903,7 +902,7 @@ Every result in the store is filed under a fingerprint of everything that produc
 settings, the input data, the version of the rule. A step whose fingerprint is already in the
 store is not run again.
 
-- Building an unchanged tile again takes a few seconds: every step is "already done".
+- Building an unchanged tile again is almost instant: every step is "already done".
 - Changing one thing, a sharper zone around an airport for instance, runs again only the steps
   that depend on it: the textures of that zone and the assembly, not the relief.
 - Image pieces already downloaded are never downloaded again, even for a different build.
@@ -972,15 +971,14 @@ the cache were deleted meanwhile by another program (a terminal's `osxp clean` b
 stops before touching the tile, which stays as it was.
 
 The relief and the mesh of a tile are kept in two forms, OrthoStudio XP's and Ortho4XP's
-(`Data<tile>.alt`, `Data<tile>.mesh`), the same numbers: the second is the one the versions before
-this one read. Together they took 90 GB and 272 GB of a user's 1.1 TB cache, at ZL14 with a dense
-mesh. *Disk space* offers to keep one, in a box of its own, *Delete the data kept for older
+(`Data<tile>.alt`, `Data<tile>.mesh`), the same numbers: the second is the one older versions
+read, and it takes a large part of the cache. *Disk space* offers to keep one, in a box of its own, *Delete the data kept for older
 versions of OrthoStudio XP*: ticked, Ortho4XP's form goes, and the tiles built after keep
 OrthoStudio XP's alone. Nothing is built again: the DSF reads the mesh's other form exactly as it
 read the text, number for number, and comes out byte for byte the same. The note under the box
 says what it costs: a version before this one, reinstalled one day, turns the data folder away as
 it opens, before it builds anything. Going back to one means deleting the `store` folder inside the
-data folder (README, *Getting started*): the tiles stay whole and in X-Plane, and that version
+data folder ([Getting started](../README.md#getting-started)): the tiles stay whole and in X-Plane, and that version
 calculates everything again to rebuild one, without downloading the images again unless they were
 deleted. Once done, the box stays ticked.
 
@@ -1007,7 +1005,7 @@ downloads its image pieces again.
 
 ## 6. Flying without tiles: OrthoStudio XP Live
 
-From 2.0, OrthoStudio XP has a second way to get ortho in X-Plane: OrthoStudio XP Live
+OrthoStudio XP has a second way to get ortho in X-Plane: OrthoStudio XP Live
 downloads the imagery while you fly, as AutoOrtho and XPME do, with no tile to build first, but
 with no virtual disk between X-Plane and its textures: it builds them beside X-Plane as ordinary
 files, so X-Plane waits only while a flight or a new location loads, never while you fly. At its
@@ -1034,10 +1032,11 @@ For a flight:
    ahead (the Flight card, or X-Plane's Plugins > OrthoStudio XP Live) moves the aircraft to 10 NM
    before the SimBrief plan's top of descent, a point of the plan (listed with the minutes to
    each), or some minutes along the route (10, 30 or 60 in the menu): X-Plane waits as at a start
-   until the ground there is built, then the aircraft is there, its height, speeds and attitude
+   until all the ground there is built, shores included with Soft banks, then the aircraft is there, its height, speeds and attitude
    kept, on the route's track, and in a ToLiss Airbus Live makes the DIRECT TO to the plan's next
    point in its FMS (above 10,000 ft, never while an online network's client is loaded; see
-   [A jump in flight](live.md#a-jump-in-flight)). Pause, beside Stop, rests Live in flight: it
+   [A jump in flight](live.md#a-jump-in-flight)). In cruise on a SimBrief plan, Live makes the ground
+   at the top of descent early, in the background, so that a jump there waits less. Pause, beside Stop, rests Live in flight: it
    first finishes what X-Plane will show on the ground it has loaded, then downloads and builds
    nothing but what a turn needs there, X-Plane showing its own scenery where it loads new ground,
    until Resume or a new flight; where X-Plane's own scenery is not installed around the aircraft,
@@ -1052,7 +1051,7 @@ it stays there.
 
 At night Live lights the towns on its photos, street lamps and windows along X-Plane's roads: it
 makes these lights from two hours before sunset in X-Plane, and X-Plane shows them from dusk.
-Soft, Normal, Strong or No in its Settings (the guide's "Towns at night"). Those made are kept for
+Soft, Normal, Strong or No in its Settings ([Towns at night](live.md#towns-at-night)). Those made are kept for
 the next flights.
 
 Live lays its photos on X-Plane's own mesh, or on its own mesh of the world (**Mesh** in its

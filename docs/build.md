@@ -49,8 +49,8 @@ exclusion › Folder. It is a security setting for you to choose: the app never 
   runs in a program of its own, which gives its memory back when it is done, and starts only when
   the memory its roads take is free. "Memory for building" sets how much of the computer a build
   may take (80, 70 or 60 %), never more than what the other apps leave free.
-- **Settings in plain words.** Seven subjects, from the photos to this computer, each with its
-  answer in the list. A subject starts with questions about what you want to see in X-Plane, and
+- **Settings in plain words.** Seven subjects (Photos and ground, Terrain, Airports, Roads and
+  buildings, Coast and sea, Lakes and rivers, This computer), each with its answer in the list. A subject starts with questions about what you want to see in X-Plane, and
   keeps its finer settings under "More settings", with a plain label and their name in Ortho4XP.
   Three presets answer several questions at once, and a search finds a setting by either name.
   "Old layout" brings back the single page, with the same settings.
@@ -70,7 +70,7 @@ exclusion › Folder. It is a security setting for you to choose: the app never 
   roads, forests and buildings (X-Plane's, kept with simHeaven X-World, which hides what it
   replaces; or X-Plane's roads alone, or none) and a backup of `scenery_packs.ini`.
 - **Map data in seconds.** The airports, roads, coastline and water of every tile of the planet
-  come from OrthoStudio XP's own library (OpenStreetMap as of 7 October 2026, updated regularly),
+  come from OrthoStudio XP's own library (OpenStreetMap, updated regularly),
   and from the public Overpass servers when the library cannot answer. A tile OpenStreetMap would
   put under the sea, a building or a river island tagged as a coastline, stays land where X-Plane
   has land.

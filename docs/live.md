@@ -1,7 +1,7 @@
 # OrthoStudio XP Live
 
 Aerial imagery under your aircraft wherever you fly, downloaded while you fly, with no tiles to
-build first. OrthoStudio XP Live comes with OrthoStudio XP from version 2.0.
+build first. OrthoStudio XP Live comes with OrthoStudio XP.
 
 ![Live's window in flight near Toulouse: on the left the map, the aircraft at its centre and the textures built around it coloured by how sharp they are, sharper still around the airports; on the right Live's state, the photo source and its zoom, the flight's altitude, speed and position, and the textures being built](images/live/flight.png)
 
@@ -138,8 +138,8 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
    On X-Plane's mesh, the first time in an area, both first count down « Preparing the ground:
    24 squares » while Live makes the ground of the squares round you from X-Plane's own scenery,
    then the textures down to none.
-   After a region update or a change of *Rivers
-   and lakes*, both may then say « Preparing the ground: 36 squares » for a few seconds at the
+   After a region update or a change of *Water's
+   edge*, both may then say « Preparing the ground: 36 squares » for a few seconds at the
    first flight, while the files X-Plane reads for the squares round you are made. X-Plane's own
    window looks frozen meanwhile: it is waiting, it has not crashed.
    ![Live preparing a departure from Munich: its state says it builds the ortho around EDDM, with a bar, the textures left, the seconds gone by and the download rate](images/live/departure.png)
@@ -171,7 +171,8 @@ before top of descent", "Jump: 10 minutes ahead", 30 or 60 minutes. Its items ar
 the window's buttons are, and so are the minutes that would go past your plan's destination; in
 the window's language.
 
-X-Plane then waits, still, as at a flight's start: Live builds the ground at the destination, and
+X-Plane then waits, still, as at a flight's start: Live builds all the ground at the destination,
+shores included with Soft banks, and
 the plugin's panel over X-Plane and Live's window count the textures left ("Jump to TOD: loading
 the ortho"). Then the aircraft is there, at the same height and speed, its vertical speed, pitch
 and bank kept, on the route's track. The wait is a start's: a minute or two the first time in an
@@ -239,7 +240,7 @@ X-Plane's Plugins menu too.
 
 Live and OrthoStudio XP are one app, in one window. At the top, Build | Live shows one side or the
 other, with what the other is doing in a word beside its name (build under way, in flight), and
-the tabs of the side shown. The language, the theme, Quit, and at the foot the text size and the
+the tabs of the side shown. The language, the theme (light, dark, or Auto, which follows your system), Quit, and at the foot the text size and the
 zoom, are there once for both. A build started while Live streams, or a flight while a build runs,
 asks first: a build takes a lot of processor time and may slow X-Plane down.
 
@@ -375,8 +376,7 @@ the photo does instead of stopping at the shore, as with Ortho4XP: the sea's, an
 lakes with soft banks (*Water's edge*). Rivers and lakes evenly see-through take none, nor the
 water far from the shore, which is X-Plane's alone. A new choice takes effect at the next start:
 the terrain files of the squares flown already are made again as X-Plane comes, not while X-Plane
-runs. The first start after an update from a version whose water had no grain makes them again
-the same way, once.
+runs.
 
 ## Ground shine with a low sun
 
@@ -385,11 +385,11 @@ little the land of Live's squares does, from 0.5, as X-Plane's own ground around
 most matte: the higher the number, the less it shines. It is seen near the ground, looking toward
 the sun; from a few thousand feet up it hardly shows. The water keeps X-Plane's shine. A new value takes
 effect at the next start, as the decal's: the terrain files of the squares flown already are made
-again as X-Plane comes. The first start after the update that brought it makes them again once.
+again as X-Plane comes.
 
 ## Towns at night
 
-With "Night lights" on (the Settings tab, on by default), the towns on Live's photos are lit at
+With "Night lights" on (Settings, Season and night, on by default), the towns on Live's photos are lit at
 night: street lamps along the roads, orange and white, many in town and few in the open country,
 and lit windows along the streets. Without it, a photo is dark at night but for X-Plane's own roads
 and buildings.
@@ -414,7 +414,7 @@ included, once X-Plane loads them again.
 Near the shore, Live's photo fades into X-Plane's water: the sea keeps X-Plane's waves and
 reflections, and the beach the photo's sand.
 
-**Water's edge** (the Settings tab): how the photo meets rivers and lakes on Live's squares. With
+**Water's edge** (Settings, Ground and water): how the photo meets rivers and lakes on Live's squares. With
 X-Plane's mesh or another tool's, see what changes with them below; with another tool's, its
 answers are greyed while no region of Live's is installed.
 
@@ -521,7 +521,7 @@ below); nothing of the mesh is downloaded in flight. Each square of a region is 
 megabytes (its roads, forests and buildings another, its masks of rivers and lakes a third with
 Soft banks), checked as it comes. Live's mesh comes first on every square your regions have; a
 square none has shows what is under Live's scenery there. AutoOrtho's regions and other tools'
-meshes give the squares Live's mesh lacks. A jump X-Plane does not wait for (its map in flight)
+meshes give the squares Live's mesh lacks. A jump X-Plane does not wait for (the aircraft moved on X-Plane's map in flight)
 can land on squares not ready yet: X-Plane shows its own ground there until it loads them again, and Live's log names those squares. A region installed since the last start
 comes in at Live's next start with X-Plane closed: where it takes a square another mesh gave, Live
 does not start while X-Plane is open, which may be reading that mesh; squares added to a region
@@ -529,8 +529,8 @@ already there wait for that start too, a start with X-Plane open keeping the squ
 
 **When a square does not come.** When the server fails a moment for every file (no
 connection, a time out, a transfer cut, a busy server), the region's download tries again by
-itself, a few times over two or three minutes. A file missing on the server or arrived damaged, a disk full or
-refusing the files (Live keeps 2 GB free), or Live's key refused stops the download at once, its
+itself, a few times over two or three minutes. A file missing on the server or arrived damaged, or a disk full or
+refusing the files (Live keeps 2 GB free), stops the download at once, its
 row saying why: **Install** or **Update** again goes on from there, nothing downloaded twice. Where
 a square's mesh is missing, another mesh you have gives it, else X-Plane shows its own scenery.
 
@@ -587,8 +587,7 @@ those of
 before: quit X-Plane, or connect that disk, then start. On Windows, a file another program holds
 open cannot be replaced: that square waits for the next start, nothing else touched; one Live must
 move as it starts makes it say so in one sentence and not start, until that program lets it go. A region may
-sit on another disk, linked from Live's folder: the panel says where each one is. Live reads one
-list on the server for its mesh; the Lives up to 2.5 keep theirs, and the two never mix. A Live
+sit on another disk, linked from Live's folder: the panel says where each one is. A Live
 too old for the server's list says so (« This version of Live no longer reads the server's mesh:
 update OrthoStudio XP to download it ») and downloads no mesh; what is on its disk flies.
 
@@ -744,8 +743,8 @@ switch, Live does not start while X-Plane is open.
   too, through Live's masks, nothing to install: each square's are downloaded as you fly, about
   1 MB a square, kept with the square in Live's disk space and deleted with it. A square whose
   masks are not on the disk yet keeps X-Plane's shores until Live's next start with X-Plane
-  closed. A start or a jump waits a moment for them. The rest of the flight never does, except
-  for the ground made early for a jump.
+  closed. A start or a jump waits a moment for them; in flight, only the ground made early for a jump
+  does.
   Where they cannot be downloaded, the shores stay X-Plane's, and so do those of a few lakes. Soft
   banks takes more graphics memory here than on Live's mesh: best left off on a graphics card short
   of memory.
@@ -845,7 +844,7 @@ Windows, ext4 on Linux, never Mac OS Extended, exFAT or FAT32.
   under it.
 
 The textures (with the squares of X-Plane's mesh made on your computer) and the imagery share one
-disk space, 20 GB by default, set in the Settings tab, and
+disk space, 20 GB by default, set in Settings, This computer, and
 never under 10 GB at 16/18 nor 20 GB at 16/19 and 17/19: a smaller space is raised to it, and the
 window says so. Past it, Live frees what was used longest ago, never what X-Plane may be showing. The same tab deletes the textures (built again when flown over) or the
 imagery (downloaded again when needed).
