@@ -90,3 +90,4 @@ markers = [
 python_version = "3.12"
 packages = ["orthostudio"]
 ignore_missing_imports = true
+plugins = ["pydantic.mypy"]

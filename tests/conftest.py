@@ -162,6 +162,26 @@ def _no_live_settings_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_live_toml_of_this_machine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Live's settings themselves (``$OSXP_HOME/live.toml``, ``live.settings`` and
+    ``live.enabled``): a test that does not set ``$OSXP_HOME`` never reads those of the machine it
+    runs on."""
+    from orthostudio import home, live
+    from orthostudio.live import settings as live_settings
+
+    nowhere = tmp_path_factory.getbasetemp() / "no-home" / "live.toml"
+    real = live_settings.settings_file
+
+    def path() -> Path:
+        return real() if os.environ.get(home.OSXP_HOME_ENV) else nowhere
+
+    monkeypatch.setattr(live_settings, "settings_file", path)
+    monkeypatch.setattr(live, "settings_file", path)
+
+
+@pytest.fixture(autouse=True)
 def _no_xplane_folder_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """The X-Plane folder a user named (``essential.xplane_dir``) is read from
     ``$OSXP_HOME/config.toml``: a test that does not set ``$OSXP_HOME`` never reads that of the
