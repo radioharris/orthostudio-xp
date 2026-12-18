@@ -1526,7 +1526,7 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 .question-detected.is-warn { color: var(--warn); }
 /* Settings by subject (subjects.js, and Live's index.html). */
 .settings-layout { float: right; margin-right: max(0px, 100% - 1100px); } /* line up with the right edge of the settings */
-.subject-search { margin: 0 0 var(--block-gap); }
+.subject-search { margin: 0 0 var(--section-gap); }
 .subject-columns { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
 .subject-list { position: sticky; top: calc(var(--topbar-h) + 12px); display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
 .subject-pane { scroll-margin-top: calc(var(--topbar-h) + 12px); }
@@ -1603,7 +1603,7 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 .settings-experts > #settings-expert-fields { padding: 4px 14px 0; }
 .expert-group { margin-top: var(--block-gap); }
 .expert-group-title { padding-top: 10px; border-top: 1px solid var(--line); }
-.settings-actions { position: sticky; bottom: var(--statusbar-h); z-index: 5; background: var(--bg); padding: 10px 0; margin-top: var(--block-gap); border-top: 1px solid var(--line); }
+.settings-actions { position: sticky; bottom: var(--statusbar-h); z-index: 5; background: var(--bg); padding: 16px 0; margin-top: var(--block-gap); border-top: 1px solid var(--line); }
 /* A refused save says why in this bar, which stays on screen: at the foot of the form, under every
    question, a user saving from the data folder's question never saw it (2026-09-22). */
 .settings-actions .error-inline { flex-basis: 100%; margin: 0; }
