@@ -35,6 +35,7 @@ import { renderSubjects } from "./subjects.js";
 import { defaultsKeepingFolders, profileDiffers, profileDiffersText, profileNameProblem, refusedValueText, renderSettingsView, sameValue, settingsSummary } from "./settings.js";
 import { bindFind, bindFindKeys, findForget } from "./find.js";
 import { bindZoom } from "./zoom.js";
+import { bindCredits } from "./credits.js";
 import { applyTheme as keepTheme, storedTheme, themeAsked } from "./theme.js";
 import { applyTextSize, bindTextSize, savedTextSize } from "./textsize.js";
 import { bindFrame, inFrame } from "./embed.js";
@@ -8487,6 +8488,7 @@ async function boot() {
   applyStatic(document);
   bindFind(); // the bar's own field and buttons: the same page runs in a browser
   textSizeRefresh = bindTextSize($("text-size"));
+  bindCredits($("status-credits"));
   whenInOwnWindow(() => {
     stoppedInAWindow();
     bindFindKeys();

@@ -2621,6 +2621,7 @@ async function bindPageTools() {
     });
     updateBanner.load(); // not awaited: a slow GitHub must never hold the page back
     textSizeRefresh = textSize.bindTextSize($("text-size"));
+    import("../static/credits.js").then((credits) => credits.bindCredits($("status-credits")), () => {});
     find.bindFind();
     whenInOwnWindow(() => {
       find.bindFindKeys();

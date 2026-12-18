@@ -240,8 +240,8 @@ X-Plane's Plugins menu too.
 
 Live and OrthoStudio XP are one app, in one window. At the top, Build | Live shows one side or the
 other, with what the other is doing in a word beside its name (build under way, in flight), and
-the tabs of the side shown. The language, the theme (light, dark, or Auto, which follows your system), Quit, and at the foot the text size and the
-zoom, are there once for both. A build started while Live streams, or a flight while a build runs,
+the tabs of the side shown. The language, the theme (light, dark, or Auto, which follows your system), Quit, and at the foot the credits, the text size and
+the zoom, are there once for both. A build started while Live streams, or a flight while a build runs,
 asks first: a build takes a lot of processor time and may slow X-Plane down.
 
 **Live's tab** is laid out as OrthoStudio XP's Plan: the map on the left, as tall as the screen,

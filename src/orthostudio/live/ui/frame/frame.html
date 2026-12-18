@@ -2,12 +2,12 @@
 <!-- OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
      Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE. -->
 <!-- What the frame shows as OrthoStudio XP shows it (the name, the language, the theme, Quit, the
-     text size, the zoom) is not written here: each "osxp:" mark is OrthoStudio XP's own element of
+     credits, the text size, the zoom) is not written here: each "osxp:" mark is OrthoStudio XP's own element of
      that name (orthostudio/ui/index.html), put in its place as the page is served (frame.py), so
      that the two never differ. -->
 <!-- The app's frame (orthostudio/live/frame.py): one window for OrthoStudio XP and OrthoStudio
      XP Live, one top bar (the app's name, Build | Live, the screens of the part shown, the
-     language, the theme, Quit) and one foot (the text size, the zoom) for both, each part's page
+     language, the theme, Quit) and one foot (the credits, the text size, the zoom) for both, each part's page
      in a frame of its own, kept alive while the other is shown. Made of OrthoStudio XP's parts
      (styles.css). -->
 <html lang="en">
@@ -49,8 +49,10 @@
   <iframe id="part-live" class="frame-page" title="OrthoStudio XP Live" hidden allow="clipboard-read; clipboard-write"></iframe>
 </main>
 
-<!-- the text size and the zoom, for both parts, laid over the right end of the shown page's foot -->
+<!-- the credits, the text size and the zoom, for both parts, laid over the right end of the shown
+     page's foot -->
 <div class="frame-foot" id="frame-foot">
+  <!-- osxp: .status-credits -->
   <!-- osxp: .status-text -->
   <!-- osxp: #status-zoom -->
 </div>
@@ -60,7 +62,7 @@
 <!-- the author's messages, newest first, each with its date, its title, its text and a link where
      it has one (frame.js showMessages); opened, they are read -->
 <dialog id="messages" class="frame-messages" aria-labelledby="messages-title">
-  <div class="frame-messages-head">
+  <div class="dialog-head">
     <h2 id="messages-title"></h2>
     <button type="button" class="btn" id="messages-close"></button>
   </div>

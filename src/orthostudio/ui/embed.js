@@ -9,8 +9,8 @@
 //
 // What the page leaves the frame is marked in its HTML (`data-frame-owned`), and hidden by
 // styles.css once the page knows it is in one (`html.in-frame`). Its foot keeps its own items, the
-// frame's text size and zoom laid over its right end: the page keeps room for them as wide as
-// the frame says (`--frame-foot-w`), and tells the frame how tall its foot is.
+// frame's credits, text size and zoom laid over its right end: the page keeps room for them as wide
+// as the frame says (`--frame-foot-w`), and tells the frame how tall its foot is.
 
 /** Where the frame is served: the loopback alone. A website that showed the page in a frame of
  * its own is no frame of the app's, and the page keeps its own bars there. */
@@ -68,8 +68,8 @@ export function bindFrame(page, win = typeof window !== "undefined" ? window : n
       win.dispatchEvent(new win.Event("resize"));
       page.shown?.();
     } else if (data.type === "frame:foot") {
-      // the room the frame's text size and zoom take over the right end of this page's own foot,
-      // which follows their width (the text size, the language)
+      // the room the frame's credits, text size and zoom take over the right end of this page's own
+      // foot, which follows their width (the text size, the language)
       const width = Number(data.width);
       if (Number.isFinite(width) && width >= 0) {
         win.document.documentElement.style.setProperty("--frame-foot-w", `${Math.ceil(width)}px`);

@@ -97,6 +97,7 @@ installed app because the id is the same."""
 LICENCE_FILES = (
     ("LICENSE", "LICENSE-OrthoStudio-XP.txt"),
     ("NOTICE", "NOTICE-OrthoStudio-XP.txt"),
+    ("SCENERY-LICENCE.md", "SCENERY-LICENCE-OrthoStudio-XP.txt"),
     ("native/triangle4xp/README.md", "triangle4xp/README.md"),
     ("native/triangle4xp/CHANGES.md", "triangle4xp/CHANGES.md"),
     ("native/triangle4xp/Triangle4XP.c", "triangle4xp/Triangle4XP.c"),
@@ -105,8 +106,9 @@ LICENCE_FILES = (
     ("tools/clouds/LICENSE-OmniCloudMask.txt", "omnicloudmask/LICENSE.txt"),
 )
 """Shipped with every installer: the GPL of OrthoStudio XP and its notice (who holds its copyright),
-the sources and notice of modifications Triangle4XP's licence requires with its binary, and the
-MIT licence of OmniCloudMask, whose networks the cloud search downloads."""
+the terms of the scenery Live downloads, the sources and notice of modifications Triangle4XP's
+licence requires with its binary, and the MIT licence of OmniCloudMask, whose networks the cloud
+search downloads."""
 
 
 @dataclass(frozen=True, slots=True)

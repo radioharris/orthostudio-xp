@@ -641,16 +641,22 @@ def test_a_flight_while_osxp_builds_is_asked_about_never_refused() -> None:
     assert '<dialog id="build-running"' in page
 
 
-OSXP_ELEMENTS = (".brand", ".topbar-tools", ".status-text", "#status-zoom", "#quit-confirm")
+OSXP_ELEMENTS = (
+    ".brand",
+    ".topbar-tools",
+    ".status-credits",
+    ".status-text",
+    "#status-zoom",
+    "#quit-confirm",
+)
 
 
 def test_the_frame_takes_osxp_s_bars_from_its_page_and_copies_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The name, the language, the theme, Quit, the text size and the zoom are written once, in
-    OrthoStudio XP's page, and put into the frame's as it is served: a copy in the frame was left
-    behind when OrthoStudio XP's Quit changed (the user: « pourquoi c'est pas le même bouton ??? »,
-    2026-10-04). Its style is OrthoStudio XP's too (styles.css)."""
+    """The name, the language, the theme, Quit, the credits, the text size and the zoom are written
+    once, in OrthoStudio XP's page, and put into the frame's as it is served, so that no old copy
+    stays in the frame. Its style is OrthoStudio XP's too (styles.css)."""
     from orthostudio import ui
 
     own = (FRAME_DIR / "frame.html").read_text(encoding="utf-8")

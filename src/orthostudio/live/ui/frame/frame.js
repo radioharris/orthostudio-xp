@@ -13,6 +13,7 @@ import { applyStatic, detectLanguage, language, setLanguage } from "../static/i1
 import { TEXT_SIZES, applyTextSize, bindTextSize, savedTextSize } from "../static/textsize.js";
 import { applyTheme, storedTheme, themeAsked } from "../static/theme.js";
 import { NORMAL, bindZoom, reapplyZoom, savedZoom } from "../static/zoom.js";
+import { bindCredits } from "../static/credits.js";
 
 export const PARTS = ["build", "live"];
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d+$/;
@@ -478,6 +479,7 @@ function boot() {
   }
 
   textSizeRefresh = bindTextSize($("text-size"));
+  bindCredits($("status-credits"));
   $("text-size").addEventListener("change", () => {
     pending.delete("textSize");
     tellPages();

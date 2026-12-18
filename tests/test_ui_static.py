@@ -42,6 +42,7 @@ UI = ui_dir()
 NODE = shutil.which("node")
 PAGE_MODULES = (
     "app.js",
+    "credits.js",
     "find.js",
     "flightplan.js",
     "geo.js",
@@ -4298,20 +4299,24 @@ def test_the_plan_map_shows_what_the_running_build_does() -> None:
     assert "watchJob(state.status.active_job)" in boot
 
 
-def test_settings_name_the_author_and_the_licence() -> None:
+def test_the_credits_name_the_author_and_the_licence() -> None:
     """The notices GPL v3 asks an interactive program to show (its Appropriate Legal Notices): who
     holds the copyright, the licence, and that there is no warranty, which a reuse of the page must
-    keep showing (the user asked, 2026-09-22; NOTICE says the same)."""
+    keep showing (NOTICE says the same). They open from a link at the foot of each page and of the
+    app's window."""
     words = _node_json(
         "i18n.js",
         '(globalThis.document = {documentElement: {}}, ["fr", "en"].map((lang) => '
-        '(m.setLanguage(lang), m.t("settings.credits"))))',
+        '(m.setLanguage(lang), m.t("credits.app") + " " + m.t("credits.data"))))',
     )
     for text in words:
         assert text.startswith("OrthoStudio XP © 2026 radioharris"), text
         assert "GPL v3" in text and "LICENSE" in text and "OpenStreetMap" in text
-    html = (UI / INDEX_FILE).read_text(encoding="utf-8")
-    assert 'data-i18n="settings.credits">OrthoStudio XP © 2026 radioharris' in html
+    link = 'id="status-credits" data-i18n="credits.link" data-frame-owned>Credits</button>'
+    assert link in (UI / INDEX_FILE).read_text(encoding="utf-8")
+    assert link in (UI.parent / "live" / "ui" / "index.html").read_text(encoding="utf-8")
+    frame = (UI.parent / "live" / "ui" / "frame" / "frame.html").read_text(encoding="utf-8")
+    assert "<!-- osxp: .status-credits -->" in frame
 
 
 def test_the_data_folder_can_be_found_and_its_refusal_read() -> None:

@@ -266,9 +266,8 @@ def frame_page(given: dict[str, Any]) -> bytes:
     """``frame.html`` with what the frame starts from (``given``: the part shown first, whether the
     welcome is asked, the app's version, what the pilot chose and whether it was ever kept), and
     OrthoStudio XP's own elements where it marks them (:data:`OSXP_MARK`): the name, the language,
-    the theme, Quit, the text size and the zoom are written once, in OrthoStudio XP's page. The
-    frame had copies of them, and a change to OrthoStudio XP's Quit left its own behind (the user:
-    « pourquoi c'est pas le même bouton ??? », 2026-10-04)."""
+    the theme, Quit, the credits, the text size and the zoom are written once, in OrthoStudio XP's
+    page, so that the frame never keeps an old copy of them."""
     from orthostudio.ui import ui_dir, with_json
 
     html = with_json((FRAME_DIR / "frame.html").read_text(encoding="utf-8"), GIVEN, given)

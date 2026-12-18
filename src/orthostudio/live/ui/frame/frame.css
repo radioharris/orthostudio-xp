@@ -2,8 +2,8 @@
    Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE. */
 
 /* The app's frame (frame.html): its top bar is OrthoStudio XP's (styles.css .topbar), its pages
-   fill the rest of the window, and its foot's text size and zoom lie over the right end of the
-   shown page's own foot, which keeps room for them (styles.css, html.in-frame .statusbar). */
+   fill the rest of the window, and its foot's credits, text size and zoom lie over the right end of
+   the shown page's own foot, which keeps room for them (styles.css, html.in-frame .statusbar). */
 
 html, body.frame { height: 100%; }
 body.frame { display: flex; flex-direction: column; margin: 0; overflow: hidden; background: var(--bg); }
@@ -59,8 +59,6 @@ body.frame { display: flex; flex-direction: column; margin: 0; overflow: hidden;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
 }
 .frame-messages::backdrop { background: rgba(0, 0, 0, 0.4); }
-.frame-messages-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.frame-messages-head h2 { margin: 0; font-size: var(--fs-title-2); }
 .frame-messages-none { color: var(--fg-2); margin: 12px 0 0; }
 .frame-messages-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 14px; }
 .frame-message { border-top: 1px solid var(--line); padding-top: 12px; }
