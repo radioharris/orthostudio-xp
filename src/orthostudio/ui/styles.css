@@ -1527,6 +1527,7 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 /* Settings by subject (subjects.js, and Live's index.html). */
 .settings-layout { float: right; margin-right: max(0px, 100% - 1100px); } /* line up with the right edge of the settings */
 .subject-search { margin: 0 0 var(--section-gap); }
+#settings-subjects.subject-columns { padding-top: calc(var(--section-gap) - var(--block-gap)); } /* Live's, under its search bar */
 .subject-columns { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
 .subject-list { position: sticky; top: calc(var(--topbar-h) + 12px); display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
 .subject-pane { scroll-margin-top: calc(var(--topbar-h) + 12px); }

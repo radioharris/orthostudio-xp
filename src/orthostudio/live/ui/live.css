@@ -277,8 +277,6 @@
 /* make each picture of the water's edge as wide as its choice */
 .subject .choice-text:has(.choice-shot) { flex: 1; }
 .subject .choice-shot { width: 100%; }
-/* more room under the search bar when the settings go by subject */
-#settings-subjects { padding-top: calc(var(--section-gap) - var(--block-gap)); }
 /* put the short cards side by side, or one under the other when narrow */
 .subject { display: flex; flex-wrap: wrap; column-gap: var(--block-gap); }
 .subject > * { flex: 1 0 100%; }
