@@ -5480,6 +5480,35 @@ def test_the_zoom_shows_its_level_and_steps_at_the_foot_of_the_page() -> None:
     assert "zoomRefresh?.();" in _function_body(app_js, "rerenderAll")
 
 
+def test_a_part_of_the_window_shown_again_asks_the_zoom_again() -> None:
+    """A part of the app's window hidden while the zoom changed came back at its old scale: shown
+    again, it asks the window for its zoom a little off and then exact."""
+    script = """
+    const store = { "osxp.zoom": "@ZOOM@" };
+    globalThis.localStorage = {
+      getItem: (k) => store[k] ?? null, setItem: () => {}, removeItem: () => {},
+    };
+    const asked = [];
+    const setZoom = async (f) => { asked.push(f); return @SCALES@; };
+    globalThis.window = { pywebview: { api: { set_zoom: setZoom } } };
+    import("./zoom.js").then(async (m) => {
+      await m.reapplyZoom();
+      process.stdout.write(JSON.stringify(asked));
+    });
+    """
+    run = lambda zoom, scales: _run_node(  # noqa: E731
+        script.replace("@ZOOM@", zoom).replace("@SCALES@", scales)
+    )
+    assert run("1.25", "true") == [1.249, 1.25]
+    assert run("0.9", "true") == [0.901, 0.9]
+    assert run("2", "true") == [1.999, 2]  # under the window's highest zoom
+    assert run("1.25", "false") == [1.249]  # a window that does not scale is not asked again
+    frame_js = (UI.parent / "live" / "ui" / "frame" / "frame.js").read_text(encoding="utf-8")
+    show = _function_body(frame_js, "show")
+    again = show[show.index("else if (again) {") :]
+    assert "reapplyZoom();" in again[: again.index("\n  }")]
+
+
 def test_the_zoom_control_stays_hidden_where_the_window_does_not_scale() -> None:
     got = _zoom_control(False)
     assert got["seen"][0] == [True, ""]  # hidden and untouched: a click would do nothing

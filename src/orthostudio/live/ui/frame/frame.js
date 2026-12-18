@@ -12,7 +12,7 @@
 import { applyStatic, detectLanguage, language, setLanguage } from "../static/i18n.js";
 import { TEXT_SIZES, applyTextSize, bindTextSize, savedTextSize } from "../static/textsize.js";
 import { applyTheme, storedTheme, themeAsked } from "../static/theme.js";
-import { NORMAL, bindZoom, savedZoom } from "../static/zoom.js";
+import { NORMAL, bindZoom, reapplyZoom, savedZoom } from "../static/zoom.js";
 
 export const PARTS = ["build", "live"];
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d+$/;
@@ -178,6 +178,7 @@ async function show(part) {
       loaded[part] = false; // asked again at the next click
     }
   } else if (again) {
+    reapplyZoom(); // hidden while the zoom changed, it is still at its old scale
     post(part, { type: "frame:shown" }); // what measured itself hidden measures again
   }
   frames[part].focus();

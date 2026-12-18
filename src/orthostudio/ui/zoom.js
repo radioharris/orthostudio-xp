@@ -60,6 +60,14 @@ async function ask(factor) {
   }
 }
 
+/** Ask the window for its zoom again, a little off and then exact, so that a part of the app's
+ * window that was hidden while the zoom changed takes it too. The same zoom asked twice does nothing. */
+export async function reapplyZoom() {
+  const factor = savedZoom();
+  const off = factor > 1 ? -0.001 : 0.001; // stay inside the window's limits
+  if (await ask(factor + off)) await ask(factor);
+}
+
 /** Whether the keys are the Mac's: the control's help names ⌘ there, Ctrl elsewhere. */
 function isMac() {
   if (typeof navigator === "undefined") return false;
