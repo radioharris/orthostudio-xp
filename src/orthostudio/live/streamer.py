@@ -2661,6 +2661,7 @@ class Streamer:
 
         with self.lock:
             busy = set(self.in_flight) | set(self.queue)
+            built = dict(self.built)
         self._cache_size = self.cache.size_bytes()
         made, sizes, used = self._made_squares()
         held = self.x_plane_holds() if made else set()
@@ -2679,7 +2680,7 @@ class Streamer:
 
         dropped = 0
         picks = pick(
-            self.built,
+            built,
             ChainMap(used, self.seen),
             lambda n: n not in busy and self.may_coarsen(n),
             self.texture_budget(),
@@ -2751,7 +2752,7 @@ class Streamer:
             )
             self.log(
                 f"  disk budget: {coarser} textures made coarser{gone}, "
-                f"{self.disk_used() / 1e9:.1f} GB of "
+                f"{self.disk_used(built) / 1e9:.1f} GB of "
                 f"{self.texture_budget() / 1e9:.0f} GB now"
             )
         if self._cache_size > self.cache_budget:
