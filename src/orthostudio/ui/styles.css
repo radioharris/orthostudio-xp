@@ -1426,7 +1426,10 @@ html.in-frame .statusbar { padding-right: var(--frame-foot-w, 236px); min-height
 
 /* ----------------------------------------------------------- settings in plain words (settings.js) */
 
-.settings-form { max-width: 1100px; }
+#screen-settings { display: flex; flex-direction: column;
+                   min-height: calc(100vh - var(--topbar-h) - var(--statusbar-h) - 16px);
+                   margin-bottom: -24px; }
+.settings-form { max-width: 1100px; flex: 1; display: flex; flex-direction: column; }
 .settings-search { margin: 0 0 var(--block-gap); }
 .works-search { margin: 0 0 var(--help-gap); }
 /* a little air above the table, the Settings field's (a user asked, 2026-09-26) */
@@ -1603,7 +1606,7 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 .settings-experts > #settings-expert-fields { padding: 4px 14px 0; }
 .expert-group { margin-top: var(--block-gap); }
 .expert-group-title { padding-top: 10px; border-top: 1px solid var(--line); }
-.settings-actions { position: sticky; bottom: var(--statusbar-h); z-index: 5; background: var(--bg); padding: 10px 0; margin-top: var(--block-gap); border-top: 1px solid var(--line); }
+.settings-actions { position: sticky; bottom: var(--statusbar-h); z-index: 5; background: var(--bg); padding: 10px 0; margin-top: auto; border-top: 1px solid var(--line); }
 /* A refused save says why in this bar, which stays on screen: at the foot of the form, under every
    question, a user saving from the data folder's question never saw it (2026-09-22). */
 .settings-actions .error-inline { flex-basis: 100%; margin: 0; }
@@ -1624,7 +1627,7 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 /* narrower than a field's whole column, on the line of its label and buttons */
 .settings-new input.settings-new-input { width: 240px; max-width: 100%; }
 .settings-new-help { flex-basis: 100%; margin: 0; }
-.settings-credits { margin: var(--block-gap) 0 0; }
+.settings-credits { margin: var(--block-gap) 0 var(--block-gap); }
 /* the sentence across the whole step, its button under it: beside it, in the Plan's column, the
    sentence ran down six short lines (a user, 2026-11-02) */
 .plan-settings { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap); margin-top: var(--gap); }
