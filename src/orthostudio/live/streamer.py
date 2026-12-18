@@ -2662,6 +2662,7 @@ class Streamer:
         with self.lock:
             busy = set(self.in_flight) | set(self.queue)
             built = dict(self.built)
+            copied = set(self.copied_up)
         self._cache_size = self.cache.size_bytes()
         made, sizes, used = self._made_squares()
         held = self.x_plane_holds() if made else set()
@@ -2688,7 +2689,7 @@ class Streamer:
             neutral=lambda n: n not in busy and self.far(n),
             behind=self.behind,
             lit=self._lit(),
-            copied=self.copied_up,
+            copied=copied,
             water=self._water_now(),
             night_block=self.night_block,
             squares=sizes,
@@ -2752,7 +2753,7 @@ class Streamer:
             )
             self.log(
                 f"  disk budget: {coarser} textures made coarser{gone}, "
-                f"{self.disk_used(built) / 1e9:.1f} GB of "
+                f"{self.disk_used() / 1e9:.1f} GB of "  # after the eviction
                 f"{self.texture_budget() / 1e9:.0f} GB now"
             )
         if self._cache_size > self.cache_budget:
@@ -2804,11 +2805,14 @@ class Streamer:
     def disk_used(self, built: dict[str, int] | None = None) -> int:
         """The disk of the textures built, as their files hold them, and of the squares of
         X-Plane's mesh made here (evict.usage)."""
+        with self.lock:  # other threads change both while they are counted
+            built = dict(self.built) if built is None else built
+            copied = set(self.copied_up)
         return usage(
-            self.built if built is None else built,
+            built,
             self.top_of,
             self._lit(),
-            self.copied_up,
+            copied,
             self._water_now(),
             self.night_block,
             self._made_squares()[1],

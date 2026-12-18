@@ -6,6 +6,7 @@ in its 4 KB steps (region.night_block)."""
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -159,7 +160,9 @@ def test_the_window_and_the_streamer_count_them_so(tmp_path, ntfs):
     region.compress_nights(pack, lambda _: None)
     save_built(pack, {"textures": {}, "lit": {"a.dds": 0}})
     assert control._textures_bytes(pack) == evict.night_bytes(0, evict.COMPRESSED_BLOCK)
-    s = SimpleNamespace(built={}, top_of=lambda n: 0, copied_up=set(), night_block=4096)
+    s = SimpleNamespace(
+        built={}, top_of=lambda n: 0, copied_up=set(), night_block=4096, lock=threading.Lock()
+    )
     s._lit, s._water_now = (lambda: {"a.dds": 0}), dict
     s._made_squares = lambda: ({}, {}, {})
     assert Streamer.disk_used(s) == evict.night_bytes(0, 4096)

@@ -531,6 +531,30 @@ class StreamerTest(unittest.TestCase):
             s.evict()
         self.assertNotIn(name, s.patchy)
 
+    def test_the_eviction_counts_copies_taken_under_the_lock(self):
+        """Other threads empty the textures built and their copied levels at a start: the eviction
+        and the disk count read copies of them, never the sets themselves, which may change while
+        they are read."""
+        from unittest import mock
+
+        from orthostudio.live import streamer as streamer_module
+
+        name = f"{NAMES[0]}.dds"
+        s = self.streamer()
+        s.built, s.seen, s.copied_up = {name: 0}, {name: 1.0}, {name}
+        with mock.patch.object(streamer_module, "pick", return_value=[]) as pick:
+            s.evict()
+        built, copied = pick.call_args.args[0], pick.call_args.kwargs["copied"]
+        self.assertEqual((built, copied), (s.built, s.copied_up))
+        self.assertIsNot(built, s.built)
+        self.assertIsNot(copied, s.copied_up)
+        with mock.patch.object(streamer_module, "usage", return_value=0) as usage:
+            s.disk_used()
+        built, copied = usage.call_args.args[0], usage.call_args.args[3]
+        self.assertEqual((built, copied), (s.built, s.copied_up))
+        self.assertIsNot(built, s.built)
+        self.assertIsNot(copied, s.copied_up)
+
     def test_a_night_counted_on_its_own_made_black_only(self):
         """A night texture counted on its own, picked by the disk budget: made black, its
         texture's file and the textures built untouched."""
