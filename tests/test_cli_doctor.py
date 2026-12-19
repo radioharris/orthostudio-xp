@@ -76,7 +76,7 @@ def test_the_architecture_check_says_when_programs_run_under_rosetta(
     monkeypatch.setattr(doctor.platform, "machine", lambda: "arm64")
     for answer, status in (("1\n", "warn"), ("0\n", "ok")):
         monkeypatch.setattr(
-            doctor.subprocess,
+            doctor.launch,
             "run",
             lambda *a, _out=answer, **k: subprocess.CompletedProcess(a, 0, stdout=_out, stderr=""),
         )
