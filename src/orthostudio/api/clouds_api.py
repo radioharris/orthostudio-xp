@@ -182,7 +182,11 @@ class CloudEngine:
         path = picture_path(tile, _what(shown, zl, bare))
         if path.exists():
             return {"name": path.name, "bounds": frame_bounds(tile, zl), "level": zl}
-        self.aside((tile.name, path.name), lambda: self._write(tile, shown, zl, bare), ask=ask)
+        self.aside(
+            (tile.name, str(path)),
+            lambda: self._write(path.parent, tile, shown, zl, bare),
+            ask=ask,
+        )
         return None
 
     def ground(
@@ -204,10 +208,12 @@ class CloudEngine:
             return kept[1] if kept is not None and built in (None, kept[0]) else None
 
     def _write(
-        self, tile: TileRef, shown: TileClouds, zl: int, bare: frozenset[str] | None
+        self, folder: Path, tile: TileRef, shown: TileClouds, zl: int, bare: frozenset[str] | None
     ) -> None:
+        """Draw the picture into the folder it was asked for and name it by what was drawn,
+        because the data folder or the tile may change while it waits."""
         what, p = self.drawn(tile, shown, zl, bare)
-        path = picture_path(tile, what)
+        path = folder / picture_path(tile, what).name
         if not path.exists():
             buf = io.BytesIO()
             Image.fromarray(p.rgb).save(buf, "JPEG", quality=88)

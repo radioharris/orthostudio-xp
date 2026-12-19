@@ -1830,3 +1830,43 @@ async def test_an_apply_find_and_apply_could_not_lay_is_said_in_the_tiles_cell(
     with cloudlist.update(TILE) as cl:
         ticked = [x["id"] for x in cl.clouds if x["tick"]]
     assert cell["failed"]["code"] == "CLOUD_XPLANE_RUNNING" and ticked == []
+
+
+@pytest.mark.anyio
+async def test_a_picture_goes_where_it_was_asked_for_named_as_drawn(
+    app: Any, ready: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a picture still drawn when the data folder changes and the tile is built again goes into
+    # the folder it was asked for, named by what was drawn
+    import threading
+    import time
+
+    from orthostudio.clouds.tile import picture_path, previews_dir
+
+    go = threading.Event()
+    drawn: list[str] = []
+    draw = clouds_api._draw
+
+    def held_back(*a: Any) -> Any:
+        go.wait(10)
+        what, picture = draw(*a)
+        drawn.append(what)
+        return what, picture
+
+    monkeypatch.setattr(clouds_api, "_draw", held_back)
+    asked = previews_dir(TILE)
+    async with client_for(app) as c:
+        assert (await c.get("/api/clouds/+43+005")).json()["busy"] is True
+    files = {"dsf": TILE.dsf_relpath.as_posix(), "dsf_size": 108, "textures": 1, "terrain": 0}
+    built = PackManifest(TILE.name, "BI", 12, {"textures": ArtefactEntry("k2", "d", "r@2")}, files)
+    write_manifest(ready, TILE, built)
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "another"))
+    elsewhere = previews_dir(TILE)
+    go.set()
+    for _ in range(1000):
+        if not any(t.name == "cloud-picture" for t in threading.enumerate()):
+            break
+        time.sleep(0.01)
+    written = sorted(p.name for p in asked.glob("*.jpg"))
+    assert written and written == sorted({picture_path(TILE, w).name for w in drawn})
+    assert not elsewhere.exists()
