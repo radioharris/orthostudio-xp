@@ -3949,6 +3949,9 @@ def run(
     except KeyboardInterrupt:
         pass
     finally:
+        if pause_window is not None:
+            pause_window.hide()
+            pause_window.close()
         streamer.close()
         camera.save()
         log(f"  {writes.summary()}")
