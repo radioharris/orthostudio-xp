@@ -678,7 +678,7 @@ mesh has it, Live says so, in its window and in a small panel in X-Plane ("Live:
 install North America in the Live window"; a region installed since Live started is used from
 its next start with X-Plane closed), from the map of OrthoStudio XP's regions (`meshmap.json`). Over the open sea,
 where no region has any mesh, Live says nothing. The map shades the squares of Live's mesh on your disk
-(« Live's mesh on the disk »), each as a region's download brings it (every square
+(« Live mesh »), each as a region's download brings it (every square
 of a region an older Live installed whole, until Live's next start with X-Plane closed reads it by
 square).
 
@@ -768,8 +768,8 @@ it, and in short in a small panel in X-Plane (« Live: no mesh here: add Europe 
 back to Live's mesh or to fill the squares X-Plane's scenery lacks.
 
 **On the map.** With X-Plane's mesh chosen, Live's map shades the squares X-Plane's scenery covers
-on your computer (« X-Plane's scenery on this computer ») and, in red, those with no mesh at all
-(« No mesh: neither X-Plane's scenery nor a Live region »), zoomed out as the regions are, each with
+on your computer (« X-Plane mesh ») and, in red, those with no mesh at all
+(« No mesh »), zoomed out as the regions are, each with
 its box under « Show ».
 
 **On the disk.** The squares made count in Live's disk space with the textures. When room is

@@ -449,9 +449,9 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
       idle: Boolean(idle && shown[name]), hint: idle && shown[name] ? [idle, hint].filter(Boolean).join(" ") : hint,
     });
     const far = zoom > REGIONS_MAX_ZOOM ? t("map.zoom_out") : null;
-    const lines = [toggle("regions", "legend-region", t("map.legend_region"), far)];
-    if (xplaneHas.covered) lines.push(toggle("xplane", "legend-xplane", t(xplaneHas.chosen ? "map.legend_chosen" : "map.legend_xplane"), far));
-    if (xplaneHas.missing) lines.push(toggle("xplane-missing", "legend-xplane-missing", t("map.legend_xplane_missing"), far));
+    const lines = [toggle("regions", "legend-region", t("map.legend_region"), far, t("map.legend_region_hint"))];
+    if (xplaneHas.covered) lines.push(toggle("xplane", "legend-xplane", t(xplaneHas.chosen ? "map.legend_chosen" : "map.legend_xplane"), far, t("map.legend_xplane_hint")));
+    if (xplaneHas.missing) lines.push(toggle("xplane-missing", "legend-xplane-missing", t("map.legend_xplane_missing"), far, t("map.legend_xplane_missing_hint")));
     if (owned.has("osxp")) lines.push(toggle("own-osxp", "legend-installed", t("map.legend_own_osxp")));
     if (owned.has("ortho4xp")) lines.push(toggle("own-ortho4xp", "legend-ortho4xp", t("map.legend_own_ortho4xp")));
     if (owned.has("other")) lines.push(toggle("own-other", "legend-own-other", t("map.legend_own_other")));
