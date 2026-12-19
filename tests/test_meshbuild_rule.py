@@ -14,7 +14,6 @@ import math
 import os
 import re
 import stat
-import subprocess
 import sys
 import threading
 from dataclasses import replace
@@ -541,11 +540,10 @@ def test_input_files_are_read_by_the_sniffing_readers(synthetic: dict, tmp_path:
 
 
 def test_subprocess_is_never_run_through_a_shell() -> None:
-    """``subprocess.run`` on a list, never a string: a path with a space cannot inject."""
+    """Triangle4XP is run on a list, never a string: a path with a space cannot inject."""
     source = Path(build_mesh_native.__globals__["__file__"]).read_text(encoding="utf-8")
     assert "shell=True" not in source
-    assert re.search(r"subprocess\.run\(\s*argv,", source)
-    assert subprocess.run  # the module is the one we think it is
+    assert re.search(r"launch\.run\(\s*argv,", source)
 
 
 @needs_binary

@@ -28,9 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from orthostudio import launch
 from orthostudio.config.store import load_settings, save_settings
 from orthostudio.errors import OsxpError
-from orthostudio.fsutil import NO_CONSOLE_WINDOW
 from orthostudio.install import chosen_xplane, is_xplane_dir
 from orthostudio.install.library import tile_from_name
 from orthostudio.install.scenery_packs import (
@@ -41,6 +41,7 @@ from orthostudio.install.scenery_packs import (
 )
 from orthostudio.install.xplane import XPLANE_EXECUTABLES, custom_scenery_dir, linux_name
 from orthostudio.install.xplane import xplane_running as _xplane_running
+from orthostudio.launch import NO_CONSOLE_WINDOW
 from orthostudio.live.filesystem import folder_link, is_folder_link, remove_folder_link
 from orthostudio.live.geo import tile_name
 from orthostudio.live.pack import LINK_NAME, OVERLAY_LINK_NAME
@@ -1053,8 +1054,6 @@ def _linux_processes(proc: Path = Path("/proc")) -> dict[int, tuple[str, float]]
 
 def _spawn(cmd: list[str], cwd: Path | None = None) -> subprocess.Popen:
     """Start ``cmd`` (a full path) apart from Live, which may stop while it runs:
-    - on a Mac, with posix_spawn, which Python uses when no descriptor is to be closed (Live's are
-      not inherited anyway): Live's process forks nothing (orthostudio.live.pools);
     - on Linux, in a session of its own: Ctrl-C in Live's terminal never reaches it;
     - on Windows, in a process group of its own, out of Live's job where the job allows it.
     A thread of Live's waits for it to end: a process that has quit stays listed until its parent
@@ -1065,13 +1064,12 @@ def _spawn(cmd: list[str], cwd: Path | None = None) -> subprocess.Popen:
         flags |= subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_BREAKAWAY_FROM_JOB  # type: ignore[attr-defined]
 
     def start(creationflags: int) -> subprocess.Popen:
-        return subprocess.Popen(
+        return launch.popen(
             cmd,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            close_fds=sys.platform != "darwin",
             start_new_session=sys.platform.startswith("linux"),
             creationflags=creationflags,
         )

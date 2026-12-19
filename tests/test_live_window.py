@@ -221,7 +221,7 @@ def test_in_the_browser_it_ends_as_in_a_window(
     """Without a window (a Linux without its libraries, ``--browser``), the page in the browser:
     the process ends once asked to quit, or once the welcome's answer is OrthoStudio XP's window
     (the app opens it then), as with a window."""
-    monkeypatch.setattr(web.webbrowser, "open", lambda url: True)
+    monkeypatch.setattr(web.launch, "open_url", lambda url: True)
     quick_polls(monkeypatch)
     control = FakeControl()
     ended = threading.Event()
@@ -247,7 +247,7 @@ def test_in_the_browser_the_app_s_live_goes_a_while_after_its_page(
 
     monkeypatch.setattr(presence, "QUIT_AFTER_S", 0.6)
     monkeypatch.setattr(presence, "TICK_S", 0.05)
-    monkeypatch.setattr(web.webbrowser, "open", lambda url: True)
+    monkeypatch.setattr(web.launch, "open_url", lambda url: True)
     quick_polls(monkeypatch)
     control = FakeControl()
     control.state = STREAMING

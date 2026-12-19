@@ -31,10 +31,11 @@ from __future__ import annotations
 import contextlib
 import threading
 import time
-import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from orthostudio import launch
 
 if TYPE_CHECKING:
     from orthostudio.live.control import LiveControl
@@ -351,7 +352,7 @@ def open_window(
         # the page again, where it is: opened in the browser again, which a closed tab left
         # nothing of (the app's icon, OrthoStudio XP's Live button)
         control, server, thread, live_log, seen, _took = _set_up(
-            port, front=lambda: webbrowser.open(home)
+            port, front=lambda: launch.open_url(home)
         )
         ended = threading.Event()
         try:
@@ -444,7 +445,7 @@ def _in_the_browser(url: str, control: LiveControl, *, show: bool = True) -> Non
     stops the stream, and waits for X-Plane to quit as the command line does (Ctrl-C again leaves
     the pack installed)."""
     if show:
-        webbrowser.open(url)
+        launch.open_url(url)
     print(f"OrthoStudio XP Live: {url} (Ctrl-C here to close)")
     try:
         # until the welcome's answer is OrthoStudio XP's window, or the app goes (control.gone)

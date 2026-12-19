@@ -34,6 +34,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from orthostudio import launch
 from orthostudio.live import enabled
 
 LIVE_PORT = 8642  # the Live window's (``python -m orthostudio.live ui``)
@@ -95,16 +96,13 @@ def ask_live_to_quit(port: int = LIVE_PORT) -> None:
 
 def _detached(args: list[str], env: dict[str, str] | None = None) -> None:
     """A process of the app's own, apart from this one: the other window."""
-    from orthostudio.fsutil import NO_CONSOLE_WINDOW
-
-    subprocess.Popen(
+    launch.popen(
         [sys.executable, *args],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
         env={**os.environ, **(env or {})},
-        creationflags=NO_CONSOLE_WINDOW,
     )
 
 
@@ -124,20 +122,13 @@ def _other_window(start: str, aside: list[str]) -> None:
     app, with its name and icon: a window opened by a Python started aside is called Python and
     carries Python's icon, as OrthoStudio XP's own window once did (measured, 2026-09-20).
     Elsewhere, or when that fails, this Python started aside with ``aside``."""
-    import subprocess
-
-    from orthostudio.fsutil import NO_CONSOLE_WINDOW
-
     app = this_app()
     if app is not None:
         passed = [f"{k}={os.environ[k]}" for k in PASSED_ENV if os.environ.get(k)]
         options = [x for kv in [f"{START_ENV}={start}", *passed] for x in ("--env", kv)]
         try:
-            done = subprocess.run(
-                ["open", "-n", "-a", str(app), *options],
-                capture_output=True,
-                timeout=30,
-                creationflags=NO_CONSOLE_WINDOW,
+            done = launch.run(
+                ["open", "-n", "-a", str(app), *options], capture_output=True, timeout=30
             )
             if done.returncode == 0:
                 return

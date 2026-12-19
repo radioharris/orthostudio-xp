@@ -299,15 +299,13 @@ def test_the_window_starts_its_engine_writing_utf8(
     fermée" (WinError 10054) left a byte no UTF-8 reader could read (a French Windows 11,
     2026-10-02). The engine is told to write UTF-8, over a setting of the user's own, and the rest
     of its environment and of its start is as it was."""
-    from orthostudio.fsutil import NO_CONSOLE_WINDOW
-
     started: list[tuple[list[str], dict[str, Any]]] = []
 
     def popen(args: list[str], **kw: Any) -> object:
         started.append((args, kw))
         return started[-1]
 
-    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(desktop.launch, "popen", popen)
     monkeypatch.setattr(desktop, "_HELD_ENGINES", [])
     monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
     log = tmp_path / "serve.log"
@@ -327,7 +325,6 @@ def test_the_window_starts_its_engine_writing_utf8(
     assert kw["stderr"] is kw["stdout"]  # the log itself, which the header went into
     assert "orthostudio serve" in log.read_text(encoding="utf-8")
     assert kw["start_new_session"] is True
-    assert kw["creationflags"] == NO_CONSOLE_WINDOW  # no console window flashes on Windows
 
 
 def test_a_line_the_window_adds_beside_its_engine_stays_whole(tmp_path: Path) -> None:

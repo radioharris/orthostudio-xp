@@ -24,7 +24,7 @@ import sys
 import threading
 from pathlib import Path
 
-from orthostudio.fsutil import NO_CONSOLE_WINDOW
+from orthostudio import launch
 
 PANEL_W, PANEL_H, BAR_W, BAR_H = 560, 120, 400, 8
 
@@ -142,7 +142,7 @@ class _X11Panel:
 
     def _start(self) -> subprocess.Popen:
         here = Path(__file__)
-        child = subprocess.Popen(
+        child = launch.popen(
             [
                 sys.executable,
                 "-I",
@@ -153,7 +153,6 @@ class _X11Panel:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,  # whatever stops Live's group, it sees its input end
-            creationflags=NO_CONSOLE_WINDOW,  # X11 only: 0 there, as every launch says it
         )
         os.set_blocking(child.stdin.fileno(), False)  # type: ignore[union-attr]  # never waits
         return child

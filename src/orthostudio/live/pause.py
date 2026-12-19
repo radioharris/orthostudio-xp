@@ -46,7 +46,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from orthostudio.fsutil import NO_CONSOLE_WINDOW
+from orthostudio import launch
 
 Log = Callable[[str], None]
 
@@ -171,16 +171,13 @@ class Process:
 
 def start_guard(pid: int) -> subprocess.Popen:
     """The guard of X-Plane's process ``pid``: it lets X-Plane go the instant Live's end of its
-    pipe closes, Live gone however it went (or :func:`stop_guard`). Started with posix_spawn on a
-    Mac, as X-Plane is (``scenery._spawn``), so that Live's process does not fork for it;
-    the guard leaves Live's group itself."""
-    return subprocess.Popen(
+    pipe closes, Live gone however it went (or :func:`stop_guard`). The guard leaves Live's group
+    itself."""
+    return launch.popen(
         [sys.executable, "-I", "-c", GUARD, str(pid)],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        close_fds=sys.platform != "darwin",
-        creationflags=NO_CONSOLE_WINDOW,
     )
 
 

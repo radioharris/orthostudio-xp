@@ -22,7 +22,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from orthostudio.fsutil import NO_CONSOLE_WINDOW
+from orthostudio import launch
 
 __all__ = [
     "XPLANE_DIR_ENV",
@@ -228,7 +228,7 @@ def _proc_names(proc: Path = Path("/proc")) -> set[str] | None:
 
 def _run(cmd: list[str]) -> str | None:
     try:
-        done = subprocess.run(
+        done = launch.run(
             cmd,
             capture_output=True,
             text=True,
@@ -237,7 +237,6 @@ def _run(cmd: list[str]) -> str | None:
             errors="replace",
             timeout=10,
             check=False,
-            creationflags=NO_CONSOLE_WINDOW,
         )
     except (OSError, subprocess.SubprocessError):
         return None

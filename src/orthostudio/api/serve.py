@@ -13,12 +13,11 @@ import os
 import socket
 import threading
 import time
-import webbrowser
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from orthostudio import STARTED_AT
+from orthostudio import STARTED_AT, launch
 from orthostudio.api import presence
 from orthostudio.codemark import code_mark
 from orthostudio.errors import OsxpError
@@ -245,12 +244,12 @@ def serve(
         status = running_osxp(port)
         if status is None:
             if open_browser:
-                webbrowser.open(url)
+                launch.open_url(url)
             raise
         if not take_over(port, status):
             print(f"OrthoStudio XP is already running: {url}")
             if open_browser:
-                webbrowser.open(url)
+                launch.open_url(url)
             return
     ui = Path(ui_dir) if ui_dir is not None else default_ui_dir()
     make_patches_dir()
@@ -280,7 +279,7 @@ def serve(
                 listening()
 
     if open_browser:
-        timer = threading.Timer(0.8, lambda: webbrowser.open(url))
+        timer = threading.Timer(0.8, lambda: launch.open_url(url))
         timer.daemon = True
         timer.start()
     stopping = threading.Event()

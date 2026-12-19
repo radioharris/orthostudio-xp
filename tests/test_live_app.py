@@ -230,7 +230,7 @@ def test_on_a_mac_the_other_window_is_this_app_s(
         ran.append(cmd)
         return subprocess.CompletedProcess(cmd, 0)
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(app_start.launch, "run", run)
     monkeypatch.setenv(app_start.APP_ENV, str(app))
     assert app_start.this_app() == app
     assert app_start.open_live() == "started"
@@ -241,7 +241,9 @@ def test_on_a_mac_the_other_window_is_this_app_s(
         ["open", "-n", "-a", str(app), "--env", "OSXP_START=build", *passed],
     ]
     assert aside == []
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1))
+    monkeypatch.setattr(
+        app_start.launch, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1)
+    )
     app_start.open_osxp()  # macOS could not: started aside, as elsewhere
     monkeypatch.delenv(app_start.APP_ENV)  # from a terminal
     assert app_start.this_app() is None

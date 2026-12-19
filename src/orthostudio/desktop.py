@@ -24,18 +24,18 @@ import http.server
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
 import urllib.request
-import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import IO, Any
 
 from platformdirs import user_log_dir
 
-from orthostudio import STARTED_AT, __version__
+from orthostudio import STARTED_AT, __version__, launch
 from orthostudio.codemark import code_mark
 from orthostudio.home import osxp_home
 from orthostudio.startclock import LAUNCHED_ENV, WINDOW_HOLDS_ENV, parts, process_started_at, span
@@ -228,7 +228,7 @@ def engine_here(port: int = ENGINE_PORT, *, timeout_s: float = 5.0) -> bool:
 def open_running(
     port: int = ENGINE_PORT,
     *,
-    browser: Callable[[str], object] = webbrowser.open,
+    browser: Callable[[str], object] = launch.open_url,
     timeout_s: float = 5.0,
 ) -> bool:
     """Open the page of the OrthoStudio XP already serving ``port``, when :func:`engine_here`;
@@ -243,7 +243,7 @@ def open_while_starting(
     port: int = ENGINE_PORT,
     *,
     log: Path,
-    browser: Callable[[str], object] = webbrowser.open,
+    browser: Callable[[str], object] = launch.open_url,
     path: str = "",
     name: str = APP_NAME,
 ) -> bool:
@@ -370,17 +370,13 @@ def start_engine(log: Path) -> None:
     stopped the page's timers: five minutes later the engine stopped and took the window with it,
     the app gone from an idle Mac (2026-11-04).
     """
-    import subprocess
-
-    from orthostudio.fsutil import NO_CONSOLE_WINDOW
-
     with append_only(log) as out:
         out.write(
             f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {APP_NAME}: orthostudio "
             f"{' '.join(ENGINE_ARGS)} (for its own window)\n"
         )
         out.flush()
-        engine = subprocess.Popen(
+        engine = launch.popen(
             [sys.executable, "-m", "orthostudio", *ENGINE_ARGS],
             stdin=subprocess.PIPE,
             stdout=out,
@@ -394,8 +390,6 @@ def start_engine(log: Path) -> None:
                 WINDOW_HOLDS_ENV: "1",
             },
             start_new_session=True,
-            # pythonw has no console, and a console program it starts flashes a window
-            creationflags=NO_CONSOLE_WINDOW,
         )
     # kept, and its pipe with it, for as long as this process lives: let go, the pipe would close
     _HELD_ENGINES.append(engine)

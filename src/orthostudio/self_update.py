@@ -66,8 +66,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from orthostudio import update
-from orthostudio.fsutil import NO_CONSOLE_WINDOW, atomic_write_text
+from orthostudio import launch, update
+from orthostudio.fsutil import atomic_write_text
 from orthostudio.net import USER_AGENT
 
 __all__ = [
@@ -389,11 +389,10 @@ def _copy_app(
     already written there every half second: the bar counts what is copied, not a guess of the
     time. 30 s for the 307 MB of 2.2.0 out of its compressed image (2026-11-17)."""
     total = max(1, tree_bytes(source))
-    copying = subprocess.Popen(
+    copying = launch.popen(
         ["ditto", str(source), str(dest)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
-        creationflags=NO_CONSOLE_WINDOW,
     )
     try:
         while copying.poll() is None:
@@ -435,13 +434,7 @@ def stage_app(
             "-mountpoint", str(mount), str(image),
         ]  # fmt: skip
         try:
-            subprocess.run(
-                attach,
-                check=True,
-                capture_output=True,
-                timeout=HDIUTIL_TIMEOUT_S,
-                creationflags=NO_CONSOLE_WINDOW,
-            )
+            launch.run(attach, check=True, capture_output=True, timeout=HDIUTIL_TIMEOUT_S)
         except (OSError, subprocess.SubprocessError) as exc:
             raise UpdateError("damaged", f"the disk image does not mount: {exc}") from exc
         try:
@@ -460,13 +453,7 @@ def stage_app(
             detach = ["hdiutil", "detach", str(mount), "-quiet"]
             for command in (detach, [*detach, "-force"]):
                 try:
-                    subprocess.run(
-                        command,
-                        check=True,
-                        capture_output=True,
-                        timeout=HDIUTIL_TIMEOUT_S,
-                        creationflags=NO_CONSOLE_WINDOW,
-                    )
+                    launch.run(command, check=True, capture_output=True, timeout=HDIUTIL_TIMEOUT_S)
                     break
                 except (OSError, subprocess.SubprocessError):
                     continue
@@ -759,16 +746,14 @@ def hand_over(
                 ),
                 encoding="utf-8",
             )
-            subprocess.Popen(
+            launch.popen(
                 ["/bin/bash", str(script)],
-                creationflags=NO_CONSOLE_WINDOW,  # 0 here; every launch says it (a test checks)
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 cwd="/",
                 env=_clean_env(),
                 start_new_session=True,
-                close_fds=True,
             )
             installer.unlink(missing_ok=True)
             return
@@ -776,7 +761,7 @@ def hand_over(
         detached = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
         breakaway = 0x01000000  # CREATE_BREAKAWAY_FROM_JOB: a job that ends with the app
         try:
-            subprocess.Popen(
+            launch.popen(
                 command,
                 creationflags=detached | breakaway,
                 close_fds=True,
@@ -784,7 +769,7 @@ def hand_over(
                 cwd=str(installer.parent),
             )
         except OSError:  # a job that refuses breaking away: the installer outlives the app anyway
-            subprocess.Popen(
+            launch.popen(
                 command,
                 creationflags=detached,
                 close_fds=True,

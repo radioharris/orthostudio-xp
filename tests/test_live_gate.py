@@ -1168,7 +1168,7 @@ class BuildTest(unittest.TestCase):
             with (
                 mock.patch.object(plugin, "PREBUILT", shipped),
                 mock.patch.object(plugin, "BUILD_DIR", Path(tmp) / "build"),
-                mock.patch.object(plugin.subprocess, "run", side_effect=AssertionError("built")),
+                mock.patch.object(plugin.launch, "run", side_effect=AssertionError("built")),
             ):
                 self.assertEqual(plugin.availability(), "ready")
                 self.assertEqual(plugin.built(), shipped)
@@ -1179,9 +1179,7 @@ class BuildTest(unittest.TestCase):
             mock.patch.object(plugin, "BUILD_DIR", Path(tmp) / "build"),
         ):
             said = []
-            with mock.patch.object(
-                plugin.subprocess, "run", side_effect=FileNotFoundError("clang")
-            ):
+            with mock.patch.object(plugin.launch, "run", side_effect=FileNotFoundError("clang")):
                 self.assertFalse(plugin.install(Path(tmp), log=said.append))
             self.assertIn("will not wait", said[0])
             self.assertFalse(plugin.installed(Path(tmp)))

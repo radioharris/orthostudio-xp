@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 import tempfile
 from functools import cache
 from pathlib import Path
@@ -18,7 +17,7 @@ from typing import Literal
 
 import numpy as np
 
-from orthostudio.fsutil import NO_CONSOLE_WINDOW
+from orthostudio import launch
 from orthostudio.textures import dds
 from orthostudio.textures.mips import MipMode, mip_chain
 from orthostudio.textures.refine import refine_blocks
@@ -214,9 +213,7 @@ def _run_nvcompress(rgba: np.ndarray, fmt: str, *, mips: bool) -> bytes:
         if not mips:
             cmd.append("-nomips")
         cmd += [str(src), str(dst)]
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, check=False, creationflags=NO_CONSOLE_WINDOW
-        )
+        proc = launch.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode != 0 or not dst.is_file():
             raise EncoderUnavailableError(
                 f"nvcompress failed (exit {proc.returncode}): {proc.stderr.strip()[:400]}"

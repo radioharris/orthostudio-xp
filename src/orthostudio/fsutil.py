@@ -23,11 +23,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path, PurePath
 
-from orthostudio import winfront
+from orthostudio import launch, winfront
 from orthostudio.meter import written
 
 __all__ = [
-    "NO_CONSOLE_WINDOW",
     "REDIRECTION_GUARD_REMEDY",
     "atomic_link_or_copy",
     "atomic_write_bytes",
@@ -39,11 +38,6 @@ __all__ = [
     "replace",
     "temp_name",
 ]
-
-NO_CONSOLE_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-"""``creationflags`` of every program OrthoStudio XP runs (Triangle4XP, tasklist, mklink,
-nvcompress, the file manager and the folder dialog): the Windows app runs in ``pythonw``, without
-a console, and none of them opens one of its own. 0 on other systems."""
 
 PROCESS_REDIRECTION_TRUST_POLICY = 16
 """``ProcessRedirectionTrustPolicy`` (Windows' RedirectionGuard) for ``GetProcessMitigationPolicy``.
@@ -378,14 +372,13 @@ def choose_folder(prompt: str, start: Path | None = None) -> Path | None:
 
 def _run_dialog(cmd: list[str]) -> str:
     """Run a dialog command and wait for it: the path it printed, ``""`` when it was cancelled."""
-    with subprocess.Popen(  # a fixed program; the prompt and folder are quoted for it
+    with launch.popen(  # a fixed program; the prompt and folder are quoted for it
         cmd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         encoding="utf-8",
         errors="replace",
-        creationflags=NO_CONSOLE_WINDOW,
     ) as dialog:
         answered = threading.Event()
         winfront.front_window_of(dialog.pid, answered)  # Windows: in front of the browser
@@ -410,12 +403,11 @@ def reveal_in_file_manager(path: Path) -> None:
     engine, which runs in the background, it opened behind (a user, 2026-09-15)."""
     path = Path(path)
     before = winfront.explorer_windows()
-    subprocess.Popen(  # a fixed program, and a path the caller checked
+    launch.popen(  # a fixed program, and a path the caller checked
         reveal_command(path),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
-        creationflags=NO_CONSOLE_WINDOW,
     )
     winfront.front_explorer_window(before, path if path.is_dir() else path.parent)

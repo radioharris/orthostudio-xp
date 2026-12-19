@@ -13,8 +13,8 @@ forking is safe. Windows forks nothing: each encoder is a new Python there, whic
 runs and nothing of Live's process. And a pool that loses a process all the same, to a crash or to
 a system short of memory, starts again (:class:`RenewingPool`): the textures it was encoding fail
 and are queued again, and Live goes on. Nor does Live's process fork commands while it streams: the
-system's list of processes says whether X-Plane runs, and posix_spawn, which does not fork,
-launches it on a Mac (orthostudio.live.scenery), and the pause's guard (orthostudio.live.pause).
+system's list of processes says whether X-Plane runs, and every program is started without a
+fork on a Mac (orthostudio.launch).
 
 Every process started from here leaves as soon as the one that started it is gone, as the engine's
 workers do (orthostudio.parentwatch): neither its pool's queue nor the fork server's pipe tells it

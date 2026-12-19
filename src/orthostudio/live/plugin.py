@@ -25,13 +25,12 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import shutil
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from orthostudio.fsutil import NO_CONSOLE_WINDOW
+from orthostudio import launch
 from orthostudio.programs import PACKAGE_BIN
 
 from .filesystem import replace as replace_file
@@ -152,7 +151,7 @@ def compile_plugin(out: Path, port: int | None = None, extra: tuple = ()) -> Non
         if port is not None:
             cmd.append(f"-DLIVE_PORT={port}")
         cmd += [*extra, "-o", str(tmp), str(SOURCE), str(PANEL)]
-        done = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_CONSOLE_WINDOW)
+        done = launch.run(cmd, capture_output=True, text=True)
     if done.returncode != 0:
         raise RuntimeError(f"clang failed:\n{done.stderr.strip()}")
     replace_file(tmp, out)

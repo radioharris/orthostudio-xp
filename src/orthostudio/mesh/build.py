@@ -31,8 +31,8 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from orthostudio import launch
 from orthostudio.errors import OsxpError
-from orthostudio.fsutil import NO_CONSOLE_WINDOW
 from orthostudio.mesh import triangle_io as tio
 from orthostudio.mesh.mesh_file import MeshData, write_mesh_npz, write_mesh_text
 from orthostudio.mesh.postprocess import (
@@ -299,21 +299,8 @@ def _run_sidecar(
     up to ``timeout_s`` (review 4, finding C4).
     """
     if cancel is None:
-        return subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout_s,
-            creationflags=NO_CONSOLE_WINDOW,
-        )
-    proc = subprocess.Popen(
-        argv,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        creationflags=NO_CONSOLE_WINDOW,
-    )
+        return launch.run(argv, capture_output=True, text=True, check=False, timeout=timeout_s)
+    proc = launch.popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     deadline = time.monotonic() + timeout_s
     try:
         while proc.poll() is None:

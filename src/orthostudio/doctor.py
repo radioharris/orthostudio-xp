@@ -22,8 +22,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from orthostudio import __version__
-from orthostudio.fsutil import NO_CONSOLE_WINDOW, REDIRECTION_GUARD_REMEDY, redirection_guard
+from orthostudio import __version__, launch
+from orthostudio.fsutil import REDIRECTION_GUARD_REMEDY, redirection_guard
 from orthostudio.install.xplane import is_xplane_dir, xplane_candidates
 from orthostudio.pipeline.home import data_root_missing, default_chunks_root, default_store_root
 from orthostudio.programs import installed_program
@@ -217,13 +217,12 @@ def _architecture() -> Check:
     if sys.platform != "darwin" or platform.machine() != "arm64":
         return Check("architecture", "skip", "not a Mac with Apple Silicon", {})
     try:
-        done = subprocess.run(
+        done = launch.run(
             ["/usr/sbin/sysctl", "-n", "sysctl.proc_translated"],
             capture_output=True,
             text=True,
             timeout=5,
             check=False,
-            creationflags=NO_CONSOLE_WINDOW,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return Check("architecture", "skip", f"could not be checked ({exc})", {})

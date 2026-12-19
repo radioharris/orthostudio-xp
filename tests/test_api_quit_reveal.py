@@ -247,7 +247,7 @@ def test_a_second_launch_recognises_an_osxp_slow_to_give_its_status(
     doc = {"api_level": API_LEVEL, "engine": engine}
     running = _Answering({"/api/engine": (0.0, 200, doc), "/api/status": (10.0, 200, doc)})
     opened: list[str] = []
-    monkeypatch.setattr(serve_mod.webbrowser, "open", opened.append)
+    monkeypatch.setattr(serve_mod.launch, "open_url", opened.append)
     try:
         started = time.monotonic()
         assert serve_mod.running_osxp(running.port) == doc
@@ -277,7 +277,7 @@ def test_a_port_held_by_another_program_still_opens_its_address(
 
     other = _Answering({})
     opened: list[str] = []
-    monkeypatch.setattr(serve_mod.webbrowser, "open", opened.append)
+    monkeypatch.setattr(serve_mod.launch, "open_url", opened.append)
     try:
         assert serve_mod.running_osxp(other.port) is None
         with pytest.raises(OsxpError) as exc:
@@ -441,7 +441,7 @@ def test_the_folder_dialog_answer_is_the_path_or_nothing(monkeypatch: pytest.Mon
             return self.out, ""
 
     monkeypatch.setattr(fsutil, "choose_folder_command", lambda prompt, start: ["dialog"])
-    monkeypatch.setattr(fsutil.subprocess, "Popen", Dialog)
+    monkeypatch.setattr(fsutil.launch, "popen", Dialog)
     # Windows: the dialog of that process is looked for, until it is answered
     monkeypatch.setattr(winfront, "front_window_of", lambda pid, done: watched.append((pid, done)))
     assert fsutil.choose_folder("X-Plane") == Path("/Users/me/X-Plane 12")

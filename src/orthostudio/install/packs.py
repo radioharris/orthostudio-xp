@@ -18,13 +18,9 @@ import stat
 import subprocess
 from pathlib import Path
 
+from orthostudio import launch
 from orthostudio.errors import Action, OsxpError, Severity
-from orthostudio.fsutil import (
-    NO_CONSOLE_WINDOW,
-    REDIRECTION_GUARD_REMEDY,
-    redirection_guard,
-    temp_name,
-)
+from orthostudio.fsutil import REDIRECTION_GUARD_REMEDY, redirection_guard, temp_name
 from orthostudio.install.scenery_packs import SceneryPacks, pack_kind
 from orthostudio.install.xplane import xplane_running
 from orthostudio.meter import written
@@ -153,12 +149,11 @@ def _make_junction(pack_dir: Path, target: Path) -> str:
     # CreateJunction makes the directory before it turns it into a junction
     _remove_empty_dir(target)
     try:
-        done = subprocess.run(
+        done = launch.run(
             ["cmd", "/d", "/c", "mklink", "/J", str(target), str(pack_dir)],
             capture_output=True,
             timeout=30,
             check=False,
-            creationflags=NO_CONSOLE_WINDOW,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return f"{tried}; mklink /J: {type(exc).__name__}: {exc}"
