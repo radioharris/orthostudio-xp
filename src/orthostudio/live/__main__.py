@@ -164,7 +164,9 @@ def stream(
         ),
     ] = session.Options.camera_reach_km,
     workers: Annotated[int, typer.Option(help="encoding processes")] = session.default_workers(),
-    port: Annotated[int, typer.Option(help="X-Plane's UDP port")] = 49000,
+    port: Annotated[
+        int | None, typer.Option(help="X-Plane's UDP port (default: X-Plane's own setting)")
+    ] = None,
     source: Annotated[
         Path | None,
         typer.Option(help="AutoOrtho scenery pack to take the region from (default z_ao_eur)"),

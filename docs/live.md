@@ -873,6 +873,8 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
   in Live's Settings or Build's (it is one setting), or the first one detected when none is named.
   If the window shows another X-Plane than the one you fly, name yours there. Stop Live and quit
   X-Plane first: Live then unchecks its scenery in the X-Plane you leave.
+- Live follows the aircraft through the port X-Plane's Network settings name *Port we receive on
+  (legacy)*, whatever its number. Live reads it as it starts: after changing it, start Live again.
 - If Live stops, X-Plane goes on flying over what is on the disk. If the streamer stops on an
   error, the window says so with the error, and the plugin lets X-Plane go on.
 - If the app crashes or is ended by force (Activity Monitor, Task Manager), the processes that

@@ -725,6 +725,15 @@ def xplane_pref(xplane: Path, key: str) -> str | None:
     return None
 
 
+def xplane_port(xplane: Path) -> int:
+    """Return the UDP port X-Plane's network settings give ("Port we receive on (legacy)"), or
+    :data:`~orthostudio.live.xpudp.XPLANE_PORT` when they give no valid one."""
+    from orthostudio.live.xpudp import XPLANE_PORT
+
+    value = xplane_pref(xplane, "_rcv_port") or ""
+    return int(value) if value.isdigit() and 0 < int(value) < 65536 else XPLANE_PORT
+
+
 def xplane_texture_quality(xplane: Path) -> int | None:
     """X-Plane's texture quality as it applies it, 0 to 4 (4: Maximum, 3: High), from its
     preferences: ``renopt_tex_res_04``, which X-Plane 12 reads ("Setting |Texture Resolution read

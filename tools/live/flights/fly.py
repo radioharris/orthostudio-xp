@@ -120,7 +120,7 @@ XPME_SETTINGS = (
 )
 XPME_MOUNT = Path.home() / "XPME-fuse"
 STOP_TIMEOUT_S = 120  # a streamer given that long to stop after its Ctrl-C
-XPLANE_UDP = ("127.0.0.1", 49000)  # X-Plane's UDP port, as Live's stream --port's default
+XPLANE_UDP = ("127.0.0.1", 49000)  # X-Plane's usual UDP port
 QUIT_TRIES_S = 180  # X-Plane asked to quit over UDP this long, then left to the user
 POLL_S = 2.0
 # Windows: a process group of its own (CREATE_NEW_PROCESS_GROUP), as a Mac's new session

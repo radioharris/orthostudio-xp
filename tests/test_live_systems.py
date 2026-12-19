@@ -279,6 +279,26 @@ def test_x_plane_not_started_yet_is_no_error():
         xp.close()
 
 
+@pytest.mark.parametrize(
+    ("line", "port"),
+    [
+        ("_rcv_port 49005", 49005),
+        (None, 49000),
+        ("", 49000),
+        ("_rcv_port none", 49000),
+        ("_rcv_port 0", 49000),
+        ("_rcv_port 70000", 49000),
+    ],
+)
+def test_x_plane_s_udp_port_is_the_one_its_settings_give(tmp_path, line, port):
+    """The port X-Plane's network settings give, else 49000."""
+    prefs = tmp_path / "Output" / "preferences"
+    prefs.mkdir(parents=True)
+    if line is not None:
+        (prefs / "X-Plane.prf").write_text(f"I\n1200 Version\n_rcv_port_raknet 49010\n{line}\n")
+    assert scenery.xplane_port(tmp_path) == port
+
+
 class _ResetOnce:
     """A socket as Windows leaves it after a datagram to a shut port: one read fails, then the
     next datagrams, then nothing."""

@@ -55,6 +55,7 @@ from orthostudio.live.scenery import (
     start_meshes,
     uninstall_link,
     unlist_live,
+    xplane_port,
     xplane_running,
     xplane_texture_quality,
 )
@@ -131,7 +132,7 @@ class Options:
     # earlier that day, 10 from a test flight of 2026-09-29, 20 before, 25 until 2026-09-28
     camera_reach_km: float = 0.0
     workers: int = field(default_factory=default_workers)
-    port: int = 49000  # X-Plane's UDP port
+    port: int | None = None  # X-Plane's UDP port; None: the one X-Plane's settings give
     source: Path | None = None  # None: every AutoOrtho region installed, AutoOrtho's or Live's
     no_plugin: bool = False
     fresh: bool = False  # as the first time: every texture and all imagery forgotten
@@ -850,7 +851,9 @@ def follow(
     log(f"season: {season} ({why})")
     clock.done("season")
     try:
-        xp = XPlaneUDP([d for _, d in DATAREFS], port=options.port)
+        port = options.port or xplane_port(prepared.xplane)
+        log(f"X-Plane's UDP port: {port}")
+        xp = XPlaneUDP([d for _, d in DATAREFS], port=port)
         try:
             path = default_cache_path()
             path.parent.mkdir(parents=True, exist_ok=True)
