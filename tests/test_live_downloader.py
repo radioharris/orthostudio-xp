@@ -407,6 +407,99 @@ def test_a_piece_the_source_fails_comes_from_the_backup(monkeypatch: pytest.Monk
         d.close()
 
 
+def test_bing_fills_a_source_where_its_map_says_it_has_no_photo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """geoportail.lu with Bing beside it: where its map says it has no photo, Bing's piece, the
+    source not asked; along its border, the source's piece with its white filled from Bing's;
+    inside its country, its piece as it is, Bing not asked."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from orthostudio.live.providers import empty_map, registry
+
+    def jpeg(colour, white=None) -> bytes:
+        im = Image.new("RGB", (256, 256), colour)
+        if white is not None:
+            im.paste((255, 255, 255), white)
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=95)
+        return out.getvalue()
+
+    class Half(Answer):
+        content = jpeg((60, 90, 40), (128, 0, 256, 256))
+
+    class Blue(Answer):
+        content = jpeg((20, 40, 200))
+
+    _routed(monkeypatch, Half)
+    monkeypatch.setattr(Routed, "backup", Blue)
+    x0, y0, cells = empty_map("Lux")
+    photo, border, none = (
+        (16, x0 + int(c), y0 + int(r)) for r, c in (np.argwhere(cells == v)[0] for v in (0, 1, 2))
+    )
+    on_piece, wait = _answers()
+    d = RoutedDownloader(
+        registry()["Lux"], on_piece, max_in_flight=2, attempts=1, fallback=_backup(), backup=None
+    )
+    try:
+        got = {}
+        for key in (photo, border, none):
+            Routed.asked = []
+            d.submit(key, 0.0)
+            ((k, status, body),) = wait(1)
+            got[k] = status, body, [u.startswith("http://backup/") for u in Routed.asked]
+        assert got[photo] == (IMAGE, Half.content, [False])  # Bing not asked
+        assert got[none] == (IMAGE, Blue.content, [True])  # the source not asked
+        status, body, asked = got[border]
+        assert (
+            status == IMAGE and asked == [False, True] and body not in (Half.content, Blue.content)
+        )
+    finally:
+        d.close()
+
+
+def test_a_border_piece_bing_cannot_fill(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A border piece of geoportail.lu whose Bing piece fails: the source's, as BACKUP, never kept;
+    where Bing has no photo either: the source's, as IMAGE."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from orthostudio.live.providers import empty_map, registry
+
+    class Half(Answer):
+        out = io.BytesIO()
+        im = Image.new("RGB", (256, 256), (60, 90, 40))
+        im.paste((255, 255, 255), (128, 0, 256, 256))
+        im.save(out, "JPEG", quality=95)
+        content = out.getvalue()
+
+    x0, y0, cells = empty_map("Lux")
+    r, c = np.argwhere(cells == 1)[0]
+    border = (16, x0 + int(c), y0 + int(r))
+    for bing, status in ((ServerError, BACKUP), (NoImagery, IMAGE)):
+        _routed(monkeypatch, Half)
+        monkeypatch.setattr(Routed, "backup", bing)
+        on_piece, wait = _answers()
+        d = RoutedDownloader(
+            registry()["Lux"],
+            on_piece,
+            max_in_flight=2,
+            attempts=1,
+            fallback=_backup(),
+            backup=None,
+        )
+        try:
+            d.submit(border, 0.0)
+            assert wait(1) == [(border, status, Half.content)]
+        finally:
+            d.close()
+
+
 def test_no_imagery_is_never_the_backups(monkeypatch: pytest.MonkeyPatch) -> None:
     """No imagery from a source of the whole world: its coarser photos stand in, never another
     source's colours; the backup is not asked."""

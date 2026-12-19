@@ -55,7 +55,17 @@ from typing import Any
 
 from . import profiler
 from .cache import IMAGE, NO_IMAGERY, Key
-from .providers import Provider, backup_for, covers, fallback_for, no_imagery, tile_url
+from .providers import (
+    Provider,
+    backup_for,
+    covers,
+    fallback_for,
+    fill_white,
+    no_imagery,
+    no_photo,
+    tile_url,
+    white_mask,
+)
 from .providers import provider as provider_named
 
 FAILED = 3
@@ -510,11 +520,13 @@ class Downloader:
                 await asyncio.gather(*pending, return_exceptions=True)
 
     async def _fetch(self, key: Key):
-        """The piece from the source; from Bing beyond a country's source, or where it has no
-        imagery; from the backup where the source failed it, or while the source is down, which is
-        probed apart (:meth:`_probe_if_down`; the module's docstring)."""
+        """The piece from the source; from Bing beyond a country's source, where its map says it
+        has no photo (:func:`.providers.no_photo`) or where it has no imagery; its white filled
+        from Bing along its border (:meth:`_fill_white`); from the backup where the source failed
+        it, or while the source is down, which is probed apart (:meth:`_probe_if_down`; the
+        module's docstring)."""
         z, x, y = key
-        inside = covers(self.p, x, y, z)
+        inside = covers(self.p, x, y, z) and not no_photo(self.p, key)
         mine = inside and z <= self.p.max_zl  # a piece the source may have
         if mine:
             self._last_key = key
@@ -528,11 +540,26 @@ class Downloader:
                 status, body = await self._fetch_from(self.fallback, key)
             elif status == FAILED and self.backup is not None:
                 status, body = await self._from_backup(key)
+            elif status == IMAGE and self.fallback is not None:
+                status, body = await self._fill_white(key, body)
         if status == IMAGE:
             self.last_error = ""  # the source's own photo: its reason, if any, is past
         elif status == FAILED:
             self._failed_piece()
         return status, body
+
+    async def _fill_white(self, key: Key, body: bytes):
+        """The source's piece with the white its map says it has no photo under
+        (:func:`.providers.white_mask`) filled from Bing's piece of the same place: as it is where
+        there is none or Bing has none either, and as BACKUP, never kept, where Bing's fails."""
+        mask = white_mask(self.p, key, body)
+        if mask is None:
+            return IMAGE, body
+        status, theirs = await self._fetch_from(self.fallback, key)
+        filled = fill_white(body, theirs, mask) if status == IMAGE else None
+        if filled is not None:
+            return IMAGE, filled
+        return (IMAGE if status == NO_IMAGERY else BACKUP), body
 
     def _probe_if_down(self, now: float) -> None:
         """The chosen source down: the last of its pieces asked for asked of it again every

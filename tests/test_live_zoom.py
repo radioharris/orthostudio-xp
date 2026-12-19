@@ -27,7 +27,7 @@ from live_helpers import (
     square_of,
     unbuilt,
 )
-from orthostudio.live import dds, session
+from orthostudio.live import dds, session, streamer
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.evict import texture_bytes
 from orthostudio.live.filesystem import folder_link
@@ -1460,6 +1460,32 @@ def test_the_turn_is_read_from_the_track() -> None:
     assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=0.0, trk_deg=60.0), 122.0) == 0.0
     # a start's plan, standing, then the flight's: no turn from the one to the other
     assert Streamer.turn_rate(me, Fix(45.0, 7.0, gs_ms=200.0, trk_deg=333.0), 124.0) == 0.0
+
+
+def test_textures_where_a_source_has_a_map_of_no_photo_are_built_again(tmp_path: Path) -> None:
+    """A record of before names textures across Luxembourg's border, where geoportail.lu's map
+    says border or none: built again, whatever source built them (their names say Bing's); those
+    inside the country (photo cells only) and far from it kept, and a record that follows the
+    map kept whole."""
+    import numpy as np
+
+    from orthostudio.live.providers import empty_map
+
+    s = row_streamer(tmp_path)
+    s.cache.close()
+    x0, y0, cells = empty_map("Lux")
+    r, c = np.argwhere(cells == 1)[len(np.argwhere(cells == 1)) // 2]
+    border = f"{(y0 + int(r)) // 16 * 16}_{(x0 + int(c)) // 16 * 16}_BI16.dds"
+    inside, far = "22256_33872_BI16.dds", f"{ROW[0]}.dds"  # Luxembourg city, and far from it
+    record(s.pack_dir, {border: 0, inside: 0, far: 0}, photo_floor=streamer.PHOTO_FLOOR_RULE)
+    again = Streamer(s.pack_dir, ChunkCache(tmp_path / "c2.sqlite"), FakeDownloader, log=quiet)
+    assert set(again.stale) == {border} and set(again.built) == {inside, far}
+    again.cache.close()
+    rule = {"photo_floor": streamer.PHOTO_FLOOR_RULE, "white_fill": streamer.WHITE_FILL_RULE}
+    record(s.pack_dir, {border: 0}, **rule)
+    kept = Streamer(s.pack_dir, ChunkCache(tmp_path / "c3.sqlite"), FakeDownloader, log=quiet)
+    assert set(kept.built) == {border}
+    kept.cache.close()
 
 
 def test_a_see_through_piece_kept_by_a_live_before_is_asked_again(tmp_path: Path) -> None:

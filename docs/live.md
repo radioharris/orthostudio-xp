@@ -443,8 +443,9 @@ offers, Esri's Firefly (the same photos as Esri, softer colours) and NAIP (the U
 Google, Yandex and Apple are not offered: their terms forbid taking their photos outside their own
 applications. A country's source has nothing past its border: there, and wherever it has no
 imagery, Live takes Bing Maps. A piece the source sends fully or partly see-through, as USGS does
-at sea and over some military bases, counts as no imagery. The source's credit and licence are at
-the foot of the map.
+at sea and over some military bases, counts as no imagery. Luxembourg's and the Netherlands'
+sources are white past their border: there Live shows Bing's photos, right up to the border. The
+source's credit and licence are at the foot of the map.
 Bing Maps is also every other source's backup: a photo your source fails to give after every try,
 and every photo while its server refuses your connection or does not answer, comes from Bing Maps,
 so that the ground does not stay the plain green-grey in flight. Live goes back to your source as

@@ -13,7 +13,9 @@ not ship. Live adds three things a stream needs:
   Netherlands' PDOK...) has nothing past its border, and a flight crosses borders: a texture
   without imagery would stay the neutral colour, green-grey. Outside the source's bounds, and
   wherever it answers "no imagery", the piece is Bing's (:func:`fallback_for`). A piece it sends
-  see-through counts as "no imagery" (:func:`no_imagery`).
+  see-through counts as "no imagery" (:func:`no_imagery`). Where a map says it has no photo
+  (:func:`empty_map`), the piece is Bing's, and along its border its white is filled with Bing's
+  photo of the same place (:func:`white_mask`).
 - **Bing Maps when the source fails.** A photo the source failed to give after every try, and every
   photo while its server refuses this computer or answers nothing at all, is Bing's
   (:func:`backup_for`): a texture keeps its photos in flight, in Bing's colours, and is built again
@@ -43,19 +45,28 @@ __all__ = [
     "cache_key",
     "covers",
     "fallback_for",
+    "fill_white",
+    "has_map",
     "listing",
     "no_imagery",
+    "no_photo",
     "provider",
     "quadkey",
     "registry",
     "see_through",
     "tile_url",
+    "white_mask",
 ]
 
 FALLBACK = "BI"  # Bing Maps: beyond the bounds of a country's source
 
 
 LIVE_REGISTRY = Path(__file__).with_name("registry.toml")
+EMPTY_MAPS = Path(__file__).with_name("empty")
+FILLED = "filled-1"
+"""What the maps of where a source has no photo are at (:func:`empty_map`): in the name its pieces
+are cached under and in the textures' record. Raised whenever the maps are made again, so that
+pieces and textures made with the maps before are made again."""
 
 
 @cache
@@ -112,6 +123,113 @@ def see_through(body: bytes) -> bool:
         return False
 
 
+WHITE = 240
+"""Every channel at least this, out of 255: the white a source fills with where it has no photo,
+its JPEG's ringing along the border included."""
+
+
+def map_path(code: str) -> Path:
+    """Where the map of where source ``code`` has no photo is kept."""
+    return EMPTY_MAPS / f"{code}.png"
+
+
+@cache
+def _has_map_file(code: str) -> bool:
+    return map_path(code).is_file()
+
+
+def has_map(p: Provider) -> bool:
+    """Whether ``p`` has a map of where it has no photo (:func:`empty_map`); never one of the
+    user's own sources."""
+    return not p.custom and _has_map_file(p.same_as or p.code)
+
+
+@cache
+def empty_map(code: str):
+    """The map of where source ``code`` has no photo (``tools/live/empty_maps.py``): the position
+    of its first cell at zoom 16 and its cells, one a zoom 16 piece, 0 photo, 1 border, 2 none;
+    None where it does not read, the source then taken as it is."""
+    import numpy as np
+    from PIL import Image
+
+    try:
+        with Image.open(map_path(code)) as im:
+            x0, y0 = (int(v) for v in im.text["origin"].split())
+            return x0, y0, np.asarray(im.convert("L")) // 127
+    except (
+        OSError,
+        SyntaxError,
+        ValueError,
+        KeyError,
+        AttributeError,
+        Image.DecompressionBombError,
+    ):
+        return None
+
+
+def cells_under(p: Provider, key: tuple[int, int, int]):
+    """The cells of ``p``'s map (:func:`empty_map`) under piece ``key`` (zoom, x, y), one a pixel
+    of the piece, 256 x 256; 2 outside the map, where Live takes Bing's photos; None for a source
+    without one."""
+    import numpy as np
+
+    m = empty_map(p.same_as or p.code) if has_map(p) else None
+    if m is None:
+        return None
+    x0, y0, cells = m
+    z, x, y = key
+    n = 1 << max(0, 16 - z)  # the map's cells a side of the piece
+    cx, cy = (x >> max(0, z - 16)) * n - x0, (y >> max(0, z - 16)) * n - y0
+    window = np.full((n, n), 2, np.uint8)
+    r0, r1 = max(0, cy), min(cells.shape[0], cy + n)
+    c0, c1 = max(0, cx), min(cells.shape[1], cx + n)
+    if r0 < r1 and c0 < c1:
+        window[r0 - cy : r1 - cy, c0 - cx : c1 - cx] = cells[r0:r1, c0:c1]
+    at = np.arange(256) * n // 256
+    return window[at[:, None], at[None, :]]
+
+
+def no_photo(p: Provider, key: tuple[int, int, int]) -> bool:
+    """Whether ``p``'s map says it has no photo anywhere in piece ``key``."""
+    cells = cells_under(p, key)
+    return cells is not None and bool((cells == 2).all())
+
+
+def white_mask(p: Provider, key: tuple[int, int, int], body: bytes):
+    """The pixels of ``p``'s piece ``key`` to take from Bing: those white (:data:`WHITE`) where its
+    map says border or none; None where there are none, or the piece does not read."""
+    from PIL import Image
+
+    from .imaging import decode_piece
+
+    cells = cells_under(p, key)
+    if cells is None or not cells.any():
+        return None
+    try:
+        rgb = decode_piece(body)
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return None
+    mask = (rgb >= WHITE).all(axis=-1) & (cells > 0)
+    return mask if mask.any() else None
+
+
+def fill_white(ours: bytes, theirs: bytes, mask) -> bytes | None:
+    """The piece ``ours`` with the pixels of ``mask`` (:func:`white_mask`) taken from ``theirs``,
+    the same piece from another source, as a JPEG; None where ``theirs`` does not read."""
+    import numpy as np
+    from PIL import Image
+
+    from .imaging import decode_piece
+
+    try:
+        mine, other = decode_piece(ours), decode_piece(theirs)
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return None
+    out = io.BytesIO()
+    Image.fromarray(np.where(mask[..., None], other, mine)).save(out, "JPEG", quality=90)
+    return out.getvalue()
+
+
 def _lat(y: int, zoom: int) -> float:
     return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / 2**zoom))))
 
@@ -140,10 +258,13 @@ def backup_for(p: Provider) -> Provider | None:
 
 
 def cache_key(code: str) -> str:
-    """The name a source's pieces are kept under in the imagery cache."""
+    """The name a source's pieces are kept under in the imagery cache. A source with a map of
+    where it has no photo has a name of its own for the pieces filled from Bing, so that those
+    kept before are never read again."""
     p = provider(code)
     fallback = fallback_for(p)
-    return cache_name(p) + (f"+{cache_name(fallback)}" if fallback is not None else "")
+    key = cache_name(p) + (f"+{cache_name(fallback)}" if fallback is not None else "")
+    return key + (f"~{FILLED}" if has_map(p) else "")
 
 
 def listing() -> list[dict[str, Any]]:

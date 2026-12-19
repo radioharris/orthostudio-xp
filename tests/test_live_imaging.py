@@ -6,6 +6,7 @@ import io
 import math
 import struct
 import unittest
+from pathlib import Path
 
 from live_helpers import bc1_texel
 from orthostudio.live.providers import (
@@ -140,6 +141,94 @@ class ImagingTest(unittest.TestCase):
             empty[: len(empty) // 2],  # cut short: the image's own checks say so
         ):
             self.assertFalse(no_imagery(usgs, {}, body))
+
+    def test_a_source_s_map_says_where_bing_fills_its_white(self):
+        """Where geoportail.lu's map says it has no photo, the piece is Bing's; along its border,
+        the source's white is filled from Bing's piece, its photo kept; inside the country, white
+        (a roof, a glasshouse) is never touched. A source without a map is never touched."""
+        from orthostudio.live.providers import (
+            FILLED,
+            cache_key,
+            cells_under,
+            empty_map,
+            fill_white,
+            no_photo,
+            white_mask,
+        )
+
+        def jpeg(colour, white=None):
+            im = Image.new("RGB", (256, 256), colour)
+            if white is not None:
+                im.paste((255, 255, 255), white)
+            out = io.BytesIO()
+            im.save(out, format="JPEG", quality=95)
+            return out.getvalue()
+
+        lux, bing = registry()["Lux"], registry()["BI"]
+        x0, y0, cells = empty_map("Lux")
+        photo, border, none = (
+            (16, x0 + int(c), y0 + int(r))
+            for r, c in (np.argwhere(cells == v)[0] for v in (0, 1, 2))
+        )
+        self.assertTrue(no_photo(lux, none))
+        self.assertFalse(no_photo(lux, border) or no_photo(lux, photo) or no_photo(bing, none))
+        half = jpeg((60, 90, 40), (128, 0, 256, 256))  # its right half white
+        self.assertIsNone(white_mask(lux, photo, half))  # a white roof inside the country
+        self.assertIsNone(white_mask(bing, border, half))
+        mask = white_mask(lux, border, half)
+        self.assertGreater(mask[:, 140:].mean(), 0.99)
+        self.assertEqual(mask[:, :120].sum(), 0)
+        filled = np.asarray(Image.open(io.BytesIO(fill_white(half, jpeg((20, 40, 200)), mask))))
+        self.assertLess(abs(int(filled[10, 60, 1]) - 90), 8)  # the source's photo kept
+        self.assertLess(abs(int(filled[10, 200, 2]) - 200), 8)  # Bing's in its white
+        z18 = (18, border[1] * 4 + 1, border[2] * 4 + 2)  # a sharper piece in the same cell
+        self.assertTrue((cells_under(lux, z18) == 1).all())
+        across = (  # coarser pieces across the border, photo and border both under them
+            (13, (x0 + int(c)) // 8, (y0 + int(r)) // 8) for r, c in np.argwhere(cells == 1)
+        )
+        far = next(k for k in across if {0, 1} <= set(np.unique(cells_under(lux, k))))
+        under = cells_under(lux, far)
+        white = jpeg((255, 255, 255))
+        self.assertTrue((white_mask(lux, far, white) == (under > 0)).all())  # photo cells kept
+        off = x0 % 8  # the map's first column inside a ZL13 piece: what lies west of it is none
+        self.assertGreater(off, 0)
+        west = cells_under(lux, (13, x0 // 8, (y0 + 100) // 8))
+        self.assertTrue((west[:, : off * 32] == 2).all())
+        self.assertTrue(cache_key("Lux").endswith(f"~{FILLED}"))
+        self.assertFalse(cache_key("SP").endswith(f"~{FILLED}"))
+
+    def test_a_map_that_does_not_read_is_no_map(self):
+        """A damaged map: the source taken as it is, never an error."""
+        from unittest import mock
+
+        from orthostudio.live import providers
+
+        lux = registry()["Lux"]
+        providers.empty_map.cache_clear()
+        try:
+            with mock.patch.object(providers, "map_path", lambda code: Path(__file__)):
+                self.assertIsNone(providers.empty_map("Lux"))
+                self.assertIsNone(providers.cells_under(lux, (16, 33884, 22270)))
+                self.assertFalse(providers.no_photo(lux, (16, 33884, 22270)))
+        finally:
+            providers.empty_map.cache_clear()
+
+    def test_a_map_of_no_photo_keeps_a_photo_s_own_white(self):
+        """The tool's cells: the white joined to the rectangle's edge is "none", a cell it meets
+        and the cell next to it "border"; white inside the country (a glasshouse's glare), however
+        large, stays "photo"."""
+        import sys
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "live"))
+        from empty_maps import CELL, classify
+
+        white = np.zeros((8 * CELL, 8 * CELL), bool)
+        white[:, 5 * CELL + 3 :] = True  # past the border, from x = 5.4 cells on
+        white[CELL : 3 * CELL, CELL : 3 * CELL] = True  # a glare inside, two cells wide
+        cells = classify(white)
+        self.assertTrue((cells[:, 6:] == 2).all())
+        self.assertTrue((cells[:, 4:6] == 1).all())
+        self.assertTrue((cells[:, :4] == 0).all())
 
     def test_decode_piece(self):
         from orthostudio.live.imaging import decode_piece

@@ -98,7 +98,7 @@ from .names import (
 )
 from .nightwork import ROADS_KEPT_MB, NightWork
 from .pack import copies_in, live_root, load_built, save_built
-from .providers import see_through
+from .providers import FILLED, cells_under, covers, has_map, registry, see_through
 from .region import (
     NEUTRAL_LEVEL,
     Zooms,
@@ -161,6 +161,9 @@ WRITES_EVERY_S = 300.0  # what Live wrote, by kind, in the log this often (write
 # what the pack's record says its textures follow (texture.photo_floor): ZL13, ZL14 for the sources
 # whose ZL13 is other imagery; a record of before has their far textures built again
 PHOTO_FLOOR_RULE = "13-or-source"
+# what the pack's record says its textures follow (providers.empty_map): Bing's photos where a
+# source has none; a record of before has those textures built again
+WHITE_FILL_RULE = FILLED
 # pieces awaited this long and none arriving: no internet, X-Plane is let go, after its night
 # textures, NIGHT_WAIT_S at most (start_count)
 STALL_S = 60.0
@@ -628,6 +631,27 @@ class Streamer:
                     "comes"
                 )
                 self._make_stale(coarse)
+        if self.meta.get("white_fill") != WHITE_FILL_RULE and self.built:
+            # texture names do not say which source built them, so pick them by place: those in
+            # a map's bounds where it says border or none
+            mapped = [p for p in registry().values() if has_map(p)]
+            white = {
+                n: lv
+                for n, lv in self.built.items()
+                if (t := parse_texture_name(n)) is not None
+                and any(
+                    covers(p, t.x >> 4, t.y >> 4, t.zoom - 4)
+                    and (c := cells_under(p, (t.zoom - 4, t.x >> 4, t.y >> 4))) is not None
+                    and bool((c > 0).any())
+                    for p in mapped
+                )
+            }
+            if white:
+                log(
+                    f"{len(white)} textures where a source has a map of where it has no photo: "
+                    "built again as X-Plane comes, Bing's photos there"
+                )
+                self._make_stale(white)
         self.disk_budget = disk_budget
         self.cache_budget = cache_budget
         self._cache_size = 0  # the imagery cache's disk, as the last eviction round measured it
@@ -2840,6 +2864,7 @@ class Streamer:
             meta["season"] = season
             meta["stale"] = stale
             meta["photo_floor"] = PHOTO_FLOOR_RULE  # the textures recorded follow the floors
+            meta["white_fill"] = WHITE_FILL_RULE
             if self.screen is not None:
                 meta["screen"] = self.screen
             meta["textures"] = textures
