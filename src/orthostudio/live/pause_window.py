@@ -78,7 +78,8 @@ def lines(
 
 
 class PauseWindow:
-    """``show(headline, detail, fraction)`` and ``close()``, from any thread."""
+    """``show(headline, detail, fraction)`` and ``close()``, from any thread. Use a new one after
+    ``close()``."""
 
     def __init__(self, xplane_pid: int | None = None) -> None:
         self._impl = None
@@ -292,7 +293,8 @@ class _WinPanel:
         self._lock = threading.Lock()
         self._ready = threading.Event()
         self._thread_id = 0
-        threading.Thread(target=self._run, name="live-pause-window", daemon=True).start()
+        self._thread = threading.Thread(target=self._run, name="live-pause-window", daemon=True)
+        self._thread.start()
         self._ready.wait(5)
 
     def show(self, headline: str, detail: str, fraction: float) -> None:
@@ -303,6 +305,9 @@ class _WinPanel:
     def close(self) -> None:
         if self._thread_id:
             ctypes.windll.user32.PostThreadMessageW(self._thread_id, self.WM_QUIT, 0, 0)  # type: ignore[attr-defined]
+            # wait for the thread to unregister its class, or the next window would use its freed
+            # window procedure
+            self._thread.join(5)
 
     def _wake(self) -> None:
         if self._thread_id:
@@ -426,7 +431,7 @@ class _WinPanel:
         msg = wintypes.MSG()
         user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)  # the thread's queue exists now
         self._ready.set()
-        timer = user32.SetTimer(None, 0, 1000, None)
+        timer = user32.SetTimer(None, 0, 1000, None)  # back on top every second, like the plugin's
 
         def sync() -> None:
             with self._lock:
