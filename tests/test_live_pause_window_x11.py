@@ -98,24 +98,24 @@ class WhatLiveSaysTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         return pause_window._X11Panel(1234)
 
-    def test_each_change_is_a_line_and_hide_ends_the_input(self) -> None:
+    def test_each_change_is_a_line_and_close_ends_the_input(self) -> None:
         panel = self.stand_in(
             "import sys; d = sys.stdin.buffer.read(); open(sys.argv[1], 'wb').write(d)"
         )
         panel.show("Chargement de l'ortho autour de Genève", "12 textures", 0.25)
         panel.show("x" * 1000, "y" * 1000, 0.5)
-        panel.hide()
+        panel.close()
         said = [json.loads(line) for line in self.heard.read_text().splitlines()]
         self.assertEqual(said[0], ["Chargement de l'ortho autour de Genève", "12 textures", 0.25])
         self.assertEqual(said[1], ["x" * 300, "y" * 300, 0.5])
         self.assertEqual(self.started, 1)
 
-    def test_shown_again_after_hide_it_starts_again(self) -> None:
+    def test_shown_again_after_close_it_starts_again(self) -> None:
         panel = self.stand_in("import sys; sys.stdin.buffer.read()")
         panel.show("a", "b", 0.0)
-        panel.hide()
+        panel.close()
         panel.show("a", "b", 0.0)
-        panel.hide()
+        panel.close()
         self.assertEqual(self.started, 2)
 
     def test_a_process_that_ended_by_itself_is_not_started_again(self) -> None:
@@ -125,7 +125,7 @@ class WhatLiveSaysTest(unittest.TestCase):
         self.assertTrue(until(lambda: panel._child is None or panel._child.poll() is not None))
         for _ in range(5):
             panel.show("a", "b", 0.0)
-        panel.hide()
+        panel.close()
         self.assertEqual(self.started, 1)
 
 
@@ -137,7 +137,7 @@ class NoDisplayTest(unittest.TestCase):
             window = pause_window.PauseWindow(1)
         self.assertFalse(window.shown_somewhere)
         window.show("a", "b", 0.5)
-        window.hide()
+        window.close()
 
 
 class XPlaneStandIn:
@@ -248,7 +248,7 @@ class WindowOverXPlaneTest(unittest.TestCase):
 
     def window(self) -> pause_window.PauseWindow:
         window = pause_window.PauseWindow(os.getpid())
-        self.addCleanup(window.hide)
+        self.addCleanup(window.close)
         self.assertTrue(window.shown_somewhere)
         window.show("Chargement de l'ortho autour de Genève", "12 textures à construire", 0.4)
         return window
@@ -259,7 +259,7 @@ class WindowOverXPlaneTest(unittest.TestCase):
         self.assertTrue(until(lambda: x.ping not in x.said()), "pings still answered")
         self.assertEqual(x.said(), [x.delete])
         self.assertEqual(x.others(), [(100 + 600 - 280, 60 + 400 - 60, 560, 120)])
-        window.hide()
+        window.close()
         self.assertEqual(x.said(), [x.delete, x.ping])
         self.assertEqual(x.others(), [])
 
@@ -280,7 +280,7 @@ class WindowOverXPlaneTest(unittest.TestCase):
         x.x.XDestroyWindow(x.dpy, x.win)
         x.x.XSync(x.dpy, 0)
         child = window._impl._child
-        window.hide()
+        window.close()
         self.assertEqual(child.returncode, 0)
 
 

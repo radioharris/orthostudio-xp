@@ -20,6 +20,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from live_helpers import NAMES, FakeDownloader, Image, make_source, set_up
@@ -1919,6 +1920,24 @@ class FakePauser:
         self.resumed = True
 
 
+class FakePauseWindow:
+    """What run() calls of orthostudio.live.pause_window.PauseWindow: every instance made, in
+    order, what each was shown, and how often each was closed."""
+
+    made: ClassVar[list] = []  # the instances, in the order run() made them
+
+    def __init__(self, xplane_pid):
+        self.shown = []  # what show() was given, in order
+        self.closed = 0  # how many times close() was called
+        FakePauseWindow.made.append(self)
+
+    def show(self, *args):
+        self.shown.append(args)
+
+    def close(self):
+        self.closed += 1
+
+
 @unittest.skipIf(Image is None, "needs numpy, Pillow and ispc_texcomp")
 class RunTest(unittest.TestCase):
     """run() with the gate: a click in X-Plane, the plugin holding it, the aircraft arriving."""
@@ -1952,6 +1971,12 @@ class RunTest(unittest.TestCase):
         )
         started.start()
         self.addCleanup(started.stop)
+        # run()'s loading window a stand-in, so these tests need no display and can say what it
+        # was shown and when it was closed
+        FakePauseWindow.made = []
+        window = mock.patch("orthostudio.live.pause_window.PauseWindow", FakePauseWindow)
+        window.start()
+        self.addCleanup(window.stop)
         self.run_live()
 
     def run_live(self, **more):
@@ -2207,6 +2232,9 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.streamer.built, {f"{n}.dds": 0 for n in NAMES})
         said = [m for m in self.log if m.startswith("  X-Plane goes on after ")]
         self.assertTrue(said and said[0].endswith("is built"), self.log)
+        window = FakePauseWindow.made[-1]
+        self.assertTrue(window.shown)
+        self.assertEqual(window.closed, 1)
 
     def test_a_paused_start_never_read_lets_xplane_go(self):
         """X-Plane paused for a start Live cannot read: never kept for nothing."""
@@ -2214,6 +2242,36 @@ class RunTest(unittest.TestCase):
         self.pauser.paused_for = '_last_start {"runway_start":{"airport_id":"ZZZZ","runway":"01"}}'
         self.assertTrue(self.wait_for(lambda: self.pauser.resumed))
         self.assertTrue(any("was not read" in m for m in self.log), self.log)
+        self.assertEqual(FakePauseWindow.made[-1].closed, 1)
+
+    def test_stopping_live_while_xplane_is_paused_closes_the_window(self):
+        """Live stopped while X-Plane waits, paused at a new start: run()'s end closes the
+        loading window."""
+        self.pauser.paused_since = time.time()
+        self.pauser.paused_for = '_last_start {"runway_start":{"airport_id":"ZZZZ","runway":"01"}}'
+
+        def shown():
+            return bool(FakePauseWindow.made) and bool(FakePauseWindow.made[-1].shown)
+
+        self.assertTrue(self.wait_for(shown))
+        self.stop.set()
+        self.thread.join(30)
+        self.assertFalse(self.thread.is_alive())
+        self.assertEqual(FakePauseWindow.made[-1].closed, 1)
+
+    def test_xplane_ending_while_paused_closes_the_window(self):
+        """The Pauser clearing paused_for itself (X-Plane ended), Live still running: the
+        loading window is closed, not left visible."""
+        self.pauser.paused_since = time.time()
+        self.pauser.paused_for = '_last_start {"runway_start":{"airport_id":"ZZZZ","runway":"01"}}'
+
+        def shown():
+            return bool(FakePauseWindow.made) and bool(FakePauseWindow.made[-1].shown)
+
+        self.assertTrue(self.wait_for(shown))
+        self.pauser.paused_for = None  # what Pauser._run's finally does when X-Plane ends
+        self.assertTrue(self.wait_for(lambda: FakePauseWindow.made[-1].closed == 1))
+        self.assertTrue(self.thread.is_alive())  # Live is still running
 
     def test_a_busy_loop_still_holds_xplane(self):
         """The loop planning a new start for 2 s (3 s at LGAV under a start's load, 2026-09-29):

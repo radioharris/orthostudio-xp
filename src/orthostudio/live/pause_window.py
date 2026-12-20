@@ -78,7 +78,7 @@ def lines(
 
 
 class PauseWindow:
-    """``show(headline, detail, fraction)`` and ``hide()``, from any thread."""
+    """``show(headline, detail, fraction)`` and ``close()``, from any thread."""
 
     def __init__(self, xplane_pid: int | None = None) -> None:
         self._impl = None
@@ -99,10 +99,10 @@ class PauseWindow:
             with contextlib.suppress(Exception):
                 self._impl.show(headline, detail, max(0.0, min(1.0, fraction)))
 
-    def hide(self) -> None:
+    def close(self) -> None:
         if self._impl is not None:
             with contextlib.suppress(Exception):
-                self._impl.hide()
+                self._impl.close()
 
 
 class _X11Panel:
@@ -131,7 +131,7 @@ class _X11Panel:
             with contextlib.suppress(OSError):  # full (it will read the next one) or closed
                 os.write(self._child.stdin.fileno(), line.encode())  # type: ignore[union-attr]
 
-    def hide(self) -> None:
+    def close(self) -> None:
         with self._lock:
             child, self._child = self._child, None
         if child is not None:
@@ -177,8 +177,8 @@ class _MacPanel:
     def show(self, headline: str, detail: str, fraction: float) -> None:
         self._helper.callAfter(self._show, headline, detail, fraction)
 
-    def hide(self) -> None:
-        self._helper.callAfter(self._hide)
+    def close(self) -> None:
+        self._helper.callAfter(self._close)
 
     def _show(self, headline: str, detail: str, fraction: float) -> None:
         import Quartz
@@ -192,7 +192,7 @@ class _MacPanel:
         self._fill.setFrame_(((0, 0), (BAR_W * fraction, BAR_H)))
         Quartz.CATransaction.commit()
 
-    def _hide(self) -> None:
+    def _close(self) -> None:
         if self._panel is not None:
             self._panel.orderOut_(None)
             self._panel = None  # placed over X-Plane's window again next time
@@ -283,6 +283,8 @@ class _WinPanel:
     """A topmost window of a thread of its own, drawn as live_panel_win.c draws the plugin's."""
 
     WM_SYNC = 0x8000 + 1  # WM_APP + 1
+    WM_QUIT = 0x0012
+    CLASS_NAME = "OrthoStudioXPLivePause"
 
     def __init__(self, xplane_pid: int | None) -> None:
         self._pid = xplane_pid
@@ -298,10 +300,9 @@ class _WinPanel:
             self._want = (headline, detail, fraction)
         self._wake()
 
-    def hide(self) -> None:
-        with self._lock:
-            self._want = None
-        self._wake()
+    def close(self) -> None:
+        if self._thread_id:
+            ctypes.windll.user32.PostThreadMessageW(self._thread_id, self.WM_QUIT, 0, 0)  # type: ignore[attr-defined]
 
     def _wake(self) -> None:
         if self._thread_id:
@@ -419,23 +420,18 @@ class _WinPanel:
         k32.GetModuleHandleW.restype = wintypes.HMODULE
         k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
         module = wintypes.HINSTANCE(k32.GetModuleHandleW(None))
-        wc = WNDCLASSW(0, proc, 0, 0, module, None, None, None, None, "OrthoStudioXPLivePause")
+        wc = WNDCLASSW(0, proc, 0, 0, module, None, None, None, None, self.CLASS_NAME)
         user32.RegisterClassW(ctypes.byref(wc))
         self._thread_id = k32.GetCurrentThreadId()
         msg = wintypes.MSG()
         user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)  # the thread's queue exists now
         self._ready.set()
-        user32.SetTimer(None, 0, 1000, None)  # back on top every second, as the plugin's
+        timer = user32.SetTimer(None, 0, 1000, None)
 
         def sync() -> None:
             with self._lock:
                 want = self._want
             hwnd = state["hwnd"]
-            if want is None:
-                if hwnd:
-                    user32.DestroyWindow(hwnd)
-                state["hwnd"] = state["shown"] = None
-                return
             changed = want != state["shown"]
             state["shown"] = want
             if not hwnd:
@@ -444,7 +440,7 @@ class _WinPanel:
                 w, h = int(PANEL_W * scale), int(PANEL_H * scale)
                 hwnd = user32.CreateWindowExW(
                     0x8 | 0x80 | 0x08000000 | 0x80000,  # TOPMOST TOOLWINDOW NOACTIVATE LAYERED
-                    "OrthoStudioXPLivePause",
+                    self.CLASS_NAME,
                     "OrthoStudio XP Live",
                     0x80000000,  # WS_POPUP
                     x - w // 2,
@@ -476,6 +472,11 @@ class _WinPanel:
                 user32.SetWindowPos(state["hwnd"], -1, 0, 0, 0, 0, 0x2 | 0x1 | 0x10 | 0x200)
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
+        if state["hwnd"]:
+            user32.DestroyWindow(state["hwnd"])
+        if timer:
+            user32.KillTimer(None, timer)
+        user32.UnregisterClassW(self.CLASS_NAME, module)
 
 
 def _xplane_middle_win(user32, pid: int | None) -> tuple[int, int, float]:  # pragma: no cover
