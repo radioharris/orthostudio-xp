@@ -94,6 +94,7 @@ from .names import (
     own_mesh,
     square_list,
     squares_round,
+    wrap,
 )
 from .nightwork import ROADS_KEPT_MB, NightWork
 from .pack import copies_in, live_root, load_built, save_built
@@ -455,10 +456,21 @@ class TextureIndex:
         return self._count
 
     def around(self, lat: float, lon: float, km: float) -> Iterator[Entry]:
+        """Yield texture entries in a broad bounding box around ``(lat, lon)``.
+
+        Results may lie outside the exact radius; callers must measure entries. Longitude
+        wraps at 180 degrees, with duplicate columns avoided across wider spans.
+        """
         dlat = km / KM_PER_DEG + 1
         dlon = km / (KM_PER_DEG * max(0.05, math.cos(math.radians(min(89.0, abs(lat) + dlat))))) + 1
+        first, last = math.floor(lon - dlon), math.floor(lon + dlon)
+        columns = (
+            range(-180, 180)
+            if last - first + 1 >= 360
+            else [wrap(column) for column in range(first, last + 1)]
+        )
         for tl in range(math.floor(lat - dlat), math.floor(lat + dlat) + 1):
-            for tn in range(math.floor(lon - dlon), math.floor(lon + dlon) + 1):
+            for tn in columns:
                 yield from self.by_tile.get((tl, tn), ())
 
 
@@ -1413,11 +1425,12 @@ class Streamer:
                 if d <= read:
                     seeds.append((tex.y, tex.x, tex.provider))
         block, todo = set(seeds), list(seeds)
+        columns = 1 << AIRPORT_ZOOM  # the tiles' x go round: 0 is east of the last, at 180
         while todo:
             y, x, provider = todo.pop()
             for dy in (-16, 0, 16):
                 for dx in (-16, 0, 16):
-                    key = (y + dy, x + dx, provider)
+                    key = (y + dy, (x + dx) % columns, provider)
                     if key in near and key not in block:
                         block.add(key)
                         todo.append(key)
