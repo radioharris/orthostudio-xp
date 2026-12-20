@@ -22,6 +22,8 @@ import numpy as np
 
 from orthostudio.dem.xplane import NODATA_I16, read_elevation_posts
 
+from .route import wrap_lon
+
 CELLS = 20  # a square's side in cells: 1/20 degree, 5.6 km north-south
 
 Square = tuple[int, int]
@@ -87,7 +89,7 @@ class Ground:
         step = 1.0 / CELLS
         found, unknown = [], set()
         for dlat, dlon in itertools.product((-step, 0.0, step), repeat=2):
-            y, x = lat + dlat, lon + dlon
+            y, x = lat + dlat, wrap_lon(lon + dlon)  # 180.01 is -179.99
             square = (math.floor(y), math.floor(x))
             cells = self._cells.get(square)
             if cells is None and square not in unknown:

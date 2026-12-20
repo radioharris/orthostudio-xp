@@ -100,3 +100,12 @@ def test_a_jump_s_destination_reads_its_ground_at_once() -> None:
     assert ground.highest_round_m(46.9, 6.9) == 0.0
     assert ground.highest_round_m(10.0, 10.0) is None  # no DSF there
     assert ground.highest_m(lat, lon) == 4000.0  # kept, not read again
+
+
+def test_the_ground_round_a_point_goes_round_at_180() -> None:
+    """Beside the 180th meridian, the cells across the line count too."""
+    cells = np.zeros((CELLS, CELLS))
+    cells[5, 0] = 1200.0  # in square (-17, -180), its westmost column
+    ground = Ground(lambda square: None)
+    ground.read = {(-17, 179): np.zeros((CELLS, CELLS)), (-17, -180): cells}.get
+    assert ground.highest_round_m(-17 + 5.5 / CELLS, 180 - 0.5 / CELLS) == 1200.0
