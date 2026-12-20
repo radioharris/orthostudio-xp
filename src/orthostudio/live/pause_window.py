@@ -78,8 +78,7 @@ def lines(
 
 
 class PauseWindow:
-    """``show(headline, detail, fraction)`` and ``hide()``, from any thread; ``close()`` only
-    does something Windows which ends the window's thread of its own."""
+    """``show(headline, detail, fraction)`` and ``close()``, from any thread."""
 
     def __init__(self, xplane_pid: int | None = None) -> None:
         self._impl = None
@@ -99,11 +98,6 @@ class PauseWindow:
         if self._impl is not None:
             with contextlib.suppress(Exception):
                 self._impl.show(headline, detail, max(0.0, min(1.0, fraction)))
-
-    def hide(self) -> None:
-        if self._impl is not None:
-            with contextlib.suppress(Exception):
-                self._impl.hide()
 
     def close(self) -> None:
         if self._impl is not None:
@@ -137,7 +131,7 @@ class _X11Panel:
             with contextlib.suppress(OSError):  # full (it will read the next one) or closed
                 os.write(self._child.stdin.fileno(), line.encode())  # type: ignore[union-attr]
 
-    def hide(self) -> None:
+    def close(self) -> None:
         with self._lock:
             child, self._child = self._child, None
         if child is not None:
@@ -145,10 +139,6 @@ class _X11Panel:
                 child.stdin.close()  # type: ignore[union-attr]
             with contextlib.suppress(subprocess.TimeoutExpired):
                 child.wait(timeout=2)
-
-    def close(self) -> None:
-        """hide() has already closed the child process that draws the window; there is no thread
-        of Live's left to stop."""
 
     def _start(self) -> subprocess.Popen:
         here = Path(__file__)
@@ -187,12 +177,8 @@ class _MacPanel:
     def show(self, headline: str, detail: str, fraction: float) -> None:
         self._helper.callAfter(self._show, headline, detail, fraction)
 
-    def hide(self) -> None:
-        self._helper.callAfter(self._hide)
-
     def close(self) -> None:
-        """hide() has already ordered the panel out and let it go; a panel of the app has no
-        thread of its own to stop."""
+        self._helper.callAfter(self._close)
 
     def _show(self, headline: str, detail: str, fraction: float) -> None:
         import Quartz
@@ -206,7 +192,7 @@ class _MacPanel:
         self._fill.setFrame_(((0, 0), (BAR_W * fraction, BAR_H)))
         Quartz.CATransaction.commit()
 
-    def _hide(self) -> None:
+    def _close(self) -> None:
         if self._panel is not None:
             self._panel.orderOut_(None)
             self._panel = None  # placed over X-Plane's window again next time
@@ -312,11 +298,6 @@ class _WinPanel:
     def show(self, headline: str, detail: str, fraction: float) -> None:
         with self._lock:
             self._want = (headline, detail, fraction)
-        self._wake()
-
-    def hide(self) -> None:
-        with self._lock:
-            self._want = None
         self._wake()
 
     def close(self) -> None:
@@ -445,17 +426,12 @@ class _WinPanel:
         msg = wintypes.MSG()
         user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)  # the thread's queue exists now
         self._ready.set()
-        user32.SetTimer(None, 0, 1000, None)  # back on top every second, as the plugin's
+        timer = user32.SetTimer(None, 0, 1000, None)
 
         def sync() -> None:
             with self._lock:
                 want = self._want
             hwnd = state["hwnd"]
-            if want is None:
-                if hwnd:
-                    user32.DestroyWindow(hwnd)
-                state["hwnd"] = state["shown"] = None
-                return
             changed = want != state["shown"]
             state["shown"] = want
             if not hwnd:
@@ -498,7 +474,8 @@ class _WinPanel:
             user32.DispatchMessageW(ctypes.byref(msg))
         if state["hwnd"]:
             user32.DestroyWindow(state["hwnd"])
-        user32.KillTimer(None, 0)
+        if timer:
+            user32.KillTimer(None, timer)
         user32.UnregisterClassW(self.CLASS_NAME, module)
 
 

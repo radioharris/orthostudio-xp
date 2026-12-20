@@ -3768,7 +3768,8 @@ def run(
                     )
                     if go:
                         pauser.resume()
-                        pause_window.hide()
+                        pause_window.close()
+                        pause_window = None  # the next pause asks for a new one
                         if stalled:
                             arrival.stalled = True
                             log(
@@ -3803,7 +3804,8 @@ def run(
                         )
                 elif took > PAUSE_UNREAD_S:  # the click never read: never X-Plane kept for nothing
                     pauser.resume()
-                    pause_window.hide()
+                    pause_window.close()
+                    pause_window = None  # the next pause asks for a new one
                     log(f"  X-Plane goes on: its new start was not read in {PAUSE_UNREAD_S:.0f} s")
                 else:  # the click not planned yet: its name as X-Plane wrote it, the files to come
                     where = place_in(prefs_start_name(pauser.paused_for), lang)
@@ -3950,7 +3952,6 @@ def run(
         pass
     finally:
         if pause_window is not None:
-            pause_window.hide()
             pause_window.close()
         streamer.close()
         camera.save()
