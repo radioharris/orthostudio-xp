@@ -150,6 +150,30 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual(len(list(idx.around(*c, 50))), 2)
         self.assertEqual(len(list(idx.around(c[0] + 5, c[1], 50))), 0)
 
+    def test_index_across_the_180th_meridian(self):
+        # Fiji: two ZL16 textures 9 km apart, one each side of the line; each found from both
+        # sides, as the squares are (names.wrap), never the far side left unbuilt
+        east, west = "35904_65520_BI16.dds", "35904_0_BI16.dds"
+        self.assertGreater(parse_texture_name(east).center[1], 179.9)
+        self.assertLess(parse_texture_name(west).center[1], -179.9)
+        idx = TextureIndex([east, west])
+        for lon in (179.9, -179.9):
+            self.assertEqual(sorted(e[0] for e in idx.around(-17.0, lon, 50)), sorted([east, west]))
+        # so wide it goes round the earth: each tile once
+        self.assertEqual(sorted(e[0] for e in idx.around(-17.0, 0.0, 30_000)), sorted([east, west]))
+
+    def test_airport_block_across_the_180th_meridian(self):
+        from types import SimpleNamespace
+
+        # ZL18 textures on one row, two east of the line within the 4096 px ring of the start
+        # (3.4 km), two west of it beyond that ring but within BLOCK_KM: those join the block
+        # only through their neighbour across the line (x 0 is east of the last x)
+        last = 2**18 - 16
+        names = [f"143408_{x}_BI18.dds" for x in (last - 16, last, 0, 16)]
+        idx = TextureIndex(names)
+        stand_in = SimpleNamespace(index=idx, scale=1.0)
+        self.assertEqual(Streamer._airport_block(stand_in, -16.7, 179.97), set(names))
+
 
 class FakeXPlane:
     def __init__(self):
