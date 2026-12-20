@@ -2259,6 +2259,20 @@ class RunTest(unittest.TestCase):
         self.assertFalse(self.thread.is_alive())
         self.assertEqual(FakePauseWindow.made[-1].closed, 1)
 
+    def test_xplane_ending_while_paused_closes_the_window(self):
+        """The Pauser clearing paused_for itself (X-Plane ended), Live still running: the
+        loading window is closed, not left visible."""
+        self.pauser.paused_since = time.time()
+        self.pauser.paused_for = '_last_start {"runway_start":{"airport_id":"ZZZZ","runway":"01"}}'
+
+        def shown():
+            return bool(FakePauseWindow.made) and bool(FakePauseWindow.made[-1].shown)
+
+        self.assertTrue(self.wait_for(shown))
+        self.pauser.paused_for = None  # what Pauser._run's finally does when X-Plane ends
+        self.assertTrue(self.wait_for(lambda: FakePauseWindow.made[-1].closed == 1))
+        self.assertTrue(self.thread.is_alive())  # Live is still running
+
     def test_a_busy_loop_still_holds_xplane(self):
         """The loop planning a new start for 2 s (3 s at LGAV under a start's load, 2026-09-29):
         the plugin, which lets X-Plane go when a HOLD gets no answer within a second, gets the

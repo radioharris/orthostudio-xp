@@ -3810,6 +3810,11 @@ def run(
                 else:  # the click not planned yet: its name as X-Plane wrote it, the files to come
                     where = place_in(prefs_start_name(pauser.paused_for), lang)
                     pause_window.show(*lines(where, 0, 0, mbs, took, lang), 0.0)
+            elif pause_window is not None:
+                # The Pauser cleared paused_for itself (X-Plane ended, watch error), not via the
+                # go/unread paths above, which already closed it and set it to None.
+                pause_window.close()
+                pause_window = None
             if (
                 arrival is not None
                 and arrival.ready_at is None
