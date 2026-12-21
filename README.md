@@ -320,7 +320,7 @@ and MapLibre GL (BSD-3-Clause), both vendored.
 
 ```bash
 uv sync --all-extras --all-groups
-uv run pytest -n 8 -m "not network"   # the suite, in parallel
+uv run pytest -m "not network"   # the suite, on every core
 uv run ruff check .
 uv run mypy src
 ```
