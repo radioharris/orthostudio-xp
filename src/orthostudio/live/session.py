@@ -57,6 +57,7 @@ from orthostudio.live.scenery import (
     unlist_live,
     xplane_port,
     xplane_running,
+    xplane_screen,
     xplane_texture_quality,
 )
 from orthostudio.live.startwork import StartWork
@@ -868,6 +869,7 @@ def follow(
                     options.margin,
                     computer.encoders,  # --workers, 61 at most on Windows
                     xplane=xp,
+                    screen=xplane_screen(prepared.xplane),
                     provider=cache_key(options.provider),
                     disk_budget=int(options.disk_budget_gb * 1e9),
                     cache_budget=int(options.cache_budget_gb * 1e9),

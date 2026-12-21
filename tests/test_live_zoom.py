@@ -906,6 +906,17 @@ def test_a_wider_image_reads_sharper_farther(tmp_path: Path) -> None:
     s.save()  # remembered for the next start, before X-Plane says it again
     again = Streamer(s.pack_dir, s.cache, FakeDownloader, max_zoom=17, log=quiet)
     assert again.scale == pytest.approx(s.scale)
+    told = Streamer(s.pack_dir, s.cache, FakeDownloader, max_zoom=17, log=quiet, screen=(3024, 65))
+    assert told.scale == pytest.approx(s.scale)  # what X-Plane said, before what its settings give
+    s.cache.close()
+
+
+def test_a_first_start_takes_x_plane_s_image_from_its_settings(tmp_path: Path) -> None:
+    s = row_streamer(tmp_path, screen=(3024, 65))
+    assert s.scale == pytest.approx(3024 / 2704)
+    s.save()  # not what X-Plane said: read from its settings again at the next start
+    again = Streamer(s.pack_dir, s.cache, FakeDownloader, max_zoom=17, log=quiet, screen=(3840, 65))
+    assert again.scale == pytest.approx(3840 / 2704)
     s.cache.close()
 
 

@@ -502,6 +502,7 @@ class Streamer:
         region_lists: Path | None = None,
         night: NightWork | None = None,
         xplane_squares: Callable[[], Collection[tuple[int, int]]] | None = None,
+        screen: tuple[float, float] | None = None,
     ):
         """``downloader_factory(on_piece)`` makes the downloader
         (``orthostudio.live.downloader.Downloader``) the
@@ -515,7 +516,8 @@ class Streamer:
         (:meth:`notice_at`). ``xplane_squares``: the squares X-Plane has scenery of on this
         computer, read once as the stream starts, in a thread of its own
         (:meth:`_read_xplane_squares`), for Live's pause (:meth:`_bare_near`); None, or not read:
-        the pause waits wherever Live lays its ground."""
+        the pause waits wherever Live lays its ground. ``screen``: the width and the field of view
+        of X-Plane's image as its settings give them, for a pack X-Plane has not flown yet."""
         self.pack_dir = pack_dir
         # the disk's step for the night textures, set at the start (region.compress_nights)
         self.night_block = night_block(pack_dir)
@@ -725,9 +727,16 @@ class Streamer:
         # X-Plane's image, the last it said, from one run to the next: every ring scales with it
         self.screen: dict | None = None
         self.scale = 1.0
-        screen = self.meta.get("screen")
-        if isinstance(screen, dict):
-            self.set_screen(screen.get("width"), screen.get("fov"), quiet=True)
+        said = self.meta.get("screen")
+        if isinstance(said, dict):
+            self.set_screen(said.get("width"), said.get("fov"), quiet=True)
+        elif screen is not None:  # until X-Plane says it: the record keeps only what it said
+            self.scale = screen_scale(*screen)
+            if self.scale > 1.05:
+                log(
+                    f"  X-Plane's image, from its settings: {screen[0]:.0f} px, field of view "
+                    f"{screen[1]:.0f} deg (distances x{self.scale:.2f})"
+                )
         # squares whose ground X-Plane takes from the user's own tiles (orthostudio.live.covered):
         # a texture only there is never read, and never built
         self.covered = set(covered)

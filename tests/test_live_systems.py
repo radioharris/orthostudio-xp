@@ -280,6 +280,35 @@ def test_x_plane_not_started_yet_is_no_error():
 
 
 @pytest.mark.parametrize(
+    ("change", "screen"),
+    [
+        ({}, (3024.0, 65.0)),
+        ({"m_is_fullscreen": "wmgr_mode_window"}, (1280.0, 65.0)),
+        ({"m_x_res_full": "none"}, None),
+        ({"m_x_res_full": "inf"}, None),
+        ({"proj/FOVx_renopt": None}, None),
+        (None, None),
+    ],
+)
+def test_x_plane_s_image_is_the_one_its_settings_give(tmp_path, change, screen):
+    """The full screen's width, or the window's, and the field of view; None without them."""
+    prefs = tmp_path / "Output" / "preferences"
+    prefs.mkdir(parents=True)
+    lines = {
+        "m_window_bounds/0": "100",
+        "m_window_bounds/2": "1380",
+        "m_x_res_full": "3024",
+        "m_is_fullscreen": "wmgr_mode_fullscreen",
+        "proj/FOVx_renopt": "65.000000",
+    }
+    if change is not None:  # None: no file
+        said = {**lines, **change}
+        text = "".join(f"monitor/0/{k} {v}\n" for k, v in said.items() if v is not None)
+        (prefs / "X-Plane Window Positions.prf").write_text("I\n10 Version\n" + text)
+    assert scenery.xplane_screen(tmp_path) == screen
+
+
+@pytest.mark.parametrize(
     ("line", "port"),
     [
         ("_rcv_port 49005", 49005),

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import math
 import os
 import subprocess
 import sys
@@ -710,15 +711,19 @@ def start_meshes(
     return StartMeshes(held, other, default_meshes(xplane, other=other))
 
 
+def _prefs(xplane: Path, file: str) -> str:
+    """The text of one of X-Plane's preferences files, empty when it cannot be read (its rights,
+    or Windows' lock while X-Plane writes it)."""
+    try:
+        return (xplane / "Output" / "preferences" / file).read_text(errors="replace")
+    except OSError:
+        return ""
+
+
 def xplane_pref(xplane: Path, key: str) -> str | None:
     """A value of X-Plane's own preferences (``Output/preferences/X-Plane.prf``), or None: also when
-    the file cannot be read (its rights, or Windows' lock while X-Plane writes it), so that the
-    window's checks, which ask it, go on."""
-    try:
-        text = (xplane / "Output" / "preferences" / "X-Plane.prf").read_text(errors="replace")
-    except OSError:
-        return None
-    for line in text.splitlines():
+    the file cannot be read, so that the window's checks, which ask it, go on."""
+    for line in _prefs(xplane, "X-Plane.prf").splitlines():
         name, _, value = line.partition(" ")
         if name == key:
             return value.strip()
@@ -732,6 +737,24 @@ def xplane_port(xplane: Path) -> int:
 
     value = xplane_pref(xplane, "_rcv_port") or ""
     return int(value) if value.isdigit() and 0 < int(value) < 65536 else XPLANE_PORT
+
+
+def xplane_screen(xplane: Path) -> tuple[float, float] | None:
+    """Return the width in pixels and the horizontal field of view of X-Plane's image, as its
+    settings give them for its first monitor (``X-Plane Window Positions.prf``), or None when
+    they give none."""
+    text = _prefs(xplane, "X-Plane Window Positions.prf")
+    said = {name: value.strip() for name, _, value in (x.partition(" ") for x in text.splitlines())}
+    try:
+        if said["monitor/0/m_is_fullscreen"] == "wmgr_mode_fullscreen":
+            width = float(said["monitor/0/m_x_res_full"])
+        else:
+            bounds = "monitor/0/m_window_bounds/"
+            width = float(said[bounds + "2"]) - float(said[bounds + "0"])
+        fov = float(said["monitor/0/proj/FOVx_renopt"])
+    except (KeyError, ValueError):
+        return None
+    return (width, fov) if 0 < width < math.inf and 0 < fov < math.inf else None
 
 
 def xplane_texture_quality(xplane: Path) -> int | None:
