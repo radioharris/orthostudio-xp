@@ -26,6 +26,7 @@ from orthostudio.live.covered import (
     own_squares,
     without_photos,
 )
+from orthostudio.live.filesystem import is_folder_link
 from orthostudio.live.geo import parse_texture_name
 from orthostudio.live.pack import LINK_NAME
 from orthostudio.live.scenery import move_live
@@ -360,3 +361,95 @@ def test_a_tile_taken_out_between_two_flights(
     told.covered = None
     rescan()
     assert told.covered is None  # its own lines written then are not a change
+
+
+def test_a_failed_between_flights_check_does_not_stop_the_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A between-flights check that fails never stops the stream. Live's overlays held open: the
+    tile taken out is told the streamer all the same, the failure said once with what the attempt
+    said, tried again a while later, silent while it fails, said once it goes through. A folder
+    where Live's link goes: said, nothing told, tried again as soon as the list changes again, the
+    link back once the folder is gone."""
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    monkeypatch.setattr(session, "xplane_running", lambda: False)
+    xp = make_xplane(tmp_path)
+    scenery = xp / "Custom Scenery"
+    ini = scenery / "scenery_packs.ini"
+    tile = f"SCENERY_PACK Custom Scenery/{ORTHO_PREFIX}+46+002/\n"
+    ini.write_text(
+        ini.read_text().replace(
+            "SCENERY_PACK Custom Scenery/z_ao_eur/", tile + "SCENERY_PACK Custom Scenery/z_ao_eur/"
+        )
+    )
+    put_dsf(scenery / f"{ORTHO_PREFIX}+46+002", (46, 2), b"a tile")
+    source = make_source(tmp_path, tile=(46, 2), textures=NAMES)
+    options = session.Options(xplane=xp, pack=tmp_path / "pack", source=source, no_plugin=True)
+    prepared = session.prepare(options, log=lambda _: None)
+    assert prepared.covered == {(46, 2): f"{ORTHO_PREFIX}+46+002"}
+
+    def changed() -> None:
+        was = ini.stat()  # a later time, which Windows may not have counted yet
+        os.utime(ini, ns=(was.st_atime_ns, was.st_mtime_ns + 1_000_000_000))
+
+    class Told:
+        covered = None
+
+        def set_covered(self, covered) -> None:
+            self.covered = dict(covered)
+
+    told = Told()
+    lines: list[str] = []
+    rescan = session.own_ground_watch(prepared, options, told, lines.append)
+    clock = [1000.0]  # the time module's own, frozen once the start is prepared
+    monkeypatch.setattr(session.time, "monotonic", lambda: clock[0])
+    overlays = session._overlays
+    tried: list[int] = []
+
+    def held_open(*args, **kwargs) -> None:
+        tried.append(1)
+        raise OSError("an overlay held open")
+
+    monkeypatch.setattr(session, "_overlays", held_open)
+    ini.write_text(ini.read_text().replace(tile, ""))  # taken out in OrthoStudio XP
+    changed()
+    rescan()
+    assert told.covered == {} and prepared.covered == {}  # told, whatever the overlays
+    assert lines[0].startswith("X-Plane's list of sceneries changed")
+    assert any(line.startswith("installed: ") for line in lines)
+    assert "an overlay held open" in lines[-1] and "the stream goes on" in lines[-1]
+    said = len(lines)
+    rescan()
+    clock[0] += session.BETWEEN_RETRY_S - 1
+    rescan()
+    assert len(tried) == 1  # not tried again before its time
+    clock[0] += 2
+    rescan()
+    assert len(tried) == 2 and len(lines) == said  # tried again, silent: the same failure
+    monkeypatch.setattr(session, "_overlays", overlays)
+    clock[0] += session.BETWEEN_RETRY_S
+    told.covered = None
+    rescan()
+    assert lines[said].startswith("X-Plane's list of sceneries changed")  # through: said
+    assert told.covered is None  # told once already
+    after = len(lines)
+    rescan()
+    assert len(lines) == after  # nothing changed since
+
+    link = scenery / LINK_NAME
+    link.unlink()
+    link.mkdir()  # a folder of Live's link's name, not Live's
+    changed()
+    rescan()
+    assert not any(line.startswith("installed: ") for line in lines[after:])
+    assert "were not looked for again" in lines[-1] and str(link) in lines[-1]
+    assert told.covered is None
+    said = len(lines)
+    rescan()
+    assert len(lines) == said  # waits for its time
+    link.rmdir()
+    changed()  # the list changed again: tried at once
+    rescan()
+    assert is_folder_link(link) and lines[said].startswith("X-Plane's list of sceneries changed")
+    assert not any("not looked for again" in line for line in lines[said:])
