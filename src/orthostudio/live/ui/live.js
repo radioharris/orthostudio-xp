@@ -2067,6 +2067,8 @@ function fillSettings(settings) {
   for (const input of document.querySelectorAll('input[name="app_home"]')) {
     input.checked = input.value === (settings.app_home || "ask");
   }
+  $("set-auto-start-live").checked = Boolean(settings.auto_start_live);
+  drawAutoStartLive();
   for (const input of document.querySelectorAll('input[name="overlays"]')) {
     input.checked = input.value === (settings.overlays || "auto");
   }
@@ -2145,6 +2147,16 @@ function meshChanged() {
   drawRivers(last);
 }
 
+/** What the app opens at its start, as chosen in the form, else as saved. */
+function homeChosen() {
+  return document.querySelector('input[name="app_home"]:checked')?.value || saved?.app_home || "ask";
+}
+
+/** "Auto-start Live", shown while Live is the one chosen to open at the app's start. */
+function drawAutoStartLive() {
+  $("auto-start-live-row").hidden = homeChosen() !== "live";
+}
+
 /** The "Night lights" answer the form holds. */
 function nightChosen() {
   return document.querySelector('input[name="night"]:checked')?.value || nightChoice(saved);
@@ -2157,7 +2169,8 @@ function formSettings() {
     disk_gb: Number($("set-disk").value),
     folder: $("set-folder").value.trim(),
     simbrief_user: $("set-simbrief").value.trim(),
-    app_home: document.querySelector('input[name="app_home"]:checked')?.value || saved?.app_home || "ask",
+    app_home: homeChosen(),
+    auto_start_live: $("set-auto-start-live").checked,
     overlays: document.querySelector('input[name="overlays"]:checked')?.value || saved?.overlays || "auto",
     own_tiles: document.querySelector('input[name="own_tiles"]:checked')?.value || saved?.own_tiles || "first",
     mesh: meshChosen(),
@@ -2290,6 +2303,7 @@ async function poll() {
     const status = await api("status");
     if (status.api !== API_LEVEL) throw new Error(`API ${status.api}, the page reads ${API_LEVEL}`);
     draw(status);
+    if (status.auto_start_live && !autoStartLiveAnswered) autoStartLive(status);
     // the settings as saved now, unless a save of the page's went out or answered meanwhile: its
     // answer is newer
     if (sent === settingsSent && JSON.stringify(status.settings) !== JSON.stringify(saved)) {
@@ -2373,6 +2387,16 @@ async function askedWhileBuilding() {
   }
   if (!building) return true;
   return (await ask($("build-running"))) === "go";
+}
+
+let autoStartLiveAnswered = false; // the app's start answered, by this page (autoStartLive)
+
+/** Auto-start Live once per run, as Start does (which asks first in the rare case a build is
+ * already running). */
+async function autoStartLive(status) {
+  autoStartLiveAnswered = true;
+  const go = status.state === "idle" && !blocking(status.checks) && await askedWhileBuilding();
+  await act("auto-start-live", { start: go });
 }
 
 async function act(path, body) {
@@ -3020,6 +3044,9 @@ function boot() {
   folds.others = foldSection("others", () => ({ show: t("other_mesh.fold_show"), hide: t("other_mesh.fold_hide") }));
   for (const input of document.querySelectorAll('input[name="mesh"]')) {
     input.addEventListener("change", meshChanged);
+  }
+  for (const input of document.querySelectorAll('input[name="app_home"]')) {
+    input.addEventListener("change", drawAutoStartLive);
   }
   $("set-mesh-folder").addEventListener("input", drawMeshFolder);
   loadShared().then(showFolds); // as the viewer left them

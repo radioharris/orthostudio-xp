@@ -295,6 +295,9 @@ def _set_up(port: int, *, front: Callable[[], object] | None) -> tuple[Any, ...]
     settings_at_start()  # a mesh live.toml names none of, written before the window shows it
     log = LogFile(log_path(), archive=archive_folder())  # LogLive.txt, beside X-Plane's Log.txt
     control = LiveControl(echo=log.echo, log_file=log.path if log.open else None)
+    from orthostudio.live.app_start import take_auto_start_live
+
+    control.auto_start_live = take_auto_start_live()  # the page starts it (live.js)
     control.keep_region_lists_aside()  # a region not read yet, read before any start asks for it
     seen = Presence()
     made = time.time()

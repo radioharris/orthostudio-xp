@@ -8,6 +8,9 @@ can include as it is the day Live comes into its window (``app.include_router``)
   that (the welcome page);
 - ``GET  /api/live/log?after=N``: the log's lines after the N-th;
 - ``POST /api/live/start``: start streaming (409 while a stream is on);
+- ``POST /api/live/auto-start-live`` ``{"start": bool}``: answer the app's startup request
+  (status ``auto_start_live``, ``LiveSettings.auto_start_live``); start Live when true, as by
+  ``start``;
 - ``POST /api/live/stop``: stop it; the pack comes out once X-Plane has quit;
 - ``POST /api/live/jump`` ``{"kind", "value"}``: a jump in flight (:mod:`.jump`), made at the
   plugin's next ask; the status's stream says how it goes (409 while Live does not stream);
@@ -92,6 +95,10 @@ class LanguageBody(BaseModel):
 class HomeBody(BaseModel):
     home: Literal["live", "build"]
     remember: bool = True
+
+
+class AutoStartLiveBody(BaseModel):
+    start: bool
 
 
 class DeleteBody(BaseModel):
@@ -189,6 +196,10 @@ def live_router(
         if not control.start():
             raise HTTPException(409, "a stream is already on its way, or on its way out")
         return {"state": control.state}
+
+    @router.post("/auto-start-live")
+    def auto_start_live(body: AutoStartLiveBody) -> dict[str, Any]:
+        return {"started": control.take_auto_start_live(body.start), "state": control.state}
 
     @router.get("/departure")
     def departure(fresh: bool = False, now: bool = False) -> dict[str, str]:

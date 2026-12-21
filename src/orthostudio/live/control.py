@@ -470,6 +470,9 @@ class LiveControl:
         # shown in the app's frame (orthostudio.live.frame): its page stays when the welcome's
         # answer is building, the frame showing OrthoStudio XP's part beside it
         self.in_frame = False
+        # Live to be started as the app opens (``LiveSettings.auto_start_live``), until the page
+        # takes it (:meth:`take_auto_start_live`)
+        self.auto_start_live = False
         self._thread: threading.Thread | None = None
         self._checked: tuple[float, dict[str, Any] | None] = (0.0, None)
         # Live's own mesh: the host's entry and its regions' lists, read in the background; the
@@ -563,6 +566,7 @@ class LiveControl:
             "api": API,
             "state": state,
             "busy": self.busy(),  # a stream or a region's download: what quitting Live stops
+            "auto_start_live": self.auto_start_live,  # the page to start Live
             "relayout": state == STARTING and self._starting(session.relayout_due),
             "nights": state == STARTING and self._starting(session.nights_due),
             "start_work": self._start_work() if state == STARTING else None,
@@ -649,6 +653,13 @@ class LiveControl:
         )
         self._thread.start()
         return True
+
+    def take_auto_start_live(self, go: bool) -> bool:
+        """Start Live when the app opens and ``go`` permits it. Ask only once per run,
+        even if the page reopens. Return whether it started."""
+        with self._lock:
+            wanted, self.auto_start_live = self.auto_start_live, False
+        return wanted and go and self.start()
 
     def prepare_departure(self, text: str) -> tuple[float, float] | Refusal:
         """The window's "Prepare": the ortho round ``text`` (an airport's ICAO code, or lat,lon)

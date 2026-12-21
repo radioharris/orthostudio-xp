@@ -44,6 +44,16 @@ START_ENV = "OSXP_START"
 APP_ENV = "OSXP_APP"  # the macOS app a launcher started this from (tools/package)
 PASSED_ENV = ("OSXP_HOME",)  # what the other window must share, macOS starting it afresh
 UI_DIR = Path(__file__).resolve().parent / "ui"
+# Live to be started as the app opens (``LiveSettings.auto_start_live``): set by :func:`app_start`,
+# taken by the first Live set up in this process (:func:`take_auto_start_live`)
+_auto_start_live = threading.Event()
+
+
+def take_auto_start_live() -> bool:
+    """Whether the Live being set up starts by itself (``LiveSettings.auto_start_live``)."""
+    wanted = _auto_start_live.is_set()
+    _auto_start_live.clear()
+    return wanted
 
 
 def live_listening(port: int = LIVE_PORT) -> bool:
@@ -274,7 +284,11 @@ def app_start(log: Path) -> bool:
     wanted = os.environ.get(START_ENV)  # a window's button, through macOS (_other_window)
     if not enabled():
         return False
-    home = load_settings().app_home
+    settings = load_settings()
+    home = settings.app_home
+    # Live started as the app opens on it, as chosen; not when a window's button asked for it
+    if home == "live" and settings.auto_start_live and wanted is None:
+        _auto_start_live.set()
     if _in_the_frame(log, wanted, home):
         return True
     if wanted == "build" or (home == "build" and wanted != "live"):
