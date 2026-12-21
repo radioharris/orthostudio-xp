@@ -10,6 +10,7 @@ import math
 import os
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from tests.test_live_other_mesh import mesh
@@ -453,3 +454,40 @@ def test_a_failed_between_flights_check_does_not_stop_the_stream(
     rescan()
     assert is_folder_link(link) and lines[said].startswith("X-Plane's list of sceneries changed")
     assert not any("not looked for again" in line for line in lines[said:])
+
+
+@pytest.mark.parametrize("failing", ["own_ground", "_overlays"])
+def test_a_failure_is_said_once_and_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    """The error may name another temporary file at each attempt, and the list may get its earlier
+    date back after a failure."""
+    monkeypatch.setattr(session, "xplane_running", lambda: False)
+    xp = make_xplane(tmp_path)
+    ini = xp / "Custom Scenery" / "scenery_packs.ini"
+    first = ini.stat().st_mtime_ns
+    lists = {"sources": [], "other_overlays": [], "chosen_overlays": []}
+    prepared = SimpleNamespace(xplane=xp, pack=tmp_path / "pack", covered={}, **lists)
+    options = SimpleNamespace(overlays="off", night=False)
+    tried: list[int] = []
+
+    def held_open(*args) -> None:
+        tried.append(1)
+        raise PermissionError(f"scenery_packs.ini.tmp-{len(tried)}")
+
+    monkeypatch.setattr(session, "own_ground", lambda *args: {})
+    monkeypatch.setattr(session, "_overlays", lambda *args: None)
+    monkeypatch.setattr(session, failing, held_open)
+    clock = [1000.0]
+    monkeypatch.setattr(session.time, "monotonic", lambda: clock[0])
+    lines: list[str] = []
+    rescan = session.own_ground_watch(prepared, options, None, lines.append)
+    os.utime(ini, ns=(first, first + 1_000_000_000))
+    for _ in range(3):
+        rescan()
+        clock[0] += session.BETWEEN_RETRY_S
+    assert len(tried) == 3
+    assert sum("the stream goes on" in line for line in lines) == 1
+    os.utime(ini, ns=(first, first))
+    rescan()
+    assert len(tried) == 4

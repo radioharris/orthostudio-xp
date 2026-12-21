@@ -678,15 +678,14 @@ def own_ground_watch(
     prepared: Prepared, options: Options, streamer: Any, log: Log
 ) -> Callable[[], None]:
     """What the stream does between two flights: once X-Plane's list of sceneries changed (a tile
-    built, taken out or put back in OrthoStudio XP) and X-Plane is not running, which reads that
-    list as it starts, the pilot's own squares are found again (:func:`own_ground`) and the
-    streamer told, then Live's overlays made for them: a tile taken out was left alone until
-    Live's next start (Haneda, 2026-10-18).
+    built, taken out or put back in OrthoStudio XP) and X-Plane is not running, the pilot's own
+    squares are found again (:func:`own_ground`) and the streamer told, then Live's overlays made
+    for them.
 
     A failure (a folder where Live's link goes, the list or an overlay held open by another
     program) never stops the stream: it is said once, with what the attempt said, and tried again
-    :data:`BETWEEN_RETRY_S` later, or as soon as the list changes again, silent while it fails
-    the same way. The streamer is told the squares found even where the overlays then fail: each
+    :data:`BETWEEN_RETRY_S` later, or as soon as the list changes again, silent until it goes
+    through. The streamer is told the squares found even where the overlays then fail: each
     square's overlay comes with its ground as it is made (:func:`_overlay_of`)."""
     from orthostudio.live.scenery import _ini
 
@@ -699,18 +698,19 @@ def own_ground_watch(
             return 0
 
     seen = [stamp()]
-    # the failure last said, (the list's stamp then, what it was), and when to try again
-    failed: list[tuple[int, str] | None] = [None]
+    # the list's stamp at the last failure, and when to try again
+    failed: list[int | None] = [None]
     retry_at = [0.0]
 
     def rescan() -> None:
         now = stamp()
         if now == seen[0] or xplane_running():
             return
-        if failed[0] is not None and failed[0][0] == now and time.monotonic() < retry_at[0]:
+        again = now == failed[0]
+        if again and time.monotonic() < retry_at[0]:
             return
         said: list[str] = [
-            "X-Plane's list of sceneries changed: your own sceneries looked for again"
+            "X-Plane's list of sceneries changed: your own sceneries are being looked for again"
         ]
         step = "your own sceneries were not looked for again"
         try:
@@ -735,15 +735,14 @@ def own_ground_watch(
                 prepared.chosen_overlays,
             )
         except (OsxpError, OSError) as exc:
-            what = f"{exc.message} {exc.remedy}" if isinstance(exc, OsxpError) else str(exc)
-            failure = (stamp(), f"{step} ({what})")
+            what = exc.message if isinstance(exc, OsxpError) else str(exc)
+            seen[0], failed[0] = -1, stamp()  # tried again even if the list's earlier date returns
             retry_at[0] = time.monotonic() + BETWEEN_RETRY_S
-            if failure != failed[0]:  # a failure said once, never at each attempt
-                failed[0] = failure
+            if not again:  # a failure said once, never at each attempt
                 for line in said:
                     log(line)
                 log(
-                    f"{failure[1]}: the stream goes on, and it is tried again in "
+                    f"{step} ({what}): the stream goes on, and it is tried again in "
                     f"{BETWEEN_RETRY_S:.0f} s, or as soon as the list changes again"
                 )
             return
