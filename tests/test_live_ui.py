@@ -680,6 +680,7 @@ async def test_the_page_and_its_api(home: Path, monkeypatch: pytest.MonkeyPatch)
         assert moved == ["under"]
         # the night lights' strength goes to the tiles built with theirs, at once
         from orthostudio.pipeline import night as build_night
+        from orthostudio.textures.ter import LUMINANCE
 
         given: list[int] = []
         monkeypatch.setattr(build_night, "library_strength", lambda lum: given.append(lum) or 2)
@@ -688,7 +689,7 @@ async def test_the_page_and_its_api(home: Path, monkeypatch: pytest.MonkeyPatch)
         assert (await client.put("/api/live/settings", json={"night": False})).is_success
         assert (await client.put("/api/live/settings", json={"night_light": "strong"})).is_success
         assert (await client.put("/api/live/settings", json={"disk_gb": 80})).is_success
-        assert given == [12, 0]  # Live's soft, then its lights off
+        assert given == [LUMINANCE["soft"], 0]  # Live's soft, then its lights off
 
 
 @pytest.mark.anyio

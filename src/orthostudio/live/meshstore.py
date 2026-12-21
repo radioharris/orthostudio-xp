@@ -916,3 +916,254 @@ def prune(folder: Path) -> int:
                 path.unlink(missing_ok=True)
                 gone += 1
     return gone
+
+
+# --- a square's files downloaded ahead ---------------------------------------------------------
+
+Square = tuple[int, int]
+STAMP = "stamp"
+"""The file that marks a square's folder as whole (:class:`SquareFiles`): the world of each of its
+files (``sea=...,rivers=...``), empty when the host offers the square none."""
+
+
+def folder_state(folder: Path) -> tuple[bool, str | None]:
+    """Return whether a square's folder is whole, and its :data:`STAMP` (None when the host
+    offers the square no file)."""
+    try:
+        text = (folder / STAMP).read_text(encoding="utf-8").strip()
+    except OSError:
+        return False, None
+    return True, text or None
+
+
+class SquareFiles:
+    """Download some of the host's files of each square (:attr:`KINDS`) ahead, in the background,
+    each square's into its own folder (``folder_of``).
+
+    A square asked comes before its eight neighbours, :attr:`WORKERS` at once. Its files are
+    compared once a session with its folder (:func:`due`); when any is due, all are downloaded into
+    a folder aside, its :data:`STAMP` written, then renamed, so a folder is whole or absent. A
+    square the host offers none gets an empty stamp. Each failure is logged once and leaves
+    nothing on the disk: a missing or damaged file is not asked again this session, a failing host
+    is retried after :attr:`RETRY_S`, anything else stops the downloads until the next session."""
+
+    KINDS: tuple[str, ...] = ()
+    WHAT = "files"  # how the log names them
+    WHERE = ""  # the subject of the log's lines
+    WITHOUT = ""  # what happens to a square without them
+
+    WORKERS = 4
+    RETRY_S = 300.0
+
+    def __init__(self, folder_of: Callable[[Square], Path], root: Path, log: Log):
+        self.folder_of, self.root, self.log = folder_of, root, log
+        self._cond = threading.Condition()
+        self._first: dict[Square, None] = {}  # asked themselves, nearest first as names asks
+        self._later: dict[Square, None] = {}  # their neighbours
+        self._busy: set[Square] = set()
+        self._done: set[Square] = set()  # compared this session, or refused
+        self._quiet_until = 0.0
+        self._off = False
+        self._closed = False
+        self._threads: list[threading.Thread] = []
+        self._listed: dict[str, dict[str, File]] | None = None
+        self._partial = False  # a region's list did not read: a square unlisted left as it is
+        self._reading = threading.Lock()  # the lists read by one worker, once
+        self._said: set[str] = set()
+        self._came: set[Square] = set()  # put in place since :meth:`came` was last asked
+
+    def ask(self, square: Square) -> None:
+        """Ask for ``square``'s files, then its neighbours', unless checked this session."""
+        from .names import wrap
+
+        lat, lon = square
+        around = [(lat + a, wrap(lon + b)) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+        with self._cond:
+            if self._off or self._closed:
+                return
+            if square not in self._done and square not in self._busy:
+                self._later.pop(square, None)
+                self._first[square] = None
+            for near in around:
+                if near not in self._done and near not in self._busy and near not in self._first:
+                    self._later[near] = None
+            if not self._threads:
+                for i in range(self.WORKERS):
+                    thread = threading.Thread(
+                        target=self._run, name=f"live-{self.WHAT}-{i}", daemon=True
+                    )
+                    thread.start()
+                    self._threads.append(thread)
+            self._cond.notify_all()
+
+    def coming(self, square: Square, patient: bool = False) -> bool:
+        """Return whether ``square``'s files are being downloaded or wait their turn. If the host
+        does not answer, return False so that the caller goes on without them, unless it is
+        ``patient``."""
+        with self._cond:
+            if self._off or (time.monotonic() < self._quiet_until and not patient):
+                return False
+            return square in self._busy or square in self._first or square in self._later
+
+    def fetch(self, square: Square) -> None:
+        """Download ``square``'s files now, in this thread, where any is due; raises what
+        stopped it."""
+        from .osxpregions import shipped_host
+
+        url, token = shipped_host()
+        with client(token) as c:
+            self._take(square, c, url)
+
+    def came(self) -> set[Square]:
+        """Return the squares whose folder was put in place since the last call."""
+        with self._cond:
+            came, self._came = self._came, set()
+        return came
+
+    def forget(self, square: Square) -> None:
+        """Ask again for ``square``'s files, taken off the disk."""
+        with self._cond:
+            self._done.discard(square)
+
+    def close(self) -> None:
+        """No square asked any more; one being downloaded is not put in place (a next session's
+        start may sweep its folder meanwhile)."""
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
+
+    def _next(self) -> Square | None:
+        with self._cond:
+            while not self._closed and not self._off:
+                wait = self._quiet_until - time.monotonic()
+                if wait <= 0:
+                    for queue in (self._first, self._later):
+                        if queue:
+                            square = next(iter(queue))
+                            del queue[square]
+                            self._busy.add(square)
+                            return square
+                    self._cond.wait()
+                else:
+                    self._cond.wait(wait)
+            return None
+
+    def _run(self) -> None:
+        from .osxpregions import shipped_host
+
+        url, token = shipped_host()
+        with client(token) as c:
+            while (square := self._next()) is not None:
+                try:
+                    self._take(square, c, url)
+                    refused = None
+                except Exception as e:  # any: the square goes on without them
+                    refused = e
+                with self._cond:
+                    self._busy.discard(square)
+                    if refused is None or self._closed:  # a session over says nothing more
+                        self._done.add(square)
+                        continue
+                    kind = failure(refused)
+                    # the host's entry not read and none kept: the host failing a moment, waited out
+                    cause = refused.__cause__ if isinstance(refused, HostError) else None
+                    if cause is not None and failure(cause) == HOST:
+                        kind = HOST
+                    reason = why(refused)
+                    if kind == FILE:  # its own file: not again this session
+                        self._done.add(square)
+                        self._say(f"a square's {self.WHAT} did not come ({reason})", "file")
+                    elif kind == HOST:  # asked again once the host may answer
+                        self._first[square] = None
+                        self._quiet_until = time.monotonic() + self.RETRY_S
+                        self._say(
+                            f"the {self.WHAT} could not be downloaded ({reason})",
+                            "host",
+                            retry=True,
+                        )
+                    else:
+                        self._off = True
+                        self._say(f"the {self.WHAT} are not downloaded any more ({reason})", "off")
+
+    def _say(self, text: str, key: str, retry: bool = False) -> None:
+        """Log once for each cause; called under :attr:`_cond`."""
+        if key not in self._said:
+            self._said.add(key)
+            later = f", tried again in {self.RETRY_S / 60:.0f} minutes" if retry else ""
+            self.log(f"  {self.WHERE}: {text}: {self.WITHOUT}{later}")
+
+    def _files(self, c, url: str) -> dict[str, dict[str, File]]:
+        """Every square's files of :attr:`KINDS`, by its name, from the lists read once."""
+        with self._reading:
+            if self._listed is None:
+                self._listed = self._read(c, url)
+            return self._listed
+
+    def _read(self, c, url: str) -> dict[str, dict[str, File]]:
+        self._partial = False  # this reading's
+        if not url:
+            raise HostError("no host to download them from")
+        host = read_host(self.root, c, url)
+        if host.too_old():
+            raise HostError("this Live is too old for the host's files")
+        listed: dict[str, dict[str, File]] = {}
+        for region in host.lists:
+            try:
+                squares = region_list(self.root, host, region, c, url)
+            except ListError as e:  # that region's alone, the others' read
+                self._partial = True
+                with self._cond:
+                    self._say(str(e), f"list {region}")
+                continue
+            for name, files in squares.items():
+                kept = {k: f for k, f in files.items() if k in self.KINDS}
+                if kept:
+                    listed.setdefault(name, {}).update(kept)
+        return listed
+
+    def _take(self, square: Square, c, url: str) -> None:
+        """``square``'s files, where any is due, downloaded aside and put in place whole."""
+        import shutil
+        import tempfile
+
+        files = self._files(c, url).get(tile_name(*square), {})
+        if not files and self._partial:  # perhaps in the region unread: left as it is
+            return
+        folder = self.folder_of(square)
+        whole, stamp = folder_state(folder)
+        have = dict(part.split("=", 1) for part in (stamp or "").split(",") if "=" in part)
+        if whole and not due(have, files, self.KINDS) and set(have) <= set(files):
+            return
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        # a name of its own: a session stopped may still be downloading the same square
+        aside = Path(tempfile.mkdtemp(prefix=f".{folder.name}.", suffix=".part", dir=folder.parent))
+        try:
+            download_into(aside, files, c, url)
+            stamp = ",".join(f"{k}={files[k].since}" for k in self.KINDS if k in files)
+            (aside / STAMP).write_text(stamp, encoding="utf-8")
+            with self._cond:
+                closed = self._closed
+            if closed:  # its session over: never put in place behind a next one's start
+                shutil.rmtree(aside, ignore_errors=True)
+                return
+            old = aside.with_suffix(".old")
+            if folder.exists():
+                with contextlib.suppress(FileNotFoundError):  # another download may move it first
+                    replace(folder, old)  # a folder: onto no name, tried again on Windows
+                with contextlib.suppress(OSError):
+                    os.utime(old)  # a rename keeps the date, which a sweep would take as old
+            try:
+                replace(aside, folder)
+            except OSError:
+                if not folder_state(folder)[0]:
+                    with contextlib.suppress(OSError):
+                        replace(old, folder)  # the files of before back in place
+                    raise
+                # another download put the same square in place meanwhile: that one stays
+                shutil.rmtree(aside, ignore_errors=True)
+            shutil.rmtree(old, ignore_errors=True)
+            with self._cond:
+                self._came.add(square)
+        except BaseException:
+            shutil.rmtree(aside, ignore_errors=True)
+            raise

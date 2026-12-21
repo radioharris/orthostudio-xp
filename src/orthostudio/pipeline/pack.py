@@ -23,6 +23,7 @@ import os
 import shutil
 import threading
 import tomllib
+import zlib
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -93,6 +94,7 @@ __all__ = [
     "links_to",
     "night_count",
     "night_listed",
+    "night_sum",
     "overlay_link",
     "overlay_states",
     "pack_dir_name",
@@ -135,7 +137,7 @@ TILE_SETTINGS_NAME = "tile_settings.cfg"
 """The tile variables a pack was built with, one ``name=value`` per line."""
 WATER_TRANSITION_PNG = "water_transition.png"
 
-_INSTALL_LOCK = threading.Lock()
+_INSTALL_LOCK = threading.RLock()
 """``scenery_packs.ini`` and the library are edited by one install at a time."""
 
 
@@ -607,10 +609,17 @@ def sweep_night(night_dest: Path, lit: Collection[str]) -> int:
     return removed
 
 
-def night_listed(count: int, lum: int) -> dict[str, int]:
-    """What a manifest's ``files`` say of a pack's night textures: how many, and how bright its
-    terrain files name them; nothing without any."""
-    return {"night": count, "night_lum": lum} if count else {}
+def night_listed(
+    count: int, lum: int, drawn: int | None, summed: int | None = None
+) -> dict[str, int]:
+    """What a manifest's ``files`` say of a pack's night textures: how many, how bright its
+    terrain files name them, the drawing they were made with
+    (:data:`orthostudio.live.night.DRAWN`, None: one before it was noted) and their
+    :func:`night_sum`; nothing without any."""
+    if not count:
+        return {}
+    made = {"night_drawn": drawn, "night_sum": summed}
+    return {"night": count, "night_lum": lum} | {k: v for k, v in made.items() if v is not None}
 
 
 def pack_locked(path: Path, exc: OSError, then: str = "run osxp build again") -> OsxpError:
@@ -631,6 +640,12 @@ def _count(directory: Path, pattern: str) -> int:
 def night_count(pack_dir: Path) -> int:
     """The night textures a pack holds, as its manifest's ``files.night`` counts them."""
     return _count(Path(pack_dir) / NIGHT_FOLDER, "*.dds")
+
+
+def night_sum(pack_dir: Path) -> int | None:
+    """Return a checksum of the pack's first night texture, or None when it has none."""
+    first = min((Path(pack_dir) / NIGHT_FOLDER).glob("*.dds"), default=None)
+    return None if first is None else zlib.crc32(first.read_bytes())
 
 
 def pack_is_intact(pack_dir: Path, manifest: PackManifest, *, with_overlay: bool = True) -> bool:
@@ -806,6 +821,8 @@ def assemble_pack(
     """Write the pack from the four inputs and build its manifest (upstream keys from the
     store's provenance edges of the DSF artefact). A DSF missing stops it, as a textures folder
     missing does in :func:`write_pack`, before anything is written."""
+    from orthostudio.live.night import DRAWN
+
     if dsf.path is None or dsf.key is None:
         raise OsxpError(
             "MESH_INPUT_MISSING",
@@ -858,7 +875,7 @@ def assemble_pack(
             # alone had the same manifest, and ``pack_is_intact`` could not tell them apart
             **({"decal": decal, "decal_on_sea": decal_on_sea} if decal else {}),
             **({"roughness": roughness} if roughness is not None else {}),
-            **night_listed(files.night, night_lum),
+            **night_listed(files.night, night_lum, DRAWN, night_sum(files.pack_dir)),
         },
     )
     write_manifest(files.pack_dir, tile, manifest)
@@ -998,6 +1015,9 @@ def install_receipt(
                 )
             elif not has_overlay:
                 lib.forget(tile, kind="overlay", path=overlay_pack)
+        from orthostudio.pipeline.lights import sync
+
+        sync(custom_scenery)  # its night lights with it
     return {
         "format": RECEIPT_FORMAT,
         "tile": tile.name,
@@ -1046,10 +1066,14 @@ def uninstall_receipt(
 
     Raises ``XP_RUNNING`` and ``XP_PACK_CONFLICT`` like :func:`install_pack`.
     """
+    from orthostudio.pipeline.lights import sync
+
     with _INSTALL_LOCK:
-        return _uninstall(
+        receipt = _uninstall(
             name, Path(custom_scenery), delete_pack=delete_pack, library_path=library_path
         )
+        sync(Path(custom_scenery))  # its night lights out with it
+        return receipt
 
 
 def _pack_lives_elsewhere(tile: TileRef | None, target: Path, library_path: Path | None) -> bool:

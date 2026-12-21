@@ -29,7 +29,9 @@ from orthostudio.errors import OsxpError
 from orthostudio.live.filesystem import is_folder_link
 from orthostudio.live.gate import read_flight_time
 from orthostudio.live.pack import (
+    LIGHTS_LINK_NAME,
     LINK_NAME,
+    LINK_NAMES,
     OVERLAY_LINK_NAME,
     default_cache_path,
     default_pack_dir,
@@ -38,6 +40,7 @@ from orthostudio.live.pack import (
 )
 from orthostudio.live.rings import DEFAULT_MARGIN
 from orthostudio.live.scenery import (
+    WAIT_FOR_XPLANE_S,
     Meshes,
     OtherFolder,
     OtherMeshes,
@@ -64,7 +67,6 @@ from orthostudio.live.startwork import StartWork
 
 Log = Callable[[str], None]
 
-WAIT_FOR_XPLANE_S = 2.0  # how often finish() looks whether X-Plane has quit
 BETWEEN_RETRY_S = 60.0  # retry delay, unless own_ground_watch sees a scenery change
 
 
@@ -191,6 +193,9 @@ class Prepared:
     clock: StartClock = field(default_factory=StartClock)  # the start's steps, timed
     # the overlay packs of another tool's mesh chosen as the ground: before Live's own
     chosen_overlays: list = field(default_factory=list)
+    # the squares whose roads another pack draws, and those lit by the pilot's own tiles
+    drawn: set = field(default_factory=set)
+    tiles_lit: set = field(default_factory=set)
 
 
 def xplane_dir(explicit: Path | None) -> Path:
@@ -352,6 +357,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         Zooms,
         compress_nights,
         needs_relayout,
+        night_smaller,
         region_layout,
         relayout,
         remove_aside,
@@ -476,6 +482,11 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
         options.work.over()
         clock.done("pack")  # its set-up apart: where a slow start's seconds went
+        if night_smaller(pack_dir) and options.night and xplane_running():
+            raise RefusedError(
+                "the night textures have a new size and X-Plane is running: it keeps a texture at "
+                "the size it first read. Quit X-Plane, then start again"
+            )
         lines = TerLines(options.decal, options.ground_roughness)
         set_ter_lines(pack_dir, lines, log=log, xplane_running=xplane_running)
         set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
@@ -520,6 +531,15 @@ def prepare(options: Options, log: Log) -> Prepared:
             log,
             other.overlays,
             other.chosen_overlays,
+        )
+        drawn, tiles_lit = _drawn_by_others(xp_dir, [*other.chosen_overlays, *other.overlays])
+        _lights(
+            xp_dir,
+            pack_dir,
+            _lights_rule(lambda: covered, lambda: tiles_lit, options.night),
+            options.night,
+            xplane_running(),
+            log,
         )
         clock.done("overlays")
         gate = None
@@ -569,6 +589,8 @@ def prepare(options: Options, log: Log) -> Prepared:
             list(other.overlays),
             clock,
             list(other.chosen_overlays),
+            drawn,
+            tiles_lit,
         )
     except BaseException:
         # a start that ends here unchecks the line it checked, as a stop does: left checked, it
@@ -679,9 +701,10 @@ def own_ground_watch(
     prepared: Prepared, options: Options, streamer: Any, log: Log
 ) -> Callable[[], None]:
     """What the stream does between two flights: once X-Plane's list of sceneries changed (a tile
-    built, taken out or put back in OrthoStudio XP) and X-Plane is not running, the pilot's own
-    squares are found again (:func:`own_ground`) and the streamer told, then Live's overlays made
-    for them.
+    built, taken out or put back in OrthoStudio XP), or the squares whose roads or lights others
+    draw (:func:`_drawn_by_others`), and X-Plane is not running, the pilot's own
+    squares are found again (:func:`own_ground`) and the streamer told, then Live's overlays and
+    night lights made for them.
 
     A failure (a folder where Live's link goes, the list or an overlay held open by another
     program) never stops the stream: it is said once, with what the attempt said, and tried again
@@ -691,6 +714,7 @@ def own_ground_watch(
     from orthostudio.live.scenery import _ini
 
     ini = _ini(prepared.xplane)
+    taken = [*prepared.chosen_overlays, *prepared.other_overlays]
 
     def stamp() -> int:
         try:
@@ -705,14 +729,17 @@ def own_ground_watch(
 
     def rescan() -> None:
         now = stamp()
-        if now == seen[0] or xplane_running():
+        if xplane_running():
+            return
+        # a tile's night added or removed leaves the list as it is
+        others = _drawn_by_others(prepared.xplane, taken)
+        if now == seen[0] and others == (prepared.drawn, prepared.tiles_lit):
             return
         again = now == failed[0]
         if again and time.monotonic() < retry_at[0]:
             return
-        said: list[str] = [
-            "X-Plane's list of sceneries changed: your own sceneries are being looked for again"
-        ]
+        what_changed = "What your tiles bring" if now == seen[0] else "X-Plane's list of sceneries"
+        said: list[str] = [f"{what_changed} changed: your own sceneries are being looked for again"]
         step = "your own sceneries were not looked for again"
         try:
             covered = own_ground(prepared.xplane, prepared.pack, options, said.append)
@@ -723,6 +750,7 @@ def own_ground_watch(
                     said.append(
                         "your own sceneries cover none of Live's squares now: Live draws them all"
                     )
+            prepared.drawn, prepared.tiles_lit = _drawn_by_others(prepared.xplane, taken)
             step = "Live's roads, forests and buildings were not brought up to date"
             _overlays(
                 prepared.xplane,
@@ -735,6 +763,9 @@ def own_ground_watch(
                 prepared.other_overlays,
                 prepared.chosen_overlays,
             )
+            step = "Live's night lights were not brought up to date"
+            rule = _lights_rule(lambda: covered, lambda: prepared.tiles_lit, options.night)
+            _lights(prepared.xplane, prepared.pack, rule, options.night, False, said.append)
         except (OsxpError, OSError) as exc:
             what = exc.message if isinstance(exc, OsxpError) else str(exc)
             seen[0], failed[0] = -1, stamp()  # tried again even if the list's earlier date returns
@@ -794,6 +825,72 @@ def _overlays(
         xp_dir / "Custom Scenery" / OVERLAY_LINK_NAME
     ):
         uninstall_link(xp_dir, OVERLAY_LINK_NAME, log=log)
+
+
+def lights_dir() -> Path:
+    """Live's lights pack (orthostudio.live.lights), beside its pack in Live's folder."""
+    return live_root() / "lights"
+
+
+def _drawn_by_others(xplane: Path, taken: Sequence[Path]) -> tuple[set, set]:
+    """The squares whose roads another pack than Live's draws (``overlays.other_overlays``), and
+    those lit by the pilot's own tiles (``lights.tiles_lit``)."""
+    from orthostudio.live import lights, overlays
+
+    return set(overlays.other_overlays(xplane, taken)), lights.tiles_lit(xplane)
+
+
+def _lights_rule(
+    covered: Callable[[], Any], tiles: Callable[[], Any], on: bool
+) -> Callable[[tuple[int, int]], tuple[Path | None, Path] | None]:
+    """A square's lights (its source in its night file, None until it comes, and its place in
+    Live's lights pack) by the one rule of a start and of a square made in flight
+    (``overlays.gives``): None with the night lights off, where the pilot's own tile gives the
+    ground (``covered``) or the tiles' lights pack lights the square (``tiles``), both read at
+    each call because they change between two flights."""
+    from orthostudio.live import lights, overlays
+    from orthostudio.live.nightwork import night_files
+
+    if not on:
+        return lambda square: None
+    files, folder = night_files(live_root()), lights_dir()
+
+    def lit(square: tuple[int, int]) -> tuple[Path | None, Path] | None:
+        if not overlays.gives(square, covered(), tiles()):
+            return None
+        return lights.source(files, square), lights.place_of(folder, square)
+
+    return lit
+
+
+def _lights(
+    xp_dir: Path,
+    pack_dir: Path,
+    lit: Callable[[tuple[int, int]], tuple[Path | None, Path] | None],
+    on: bool,
+    running: bool,
+    log: Log,
+) -> None:
+    """The night lights of Live's squares in a pack of their own listed right under the airports,
+    each square's placed as it is made near night (``Names.make``), out of X-Plane with the night
+    lights off. Made again only while X-Plane is not running: it reads the lights it has
+    loaded."""
+    from orthostudio.live import lights, overlays
+
+    if running:
+        return
+    folder = lights_dir()
+    wanted = lights.wanted_of(overlays.squares_of(pack_dir), lit) if on else {}
+    _, gone = lights.lay(folder, wanted, place=False)
+    if gone:
+        log(f"night lights: {gone} squares' taken away since the last start")
+    if on:
+        lights.objects_in(folder)  # its squares' lights placed in flight name them
+        install_link(xp_dir, folder, LIGHTS_LINK_NAME, log=log, kind="lights", again=True)
+    elif is_installed(xp_dir, LIGHTS_LINK_NAME) or is_folder_link(
+        xp_dir / "Custom Scenery" / LIGHTS_LINK_NAME
+    ):
+        uninstall_link(xp_dir, LIGHTS_LINK_NAME, log=log)
 
 
 def follow(
@@ -883,6 +980,9 @@ def follow(
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
                     overlay_of=_overlay_of(prepared, options),
+                    lights_of=_lights_rule(
+                        lambda: prepared.covered, lambda: prepared.tiles_lit, options.night
+                    ),
                     installed_here=_installed_here,
                     region_lists=aoregions.lists_dir(live_root()),
                     # as the pack's terrain files name them, made only when the settings say so:
@@ -971,15 +1071,13 @@ def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, in
     in Live's overlay pack), by the rules of a start (``overlays.gives``,
     ``overlays.overlay_source``: Live's overlay store first, where Live's own regions keep their
     squares' overlays, then AutoOrtho's and the other meshes'): None with them switched off,
-    where the pilot's own tile gives the ground or another overlay pack draws its roads (read
-    once), or where none has one."""
+    where the pilot's own tile gives the ground or another overlay pack draws its roads, or where
+    none has one."""
     from orthostudio.live import overlays
     from orthostudio.live.geo import dsf_rel_path
 
     if options.overlays == "off":
         return lambda square: None
-    taken = [*prepared.chosen_overlays, *prepared.other_overlays]
-    drawn = set(overlays.other_overlays(prepared.xplane, taken))
     folders = overlays.overlay_folders(
         prepared.xplane,
         prepared.sources,
@@ -989,7 +1087,7 @@ def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, in
     )
 
     def overlay_of(square: tuple[int, int]) -> tuple[Path, Path] | None:
-        if not overlays.gives(square, prepared.covered, drawn):
+        if not overlays.gives(square, prepared.covered, prepared.drawn):
             return None
         src = overlays.overlay_source(square, folders)
         return None if src is None else (src, overlay_dir() / dsf_rel_path(*square))
@@ -999,13 +1097,13 @@ def _overlay_of(prepared: Prepared, options: Options) -> Callable[[tuple[int, in
 
 def _night_work(prepared: Prepared, log: Log, light: str = "normal", lights: bool = True):
     """The night textures of Live's textures (orthostudio.live.nightwork): X-Plane's roads from
-    its Global Scenery, else from the overlays of Live's regions, NASA's grids from each
-    region's night folder, else Live's; their lights as bright as ``light`` says; none made
-    without ``lights``, those there counted and followed."""
+    its Global Scenery, else from the overlays of Live's regions, and each square's night file,
+    else the grids of each region's night folder, else Live's; their lights as bright as
+    ``light`` says; none made without ``lights``, those there counted and followed."""
     from orthostudio.live import aoregions
     from orthostudio.live.meshstore import OVERLAYS
     from orthostudio.live.night import GAIN, LIGHTS
-    from orthostudio.live.nightwork import NightWork, grid_dirs
+    from orthostudio.live.nightwork import NightFiles, NightWork, grid_dirs
 
     return NightWork(
         prepared.pack,
@@ -1016,6 +1114,7 @@ def _night_work(prepared: Prepared, log: Log, light: str = "normal", lights: boo
         prefs=_freeflight(prepared.xplane),
         gain=LIGHTS.get(light, GAIN),
         lights=lights,
+        files=NightFiles(live_root(), log),
     )
 
 
@@ -1058,7 +1157,7 @@ def remove(xplane: Path, log: Log) -> None:
     uninstall``): its lines and links, and its plugin. The pack itself stays."""
     from orthostudio.live import plugin
 
-    for name in (LINK_NAME, OVERLAY_LINK_NAME):
+    for name in LINK_NAMES:
         uninstall_link(xplane, name, log=log)
     if plugin.installed(xplane) and not plugin.uninstall(xplane):
         log("the OrthoStudio XP Live plugin stays in X-Plane: Windows still holds its file")

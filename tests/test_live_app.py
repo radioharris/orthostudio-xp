@@ -498,6 +498,8 @@ def test_live_s_process_goes_when_the_installer_asks(tmp_path: Path) -> None:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     (tmp_path / "live.toml").write_text("enabled = true\n")
+    # keep the test away from this machine's X-Plane
+    (tmp_path / "config.toml").write_text("[essential]\nxplane_dir = '/no-x-plane'\n")
     env = {**os.environ, "OSXP_HOME": str(tmp_path)}
     args = ["-m", "orthostudio.live", "ui", "--no-open", "--port", str(port)]
     live = subprocess.Popen([sys.executable, *args], env=env, stdout=subprocess.PIPE, text=True)

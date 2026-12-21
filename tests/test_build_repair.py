@@ -25,7 +25,13 @@ from orthostudio.graph import InputRef, Store
 from orthostudio.imagery.providers import load_registry
 from orthostudio.install import Library
 from orthostudio.install import packs as install_packs
-from orthostudio.model import ArtifactRef
+from orthostudio.install.scenery_packs import SceneryPacks
+from orthostudio.live import scenery
+from orthostudio.live.lights import LIGHTS_FILE
+from orthostudio.live.meshstore import STAMP
+from orthostudio.live.nightwork import night_files
+from orthostudio.live.pack import live_root
+from orthostudio.model import LIGHTS_PACK, ArtifactRef
 from orthostudio.pipeline import build as build_mod
 from orthostudio.pipeline import native
 from orthostudio.pipeline.build import BuildEnv, BuildSpec
@@ -36,6 +42,7 @@ from orthostudio.pipeline.pack import (
     library_pack,
     pack_is_intact,
     read_manifest,
+    write_manifest,
 )
 from orthostudio.sched import Done, Scheduler
 from test_clean_filed import A, World, _put, _ref
@@ -233,3 +240,31 @@ def test_a_tile_whose_roads_are_left_to_another_pack_is_not_repaired_at_each_bui
     after = (pack / "orthostudio.toml").read_text()
     assert read_manifest(pack).files["overlay"] == ""
     assert three_builds(after) == [[], [], []]
+
+
+def test_a_build_that_does_not_install_gives_the_tile_its_lights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, xplane: Path
+) -> None:
+    """The Library's Build again does not install: the tile X-Plane shows still gets the
+    floodlights of its night textures."""
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSXP_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(install_packs, "xplane_running", lambda: False)
+    monkeypatch.setattr(scenery, "xplane_running", lambda: False)
+    cs = xplane / "Custom Scenery"
+    w = World(tmp_path)
+    keys = w.build(A, 1, osm=w.osm)
+    pack = w.pack(A, keys, w.tiles)
+    install_receipt(pack, cs, tile=A, library_path=w.library)
+    night = night_files(live_root()) / A.name
+    night.mkdir(parents=True)
+    (night / LIGHTS_FILE).write_bytes(b"XPLNEDSF lights")
+    (night / STAMP).write_text("whole")
+    manifest = read_manifest(pack)
+    manifest.files["night"] = 1
+    write_manifest(pack, A, manifest)
+    report = _built_again(w, tmp_path, monkeypatch, keys, custom_scenery=cs)
+    assert report.tiles[0].ok and not report.tiles[0].installed
+    line = SceneryPacks.load(cs / "scenery_packs.ini").find(LIGHTS_PACK)
+    assert line is not None and line.enabled
+    assert (cs / LIGHTS_PACK / A.dsf_relpath).read_bytes() == b"XPLNEDSF lights"

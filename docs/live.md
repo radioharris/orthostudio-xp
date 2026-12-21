@@ -390,9 +390,8 @@ again as X-Plane comes.
 ## Towns at night
 
 With "Night lights" on (Settings, Season and night, on by default), the towns on Live's photos are lit at
-night: street lamps along the roads, orange and white, many in town and few in the open country,
-and lit windows along the streets. Without it, a photo is dark at night but for X-Plane's own roads
-and buildings.
+night: street lamps along the roads, orange or white, and floodlit car parks and pitches. Without
+it, a photo is dark at night but for X-Plane's own roads and buildings.
 
 - Nothing is made by day. The lights are ready from two hours before sunset, and X-Plane fades them
   in at dusk.
@@ -401,7 +400,7 @@ and buildings.
 - **Set the time of day before you load a flight.** Moved from day to night in flight, the ground
   X-Plane has loaded already stays dark; what it loads next is lit. The ground round you can stay
   dark too when you stay in one place from the day into the night (parked, hovering, Live paused).
-- They count in Live's disk space, about a tenth of it at the usual zooms.
+- They count in Live's disk space, about a fifth of it at the usual zooms.
 
 "Soft", "Normal" (the default) or "Strong": the same lights, fainter or brighter; with "Strong",
 towns show from farther. A new strength shows from the next start. "No" turns the lights off and
@@ -750,7 +749,6 @@ switch, Live does not start while X-Plane is open.
   Where they cannot be downloaded, the shores stay X-Plane's, and so do those of a few lakes. Soft
   banks takes more graphics memory here than on Live's mesh: best left off on a graphics card short
   of memory.
-- At night, the open country shows more lamps where no region of Live's is on your disk.
 - A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads
   the flight, as it builds their textures.
 
@@ -844,6 +842,9 @@ Windows, ext4 on Linux, never Mac OS Extended, exFAT or FAT32.
 - `overlays`: the roads, forests and buildings of Live's squares, linked as `y_osxp_live_overlays`
   and listed right above Live's pack, put back there at every start: X-Plane reads none listed
   under it.
+- `lights`: the floodlights of the car parks and pitches of Live's squares at night, linked as
+  `y_osxp_live_lights` and listed right under the airports, put back there at every start:
+  scenery listed above it would hide them.
 
 The textures (with the squares of X-Plane's mesh made on your computer) and the imagery share one
 disk space, 20 GB by default, set in Settings, This computer, and
@@ -864,8 +865,8 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
 - To take Live out of X-Plane for good: on Windows, uninstalling OrthoStudio XP does it for the
   X-Plane named in the Settings (with X-Plane closed). Elsewhere, or for another X-Plane, quit
   X-Plane, then delete the folder `Resources/plugins/OrthoStudio XP Live` and, in `Custom Scenery`,
-  `z_osxp_live` and `y_osxp_live_overlays`: they are links, and deleting them deletes nothing in
-  Live's folder. X-Plane drops their lines at its next start.
+  `z_osxp_live`, `y_osxp_live_overlays` and `y_osxp_live_lights`: they are links, and deleting
+  them deletes nothing in Live's folder. X-Plane drops their lines at its next start.
 - Live keeps its log in `LogLive.txt`, at the top of your X-Plane folder, beside X-Plane's own
   `Log.txt`: send both when something went wrong. An error of Live itself is written there too,
   with its details, and the window shows its words. It is written again each time Live's window
@@ -904,8 +905,7 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
   land of the planet but Antarctica, each installed before flying (Install), with the internet
   once.
 - Flown with X-Plane 12 on macOS, Windows and Linux.
-- Your own tiles have night lights only when built with *Night textures* ([build.md](build.md)),
-  and a region installed by an old version of Live lights its towns evenly.
+- Your own tiles have night lights only when built with *Night textures* ([build.md](build.md)).
 - External views add nothing: a camera taken far from the aircraft shows the ground there a little
   blurry.
 - From a checkout of the repository, `uv run python -m orthostudio.live ui` opens the window and

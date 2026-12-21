@@ -290,9 +290,11 @@ def _set_up(port: int, *, front: Callable[[], object] | None) -> tuple[Any, ...]
     from orthostudio.live.control import LiveControl
     from orthostudio.live.logfile import LogFile, archive_folder, log_path
     from orthostudio.live.settings import settings_at_start
+    from orthostudio.pipeline.lights import sync_at_start
 
     loaded = time.time()
     settings_at_start()  # a mesh live.toml names none of, written before the window shows it
+    sync_at_start()  # Build does this too, but only once it is shown
     log = LogFile(log_path(), archive=archive_folder())  # LogLive.txt, beside X-Plane's Log.txt
     control = LiveControl(echo=log.echo, log_file=log.path if log.open else None)
     from orthostudio.live.app_start import take_auto_start_live

@@ -456,7 +456,7 @@ def test_a_failed_between_flights_check_does_not_stop_the_stream(
     assert not any("not looked for again" in line for line in lines[said:])
 
 
-@pytest.mark.parametrize("failing", ["own_ground", "_overlays"])
+@pytest.mark.parametrize("failing", ["own_ground", "_lights"])
 def test_a_failure_is_said_once_and_tried_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
 ) -> None:
@@ -468,6 +468,7 @@ def test_a_failure_is_said_once_and_tried_again(
     first = ini.stat().st_mtime_ns
     lists = {"sources": [], "other_overlays": [], "chosen_overlays": []}
     prepared = SimpleNamespace(xplane=xp, pack=tmp_path / "pack", covered={}, **lists)
+    prepared.drawn = prepared.tiles_lit = set()
     options = SimpleNamespace(overlays="off", night=False)
     tried: list[int] = []
 

@@ -160,7 +160,7 @@ def texture_bytes(level: int, top: int = 0) -> int:
 @cache
 def night_bytes(level: int, block: int = ALLOC_BLOCK) -> int:
     """Disk a night texture made from ``level`` (counted from its file's top, as
-    orthostudio.live.nightwork makes it: a 1024 px one for a file's sharpest level, its larger
+    orthostudio.live.nightwork makes it: a 2048 px one for a file's sharpest level, its larger
     levels a hole) takes, in steps of ``block`` (orthostudio.live.region.night_block)."""
     from .region import NIGHT_TOP
 

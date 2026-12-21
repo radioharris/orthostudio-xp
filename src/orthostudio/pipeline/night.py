@@ -4,7 +4,7 @@
 
 Drawn as Live draws them (:mod:`orthostudio.live.night`), at full strength, a night texture for
 each photo of the land holding a light. The terrain files name them at Live's strength, their
-``LUMINANCE`` line (:data:`orthostudio.live.night.LUMINANCE`): a change of it rewrites those
+``LUMINANCE`` line (:data:`orthostudio.textures.ter.LUMINANCE`): a change of it rewrites those
 lines alone (:func:`set_strength`), never the textures.
 """
 
@@ -29,7 +29,8 @@ from orthostudio.dem.xplane import XP12_INPUTS, xp12_squares
 from orthostudio.errors import OsxpError
 from orthostudio.fsutil import atomic_write_bytes
 from orthostudio.graph import Rule, RuleParams, RunContext, rule
-from orthostudio.graph.store import _pid_alive
+from orthostudio.graph.errors import StoreError
+from orthostudio.graph.store import Store, _pid_alive
 from orthostudio.home import data_root
 from orthostudio.model import TileRef
 from orthostudio.parentwatch import leave_with_parent
@@ -38,6 +39,7 @@ from orthostudio.pipeline.pack import (
     PackManifest,
     night_count,
     night_listed,
+    night_sum,
     pack_locked,
     read_manifest,
     sweep_night,
@@ -56,8 +58,8 @@ log = logging.getLogger(__name__)
 
 MAX_WORKERS = 8
 BASE_MB = 300
-WORKER_MB = 300
-"""A drawing process: a 1024 px texture's float copies; the roads are read apart."""
+WORKER_MB = 450
+"""A drawing process: a texture's float copies, its 2048 px level; the roads are read apart."""
 BUDGET_SHARE = 2
 """The night of a tile takes at most half of the RAM budget, as the masks do."""
 TILES_AT_ONCE = 2
@@ -137,39 +139,68 @@ def grid_of(tile: TileRef) -> Path | None:
     return found
 
 
+def night_files_of(tile: TileRef) -> tuple[Path, bool]:
+    """Return Live's folder of the squares' night files, with the tile's square's file fetched
+    where it is due (``orthostudio.live.nightwork.NightFiles``), and False where the next build
+    should try the download again: the folder then holds what came before, if anything."""
+    from orthostudio.live import osxpregions
+    from orthostudio.live.meshstore import folder_state, why
+    from orthostudio.live.nightwork import NightFiles
+    from orthostudio.live.pack import live_root
+
+    square = (tile.lat, tile.lon)
+    files = NightFiles(live_root(), log.info)
+    try:
+        files.fetch(square)
+        return files.folder, folder_state(files.folder_of(square))[0]
+    except Exception as exc:  # any: drawn from what is there, else as before
+        log.info("night file of %s not downloaded: %s", tile.name, why(exc))
+    host, _token = osxpregions.shipped_host()
+    return files.folder, not host  # without a host, there is nothing to try again
+
+
 # -- the night textures ---------------------------------------------------------------------------
 
 
-def _draw(job: tuple[str, str, list[str], str | None]) -> tuple[str, bool]:
+def _draw(job: tuple[str, str, list[str], str | None, str | None]) -> tuple[str, bool]:
     """In a drawing process: the night texture of one texture, at full strength, the roads read in
     a process of their own."""
     from orthostudio.live.nightwork import make_night
 
-    pack, name, dsfs, grid = job
-    return name, make_night(Path(pack), name, 0, dsfs, grid, 1.0, apart=True)
+    pack, name, dsfs, grid, files = job
+    pack_dir = Path(pack)
+    return name, make_night(pack_dir, name, 0, dsfs, grid, 1.0, files=files, smallest=True)
 
 
 def draw_night(
     tile: TileRef,
     textures: Iterable[str],
     roads: Mapping[tuple[int, int], Path],
+    folder: Path,
     work: Path,
     workers: int,
 ) -> list[str]:
     """The night texture of each of ``textures`` (photos of the land) holding a light, drawn in
     ``work``'s ``textures_night``, from X-Plane's roads of the squares it covers (``roads``, by
-    square) and the square's grid; returns their names. The one drawing of a build's night and of
-    the Library's (:func:`add_night`)."""
+    square) and the square's night file in ``folder`` (:func:`night_files_of`), else its grid;
+    returns their names. The one drawing of a build's night and of the Library's
+    (:func:`add_night`)."""
     from orthostudio.live.evict import tiles_of
     from orthostudio.live.geo import parse_texture_name
+    from orthostudio.live.nightwork import file_grid
 
-    grid = grid_of(tile)
+    has, grid = file_grid(folder, (tile.lat, tile.lon))
+    files = folder if has else None
+    if not has:
+        grid = grid_of(tile)
     jobs = []
     for name in textures:
         tex = parse_texture_name(name)
         if tex is not None:
             dsfs = [str(roads[sq]) for sq in sorted(tiles_of(tex)) if sq in roads]
-            jobs.append((str(work), name, dsfs, str(grid) if grid else None))
+            jobs.append(
+                (str(work), name, dsfs, str(grid) if grid else None, str(files) if files else None)
+            )
     workers = min(max(1, workers), max(1, len(jobs)))
     if workers == 1:
         results = [_draw(job) for job in jobs]
@@ -182,6 +213,21 @@ def draw_night(
     return [night_name(name) for name, lit in results if lit]
 
 
+WITHOUT_FILE = "without-night-file"
+"""An empty file beside night textures whose square's night file could not be downloaded
+(:func:`forget_without_file`)."""
+
+
+def forget_without_file(store: Store, tiles: Iterable[TileRef]) -> None:
+    """Delete from ``store`` the night of ``tiles`` whose night file could not be downloaded, so
+    that their build tries again."""
+    names = {tile.name for tile in tiles}
+    for info, params in store.iter_made(TILE_NIGHT.name):
+        if params.get("tile") in names and (info.path / WITHOUT_FILE).exists():
+            with contextlib.suppress(OSError, StoreError):  # held by another program: used again
+                store.delete(info.key, force=True)
+
+
 def _tile_night(ctx: RunContext) -> None:
     """``textures_night/<texture>_LIT.dds`` of each texture of the land with a light."""
     params = ctx.params
@@ -189,16 +235,19 @@ def _tile_night(ctx: RunContext) -> None:
     tile = TileRef.parse(params.tile)
     work = ctx.scratch / "night"
     textures = land_textures(ctx.input_path("dsf"))
-    made = draw_night(tile, textures, xp12_dsfs_of(ctx, tile), work, _WORKERS.get())
+    files, whole = night_files_of(tile)
+    made = draw_night(tile, textures, xp12_dsfs_of(ctx, tile), files, work, _WORKERS.get())
     folder = ctx.out / NIGHT_FOLDER
     folder.mkdir()
     for name in made:
         os.replace(work / NIGHT_FOLDER / name, folder / name)
+    if not whole:
+        (ctx.out / WITHOUT_FILE).touch()
 
 
 TILE_NIGHT: Rule = rule(
     name="tile.night",
-    version=1,
+    version=5,
     params=NightParams,
     inputs=("dsf", *XP12_INPUTS),
     ram_mb=BASE_MB,
@@ -212,8 +261,8 @@ TILE_NIGHT: Rule = rule(
 def luminance(settings: Any = None) -> int:
     """The ``LUMINANCE`` Live's night lights ask for (its settings, read when not given); 0 when
     they are off."""
-    from orthostudio.live.night import LUMINANCE
     from orthostudio.live.settings import load_settings
+    from orthostudio.textures.ter import LUMINANCE
 
     settings = load_settings() if settings is None else settings
     return LUMINANCE[settings.night_light] if settings.night else 0
@@ -246,9 +295,35 @@ def _noted(pack_dir: Path, change: Callable[[PackManifest], None]) -> None:
         os.utime(path, ns=(when.st_atime_ns, when.st_mtime_ns))
 
 
-def _night_lines(pack_dir: Path, lum: int) -> bool:
-    """The land terrain files of ``pack_dir`` naming their night texture at ``lum``, and its
-    manifest saying so; True when one changed."""
+FIRST_STRONG = 34
+"""The ``LUMINANCE`` of Live's "strong" for the oldest night textures (:func:`_first_drawing`). The
+other strengths are in proportion."""
+
+
+def _first_drawing(pack_dir: Path, files: Mapping[str, Any]) -> bool:
+    """Whether a tile has the oldest night textures: its manifest has no ``night_drawn``, or
+    version 3.2.0 has drawn them again since, which leaves ``night_drawn`` as it was but not the
+    textures' checksum."""
+    summed = files.get("night_sum")
+    return "night_drawn" not in files or (summed is not None and summed != night_sum(pack_dir))
+
+
+def _night_lines(pack_dir: Path, lum: int, noted: bool = False) -> bool:
+    """Write ``lum`` in the land terrain files of ``pack_dir`` and in its manifest. Return True if
+    one changed. The oldest textures have their own scale (:data:`FIRST_STRONG`). ``noted``: trust
+    the manifest and read no terrain file, to keep the app's start fast."""
+    from orthostudio.textures.ter import LUMINANCE
+
+    files = None
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        files = read_manifest(pack_dir).files
+    if files is not None:
+        # The two scales share no strength, so a tile already at lum has today's textures. Most
+        # starts then read no texture.
+        if files.get("night_lum") != lum and _first_drawing(pack_dir, files):
+            lum = round(lum * FIRST_STRONG / LUMINANCE["strong"])
+        if noted and files.get("night_lum") == lum:
+            return False
 
     def strength(manifest: PackManifest) -> None:
         if manifest.files.get("night"):
@@ -260,7 +335,7 @@ def _night_lines(pack_dir: Path, lum: int) -> bool:
     return changed
 
 
-def set_strength(pack_dirs: Iterable[Path], lum: int) -> int:
+def set_strength(pack_dirs: Iterable[Path], lum: int, noted: bool = False) -> int:
     """Live's strength given to every tile of ``pack_dirs`` holding night textures; returns the
     tiles changed. One that cannot be written keeps what it had and the others go on."""
     tiles = 0
@@ -268,7 +343,7 @@ def set_strength(pack_dirs: Iterable[Path], lum: int) -> int:
         if not (Path(pack_dir) / NIGHT_FOLDER).is_dir():
             continue
         try:
-            tiles += _night_lines(pack_dir, lum)
+            tiles += _night_lines(pack_dir, lum, noted)
         except (OSError, UnicodeDecodeError) as exc:
             log.warning("the night lights of %s keep their strength: %s", pack_dir, exc)
     return tiles
@@ -286,9 +361,14 @@ def _library_dirs() -> list[Path]:
         return []
 
 
-def library_strength(lum: int) -> int:
-    """``lum`` given to the tiles of the Library; returns the tiles changed."""
-    return set_strength(_library_dirs(), lum)
+def library_strength(lum: int | None = None, noted: bool = False) -> int:
+    """Give ``lum``, or Live's own choice if None, to the tiles of the Library and their lights.
+    Return how many tiles changed. ``noted``: see :func:`_night_lines`."""
+    from orthostudio.pipeline.lights import sync_chosen
+
+    changed = set_strength(_library_dirs(), luminance() if lum is None else lum, noted)
+    sync_chosen()  # so that Live's No puts the tiles' lights out too
+    return changed
 
 
 # -- the Library's night -------------------------------------------------------------------------
@@ -340,15 +420,17 @@ def sweep_cut_short(pack_dirs: Iterable[Path] | None = None) -> None:
         _sweep_aside(Path(pack_dir), ours=False)
 
 
-def _note_night(count: int, lum: int, chosen: bool) -> Callable[[PackManifest], None]:
+def _note_night(
+    count: int, lum: int, chosen: bool, drawn: int | None, summed: int | None = None
+) -> Callable[[PackManifest], None]:
     """What a manifest says of its pack's night (:func:`_noted`): ``count`` night textures named at
-    ``lum`` (``pack.night_listed``), and whether the night is the tile's choice
-    (``built.night_textures``: built again from the Library, it keeps it)."""
+    ``lum``, their drawing and their checksum (``pack.night_listed``), and whether the night is
+    the tile's choice (``built.night_textures``: built again from the Library, it keeps it)."""
 
     def note(manifest: PackManifest) -> None:
-        manifest.files.pop("night", None)
-        manifest.files.pop("night_lum", None)
-        manifest.files.update(night_listed(count, lum))
+        for key in ("night", "night_lum", "night_drawn", "night_sum"):
+            manifest.files.pop(key, None)
+        manifest.files.update(night_listed(count, lum, drawn, summed))
         if chosen:
             manifest.built["night_textures"] = True
         else:
@@ -373,6 +455,8 @@ def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> i
     tile stopped meanwhile stays as it was. Live's strength, which Live's own process may save at
     any time, is read once they are in place, and again once named: named again when it changed.
     Returns how many night textures it holds."""
+    from orthostudio.live.night import DRAWN
+
     pack_dir = Path(pack_dir)
     tile = TileRef.parse(read_manifest(pack_dir).tile)
     roads = global_roads(global_scenery, tile)
@@ -385,7 +469,8 @@ def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> i
             prefix=f"{ASIDE}{os.getpid()}-", dir=pack_dir, ignore_cleanup_errors=True
         ) as aside:
             work = Path(aside)
-            made = draw_night(tile, land_textures(pack_dir), roads, work, workers)
+            files, _whole = night_files_of(tile)
+            made = draw_night(tile, land_textures(pack_dir), roads, files, work, workers)
             if made:
                 folder.mkdir(exist_ok=True)
             for name in made:
@@ -393,7 +478,7 @@ def add_night(pack_dir: Path, *, global_scenery: Path | None, workers: int) -> i
             sweep_night(folder, made)  # every one in place: only now what is no longer lit goes
         lum, named = luminance(), None
         while lum != named:
-            _noted(pack_dir, _note_night(len(made), lum, True))
+            _noted(pack_dir, _note_night(len(made), lum, True, DRAWN, night_sum(pack_dir)))
             _name_night(pack_dir, lum)
             lum, named = luminance(), lum
     except PermissionError as exc:
@@ -413,12 +498,14 @@ def remove_night(pack_dir: Path) -> None:
     pack_dir = Path(pack_dir)
     try:
         _sweep_aside(pack_dir)
+        files = read_manifest(pack_dir).files
+        drawn = None if _first_drawing(pack_dir, files) else files["night_drawn"]
         _name_night(pack_dir, 0)
         try:
             sweep_night(pack_dir / NIGHT_FOLDER, ())
         finally:
             left = night_count(pack_dir)
-            _noted(pack_dir, _note_night(left, 0, bool(left)))
+            _noted(pack_dir, _note_night(left, 0, bool(left), drawn))
             _name_night(pack_dir, 0)
     except PermissionError as exc:
         raise _held(pack_dir, exc) from exc

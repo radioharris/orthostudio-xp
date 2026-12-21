@@ -428,3 +428,10 @@ def test_a_tile_goes_above_the_mesh_as_well_as_above_autoortho() -> None:
         assert mine < next(i for i, n in enumerate(order) if "XPME" in n), order
         assert mine < next(i for i, n in enumerate(order) if "autoortho" in n), order
         assert mine > next(i for i, n in enumerate(order) if "GLOBAL_AIRPORTS" in n), order
+
+
+def test_lights_go_right_under_the_airports() -> None:
+    """Above simHeaven or any scenery whose exclusions would hide them, wherever they were."""
+    p = _packs("Airport A", GLOBAL_AIRPORTS, "simHeaven_X-World", "zOrthoStudio_+43+005")
+    assert p.ensure("yOrthoStudio_Lights", kind="lights") is True
+    assert _names(p)[:3] == ["Airport A", GLOBAL_AIRPORTS, "yOrthoStudio_Lights"]

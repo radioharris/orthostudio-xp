@@ -182,6 +182,20 @@ def _no_live_toml_of_this_machine(
 
 
 @pytest.fixture(autouse=True)
+def _tiles_lights_kept_from_this_machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The tiles' lights pack (``pipeline.lights``) never goes into this machine's X-Plane nor
+    its OrthoStudio XP folder: never synced by the app's start or the Library's night, and laid
+    in the test's own folder."""
+    from orthostudio.pipeline import lights
+
+    monkeypatch.setattr(lights, "sync_chosen", lambda: 0)
+    # their threads may outlive the test
+    monkeypatch.setattr(lights, "sync_at_start", lambda: None)
+    monkeypatch.setattr(lights, "_sync_after_xplane", lambda custom_scenery: None)
+    monkeypatch.setattr(lights, "lights_dir", lambda: tmp_path / "osxp-lights")
+
+
+@pytest.fixture(autouse=True)
 def _no_xplane_folder_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """The X-Plane folder a user named (``essential.xplane_dir``) is read from
     ``$OSXP_HOME/config.toml``: a test that does not set ``$OSXP_HOME`` never reads that of the

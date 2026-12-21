@@ -997,7 +997,7 @@ static int alone = 0;
    X-Plane keeps the place the pilot gave it (2026-11-13). Only links Live made, never a folder;
    Live puts them back at its next start. */
 static void take_out_if_alone(void) {
-    static const char *links[] = {"z_osxp_live", "y_osxp_live_overlays"};
+    static const char *links[] = {"z_osxp_live", "y_osxp_live_overlays", "y_osxp_live_lights"};
     char root[1024], path[1300], ini[1300];
     size_t i;
     if (streamer_listens()) return;

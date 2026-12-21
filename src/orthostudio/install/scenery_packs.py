@@ -42,7 +42,7 @@ __all__ = [
     "pack_kind",
 ]
 
-PackKind = Literal["ortho", "overlay"]
+PackKind = Literal["ortho", "overlay", "lights"]
 
 GLOBAL_AIRPORTS = "*GLOBAL_AIRPORTS*"
 ORTHO_PREFIX = PACK_PREFIX
@@ -316,6 +316,9 @@ class SceneryPacks:
 
     def _ordering_index(self, kind: PackKind) -> int:
         floor = self._floor()
+        if kind == "lights":
+            # above every other scenery, whose exclusions would hide the lights
+            return floor
         entries = [(i, x) for i, x in enumerate(self.body) if isinstance(x, SceneryPackEntry)]
         if kind == "overlay":
             first_ortho = next((i for i, x in entries if x.is_ortho and i >= floor), None)

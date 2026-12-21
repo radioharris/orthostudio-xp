@@ -575,6 +575,7 @@ the link leads to, and lists it once whether it was built alone or added to X-Pl
                    Library's order, the flight plan of step 1...
   live-page.json   the same for Live's page
   frame.json       the language, the theme, the text size and the zoom of the app's window
+  lights/          the floodlights of your tiles at night, linked as yOrthoStudio_Lights
   clouds/+46+006.json  the clouds of a tile you looked at: found or outlined, ticked, their source,
                    and those laid in the tile
   models/clouds-detector-1/  the cloud detector (64 MB) and  libs/opencv-<version>/  OpenCV,
@@ -1049,8 +1050,9 @@ Live lists its scenery the first time at the bottom of X-Plane's list, right abo
 and moves it after that only when you change "Your own tiles": moved by hand or with xOrganizer,
 it stays there.
 
-At night Live lights the towns on its photos, street lamps and windows along X-Plane's roads: it
-makes these lights from two hours before sunset in X-Plane, and X-Plane shows them from dusk.
+At night Live lights the towns on its photos, street lamps along X-Plane's roads, floodlit car
+parks and pitches: it makes these lights from two hours before sunset in X-Plane, and X-Plane
+shows them from dusk.
 Soft, Normal, Strong or No in its Settings ([Towns at night](live.md#towns-at-night)). Those made are kept for
 the next flights.
 

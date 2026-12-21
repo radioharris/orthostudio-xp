@@ -2702,14 +2702,19 @@ def create_app(
                 )
 
             def run() -> int:
-                if not req.on:
-                    remove_night(entry.path)
-                    return 0
-                return add_night(
-                    entry.path,
-                    global_scenery=global_scenery(),
-                    workers=library_night_workers(settings().expert.build_memory),
-                )
+                from orthostudio.pipeline.lights import sync_chosen
+
+                try:
+                    if not req.on:
+                        remove_night(entry.path)
+                        return 0
+                    return add_night(
+                        entry.path,
+                        global_scenery=global_scenery(),
+                        workers=library_night_workers(settings().expert.build_memory),
+                    )
+                finally:  # the tile's night lights with its night textures
+                    sync_chosen()
 
             try:
                 count = await asyncio.to_thread(run)

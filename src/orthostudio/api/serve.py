@@ -230,6 +230,7 @@ def serve(
     import uvicorn
 
     from orthostudio.api.app import create_app
+    from orthostudio.pipeline.lights import sync_at_start
     from orthostudio.pipeline.night import sweep_cut_short
 
     loaded = time.time()
@@ -264,6 +265,7 @@ def serve(
     made = time.time()
     # what nights cut short left in the tiles' folders, aside: a hard disk's tiles take a while
     threading.Thread(target=sweep_cut_short, name="night-tidy", daemon=True).start()
+    sync_at_start()
 
     def listening() -> None:
         now = time.time()

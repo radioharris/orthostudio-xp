@@ -98,6 +98,7 @@ from orthostudio.meter import counting
 from orthostudio.model import OVERLAY_PACK, ArtifactRef, TileRef
 from orthostudio.overlays import OverlayExclusions, build_overlay_detailed
 from orthostudio.overlays.source import resolve_global_scenery_dir
+from orthostudio.pipeline import lights
 from orthostudio.pipeline import night as night_rules
 from orthostudio.pipeline.filing import (
     OLD_SUFFIX,
@@ -4083,6 +4084,7 @@ def build_tiles(
                 on_event(Failed(_put_back_id(s), away[s.tile.name]))
     # Validate the stage options *before* anything is downloaded or written (finding V1).
     choices = stage_choices(specs)
+    night_rules.forget_without_file(env.store, [s.tile for s in specs])
     # The OSM downloads are nodes of the graph, on a lane of their own: each tile goes
     # on as soon as its own layers are in, where every tile of a batch used to wait for the
     # downloads of all of them (a phase 0 of its own, 4 min for ten tiles on 2026-09-14).
@@ -4284,6 +4286,9 @@ def build_tiles(
                 patches=patch_names(g.spec.patches_dir, g.spec.tile),
             )
         )
+    # do this even without an install, since X-Plane may already show these tiles
+    for cs in {Path(s.custom_scenery).expanduser() for s in every_spec if s.custom_scenery}:
+        lights.sync(cs)
     for d in collector.done.values():
         if d.hit:
             hits += 1

@@ -31,6 +31,8 @@ from orthostudio.live.filesystem import abilities
 
 LINK_NAME = "z_osxp_live"
 OVERLAY_LINK_NAME = "y_osxp_live_overlays"
+LIGHTS_LINK_NAME = "y_osxp_live_lights"  # neither ``y...overlays`` nor ``...overlay``: no roads
+LINK_NAMES = (LINK_NAME, OVERLAY_LINK_NAME, LIGHTS_LINK_NAME)
 MARKER = Path("_live") / "ortho.json"
 
 

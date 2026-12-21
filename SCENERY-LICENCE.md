@@ -1,16 +1,17 @@
 # Terms of Live's scenery
 
-These terms cover the files OrthoStudio XP Live downloads from OrthoStudio XP's server: the mesh
-of each region (`z_osxp_*`), its river masks, its overlays (`y_osxp_*`) and its night map
-(`night_*`), here called "the scenery". OrthoStudio XP's program is free software under the GNU
-GPL (see `LICENSE` and `NOTICE`); the scenery is not covered by the GPL.
+These terms cover the files OrthoStudio XP downloads from OrthoStudio XP's server: Live's mesh of
+each region (`z_osxp_*`), its river masks, its overlays (`y_osxp_*`) and its night files
+(`night_*`), here called "the scenery". OrthoStudio XP's program is free software under the GNU GPL
+(see `LICENSE` and `NOTICE`); the scenery is not covered by the GPL.
 
 Copyright (C) 2026 radioharris, for radioharris's work in the scenery. The parts that come from
 others stay theirs; the sources to credit are below.
 
 ## What you may do
 
-- Download the scenery with OrthoStudio XP Live and fly over it in X-Plane, on your own computers.
+- Download the scenery with OrthoStudio XP and fly over it in X-Plane, on your own computers.
+- Keep the night lights Build draws in the tiles you build, for your own use.
 - Show it: screenshots, videos and streams of your flights.
 
 ## What needs radioharris's written agreement

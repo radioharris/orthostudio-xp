@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
+import shutil
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -18,13 +20,17 @@ from tests.test_live_night import grid_of_streets, texture_at
 from orthostudio.dem.xplane import XP12_INPUTS
 from orthostudio.errors import OsxpError
 from orthostudio.graph import ResolvedInput, RunContext
+from orthostudio.graph.store import Store
 from orthostudio.imagery.grid import TextureId
+from orthostudio.live import meshstore, nightwork, osxpregions
 from orthostudio.live import night as live_night
-from orthostudio.live import nightwork, osxpregions
 from orthostudio.model import TileRef
 from orthostudio.pipeline import night
 from orthostudio.pipeline.pack import (
     PackManifest,
+    assemble_pack,
+    night_listed,
+    night_sum,
     pack_dir_name,
     pack_is_intact,
     read_manifest,
@@ -32,6 +38,7 @@ from orthostudio.pipeline.pack import (
     write_pack,
 )
 from orthostudio.textures.ter import (
+    LUMINANCE,
     NIGHT_FOLDER,
     TerKind,
     TerParams,
@@ -81,7 +88,7 @@ def _town():
     return [live_night.Roads.of(grid_of_streets(*TOWN, span=0.03))]
 
 
-def _run_night(tmp_path: Path, dsf_dir: Path, grid: Path | None = None) -> Path:
+def _run_night(tmp_path: Path, dsf_dir: Path, grid: Path | None = None, whole: bool = True) -> Path:
     """The night rule run in this process, the town's roads given for every square."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     inputs = {name: ResolvedInput(name, None, None) for name in XP12_INPUTS}
@@ -93,6 +100,9 @@ def _run_night(tmp_path: Path, dsf_dir: Path, grid: Path | None = None) -> Path:
     with (
         mock.patch.object(nightwork, "roads_from", lambda *_: _town()),
         mock.patch.object(night, "grid_of", lambda tile: grid),
+        mock.patch.object(
+            night, "night_files_of", lambda tile: (tmp_path / "no-night-files", whole)
+        ),
         night.night_job(1),
     ):
         night.TILE_NIGHT.fn(ctx)
@@ -122,7 +132,8 @@ def test_the_night_lines_come_right_after_the_photo_and_go_again() -> None:
 def test_the_town_s_texture_gets_live_s_night_at_full_strength_and_the_dark_ones_none(
     tmp_path: Path,
 ) -> None:
-    """The same drawing as Live's: a tile beside Live's squares shows the same lights."""
+    """A tile shows the same lights as Live's squares beside it. Live's file only has one more
+    level, of 2048 px."""
     out = _run_night(tmp_path, _dsf_dir(tmp_path))
     photo = _photo(TOWN_TEX)
     made = sorted(p.name for p in (out / NIGHT_FOLDER).iterdir())
@@ -131,7 +142,9 @@ def test_the_town_s_texture_gets_live_s_night_at_full_strength_and_the_dark_ones
     with mock.patch.object(nightwork, "roads_from", lambda *_: _town()):
         assert nightwork.make_night(live_pack, photo, 0, [], None, 1.0, apart=False)
     ours = (out / NIGHT_FOLDER / night_name(photo)).read_bytes()
-    assert ours == (live_pack / NIGHT_FOLDER / night_name(photo)).read_bytes()
+    live = (live_pack / NIGHT_FOLDER / night_name(photo)).read_bytes()
+    assert [int.from_bytes(data[16:20], "little") for data in (ours, live)] == [1024, 2048]
+    assert ours[128:] == live[128 + 2048 * 2048 // 2 :]
 
 
 def test_the_square_s_grid_dims_the_country(tmp_path: Path) -> None:
@@ -270,12 +283,13 @@ def _lines(pack: Path, tex: TextureId) -> list[str]:
     return [ln for ln in text.splitlines() if ln.startswith(("LIT_TEX", "LUMINANCE"))]
 
 
-def _manifest(pack: Path, files) -> PackManifest:
+def _manifest(pack: Path, files, drawn: int | None = live_night.DRAWN) -> PackManifest:
     files_doc = {"dsf": T.dsf_relpath.as_posix(), "dsf_size": files.dsf_size, "overlay": ""}
     files_doc |= {"textures": files.textures, "terrain": files.terrain, "cfg": ""}
-    manifest = PackManifest(
-        tile=T.name, provider="BI", zl=16, files={**files_doc, "night": 1, "night_lum": 20}
-    )
+    files_doc |= {"night": 1, "night_lum": 20}
+    if drawn is not None:
+        files_doc["night_drawn"] = drawn
+    manifest = PackManifest(tile=T.name, provider="BI", zl=16, files=files_doc)
     write_manifest(pack, T, manifest)
     return manifest
 
@@ -340,13 +354,148 @@ def test_live_s_strength_rewrites_the_tiles_with_night_alone(tmp_path: Path) -> 
     assert (lit_pack / "orthostudio.toml").stat().st_mtime_ns == built_on  # the Library's date
     assert {p.name: p.read_bytes() for p in (plain / "terrain").iterdir()} == before
     assert night.set_strength([lit_pack, plain], 12) == 0  # already so
+    named = [p for p in (lit_pack / "terrain").iterdir() if b"LUMINANCE 12" in p.read_bytes()]
+    ter = named[0]  # changed, its manifest not saying so
+    ter.write_bytes(ter.read_bytes().replace(b"LUMINANCE 12", b"LUMINANCE 60"))
+    assert night.set_strength([lit_pack], 12, noted=True) == 0  # the app's start reads none
+    assert night.set_strength([lit_pack], 12) == 1
+    assert _lines(lit_pack, TOWN_TEX)[1] == "LUMINANCE 12"
     assert night.set_strength([lit_pack], 0) == 1 and _lines(lit_pack, TOWN_TEX) == []
     assert night.set_strength([lit_pack], 34) == 1
     assert _lines(lit_pack, TOWN_TEX)[1] == "LUMINANCE 34"
 
 
+def test_a_tile_drawn_before_keeps_its_own_scale(tmp_path: Path) -> None:
+    """Its manifest names no drawing, so Live's strengths are in proportion to its own."""
+    dsf_dir, tex_dir = _dsf_dir(tmp_path), _textures(tmp_path)
+    files = write_pack(
+        tmp_path, T, dsf_dir=dsf_dir, textures_dir=tex_dir, overlay_file=None,
+        night_dir=_run_night(tmp_path, dsf_dir), night_lum=20,
+    )  # fmt: skip
+    pack = tmp_path / pack_dir_name(T)
+    _manifest(pack, files, drawn=None)
+    for lum in LUMINANCE.values():
+        night.set_strength([pack], lum)
+        shown = round(lum * 34 / LUMINANCE["strong"])
+        assert _lines(pack, TOWN_TEX)[1] == f"LUMINANCE {shown}"
+
+
+def test_the_two_scales_share_no_strength() -> None:
+    """So a tile already at one of today's strengths has today's textures."""
+    oldest = {round(lum * night.FIRST_STRONG / LUMINANCE["strong"]) for lum in LUMINANCE.values()}
+    assert not oldest & set(LUMINANCE.values())
+
+
+def test_a_build_notes_the_checksum_of_its_night(tmp_path: Path) -> None:
+    dsf_dir = _dsf_dir(tmp_path)
+    paths = {
+        "dsf": dsf_dir,
+        "textures": _textures(tmp_path),
+        "night": _run_night(tmp_path, dsf_dir),
+    }
+    inputs = {k: ResolvedInput(k, "d" * 64, path, k[0] * 64) for k, path in paths.items()}
+    with Store(tmp_path / "store", fsync=False) as store:
+        manifest, files = assemble_pack(
+            store, tmp_path, T, provider="BI", zl=16, night_lum=20,
+            overlay=ResolvedInput("overlay", None, None), **inputs,
+        )  # fmt: skip
+    summed = night_sum(files.pack_dir)
+    assert summed is not None and manifest.files["night_sum"] == summed
+
+
+def test_the_manifest_names_the_night_s_drawing() -> None:
+    assert night_listed(0, 20, 2) == {}
+    assert night_listed(3, 20, 2) == {"night": 3, "night_lum": 20, "night_drawn": 2}
+    assert night_listed(3, 0, None) == {"night": 3, "night_lum": 0}  # drawn before it was noted
+
+
 def test_the_strength_is_live_s_setting() -> None:
     from orthostudio.live.settings import LiveSettings
 
-    for on, light, lum in ((True, "soft", 12), (True, "strong", 34), (False, "normal", 0)):
-        assert night.luminance(LiveSettings(night=on, night_light=light)) == lum
+    for light, lum in LUMINANCE.items():
+        assert night.luminance(LiveSettings(night=True, night_light=light)) == lum
+        assert night.luminance(LiveSettings(night=False, night_light=light)) == 0
+
+
+# -- the night files -----------------------------------------------------------------------------
+
+
+def test_a_tile_is_drawn_from_its_square_s_night_file(tmp_path: Path) -> None:
+    """With no road, its car parks alone light it; without the file, nothing does."""
+    import numpy as np
+    from PIL import Image
+    from tests.test_live_night import write_layer
+
+    files = tmp_path / ".night"
+    square = files / T.name
+    square.mkdir(parents=True)
+    Image.fromarray(np.full((288, 288), 200, np.uint8)).save(square / f"{T.name}.png")
+    write_layer(square / "lots.layer", np.full((64, 64), 255, np.uint8))
+    (square / meshstore.STAMP).write_text("night=2026-01-01")
+    drawn = {}
+    for given in (files, tmp_path / "none"):
+        work = tmp_path / f"work-{given == files}"
+        work.mkdir()
+        with (
+            mock.patch.object(nightwork, "roads_from", lambda *_: []),
+            mock.patch.object(night, "grid_of", lambda tile: None),
+        ):
+            drawn[given == files] = night.draw_night(T, [_photo(TOWN_TEX)], {}, given, work, 1)
+    assert drawn == {True: [night_name(_photo(TOWN_TEX))], False: []}
+
+
+def test_a_square_s_night_file_comes_as_live_s_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Downloaded into Live's folder of night files, which Live reads too; none without a host."""
+    from live_helpers import MeshHost, zipped
+    from orthostudio.live import meshstore
+
+    host = MeshHost()
+    host.world({T.name: {"night": zipped({f"{T.name}.png": b"grid"})}})
+    monkeypatch.setattr("orthostudio.live.pack.live_root", lambda: tmp_path)
+    monkeypatch.setattr(meshstore, "client", lambda token="": host.client())
+    monkeypatch.setattr(osxpregions, "shipped_host", lambda: ("https://host.test", ""))
+    folder, whole = night.night_files_of(T)
+    assert folder == nightwork.night_files(tmp_path) and whole
+    assert (folder / T.name / f"{T.name}.png").read_bytes() == b"grid"
+    monkeypatch.setattr(osxpregions, "shipped_host", lambda: ("", ""))
+    other = TileRef(44, 7)
+    folder, whole = night.night_files_of(other)
+    assert whole and nightwork.file_grid(folder, (44, 7)) == (False, None)
+
+
+def test_a_night_drawn_without_its_file_is_drawn_again_at_the_next_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dsf_dir = _dsf_dir(tmp_path)
+    without = _run_night(tmp_path / "without", dsf_dir, whole=False)
+    whole = _run_night(tmp_path / "whole", dsf_dir)
+    with Store(tmp_path / "store", fsync=False) as store:
+        for key, tile, drawn in (("a", T, without), ("b", T, whole), ("c", TileRef(1, 1), without)):
+            with store.begin(night.TILE_NIGHT.name, key * 64, "dir") as build:
+                shutil.copytree(drawn, build.out, dirs_exist_ok=True)
+                recipe = json.dumps({"params": {"tile": tile.name}})
+                build.commit(version=1, recipe=recipe, inputs=[])
+        night.forget_without_file(store, [T])
+        assert [store.has(key * 64) for key in "abc"] == [False, True, True]
+
+
+def test_a_night_file_refused_is_logged_without_the_host_s_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The host's answer is said, never its address."""
+    url = "https://secret-host.test/x.zip"
+    answer = httpx.Response(403, request=httpx.Request("GET", url))
+
+    def fetch(self, square):
+        answer.raise_for_status()  # its message names the address
+
+    monkeypatch.setattr("orthostudio.live.pack.live_root", lambda: tmp_path)
+    monkeypatch.setattr(nightwork.NightFiles, "fetch", fetch)
+    monkeypatch.setattr(osxpregions, "shipped_host", lambda: ("https://secret-host.test", ""))
+    with caplog.at_level("INFO"):
+        assert night.night_files_of(T)[1] is False
+    said = " ".join(r.getMessage() for r in caplog.records)
+    assert "not downloaded" in said
+    assert "secret-host" not in said

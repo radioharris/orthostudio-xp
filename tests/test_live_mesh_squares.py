@@ -597,7 +597,12 @@ def test_the_overlay_of_a_square_in_flight_follows_the_start_s_rule(
     put(autoortho, WEST, b"AutoOrtho's roads")
     put(autoortho, (50, 8), b"AutoOrtho's roads")
     prepared = SimpleNamespace(
-        xplane=xp, covered={EAST: "theirs"}, sources=[], other_overlays=[], chosen_overlays=[]
+        xplane=xp,
+        covered={EAST: "theirs"},
+        drawn={(49, 8)},
+        sources=[],
+        other_overlays=[],
+        chosen_overlays=[],
     )
     of = session._overlay_of(prepared, session.Options(overlays="auto"))
     assert of(WEST) == (store / dsf_rel_path(*WEST), session.overlay_dir() / dsf_rel_path(*WEST))
@@ -607,6 +612,8 @@ def test_the_overlay_of_a_square_in_flight_follows_the_start_s_rule(
     )
     put(store, EAST, b"roads")
     assert of(EAST) is None  # the pilot's own tile
+    put(store, (49, 8), b"roads")
+    assert of((49, 8)) is None  # another pack draws them
     assert of((51, 8)) is None  # none has one
     assert session._overlay_of(prepared, session.Options(overlays="off"))(WEST) is None
 

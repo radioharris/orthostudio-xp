@@ -24,7 +24,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -45,7 +45,7 @@ from orthostudio.install.xplane import xplane_running as _xplane_running
 from orthostudio.launch import NO_CONSOLE_WINDOW
 from orthostudio.live.filesystem import folder_link, is_folder_link, remove_folder_link
 from orthostudio.live.geo import tile_name
-from orthostudio.live.pack import LINK_NAME, OVERLAY_LINK_NAME
+from orthostudio.live.pack import LINK_NAME, LINK_NAMES
 
 if TYPE_CHECKING:
     from orthostudio.live.settings import LiveSettings
@@ -781,6 +781,18 @@ def _ini(xplane: Path) -> Path:
     return custom_scenery_dir(xplane) / "scenery_packs.ini"
 
 
+_LIST_LOCK = threading.RLock()
+
+
+@contextlib.contextmanager
+def _one_at_a_time() -> Iterator[None]:
+    """Let one thread at a time change X-Plane's list, since Live may start while the tiles'
+    lights are being listed, and the last to save would undo the other's line."""
+    with _LIST_LOCK:
+        yield
+
+
+@_one_at_a_time()
 def install_link(
     xplane: Path,
     pack_dir: Path,
@@ -789,17 +801,19 @@ def install_link(
     kind: PackKind = "ortho",
     above: str | None = None,
     again: bool = False,
+    reenable: bool = True,
 ) -> None:
     """Link ``pack_dir`` into Custom Scenery as ``link_name`` and list it where OrthoStudio XP lists
     a pack of that ``kind`` (its rules and backups: ``scenery_packs.ini.bak`` and
     ``.osxp-previous``), or right above ``above``'s line (Live's overlays: right above Live's). A
-    line already there stays where it is, unless ``again``: then it goes where it would go new."""
+    line already there stays where it is, unless ``again``: then it goes where it would go new;
+    unchecked, it is checked again unless ``reenable`` is false."""
     link = _link(xplane, pack_dir, link_name)
     packs = SceneryPacks.load(_ini(xplane))
     before = packs.to_bytes()
     if again:
         packs.remove(link_name)
-    packs.ensure(link_name, kind=kind, above=above)
+    packs.ensure(link_name, kind=kind, above=above, reenable=reenable)
     if packs.to_bytes() != before:
         packs.save(_ini(xplane))
     log(f"installed: {link} -> {pack_dir.resolve()}, listed in scenery_packs.ini")
@@ -834,7 +848,7 @@ def live_anchor(packs: SceneryPacks, own_tiles: str) -> SceneryPackEntry | None:
     tiles, the other photo packs and everything that draws over the ground; with "Live
     everywhere", the first of the pilot's tiles (OrthoStudio XP's, Ortho4XP's) if it comes first
     (one listed under the mesh is hidden by it anyway, and Live with it); None: the end."""
-    lines = [e for e in packs.entries if e.name not in (LINK_NAME, OVERLAY_LINK_NAME)]
+    lines = [e for e in packs.entries if e.name not in LINK_NAMES]
     start = next((i + 1 for i, e in enumerate(lines) if e.is_global_airports), 0)
     enabled = [e for e in lines[start:] if e.enabled]
     return next(
@@ -859,6 +873,7 @@ def place_line(packs: SceneryPacks, own_tiles: str, move: bool = False) -> Scene
     return entry
 
 
+@_one_at_a_time()
 def list_live(xplane: Path, pack_dir: Path, own_tiles: str, log=print) -> None:
     """At a start: Live's pack linked into Custom Scenery, its line checked where it is listed, or
     listed by :func:`place_line`."""
@@ -871,6 +886,7 @@ def list_live(xplane: Path, pack_dir: Path, own_tiles: str, log=print) -> None:
     log(f"installed: {link} -> {pack_dir.resolve()}, listed in scenery_packs.ini")
 
 
+@_one_at_a_time()
 def move_live(xplane: Path, own_tiles: str) -> bool:
     """The setting own_tiles changed: Live's line, when listed, moved once right above its new
     anchor (:func:`live_anchor`). True when it moved."""
@@ -884,15 +900,17 @@ def move_live(xplane: Path, own_tiles: str) -> bool:
     return True
 
 
+@_one_at_a_time()
 def unlist_live(xplane: Path, log=print) -> None:
     """Live out of X-Plane (a stop): its lines unchecked where they are, their links kept, X-Plane
     dropping the line of a folder it cannot reach. The pack itself stays."""
     packs = SceneryPacks.load(_ini(xplane))
-    if [name for name in (LINK_NAME, OVERLAY_LINK_NAME) if packs.disable(name)]:
+    if [name for name in LINK_NAMES if packs.disable(name)]:
         packs.save(_ini(xplane))
     log("uninstalled: Live's scenery is unchecked in X-Plane's list, where it is")
 
 
+@_one_at_a_time()
 def uninstall_link(xplane: Path, link_name: str, log=print) -> None:
     """Take ``link_name`` out of scenery_packs.ini and remove the link. The pack itself stays."""
     packs = SceneryPacks.load(_ini(xplane))
@@ -961,6 +979,9 @@ def xpme_mounted(xplane: Path) -> bool:
         if pack.is_symlink() and os.path.ismount(os.path.dirname(os.path.realpath(pack))):
             return True
     return False
+
+
+WAIT_FOR_XPLANE_S = 2.0  # how often to look whether X-Plane has quit
 
 
 def xplane_running() -> bool:

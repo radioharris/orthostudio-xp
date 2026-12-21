@@ -145,18 +145,19 @@ def other_overlays(xplane: Path, taken: Collection[Path] = ()) -> dict[Square, s
     return out
 
 
-def _place(src: Path, dst: Path) -> None:
-    """A clone or a hard link on the same disk, free; AutoOrtho's on another disk read from there
-    through a link, copied on Windows, where a file's link needs Developer Mode: the copy dated as
-    its source, as a clone is, for :func:`_same`."""
+def place(src: Path, dst: Path, symlink: bool = True) -> None:
+    """A clone or a hard link on the same disk, free; from another disk, a link where ``symlink``
+    (AutoOrtho's overlays, read from there), else a copy, always a copy on Windows, where a file's
+    link needs Developer Mode: the copy dated as its source, as a clone is, for
+    :func:`same_place`."""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if place_file(src, dst, symlink=True) == "copied":
+    if place_file(src, dst, symlink=symlink) == "copied":
         s = os.stat(src)
         os.utime(dst, ns=(s.st_atime_ns, s.st_mtime_ns))
 
 
-def _same(src: Path, dst: Path) -> bool:
-    """Whether ``dst`` is already what :func:`_place` makes of ``src``: a link to it, or a clone,
+def same_place(src: Path, dst: Path) -> bool:
+    """Whether ``dst`` is already what :func:`place` makes of ``src``: a link to it, or a clone,
     hard link or copy of its size and date (a region's overlays made again come newer)."""
     try:
         d = os.lstat(dst)
@@ -168,7 +169,7 @@ def _same(src: Path, dst: Path) -> bool:
     return (d.st_size, d.st_mtime_ns) == (s.st_size, s.st_mtime_ns)
 
 
-def _prune(enav: Path, wanted: dict[Path, Path]) -> tuple[set[Path], int]:
+def prune(enav: Path, wanted: dict[Path, Path]) -> tuple[set[Path], int]:
     """Every file of the pack's ``enav`` that is not already the overlay ``wanted`` there
     ({place: its source}) taken away, a folder left empty too. Returns the places kept, and how
     many went."""
@@ -184,7 +185,7 @@ def _prune(enav: Path, wanted: dict[Path, Path]) -> tuple[set[Path], int]:
             for entry in os.scandir(tens.path):
                 place = Path(entry.path)
                 src = wanted.get(place)
-                if src is not None and _same(src, place):
+                if src is not None and same_place(src, place):
                     kept.add(place)
                     left = True
                 elif entry.is_dir(follow_symlinks=False):
@@ -199,10 +200,10 @@ def _prune(enav: Path, wanted: dict[Path, Path]) -> tuple[set[Path], int]:
 
 
 def gives(square: Square, covered: Collection[Square], drawn: Collection[Square]) -> bool:
-    """Whether Live gives ``square`` its overlay (the module's docstring): not where the pilot's
-    own tile gives the ground, nor where another overlay pack draws its roads and buildings
-    (``drawn``, :func:`other_overlays`). The one rule of a start (:func:`build`) and of a square
-    made in flight (``session._overlay_of``, ``names.Names.make``)."""
+    """Whether Live gives ``square`` its overlay or its night lights: not where the pilot's own
+    tile gives the ground, nor where another pack draws them (``drawn``: :func:`other_overlays`,
+    ``lights.tiles_lit``). The one rule of a start (:func:`build`) and of a square made in flight
+    (``session._overlay_of``, ``session._lights_rule``, ``names.Names.make``)."""
     return square not in covered and square not in drawn
 
 
@@ -225,7 +226,7 @@ def build(
     enav = overlay_dir / "Earth nav data"
     overlay_dir.mkdir(parents=True, exist_ok=True)
     if setting == "off":
-        _prune(enav, {})
+        prune(enav, {})
         log("roads, forests and buildings: none from Live (switched off in its settings)")
         return 0
     drawn = other_overlays(xplane, [*first, *others])
@@ -235,10 +236,10 @@ def build(
         found = overlay_source(square, folders) if gives(square, covered, drawn) else None
         if found is not None:
             wanted[overlay_dir / dsf_rel_path(*square)] = found
-    kept, gone = _prune(enav, wanted)
+    kept, gone = prune(enav, wanted)
     for dst, src in wanted.items():
         if dst not in kept:
-            _place(src, dst)
+            place(src, dst)
     whose = ["X-Plane's" if f.name == OSXP_OVERLAYS else f.name for f in folders]
     log(
         "roads, forests and buildings: with each square's ground as it is made, from "

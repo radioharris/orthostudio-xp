@@ -109,13 +109,18 @@ exclusion › Folder. It is a security setting for you to choose: the app never 
   X-Plane's own ground, to 1.0, the most matte; a new value writes a tile's terrain files again,
   and nothing else.
 - **Towns at night.** Tick *Night textures* in the Plan and the tiles you build get Live's night
-  lights: street lamps along X-Plane's roads and windows along the streets, as many lit as NASA's
-  Black Marble sees there. They are as bright as Live's *Night lights* are set, and follow them at
-  once when you change them there, Live's *No* included. A tile takes 4 to 6 % more disk space;
-  built again with the box unticked, it loses them, and built again from the Library, it keeps
-  them. A tile already built gets them, or loses them, from the Library: tick it, then *Night* in
-  the bar, *Add night textures* or *Remove night textures*. Nothing else of the tile changes and no
-  photo is downloaded again: it takes seconds, not a build. Tiles imported from Ortho4XP have none.
+  lights: street lamps along X-Plane's roads, floodlit car parks and pitches. They are as bright as
+  Live's *Night lights* are set, and follow them at once when you change them there, Live's *No*
+  included. A tile takes a little more disk space; built again with the box unticked, it loses
+  them, and built again from the Library, it keeps them. Tiles imported from Ortho4XP have none.
+  - A tile already built gets them, or loses them, from the Library: tick it, then *Night* in the
+    bar, *Add night textures* or *Remove night textures*. Nothing else of the tile changes and
+    no photo is downloaded again: it takes seconds, not a build. If its night textures come from an
+    older version, *Build again* draws the new ones.
+  - The floodlights of every tile are in one pack, `yOrthoStudio_Lights`, which OrthoStudio XP
+    keeps as the tiles in X-Plane's list say, listed right under the airports: scenery listed above
+    it would hide them. Unchecked in that list, it stays unchecked. If you turn the lights off while
+    X-Plane runs, the floodlights stay until you quit X-Plane, or until OrthoStudio XP next opens.
 - **The squares of a flight plan.** Your last SimBrief plan, or a plan file from Little Navmap
   (`.lnmpln`) or exported for X-Plane (`.fms`), chooses the squares along its route, within the
   radius you set.

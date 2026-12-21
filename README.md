@@ -114,6 +114,14 @@ folder inside the data folder (the folder *Disk space* names). Your tiles stay w
 X-Plane; that version calculates everything again to rebuild one, without downloading the images
 again unless you deleted them.
 
+If Live's nights look wrong in the older version, quit X-Plane and OrthoStudio XP and delete the
+`pack` folder inside Live's folder (`~/.orthostudio/live` unless you chose another): Live makes it
+again, without downloading again the photos it still has.
+
+The floodlights of your tiles stay in X-Plane with the older version, even for a tile you remove.
+To take them away, delete `yOrthoStudio_Lights` from X-Plane's `Custom Scenery` folder: the
+newer version puts them back.
+
 At its first start the app asks what you want to do: build your tiles, or fly now with
 OrthoStudio XP Live. Both are in its one window, Build | Live at the top. To
 fly with Live: Start Live, then Start X-Plane; Live lays its photos on X-Plane's own ground, on
@@ -219,8 +227,8 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
   with xOrganizer, it stays (its roads line goes back right above it at every start).
 - **Seasons**: the photos in the colours of the season of your flight's date in X-Plane, or of
   the one you choose.
-- **Towns at night**: street lamps and windows along X-Plane's roads on Live's photos, as many
-  lit as NASA's Black Marble sees there; soft, normal or strong, or none.
+- **Towns at night**: street lamps along X-Plane's roads, floodlit car parks and pitches; soft,
+  normal or strong, or none.
 - **Water at once**: on Live's mesh the photo fades into the sea from the first second, with no
   light triangles while it loads; rivers and lakes evenly see-through, or with soft banks, whose
   masks only those who choose them download.
@@ -308,8 +316,8 @@ tile from its own library, cut from OpenStreetMap's planet file, or from public 
 answer, to shape its terrain. Like the
 imagery, the tiles built from them are for your own use.
 
-The scenery Live downloads (each region's mesh, river masks, overlays and night map) has its own
-terms and the credits of its sources: see [SCENERY-LICENCE.md](SCENERY-LICENCE.md).
+The scenery OrthoStudio XP downloads has its own terms and the credits of its sources: see
+[SCENERY-LICENCE.md](SCENERY-LICENCE.md).
 
 The page's street map comes from [OpenFreeMap](https://openfreemap.org) (© OpenMapTiles, data ©
 OpenStreetMap contributors), read through the engine so the page contacts nothing but its own

@@ -133,13 +133,13 @@ def test_the_window_says_so_while_nights_made_before_wait(tmp_path, ntfs, monkey
 
 
 def test_nights_in_a_compressed_folder_counted_in_its_4_kb_steps(tmp_path, ntfs):
-    """A far night: 128 KB in NTFS's 64 KB steps, 8 KB in a compressed folder's 4 KB ones."""
+    """A far night: 128 KB in NTFS's 64 KB steps, 16 KB in a compressed folder's 4 KB ones."""
     pack = night_pack(tmp_path)
     assert region.night_block(pack) == evict.ALLOC_BLOCK
     region.compress_nights(pack, lambda _: None)
     block = region.night_block(pack)
     assert block == evict.COMPRESSED_BLOCK
-    assert (evict.night_bytes(4, 65536), evict.night_bytes(4, block)) == (131_072, 8_192)
+    assert (evict.night_bytes(4, 65536), evict.night_bytes(4, block)) == (131_072, 16_384)
     lit = {"a.dds": 0, "b.dds": 4}
     counted = evict.night_bytes(0, block) + evict.night_bytes(4, block)
     assert evict.usage({}, lit=lit, night_block=block) == counted

@@ -634,6 +634,98 @@ def masks_host(monkeypatch: pytest.MonkeyPatch, squares: dict) -> MeshHost:
     return host
 
 
+def test_a_square_s_night_file_is_downloaded_and_its_layers_read(
+    home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A square's night file, put in its folder with its stamp, where the night's drawing reads
+    its layers."""
+    from live_helpers import MESH_WORLD
+    from orthostudio.live import night
+    from orthostudio.live.nightwork import NightFiles
+    from test_live_night import texture_at, write_layer
+
+    layer = tmp_path / "lots.layer"
+    write_layer(layer, np.full((16, 16), 255, np.uint8))
+    host = masks_host(
+        monkeypatch,
+        {"+47+011": {"night": zipped({"+47+011.png": b"grid", "lots.layer": layer.read_bytes()})}},
+    )
+    monkeypatch.setattr(NightFiles, "WORKERS", 1)
+    files = NightFiles(home, quiet)
+    folder = files.folder_of(SQ)
+    try:
+        files.ask(SQ)
+        assert wait_for(lambda: meshstore.folder_state(folder)[0] and not files.coming(SQ))
+        assert SQ in files.came()  # put in place, said once
+        assert SQ not in files.came()
+    finally:
+        files.close()
+    assert "/eur/night-squares/+47+011.zip" in host.zips()
+    assert meshstore.folder_state(folder) == (True, f"night={MESH_WORLD}")
+    assert (folder / "+47+011.png").read_bytes() == b"grid"
+    x, y = texture_at(47.5, 11.5, 12)
+    got = night.read_layers(files.folder, x, y, 12, 32)
+    assert got["lots"].max() == 1.0
+
+
+def test_a_square_s_new_files_that_cannot_be_put_in_place(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A square's new files that cannot replace its folder: the folder of before stays and the
+    download raises; the same square put in place meanwhile by another download: that one stays,
+    nothing is left aside."""
+    from live_helpers import MESH_WORLD
+    from orthostudio.live.nightwork import NightFiles
+
+    masks_host(monkeypatch, {"+47+011": {"night": zipped({"+47+011.png": b"grid"})}})
+    files = NightFiles(home, quiet)
+    folder = files.folder_of(SQ)
+    folder.mkdir(parents=True)
+    (folder / meshstore.STAMP).write_text("night=2000-01-01")  # a night file of before
+    real = meshstore.replace
+
+    def refused(src, dst):
+        if Path(dst) == folder and Path(src).suffix == ".part":
+            raise PermissionError("in use")
+        real(src, dst)
+
+    def raced(src, dst):
+        if Path(dst) == folder and Path(src).suffix == ".part":
+            shutil.copytree(src, folder)  # another download's, whole
+            raise OSError("not empty")
+        real(src, dst)
+
+    try:
+        monkeypatch.setattr(meshstore, "replace", refused)
+        with pytest.raises(PermissionError):
+            files.fetch(SQ)
+        assert meshstore.folder_state(folder) == (True, "night=2000-01-01")
+        assert SQ not in files.came()
+
+        monkeypatch.setattr(meshstore, "replace", raced)
+        files.fetch(SQ)
+        assert meshstore.folder_state(folder) == (True, f"night={MESH_WORLD}")
+        assert SQ in files.came()
+        assert not list(folder.parent.glob(f".{folder.name}.*"))
+    finally:
+        files.close()
+
+
+def test_a_download_s_leftovers_are_swept_once_old(home: Path) -> None:
+    """What a download cut short left aside goes at the next start once old, not before: another
+    download may still be using it."""
+    from orthostudio.live.nightwork import LEFT_ASIDE_S, NightFiles, night_files
+
+    old, recent = night_files(home) / ".+47+011.a.part", night_files(home) / ".+47+011.b.old"
+    for left in (old, recent):
+        left.mkdir(parents=True)
+    then = time.time() - LEFT_ASIDE_S - 60
+    os.utime(old, (then, then))
+    NightFiles(home, quiet).close()
+    assert not old.exists()
+    assert recent.exists()
+
+
 def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -657,21 +749,21 @@ def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
     try:
         masks.ask(SQ)
         masks.ask((47, 12))  # asked after it, before its other neighbours
-        assert wait_for(lambda: xpsquares.masks_state(empty)[0])  # a neighbour, after them
+        assert wait_for(lambda: meshstore.folder_state(empty)[0])  # a neighbour, after them
         assert host.zips()[:3] == [  # in the order asked, as names asks, nearest first
             f"/eur/{MESH_WORLD}/squares/sea/+47+011.zip",
             f"/eur/{MESH_WORLD}/squares/rivers/+47+011.zip",
             f"/eur/{MESH_WORLD}/squares/rivers/+47+012.zip",
         ]
-        assert xpsquares.masks_state(folder) == (True, f"sea={MESH_WORLD},rivers={MESH_WORLD}")
+        assert meshstore.folder_state(folder) == (True, f"sea={MESH_WORLD},rivers={MESH_WORLD}")
         assert (folder / "textures" / "1_2_ZL16.png").read_bytes() == b"sea"
         assert (folder / "rivers" / "textures" / "1_2_ZL16.png").read_bytes() == b"river"
-        assert xpsquares.masks_state(empty) == (True, None)  # offered none
+        assert meshstore.folder_state(empty) == (True, None)  # offered none
         assert not masks.coming(SQ)
         shutil.rmtree(folder)  # taken off the disk with its square (Maker.drop)
         masks.forget(SQ)
         masks.ask(SQ)
-        assert wait_for(lambda: xpsquares.masks_state(folder)[0])  # asked again
+        assert wait_for(lambda: meshstore.folder_state(folder)[0])  # asked again
     finally:
         masks.close()
 
@@ -682,7 +774,7 @@ def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
     try:
         masks.ask(SQ)
         assert wait_for(lambda: unread in host.asked and not masks.coming(SQ))
-        assert xpsquares.masks_state(folder)[1] == f"sea={MESH_WORLD},rivers={MESH_WORLD}"  # kept
+        assert meshstore.folder_state(folder)[1] == f"sea={MESH_WORLD},rivers={MESH_WORLD}"  # kept
     finally:
         masks.close()
     del host.answers[unread]
@@ -715,7 +807,7 @@ def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
         assert wait_for(lambda: len(host.asked) > asked and not masks.coming(SQ))  # RETRY_S
         assert masks.coming(SQ, patient=True)  # they may still come
         host.down = False
-        assert wait_for(lambda: xpsquares.masks_state(folder)[0])  # asked again after it
+        assert wait_for(lambda: meshstore.folder_state(folder)[0])  # asked again after it
     finally:
         masks.close()
 
@@ -741,7 +833,7 @@ def test_a_square_is_made_again_once_its_masks_came_never_for_them_missing(
 
     def masks_with(stamp: str) -> None:
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / xpsquares.STAMP).write_text(stamp)
+        (folder / meshstore.STAMP).write_text(stamp)
 
     plain = xpsquares.made_from(source)
     soft = xpsquares.made_from(source, "sea=2026-11-18")
@@ -878,12 +970,12 @@ def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
     assert not folder.exists()
     host.down = False
     assert not any("made again" in line for line in start(True))  # downloaded as it flies
-    assert xpsquares.masks_state(folder)[0]
+    assert meshstore.folder_state(folder)[0]
     before = (pack / dsf_rel_path(*SQ)).read_bytes()
 
     assert any("1 square made again" in line for line in start(True))
     soft = meshstore.squares_of(mesh)["+47+011"]["mesh"]
-    assert soft == xpsquares.made_from(source, xpsquares.masks_state(folder)[1]) != plain
+    assert soft == xpsquares.made_from(source, meshstore.folder_state(folder)[1]) != plain
     assert (pack / dsf_rel_path(*SQ)).read_bytes() == (mesh / dsf_rel_path(*SQ)).read_bytes()
     assert (mesh / dsf_rel_path(*SQ)).read_bytes() != before
     sea = [n for n in square_list(mesh, SQ).read_text().split() if n.endswith("_sea_overlay.ter")]

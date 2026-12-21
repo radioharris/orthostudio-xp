@@ -23,6 +23,10 @@ must draw over photos in X-Plane's alphabetical order."""
 OVERLAY_PACK = "yOrthoStudio_Overlays"
 """The one pack that holds the overlay DSF of every tile OrthoStudio XP built."""
 
+LIGHTS_PACK = "yOrthoStudio_Lights"
+"""The one pack that holds the night lights of the tiles installed with night textures
+(``pipeline.lights``)."""
+
 
 class TileRef(NamedTuple):
     """A 1° x 1° X-Plane tile, addressed by its south-west corner (integer degrees).

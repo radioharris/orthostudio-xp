@@ -125,11 +125,21 @@ def ensure_neutral(pack_dir: Path, top: int) -> Path:
     return path if path.exists() else write_neutral(pack_dir, top)
 
 
-NIGHT_NEUTRAL = Path("_live") / "night.dds"
+NIGHT_NEUTRAL = Path("_live") / "night-2048.dds"
 """What a night texture not built leads to: black, which X-Plane adds to the photo as nothing."""
 
-NIGHT_TOP = 2
-"""A night texture's sharpest level, counted as a texture's: 1024 px."""
+NIGHT_TOP = 1
+"""The sharpest level of a night texture, 2048 px. The black ones have it too, because a file must
+keep its size while X-Plane runs."""
+
+NIGHT_SMALLER = Path("_live") / "night.dds"
+"""The black night texture of a pack made when they were 1024 px (:func:`night_smaller`)."""
+
+
+def night_smaller(pack_dir: Path) -> bool:
+    """Return whether the pack still has 1024 px night textures. :func:`set_night` deletes them at
+    a start with X-Plane closed, and they are made again."""
+    return (pack_dir / NIGHT_SMALLER).exists()
 
 
 def ensure_night_neutral(pack_dir: Path) -> Path:
@@ -967,11 +977,12 @@ def set_night(
 ) -> None:
     """The ``.ter`` files of the pack made again when Live's settings turn its night lights on or
     off and the files say otherwise (orthostudio.live.names.with_night), as :func:`set_ter_lines`
-    does: not while X-Plane runs, at the next start then. Turned off, the night textures go with
-    them, and the roads kept for them."""
+    does: not while X-Plane runs, at the next start then. The night textures are deleted when they
+    are turned off, with the roads kept for them, or when they have the old size
+    (:func:`night_smaller`)."""
     record = pack_dir / NIGHT_RECORD
-    was = night_on(pack_dir)
-    if was == night:
+    was, smaller = night_on(pack_dir), night_smaller(pack_dir)
+    if was == night and not smaller:
         return
     terrain = pack_dir / "terrain"
     if terrain.is_dir() and next(terrain.glob("*.ter"), None) is not None:
@@ -982,9 +993,11 @@ def set_night(
             )
             return
         _terrain_out(pack_dir, log)
-        log(f"night lights {'on' if night else 'off'}: terrain files made again as X-Plane comes")
-    if not night:
-        _drop_night(pack_dir, log)
+        size = "a new size for the night textures"
+        why = size if night and smaller else f"night lights {'on' if night else 'off'}"
+        log(f"{why}: terrain files made again as X-Plane comes")
+    if not night or smaller:
+        _drop_night(pack_dir, log, roads=not night)
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps({"night": night}), encoding="utf-8")
     _forget_lit(pack_dir)  # none made yet, or none left: never counted from an old record
@@ -1151,19 +1164,20 @@ def _forget_water(pack_dir: Path) -> None:
         save_built(pack_dir, meta)
 
 
-def _drop_night(pack_dir: Path, log: Callable[[str], None]) -> None:
-    """The night textures, their black one and the roads kept for them, deleted (night lights off:
-    no terrain file names them any more)."""
+def _drop_night(pack_dir: Path, log: Callable[[str], None], roads: bool) -> None:
+    """Delete the night textures and the black one, and with ``roads`` the roads kept for them. No
+    terrain file names them any more."""
+    from .names import NIGHT_BLACK
     from .nightwork import ROADS_FOLDER
 
     gone = _remove_tree(pack_dir / NIGHT_FOLDER, log, "night textures")
-    gone += _remove_tree(pack_dir / ROADS_FOLDER, log, "roads kept for the night")
-    neutral = pack_dir / NIGHT_NEUTRAL
-    for black in neutral.parent.glob(f"{neutral.stem}*{neutral.suffix}"):  # its copies too (NTFS)
+    if roads:
+        gone += _remove_tree(pack_dir / ROADS_FOLDER, log, "roads kept for the night")
+    for black in (pack_dir / "_live").glob(NIGHT_BLACK):  # its copies too (NTFS), of any size
         with contextlib.suppress(OSError):
             black.unlink()
     if gone:
-        log(f"night lights off: {gone} night files deleted")
+        log(f"{gone} night files deleted")
 
 
 def note_squares(pack_dir: Path, source: Path, squares: Mapping[str, dict]) -> None:

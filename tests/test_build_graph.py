@@ -27,6 +27,7 @@ from orthostudio.mesh.rule import OSXP_MESH
 from orthostudio.mesh.rule import MeshParams as OsxpMeshParams
 from orthostudio.model import ArtifactRef, TileRef
 from orthostudio.overlays import OverlayExclusions
+from orthostudio.pipeline import build
 from orthostudio.pipeline.build import (
     TEXTURES_JSON,
     TILE_DSF,
@@ -129,7 +130,7 @@ def test_ids_and_sharing_across_zoom_levels(tmp_path: Path, env: BuildEnv) -> No
 
 
 def test_the_night_steps_only_when_asked_beside_the_photos(tmp_path: Path, env: BuildEnv) -> None:
-    from orthostudio.live.night import LUMINANCE
+    from orthostudio.textures.ter import LUMINANCE
 
     (plain,) = _declare([_spec(tmp_path)], _sched(env), env)
     assert plain.night is None and plain.pack.inputs["night"] is None
@@ -144,6 +145,23 @@ def test_the_night_steps_only_when_asked_beside_the_photos(tmp_path: Path, env: 
     assert lit.pack.inputs["night"] is lit.night
     assert cast(PackParams, lit.pack.params).night_lum == LUMINANCE["normal"]
     assert lit.by_role["night"] is lit.night
+
+
+def test_a_build_first_forgets_the_nights_drawn_without_their_file(
+    tmp_path: Path, env: BuildEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class StopError(Exception):
+        pass
+
+    def stop(*args):
+        raise StopError
+
+    asked: list[TileRef] = []
+    monkeypatch.setattr(build.night_rules, "forget_without_file", lambda _, t: asked.extend(t))
+    monkeypatch.setattr(build, "osm_plan", stop)
+    with pytest.raises(StopError):
+        build.build_tiles([_spec(tmp_path)], env=env, handle_sigint=False)
+    assert asked == [T]
 
 
 def test_neighbours_in_batch_and_in_store(tmp_path: Path, env: BuildEnv) -> None:

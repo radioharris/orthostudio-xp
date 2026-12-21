@@ -555,6 +555,35 @@ def test_no_new_zoom_under_a_running_xplane(
     assert region_layout(pack) == (Zooms(16, 18), LAYOUT_FIXED)
 
 
+def test_no_new_night_size_under_a_running_xplane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pack with night textures of the old size is refused while X-Plane runs, and made again once
+    it has quit."""
+    from orthostudio.live.region import NIGHT_SMALLER, night_smaller, set_night
+
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    xp = make_xplane(tmp_path)
+    pack = region(tmp_path, Zooms(16, 18))
+    folder_link(pack, xp / "Custom Scenery" / "z_osxp_live")
+    set_night(pack, True, quiet)
+    (pack / NIGHT_SMALLER).write_bytes(b"black")
+    running = [True]
+    monkeypatch.setattr(session, "xplane_running", lambda: running[0])
+    monkeypatch.setattr(session, "is_installed", lambda *a: True)
+    options = session.Options(
+        xplane=xp, pack=pack, source=tmp_path / "z_ao_test", max_zoom=16, no_plugin=True
+    )
+    options.night = True
+    with pytest.raises(session.RefusedError, match="new size and X-Plane is running"):
+        session.prepare(options, log=quiet)
+    assert night_smaller(pack)
+    running[0] = False
+    session.prepare(options, log=quiet)
+    assert not night_smaller(pack)
+
+
 # --- where the 8192 px level gets its photos ------------------------------------------------------
 
 

@@ -36,6 +36,7 @@ from typing import NamedTuple
 
 from orthostudio.imagery.grid import TextureId
 from orthostudio.textures.ter import (
+    LIVE_LUMINANCE,
     WATER_TRANSITION_PNG,
     TerKind,
     TerParams,
@@ -708,8 +709,9 @@ def with_decal(ter: bytes, decal: str, *, on_water: bool = False) -> bytes:
 
 def with_night(ter: bytes, lit: str | None) -> bytes:
     """A land ``.ter`` file naming its night texture ``lit`` (``LIT_TEX_NOWRAP``) right after its
-    photo, or naming none when ``lit`` is None. X-Plane adds it to the photo at night."""
-    return ter_with_night(ter.decode("ascii"), lit).encode("ascii")
+    photo, at :data:`orthostudio.textures.ter.LIVE_LUMINANCE`, or naming none when ``lit`` is
+    None. X-Plane adds it to the photo at night."""
+    return ter_with_night(ter.decode("ascii"), lit, LIVE_LUMINANCE).encode("ascii")
 
 
 class NightPool(NeutralPool):
@@ -1219,6 +1221,7 @@ class Names:
         watered: Callable[[str, int], None] = lambda name, level: None,
         ground: Callable[[Square], Path | None] = lambda square: None,
         overlay: Callable[[Square], tuple[Path, Path] | None] = lambda square: None,
+        lights: Callable[[Square], tuple[Path | None, Path] | None] = lambda square: None,
         come: Callable[[Square], None] = lambda square: None,
     ):
         self.pack_dir = pack_dir
@@ -1226,6 +1229,11 @@ class Names:
         # gives it
         self.ground = ground
         self.overlay = overlay
+        # a square's night lights (orthostudio.live.lights): their source, None until its night
+        # file comes, and their place; this thread places those whose night file comes after the
+        # square is made (:meth:`lights_came`)
+        self.lights = lights
+        self._lights_due: set[Square] = set()
         # its ground made first where it is X-Plane's own mesh (xpsquares.Maker.come)
         self.come = come
         self.water = water  # region.WaterRecord, or None: the water terrain files name the masks
@@ -1520,6 +1528,8 @@ class Names:
             if overlay is not None:  # its roads, forests and buildings, with its ground alone
                 ops.append(("place", str(overlay[0]), str(overlay[1])))
         placed = self._run_ops(ops)
+        if dsf is not None and not placed["errors"]:
+            self._place_lights(square)
         self._said_missing(placed["missing"])
         if placed["unlit"]:  # made all the same: a square held for its lights held the start
             self._say_once(
@@ -1530,6 +1540,45 @@ class Names:
         if placed["errors"]:
             raise SquareError(placed["errors"])
         return placed["placed"] + result["placed"], len(result["named"])
+
+    def _lights_ops(self, square: Square) -> list[tuple]:
+        """The ops that leave ``square``'s lights as its land names its night now: none without
+        Live's ground, which brings the night textures."""
+        from .lights import ops
+        from .overlays import same_place
+
+        ground = os.path.lexists(self.pack_dir / dsf_rel_path(*square))
+        return ops(self.lights(square), self.named and ground, same_place)
+
+    def lights_came(self, squares: Iterable[Square]) -> None:
+        """Called from the night's thread when night files come (``NightWork``): this thread places
+        the lights of the squares already made (:meth:`_lights_now`), the others get theirs as
+        they are made."""
+        with self._cond:
+            self._lights_due |= set(squares)
+            self._cond.notify_all()
+
+    def _lights_now(self) -> None:
+        """Place or take away, as their night says, the lights of the made squares whose night file
+        came. Runs in this thread, outside ``_cond``."""
+        with self._cond:
+            due, self._lights_due = self._lights_due & self.done, set()
+        for square in sorted(due):
+            self._place_lights(square)
+
+    def _place_lights(self, square: Square) -> None:
+        """Place or take away ``square``'s lights as its night says (:meth:`_lights_ops`), after its
+        ground. A failure is logged and tried again when the square is made again; the square is
+        made all the same."""
+        ops = self._lights_ops(square)
+        if not ops:
+            return
+        errors = self._run_ops(ops)["errors"]
+        if errors:
+            self._say_once(
+                f"  the night lights of square {square[0]:+03d}{square[1]:+04d} wait for it to be "
+                f"made again ({SquareError(errors)})"
+            )
 
     def _turned(self) -> bool:
         """Under ``_cond``, from any thread: whether X-Plane's night turned near or away
@@ -1565,8 +1614,9 @@ class Names:
         overlay, which came in with it. Returns how many. Raises :class:`SquareError`: its DSF
         held open (Windows) keeps every file of the square."""
         dropped = 0
-        overlay = self.overlay(square)
-        for path in [self.pack_dir / dsf_rel_path(*square)] + ([overlay[1]] if overlay else []):
+        overlay, lit = self.overlay(square), self.lights(square)
+        paths = [self.pack_dir / dsf_rel_path(*square)] + [x[1] for x in (overlay, lit) if x]
+        for path in paths:
             if os.path.lexists(path):
                 done = self._run_ops([("drop", str(path))])
                 if done["errors"]:
@@ -1817,12 +1867,13 @@ class Names:
                 while not self._stop:
                     self._named_turned()
                     make, gone = self._todo()
-                    if make or gone or self.nights_gone:
+                    if make or gone or self.nights_gone or self._lights_due & self.done:
                         break
                     self._cond.wait(timeout=1.0)
                 if self._stop:
                     return
             self._drop_nights()
+            self._lights_now()
             if make:
                 self._make_batch(make)
             else:

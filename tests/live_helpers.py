@@ -437,6 +437,8 @@ class MeshHost:
                 path = (
                     f"{region}/overlay-squares/{square}.zip"
                     if kind == "overlay"
+                    else f"{region}/night-squares/{square}.zip"
+                    if kind == "night"
                     else f"{region}/{world}/squares/"
                     + ("rivers/" if kind == "rivers" else "sea/" if kind == "sea" else "")
                     + f"{square}.zip"
@@ -489,3 +491,10 @@ def mesh_files(
     if overlay:
         out["overlay"] = zipped({dsf_rel_path(*square): b"roads " + name.encode()})
     return out
+
+
+def lights_of(*args, **kw):
+    """A night texture's lights as they are shown far, their car parks' glow with them."""
+    from orthostudio.live import night
+
+    return night.with_glow(*night.draw(*args, **kw))

@@ -492,6 +492,7 @@ class Streamer:
         covered: Collection[tuple[int, int]] = (),
         simbrief_user: str = "",
         overlay_of: Callable[[tuple[int, int]], tuple[Path, Path] | None] | None = None,
+        lights_of: Callable[[tuple[int, int]], tuple[Path | None, Path] | None] | None = None,
         installed_here: Callable[[str, tuple[int, int]], bool] = lambda region, square: False,
         tint_8192: bool = False,
         looks: dict[str, Look] | None = None,
@@ -511,8 +512,10 @@ class Streamer:
         ``looks``: each season's colours (``orthostudio.live.look``); ``season``: the one the
         textures are built in, until :meth:`choose_season` changes it. ``overlay_of``: where a
         square of Live's own mesh has its overlay put, (its source, its place), by a start's rule
-        (``session._overlay_of``); None: none. ``installed_here``: whether a region of Live's own
-        mesh has a square on the disk, for the notice where none is under the aircraft
+        (``session._overlay_of``); None: none. ``lights_of``: a square's night lights, (their
+        source, None until its night file comes, their place), by a start's rule too
+        (``session._lights_rule``); None: none. ``installed_here``: whether a region of Live's
+        own mesh has a square on the disk, for the notice where none is under the aircraft
         (:meth:`notice_at`). ``xplane_squares``: the squares X-Plane has scenery of on this
         computer, read once as the stream starts, in a thread of its own
         (:meth:`_read_xplane_squares`), for Live's pause (:meth:`_bare_near`); None, or not read:
@@ -802,6 +805,7 @@ class Streamer:
                 # a square's DSF after its files, its overlay with them, whatever mesh gives it
                 ground=region.dsf_of if region is not None else (lambda square: None),
                 overlay=overlay_of or (lambda square: None),
+                lights=lights_of or (lambda square: None),
                 come=self.xplane_mesh.come,
             )
             self.names.x_plane_may_load = self.x_plane_may_load
@@ -809,10 +813,12 @@ class Streamer:
         if night is not None:
             night.team = self.workers  # the start's team: as many as the encoders, idle by then
             night.top_of = self.top_of  # its levels counted from its file's top, as X-Plane does
+            night.reads_km = self.reads_km  # to make the most urgent ones first
             night.resting = lambda: self.standby == PAUSED  # none made while Live is paused
             if self.names is not None:  # a night whose day file went: its name with its .ter
                 night.day_gone = self.names.day_gone
                 self.names.named_now = night.named  # the land's .ter: near night alone
+                night.lights_came = self.names.lights_came  # their lights with them
             lit = self.meta.get("lit")
             night.lit = dict(lit) if isinstance(lit, dict) else {}  # made before (evict.usage)
             night.recall(self.meta)
@@ -1401,6 +1407,11 @@ class Streamer:
         """The neutral texture of a file whose sharpest level is ``top``: what it is built over."""
         path = self.pack_dir / neutral_file(top)
         return str(path) if path.exists() else None
+
+    def reads_km(self, level: int, zoom: int) -> float:
+        """Return the distance in km within which X-Plane reads ``level`` of a texture of ``zoom``,
+        for the levels under :data:`LOAD_LEVEL`."""
+        return ring_km(level, zoom) * self.scale + self.reach_km
 
     def _level(self, distance_km: float, zoom: int, top: int, finest: int) -> tuple[int, float]:
         """The level a texture needs built at ``distance_km`` from the aircraft (in X-Plane's
@@ -3053,6 +3064,7 @@ class Streamer:
 
         q = by_level(s["queued"]) or "empty"
         d = by_level(s["built"]) or "nothing yet"
+        night_late = self.night.late() if self.night is not None else 0
         return (
             f"late {s['urgent']} | queue {q}, building {s['building']} "
             f"({s['ready']} ready to encode), "
@@ -3063,6 +3075,7 @@ class Streamer:
             + (f", {s['backups']} from the backup source" if s["backups"] else "")
             + (f" | built without some pieces: {s['patched']}" if s["patched"] else "")
             + f" | disk {s['disk_bytes'] / 1e9:.1f}/{s['disk_budget'] / 1e9:.0f} GB"
+            + (f" | night late {night_late}" if night_late else "")
             + (" | X-Plane read early" if s["read_early"] else "")
             + (
                 " | Live paused"

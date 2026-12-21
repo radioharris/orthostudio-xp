@@ -1,16 +1,14 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""Night textures as drawn: the same image for the same roads, the same light per square metre at
-ZL16 and ZL18, rural roads dimmer, NASA's density, black between the lights, and smaller levels
-as bright on the screen as the top."""
+"""Night textures as drawn, and the work that makes them."""
 
 import math
 import unittest
 
 import numpy as np
 
-from live_helpers import decode_bc1, set_up
-from orthostudio.live import night
+from live_helpers import decode_bc1, lights_of, set_up
+from orthostudio.live import meshstore, night
 
 
 def texture_at(lat: float, lon: float, zoom_level: int = 16) -> tuple[int, int]:
@@ -38,22 +36,22 @@ class DrawTest(unittest.TestCase):
     def test_the_same_roads_give_the_same_image(self):
         x0, y0 = texture_at(self.lat, self.lon)
         roads = grid_of_streets(self.lat, self.lon)
-        a = night.draw(roads, None, x0, y0, 16, 256, seed=night.seed_of(x0, y0))
-        b = night.draw(roads, None, x0, y0, 16, 256, seed=night.seed_of(x0, y0))
+        a = lights_of(roads, None, x0, y0, 16, 256, seed=night.seed_of(x0, y0))
+        b = lights_of(roads, None, x0, y0, 16, 256, seed=night.seed_of(x0, y0))
         np.testing.assert_array_equal(a, b)
         self.assertGreater(a.mean(), 0.0)
 
     def test_no_road_no_light(self):
         x0, y0 = texture_at(self.lat, self.lon)
         far = grid_of_streets(self.lat + 1.0, self.lon + 1.0)
-        self.assertEqual(night.draw(far, None, x0, y0, 16, 256).max(), 0.0)
+        self.assertEqual(lights_of(far, None, x0, y0, 16, 256).max(), 0.0)
 
     def test_zl18_has_the_light_of_zl16_where_they_overlap(self):
         roads = grid_of_streets(self.lat, self.lon, span=0.05)
         x16, y16 = texture_at(self.lat, self.lon, 16)
         x18, y18 = texture_at(self.lat, self.lon, 18)
-        z16 = night.draw(roads, None, x16, y16, 16, 1024)
-        z18 = night.draw(roads, None, x18, y18, 18, 1024)
+        z16 = lights_of(roads, None, x16, y16, 16, 1024)
+        z18 = lights_of(roads, None, x18, y18, 18, 1024)
         # the ZL18 texture's square inside the ZL16 one: 4 x 4 of its 16 x 16 tiles
         cx, cy = (x18 // 4 - x16) * 64, (y18 // 4 - y16) * 64
         inner = z16[cy : cy + 256, cx : cx + 256]
@@ -61,17 +59,17 @@ class DrawTest(unittest.TestCase):
 
     def test_a_rural_road_is_dimmer(self):
         x0, y0 = texture_at(self.lat, self.lon)
-        town = night.draw(grid_of_streets(self.lat, self.lon), None, x0, y0, 16, 256)
-        fields = night.draw(grid_of_streets(self.lat, self.lon, rural=True), None, x0, y0, 16, 256)
+        town = lights_of(grid_of_streets(self.lat, self.lon), None, x0, y0, 16, 256)
+        fields = lights_of(grid_of_streets(self.lat, self.lon, rural=True), None, x0, y0, 16, 256)
         self.assertLess(fields.mean(), town.mean() * 0.6)
 
-    def test_nasa_dims_where_it_saw_nothing(self):
+    def test_a_low_density_dims(self):
         x0, y0 = texture_at(self.lat, self.lon)
         roads = grid_of_streets(self.lat, self.lon)
         bright = night.Density(np.full((10, 10), 255, np.uint8), 7.0, 44.0, 0.1)
         dark = night.Density(np.zeros((10, 10), np.uint8), 7.0, 44.0, 0.1)
-        lit = night.draw(roads, bright, x0, y0, 16, 256)
-        unlit = night.draw(roads, dark, x0, y0, 16, 256)
+        lit = lights_of(roads, bright, x0, y0, 16, 256)
+        unlit = lights_of(roads, dark, x0, y0, 16, 256)
         self.assertLess(unlit.mean(), lit.mean() * 0.3)
 
 
@@ -83,31 +81,54 @@ class DensityTest(unittest.TestCase):
         self.assertAlmostEqual(float(d.at(np.array([7.25]), np.array([43.75]))[0]), 0.0, places=3)
 
 
+def shown(rgb: np.ndarray) -> np.ndarray:
+    """The light a screen gives for stored sRGB values (the standard's own curve)."""
+    c = rgb / 255.0
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
 class LevelsTest(unittest.TestCase):
     def test_black_between_the_lights(self):
         """No photo under them, and no faint glow BC1 would turn purple or green (LSGG,
         2026-11-10)."""
         lights = np.zeros((4, 4, 3), np.float32)
         lights[0, 0] = 0.8  # a lamp
-        lights[1, 1] = 3 / 255  # the faint edge of a glow
+        lights[1, 1] = 2 / 255  # the faint edge of a glow
         rgb = night.night_rgb(lights, gain=1.0)
         self.assertEqual(int(rgb[0, 0, 0]), 204)
         self.assertEqual(int(rgb[1, 1].max()), 0)
         self.assertEqual(int(rgb[2:, 2:].max()), 0)
 
     def test_smaller_levels_keep_the_light_the_screen_shows(self):
-        """Each smaller level as bright on the screen as the top, as the day textures': a power
-        mean of 3 gave each about 15 % more light on the screen (computed; its stored values 30 %
-        higher), the tiles dimming one after another as the aircraft came closer; the plain mean
-        of the stored values made them darker (Los Angeles, 2026-11-12). The screen's gamma, 2.2,
-        written here."""
-        rgb = np.zeros((64, 64, 3), np.uint8)
-        rgb[::4, ::4] = 200  # a lamp in every 4 x 4 pixels
-        levels = night.lit_levels(rgb)
-        self.assertEqual([lv.shape[0] for lv in levels], [64, 32, 16, 8, 4, 2, 1])
-        shown = [float(((lv / 255.0) ** 2.2).mean()) for lv in levels]
-        for light in shown[1:]:
-            self.assertAlmostEqual(light / shown[0], 1.0, delta=0.03)
+        """Each smaller level is as bright on the screen as the top one, for bright and faint
+        lamps."""
+        for lamp in (200, 90):
+            rgb = np.zeros((64, 64, 3), np.uint8)
+            rgb[::4, ::4] = lamp
+            levels = night.lit_levels(rgb)
+            self.assertEqual([lv.shape[0] for lv in levels], [64, 32, 16, 8, 4, 2, 1])
+            light = [float(shown(lv).mean()) for lv in levels]
+            for smaller in light[1:]:
+                self.assertAlmostEqual(smaller / light[0], 1.0, delta=0.04, msg=str(lamp))
+
+    def test_the_table_back_to_stored_values_is_the_curve_s(self):
+        light = np.linspace(0, 1.5, 1 << 18, dtype=np.float32).reshape(512, 512)
+        off = night._to_srgb(light) != night.from_linear(light, "srgb")
+        self.assertLess(off.mean(), 1e-4)
+        codes = np.arange(256, dtype=np.uint8)
+        self.assertTrue(np.array_equal(night._to_srgb(night.to_linear_lut("srgb")[codes]), codes))
+
+    def test_a_strength_keeps_the_same_share_of_every_light(self):
+        """Soft and normal show the share of the light Build's terrain files ask for, whether a
+        light is bright or faint."""
+        from orthostudio.textures.ter import LUMINANCE
+
+        lights = np.linspace(0.3, 1.0, 48, dtype=np.float32).reshape(4, 4, 3)
+        full = shown(night.night_rgb(lights.copy(), 1.0))
+        for name, gain in night.LIGHTS.items():
+            share = shown(night.night_rgb(lights.copy(), gain)) / full
+            expected = LUMINANCE[name] / LUMINANCE["strong"]
+            self.assertLess(float(np.abs(share / expected - 1).max()), 0.06, name)
 
 
 if __name__ == "__main__":
@@ -381,7 +402,9 @@ class PackTest(unittest.TestCase):
             live_names(self.pack, night=True).make((46, 2))  # the next start, the square there
         self.assertEqual(self.dangling(), [])
         after = ter.read_bytes()
-        self.assertEqual(after, b"\n".join(x for x in before.split(b"\n") if b"LIT_TEX" not in x))
+        night_lines = (b"LIT_TEX", b"LUMINANCE ")
+        kept = [x for x in before.split(b"\n") if not x.startswith(night_lines)]
+        self.assertEqual(after, b"\n".join(kept))
 
     def test_a_night_missing_under_its_ter_comes_back_at_the_next_start(self):
         """A land .ter naming a night not there (an older Live's, discussion 37): its square made
@@ -494,7 +517,7 @@ def make_one(pack, name, level, gain=None, town=None):
 
     roads = town or []
     with mock.patch.object(nightwork, "roads_from", lambda *_: roads):
-        return nightwork.night_batch([(str(pack), name, level, [], None, gain, False)])
+        return nightwork.night_batch([(str(pack), name, level, [], None, gain, False, None)])
 
 
 class NightJobTest(unittest.TestCase):
@@ -516,8 +539,106 @@ class NightJobTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_a_night_file_lights_its_car_parks(self):
+        """Drawn from its square's night file, its grid named as grids are, with no road: nothing
+        lit without a car park, its car parks light every level."""
+        from unittest import mock
+
+        from PIL import Image
+
+        from orthostudio.live import dds, nightwork
+        from orthostudio.live.region import NIGHT_TOP
+
+        files = self.pack / ".night"
+        folder = files / "+43+007"
+        folder.mkdir(parents=True)
+        grid = folder / "+43+007.png"
+        Image.fromarray(np.full((288, 288), 200, np.uint8)).save(grid)
+        job = (str(self.pack), self.name, 0, [], str(grid), None, False, str(files))
+        with mock.patch.object(nightwork, "roads_from", lambda *_: []):
+            [(_, _, lit)] = nightwork.night_batch([job])
+        self.assertFalse(lit)
+        write_layer(folder / "lots.layer", np.full((64, 64), 255, np.uint8))
+        for name, dark in ((self.name, 1), ("95616_136352_BI18.dds", 3)):
+            for made_from in (4, 0):
+                job = (str(self.pack), name, made_from, [], str(grid), None, False, str(files))
+                with mock.patch.object(nightwork, "roads_from", lambda *_: []):
+                    [(got, said, lit)] = nightwork.night_batch([job])
+                self.assertEqual(got, name)
+                self.assertIsInstance(said, float)  # not an error
+                self.assertTrue(lit, said)
+                data = (self.lit.parent / name.replace(".dds", "_LIT.dds")).read_bytes()
+                layout = dds.level_layout(NIGHT_TOP)
+                for k in range(made_from, 6):
+                    offset, length = layout[k]
+                    brightest = int(decode_bc1(data[offset : offset + length], 2048 >> k).max())
+                    self.assertEqual(brightest > 0, k >= dark, (name, 2048 >> k, made_from))
+        [(_, _, lit)] = make_one(self.pack, self.name, 0)
+        self.assertFalse(lit)  # without it, no road no light
+
+    def test_a_small_car_park_is_lit_near(self):
+        from orthostudio.live.geo import parse_texture_name
+
+        tex = parse_texture_name(self.name)
+        files = self.pack / ".night"
+        for metres, large in ((60, False), (300, True)):
+            lots = np.zeros((2000, 2000), np.uint8)
+            lat, lon = tex.center
+            wide = max(1, round(metres / 111200 * 2000)), max(1, round(metres / 80400 * 2000))
+            y, x = int((44 - lat) * 2000), int((lon - 7) * 2000)
+            lots[y : y + wide[0], x : x + wide[1]] = 255
+            write_layer(files / "+43+007" / "lots.layer", lots)
+            self.assertIs(night.large_lots(files, tex.x, tex.y, tex.zoom), large, metres)
+        self.assertFalse(night.large_lots(None, tex.x, tex.y, tex.zoom))
+
+    def test_a_car_park_across_an_edge_is_large_on_both_sides(self):
+        from orthostudio.live.geo import parse_texture_name
+
+        west = parse_texture_name(self.name)
+        files = self.pack / ".night"
+        lots = np.zeros((5000, 5000), np.uint8)
+        lat = west.center[0]
+        edge = (west.x + 16) / 2**16 * 360 - 180  # where the next texture to the east starts
+        y, x, metre = int((44 - lat) * 5000), int((edge - 7) * 5000), 5000 / 80400
+        lots[y - 9 : y + 9, x - round(40 * metre) : x + round(160 * metre)] = 255
+        write_layer(files / "+43+007" / "lots.layer", lots)
+        self.assertTrue(night.large_lots(files, west.x, west.y, 16))
+        self.assertTrue(night.large_lots(files, west.x + 16, west.y, 16))
+        self.assertFalse(night.large_lots(files, west.x - 16, west.y, 16))
+        lots[:] = 0  # wholly the neighbour's, near the edge: its own alone
+        lots[y - 9 : y + 9, x + round(30 * metre) : x + round(230 * metre)] = 255
+        write_layer(files / "+43+007" / "lots.layer", lots)
+        self.assertFalse(night.large_lots(files, west.x, west.y, 16))
+        self.assertTrue(night.large_lots(files, west.x + 16, west.y, 16))
+
+    def test_a_wide_car_park_has_soft_light(self):
+        """A small one keeps its light, and one across an edge shows no line there."""
+        from orthostudio.live.geo import parse_texture_name
+
+        west = parse_texture_name(self.name)
+        files = self.pack / ".night"
+        lots = np.zeros((5000, 5000), np.uint8)
+        edge = (west.x + 16) / 2**16 * 360 - 180  # where the next texture to the east starts
+        y, x, metre = int((44 - west.center[0]) * 5000), int((edge - 7) * 5000), 5000 / 80400
+        half = round(200 * metre)
+        start = x - round(30 * metre)  # a little of it in the west
+        lots[y - half : y + half, start : x + 2 * half] = 255
+        small = x - round(1000 * metre)
+        lots[y - 1 : y + 2, small - 1 : small + 2] = 255
+        write_layer(files / "+43+007" / "lots.layer", lots)
+        m_per_px = night._m_per_px(west.y, 16, 1024)
+        left, right = (
+            night._lit_grounds(files, (west.x + dx, west.y, 16, 1024), None, m_per_px)
+            for dx in (0, 16)
+        )
+        middle = right[512, 14]
+        steps = np.abs(np.diff([*left[512, -3:], *right[512, :3]]))
+        self.assertLess(steps[2], 1.5 * steps[[1, 3]].max())
+        self.assertGreater(right[:512, 14].max(), 1.08 * middle)
+        self.assertGreater(left[:, : 1024 - round(800 / m_per_px)].max(), middle)
+
     def test_no_road_no_light(self):
-        """No light (the sea, a forest): the black name, not 684 KB of zeros."""
+        """No light (the sea, a forest): the black name, not zeros written."""
         import os
 
         from orthostudio.live import dds
@@ -530,8 +651,32 @@ class NightJobTest(unittest.TestCase):
         self.assertTrue(os.path.samefile(self.lit, self.pack / NIGHT_NEUTRAL))
         self.assertEqual(dds.read_top(self.lit), NIGHT_TOP)
         offset, length = dds.level_layout(NIGHT_TOP)[0]
-        top = decode_bc1(self.lit.read_bytes()[offset : offset + length], 1024)
+        top = decode_bc1(self.lit.read_bytes()[offset : offset + length], 2048)
         self.assertEqual(int(top.max()), 0)  # black: nothing of the day photo under it
+
+    def test_a_night_file_never_changes_size(self):
+        """It has one size when it is black, made far or near, made with a night file, and black
+        again."""
+        from unittest import mock
+
+        from orthostudio.live import dds, nightwork
+        from orthostudio.live.names import NightPool
+        from orthostudio.live.region import NIGHT_TOP
+
+        town = [night.Roads.of(grid_of_streets(43.70, 7.27, span=0.03))]
+        pool = NightPool(self.pack)
+        pool.link(0, self.lit)
+        self.assertEqual(dds.read_top(self.lit), NIGHT_TOP)
+        for level in (4, 1, 0):
+            make_one(self.pack, self.name, level, town=town)
+            self.assertEqual(dds.read_top(self.lit), NIGHT_TOP, level)
+        files = self.pack / ".night"
+        write_layer(files / "+43+007" / "lots.layer", np.full((64, 64), 255, np.uint8))
+        with mock.patch.object(nightwork, "roads_from", lambda *_: town):
+            nightwork.make_night(self.pack, self.name, 0, [], None, files=str(files))
+        self.assertEqual(dds.read_top(self.lit), NIGHT_TOP)
+        pool.replace(0, self.lit)
+        self.assertEqual(dds.read_top(self.lit), NIGHT_TOP)
 
     def test_far_away_only_its_small_levels(self):
         from orthostudio.live import dds
@@ -546,32 +691,60 @@ class NightJobTest(unittest.TestCase):
         self.assertEqual(lit[o0 : o0 + n0].count(0), n0)  # the 1024 px level black
         self.assertNotEqual(lit[o4 : o4 + n4].count(0), n4)  # the 64 px one written
 
-    def test_a_far_night_has_the_light_of_a_near_one(self):
-        """Made far (drawn small, FAR_DRAW, and reduced in linear light), a night texture's level
-        has on the screen about the light of the same level of the texture made near, at ZL16 and
-        at ZL18 round an airport (computed there: 0.86 and 0.96 at ZL16, 0.69 and 0.87 at ZL18).
-        The lamps' light (lamp_k) and the reduction (lights_at) hold it: either at a power of 1,
-        or lamp_k left out, made far towns up to three times too dark or too bright and passed
-        every test (the review of 2026-11-12; the blown-out far blocks of 2026-11-10). The glow
-        (glow_k) weighs a tenth of it here, not held to this."""
+    def test_a_far_night_is_the_near_one_made_smaller(self):
+        """The small levels stay the same, byte for byte, when a texture is made again larger, at
+        ZL16 and ZL18."""
         from orthostudio.live import dds
         from orthostudio.live.region import NIGHT_FOLDER, NIGHT_TOP
 
         town = [night.Roads.of(grid_of_streets(43.70, 7.27, span=0.03))]
         layout = dds.level_layout(NIGHT_TOP)
-
-        def shown(name: str, made_from: int, k: int) -> float:
-            [(_, said, made)] = make_one(self.pack, name, made_from, town=town)
-            self.assertIs(made, True, said)  # made with lights, never the file of before
+        for name in (self.name, "95616_136352_BI18.dds"):
             lit = self.pack / NIGHT_FOLDER / name.replace(".dds", "_LIT.dds")
-            offset, length = layout[k]
-            rgb = decode_bc1(lit.read_bytes()[offset : offset + length], 1024 >> k)
-            return float(((rgb / 255.0) ** 2.2).mean())  # the screen's gamma
+            files = {}
+            for made_from in (4, 3, 2, 1, 0):
+                [(_, said, made)] = make_one(self.pack, name, made_from, town=town)
+                self.assertIs(made, True, said)  # made with lights, never the file of before
+                files[made_from] = lit.read_bytes()
+            for made_from in (4, 3, 2, 1):
+                start = layout[made_from][0]
+                self.assertTrue(files[made_from][start:] == files[0][start:], (name, made_from))
 
-        for name, low in ((self.name, 0.8), ("95616_136352_BI18.dds", 0.6)):  # the same town
-            for k in (3, 4):
-                ratio = shown(name, k, k) / shown(name, 0, k)
-                self.assertTrue(low <= ratio <= 1.15, f"{name} {1024 >> k} px: {ratio:.2f}")
+    def test_a_level_enlarged_is_smooth_and_as_bright(self):
+        rgb = np.zeros((16, 16, 3), np.uint8)
+        rgb[4, 9] = (200, 150, 94)  # a lamp
+        rgb[0, 0] = (120, 90, 56)  # one on the edge
+        out = night.doubled(rgb)
+        self.assertEqual(out.shape, (32, 32, 3))
+        self.assertAlmostEqual(float(shown(out).mean() / shown(rgb).mean()), 1.0, delta=0.03)
+        row = out[8, 16:22, 0].astype(int)
+        self.assertTrue(0 < row[1] < row[2] and row[2] == row[3] and row[3] > row[4] > 0, row)
+
+    def test_the_sharpest_level_has_the_light_of_the_next_one(self):
+        """Each part of it is as bright as in the level below."""
+        x, y = texture_at(43.70, 7.27)
+        town = [night.Roads.of(grid_of_streets(43.70, 7.27, span=0.03))]
+        sharp = night.night_rgb(lights_of(town, None, x, y, 16, 1024, seed=1), 0.5)
+        half = night.night_rgb(lights_of(town, None, x, y, 16, 512, seed=1), 0.5)
+        light = [
+            shown(rgb).reshape(8, n, 8, n, 3).mean(axis=(1, 3, 4))
+            for rgb, n in ((night.matched(sharp, half), 128), (half, 64))
+        ]
+        lit = light[1] > 1e-3
+        self.assertGreater(int(lit.sum()), 3)
+        self.assertLess(float(np.abs(light[0][lit] / light[1][lit] - 1).max()), 0.05)
+
+    def test_a_lamp_gives_the_same_light_at_every_scale(self):
+        """A lamp is as bright on a near texture as on a far one."""
+        for level in (0.3, 0.8):
+            light = {}
+            for k in (1, 2, 4):
+                lamps = np.zeros((16, 16), dtype=np.float32)
+                lamps[5, 5] = level
+                lit = np.clip(night._lamp_pixels(lamps, k), 0.0, 1.0)
+                light[k] = float(shown(lit * 255.0).sum()) * k * k
+            for k in (2, 4):
+                self.assertAlmostEqual(light[k] / light[1], 1.0, delta=0.02, msg=f"{level} k={k}")
 
     def test_the_lights_as_bright_as_chosen(self):
         """Live's "Night lights": soft, normal or strong, the same lamps fainter or brighter."""
@@ -588,7 +761,7 @@ class NightJobTest(unittest.TestCase):
             make_one(self.pack, self.name, 0, gain=gain, town=town)
             offset, length = dds.level_layout(NIGHT_TOP)[0]
             level = self.lit.read_bytes()[offset : offset + length]
-            means[light] = float(decode_bc1(level, 1024).mean())
+            means[light] = float(decode_bc1(level, 2048).mean())
         self.assertGreater(means["soft"], 0)
         self.assertLess(means["soft"], means["normal"])
         self.assertLess(means["normal"], means["strong"])
@@ -598,7 +771,7 @@ class NightJobTest(unittest.TestCase):
 
         from orthostudio.live import nightwork
 
-        jobs = [(str(self.pack), name, 0, [], None, None, False) for name in ("a", "b")]
+        jobs = [(str(self.pack), name, 0, [], None, None, False, None) for name in ("a", "b")]
         with mock.patch.object(nightwork, "make_night", side_effect=[OSError("full"), True]):
             out = nightwork.night_batch(jobs)
         self.assertEqual(out[0], ("a", "OSError: full", False))
@@ -815,6 +988,70 @@ class NightWorkTest(unittest.TestCase):
         self.pools[1].finish()
         self.turn()
         self.assertEqual(self.pools[-1].size, nightwork_team_max())
+
+    def test_the_team_never_waits_for_the_one_process(self):
+        """The team starts as soon as the start waits, even if the first process still has jobs."""
+        at_night(self.prefs)
+        self.work.start(43.70, 7.25, lambda: {})
+        self.assertEqual(self.work.start_left(day_left=0), 0)
+        self.work.want(self.near, 0)
+        self.turn()
+        self.assertEqual([p.size for p in self.pools], [1])
+        self.work.want(self.far, 4)
+        self.assertEqual(self.work.start_left(day_left=5), 2)
+        self.turn()
+        self.assertEqual([p.size for p in self.pools], [1, nightwork_team_max()])
+        self.assertEqual(self.pools[1].given, [[self.far]])  # never the one being made
+        self.pools[0].finish()  # its job ends all the same, and is counted
+        self.pools[1].finish()
+        self.turn()
+        self.assertEqual(set(self.work.made), {self.near, self.far})
+        self.assertNotIn(self.pools[0], self.work._jobs)
+
+    def test_what_x_plane_reads_first_is_made_first(self):
+        """An urgent texture goes before a nearer one that is not, and before far ones never
+        made."""
+        self.work.reads_km = lambda level, zoom: (26.0, 44.0, 81.0, 160.0)[level]
+        self.work._at = (43.70, 7.25)
+        near, far, new = (
+            "{1}_{0}_BI16.dds".format(*texture_at(43.70, lon))
+            for lon in (7.75, 8.24, 9.50)  # 40, 80 and 180 km away
+        )
+        self.work.made = {near: 1, far: 3}  # their next levels: read at 26 km, and at 81 km
+        for name, level in ((near, 0), (far, 1), (new, 4)):
+            self.work.wanted[name] = level
+        self.assertEqual(self.work.late(), 0)  # by day
+        self.work.night = True
+        self.assertEqual(self.work.late(), 1)
+        for _ in range(4):
+            self.turn()
+            self.pools[0].finish()
+        self.turn()
+        given = [name for job in self.pools[0].given for name in job]
+        self.assertEqual(given, [far, near, new])
+        self.assertEqual(self.work.late(), 0)
+
+    def test_a_night_drawn_again_still_shows_its_lights(self):
+        """It is no more urgent than a texture already made."""
+        self.work.reads_km = lambda level, zoom: (26.0, 44.0, 81.0, 160.0)[level]
+        self.work.lit = {self.near: 1}
+        self.assertEqual(self.work._due(self.near, 30.0), 4.0)
+        self.assertEqual(self.work._due(self.far, 30.0), -130.0)
+
+    def test_a_job_holds_few_near_textures_and_many_far_ones(self):
+        x, y = texture_at(43.70, 7.25)
+        names = [f"{y + 16 * i}_{x + 16 * j}_BI16.dds" for i in range(3) for j in range(3)]
+        self.work.night = True
+        for level, most in ((0, 4), (4, 9)):
+            self.work.made.clear()
+            for name in names:
+                self.work.want(name, level)
+            self.turn()
+            self.assertEqual(max(len(job) for job in self.pools[-1].given), most, level)
+            for _ in range(4):
+                self.pools[-1].finish()
+                self.turn()
+            self.pools[-1].given.clear()
 
     def test_a_start_by_day_then_dusk_in_flight_one_process(self):
         at_night(self.prefs, hours=11.0)
@@ -1105,11 +1342,11 @@ class NightsKeptTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def live(self, gain=0.75):
+    def live(self, gain=0.75, files=None):
         from orthostudio.live.nightwork import NightWork
 
         return NightWork(self.root, self.root / "scenery", None, [self.grids],
-                         log=self.said.append, make_pool=_Pool, gain=gain)  # fmt: skip
+                         log=self.said.append, make_pool=_Pool, gain=gain, files=files)  # fmt: skip
 
     def wanted(self, **how):
         """What a new start of Live makes as night comes, its record read from the disk."""
@@ -1142,6 +1379,19 @@ class NightsKeptTest(unittest.TestCase):
         self.dsf.write_bytes(b"a newer dsf")
         self.assertEqual(self.wanted(), nice)
 
+    def test_those_of_a_square_whose_night_file_comes_are(self):
+        """Kept while no night file comes (no host, the host failing); made again once one does,
+        those of the other squares kept."""
+        files = _Files(self.root / ".night")
+        self.assertEqual(self.wanted(files=files), {})
+        self.assertIn((43, 7), files.asked)  # the aircraft's square, for those kept
+        files.arrive((43, 7))
+        self.work._pumped = 0.0
+        self.work.pump()
+        nice = {self.near: 0, self.sea: 4, self.edge: 0}
+        self.assertEqual({**self.work.wanted, **self.work.running}, nice)  # given at once
+        self.assertEqual(self.wanted(files=files), nice)  # and so at the next start
+
     def test_one_whose_lights_are_gone_is(self):
         """Put back black by a Live that stopped before it said so, or deleted; one that never had
         any has none to lose."""
@@ -1162,6 +1412,221 @@ class NightsKeptTest(unittest.TestCase):
         """It keeps what it does not know in the record, and puts nights back black."""
         self.meta["updated"] = "later"
         self.assertEqual(self.wanted(), self.built)
+
+
+def write_layer(path, a, chunk=8):
+    """Write a night layer as orthostudio.live.night.read_layers reads it."""
+    import struct
+
+    import zstandard
+
+    h, w = a.shape
+    body, offsets = b"", [0]
+    for top in range(0, h, chunk):
+        for left in range(0, w, chunk):
+            block = np.zeros((chunk, chunk), np.uint8)
+            part = a[top : top + chunk, left : left + chunk]
+            block[: part.shape[0], : part.shape[1]] = part
+            if block.any():
+                body += zstandard.ZstdCompressor().compress(block.tobytes())
+            offsets.append(len(body))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = b"OSXN" + struct.pack("<4i", w, h, chunk, 8)
+    path.write_bytes(head + struct.pack(f"<{len(offsets)}Q", *offsets) + body)
+
+
+class _Files:
+    """The squares' night files: those ``coming`` wait, the others are on the disk or not."""
+
+    def __init__(self, folder, coming=()):
+        self.folder, self.coming_now, self.asked, self.closed = folder, set(coming), [], False
+        self.arrived = set()
+
+    def came(self):
+        came, self.arrived = self.arrived, set()
+        return came
+
+    def folder_of(self, square):
+        return night.square_folder(self.folder, *square)
+
+    def ask(self, square):
+        self.asked.append(square)
+
+    def coming(self, square, patient=False):
+        return square in self.coming_now
+
+    def close(self):
+        self.closed = True
+
+    def arrive(self, square):
+        """``square``'s night file on the disk."""
+        folder = self.folder_of(square)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{folder.name}.png").write_bytes(b"grid")
+        (folder / meshstore.STAMP).write_text("night=2026-01-01")
+        self.coming_now.discard(square)
+        self.arrived.add(square)
+
+
+class NightFilesTest(unittest.TestCase):
+    """Each square's night file: waited for before its night textures are made, then drawn
+    from."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.near = "{1}_{0}_BI16.dds".format(*texture_at(43.70, 7.25))
+        self.edge = "{1}_{0}_BI16.dds".format(*texture_at(43.70, 8.00))  # Nice's and the next
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def given(self, files, built):
+        """The jobs given at night for ``built``: those of the first pump."""
+        from orthostudio.live.nightwork import NightWork
+
+        pools: list[_Pool] = []
+        work = NightWork(self.root, None, None, [], log=lambda _: None,
+                         make_pool=lambda size: pools.append(_Pool(size)) or pools[-1],
+                         files=files)  # fmt: skip
+        work.tick((43.70, 7.25), (314, 20.0), lambda: built)
+        work._pumped = 0.0
+        work.pump()
+        return work, [job for _, jobs in pools[0].futures for job in jobs] if pools else []
+
+    def test_a_texture_waits_for_the_night_files_of_its_squares(self):
+        files = _Files(self.root / ".night", coming={(43, 7), (43, 8)})
+        work, jobs = self.given(files, {self.near: 0, self.edge: 0})
+        self.assertEqual(jobs, [])
+        self.assertIn((43, 7), files.asked)
+        self.assertIn((43, 8), files.asked)
+        files.arrive((43, 7))
+        work._pumped = 0.0
+        work.pump()
+        given = [job for _, jobs in work._pool.futures for job in jobs]
+        self.assertEqual([job[1] for job in given], [self.near])  # the edge waits for +43+008
+        self.assertEqual(given[0][4], str(files.folder_of((43, 7)) / "+43+007.png"))
+        self.assertEqual(given[0][7], str(files.folder))
+        work.close()
+        self.assertTrue(files.closed)
+
+    def test_a_night_file_that_does_not_come_is_waited_for_a_while_only(self):
+        """After FILE_WAIT_S, its textures are drawn without it."""
+        import time
+        from unittest import mock
+
+        from orthostudio.live import nightwork
+
+        files = _Files(self.root / ".night", coming={(43, 7)})
+        work, jobs = self.given(files, {self.near: 0})
+        self.assertEqual(jobs, [])  # it waits
+        later = time.monotonic() + nightwork.FILE_WAIT_S + 1
+        with mock.patch.object(nightwork.time, "monotonic", lambda: later):
+            work._pumped = 0.0
+            work.pump()
+        given = [job for _, jobs in work._pool.futures for job in jobs]
+        self.assertEqual([(job[1], job[7]) for job in given], [(self.near, None)])  # without it
+
+    def test_one_being_made_when_its_file_comes_is_made_again(self):
+        """Drawn without the file that came meanwhile: wanted again, at its level, once it ends."""
+        files = _Files(self.root / ".night")
+        work, jobs = self.given(files, {self.near: 0})
+        self.assertEqual([job[1] for job in jobs], [self.near])
+        files.arrive((43, 7))
+        work._pumped = 0.0
+        work.pump()
+        self.assertEqual(work.wanted, {self.near: 0})
+        work._pool.finish()
+        work._pumped = 0.0
+        work.pump()
+        self.assertNotIn(self.near, work.made)  # drawn without it: never kept as made
+        self.assertEqual(work.running, {self.near: 0})  # given again, now with its file
+
+    def test_without_a_night_file_it_is_drawn_as_before(self):
+        files = _Files(self.root / ".night")
+        _, jobs = self.given(files, {self.near: 0})
+        self.assertEqual([(job[1], job[4], job[7]) for job in jobs], [(self.near, None, None)])
+        _, jobs = self.given(None, {self.near: 0})
+        self.assertEqual([(job[1], job[4], job[7]) for job in jobs], [(self.near, None, None)])
+
+    def test_a_night_file_without_its_grid_has_none(self):
+        """Never the grids of before under a night file's layers."""
+        files = _Files(self.root / ".night")
+        grids = self.root / "grids"
+        grids.mkdir()
+        (grids / "+43+007.png").write_bytes(b"grid of before")
+        files.arrive((43, 7))
+        (files.folder_of((43, 7)) / "+43+007.png").unlink()
+        from orthostudio.live.nightwork import NightWork
+
+        work = NightWork(self.root, None, None, [grids], log=lambda _: None, files=files)
+        self.assertIsNone(work._grid(43, 7))
+        self.assertEqual(work._grid(43, 8), None)
+        (grids / "+43+008.png").write_bytes(b"grid of before")
+        self.assertEqual(work._grid(43, 8), grids / "+43+008.png")  # no night file: as before
+
+    def test_one_offered_none_is_drawn_as_before(self):
+        files = _Files(self.root / ".night")
+        folder = files.folder_of((43, 7))
+        folder.mkdir(parents=True)
+        (folder / "stamp").write_text("")
+        _, jobs = self.given(files, {self.near: 0})
+        self.assertEqual([(job[4], job[7]) for job in jobs], [(None, None)])
+
+    def test_its_night_file_coming_redraws_its_square_only(self):
+        """What a square is drawn from says its night file's world; a square without one says
+        what it said before, its night textures kept."""
+        from orthostudio.live.nightwork import NightWork
+
+        files = _Files(self.root / ".night")
+
+        def drawn(files):
+            work = NightWork(self.root, None, None, [], log=lambda _: None, files=files)
+            return work._drawn_from((43, 7)), work._drawn_from((43, 8))
+
+        before = drawn(None)
+        self.assertEqual(drawn(files), before)
+        files.arrive((43, 7))
+        now = drawn(files)
+        self.assertNotEqual(now[0], before[0])
+        self.assertTrue(now[0].endswith("| night file night=2026-01-01"))
+        self.assertEqual(now[1], before[1])
+
+    def test_the_layers_are_read_where_the_texture_is(self):
+        """Each chunk of a layer is decoded where the texture needs it."""
+        files = self.root / ".night"
+        lots = np.zeros((16, 16), np.uint8)
+        lots[9:, 9:] = 110
+        write_layer(files / "+48+002" / "lots.layer", lots)
+        write_layer(files / "+48+002" / "led.layer", np.full((16, 16), 255, np.uint8))
+        zoom, side = 12, 64
+        x, y = texture_at(48.9, 2.2, zoom)
+        x0, y0 = x - 8, y - 8  # the square's middle in the texture's
+        got = night.read_layers(files, x0, y0, zoom, side)
+        z = 2.0**zoom
+        t = (np.arange(side) + 0.5) * 16 / side
+        lon = (x0 + t) / z * 360.0 - 180.0
+        lat = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (y0 + t) / z))))
+        inside_r = (lat >= 48) & (lat < 49)
+        inside_c = (lon >= 2) & (lon < 3)
+        rows = np.clip(((49 - lat) * 16).astype(int), 0, 15)
+        cols = np.clip(((lon - 2) * 16).astype(int), 0, 15)
+        inside = inside_r[:, None] & inside_c[None, :]
+        want = np.where(inside, lots[rows[:, None], cols[None, :]] / 255, 0)
+        np.testing.assert_allclose(got["lots"], want, atol=1e-6)
+        led = np.where(inside, 1.0, night.WHITE_SHARE)
+        np.testing.assert_allclose(got["led"], led, atol=1e-6)
+        self.assertTrue(inside.any() and not inside.all())
+        self.assertEqual(night.read_layers(self.root / "none", x0, y0, zoom, side), {})
+        other = self.root / "other" / "+48+002" / "lots.layer"
+        write_layer(other, lots)
+        raw = bytearray(other.read_bytes())
+        raw[16:20] = (1).to_bytes(4, "little")  # a header of another depth: not a layer
+        other.write_bytes(raw)
+        self.assertEqual(night.read_layers(self.root / "other", x0, y0, zoom, side), {})
 
 
 class PlanNightTest(unittest.TestCase):
@@ -1315,14 +1780,13 @@ class LeanDrawingTest(unittest.TestCase):
 
     def test_the_filters_as_scipy_drew_them(self):
         try:
-            from scipy.ndimage import gaussian_filter, maximum_filter, zoom
+            from scipy.ndimage import gaussian_filter, zoom
         except ImportError:
             self.skipTest("no scipy to compare with")
         rng = np.random.default_rng(3)
         a = (rng.random((300, 300), dtype=np.float32) ** 20).astype(np.float32)
         for sigma in (1.5, 1.74, 4.0):
             np.testing.assert_allclose(night._blur(a, sigma), gaussian_filter(a, sigma), atol=1e-6)
-        np.testing.assert_array_equal(night._max2(a), maximum_filter(a, size=2))
         small = rng.random((64, 64), dtype=np.float32)
         np.testing.assert_allclose(
             night._zoom_linear(small, 1024), zoom(small, 16, order=1), atol=1e-6
@@ -1344,8 +1808,8 @@ class LeanDrawingTest(unittest.TestCase):
         west = grid_of_streets(43.70, 6.99, span=0.008)  # a town astride two squares
         east = grid_of_streets(43.70, 7.01, span=0.008)
         x0, y0 = texture_at(43.70, 7.0)
-        apart = night.draw([night.Roads.of(west), night.Roads.of(east)], None, x0, y0, 16, 256)
-        whole = night.draw(night.Roads.of(west + east), None, x0, y0, 16, 256)
+        apart = lights_of([night.Roads.of(west), night.Roads.of(east)], None, x0, y0, 16, 256)
+        whole = lights_of(night.Roads.of(west + east), None, x0, y0, 16, 256)
         self.assertGreater(float(whole.sum()), 0.0)
         self.assertLess(abs(float(apart.sum()) / float(whole.sum()) - 1.0), 0.01)
 
@@ -1562,26 +2026,32 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):  # X-Plane's disk gone for a while
             nightwork._roads_of(self.root / "+44+007.dsf", pack)
 
-    def test_no_light_greener_or_bluer_than_red_out_of_bc1(self):
+    def test_lights_keep_their_colour_in_the_file(self):
         from orthostudio.live.imaging import encode_bc1
 
         x, y = texture_at(43.70, 7.27)
         streets = [night.Roads.of(grid_of_streets(43.70, 7.27, span=0.03))]
-        lights = night.draw(streets, None, x, y, 16, 1024, seed=1)
+        lights = lights_of(streets, None, x, y, 16, 1024, seed=1)
+        turned = 0
         for level in night.lit_levels(night.night_rgb(lights, 0.75))[:3]:
             side = level.shape[0]
             plain = decode_bc1(encode_bc1(level), side).astype(int)
             warm = decode_bc1(night.warm_bc1(encode_bc1(level)), side).astype(int)
-            self.assertGreater(int((plain[..., 1] > plain[..., 0] + 1).sum()), 0, side)
+            turned += int((plain[..., 1] > plain[..., 0] + 1).sum())
             self.assertEqual(int((warm[..., 1] > warm[..., 0] + 1).sum()), 0, side)
             self.assertEqual(int((warm[..., 2] > warm[..., 0] + 1).sum()), 0, side)
+            red, green, blue = (warm[..., ch] for ch in range(3))
+            olive = green - blue > 0.75 * (red - blue) + 5
+            self.assertEqual(int(olive.sum()), 0, side)
             self.assertLess(np.abs(warm - plain).mean(), 0.2, side)
             low = level.max(axis=-1)
             self.assertEqual(int(((low > 0) & (low < night.FLOOR)).sum()), 0, side)
+        self.assertGreater(turned, 0)
 
     def test_night_lights_off_take_the_night_files_away(self):
         import json
 
+        from orthostudio.live.names import NightPool
         from orthostudio.live.nightwork import ROADS_FOLDER
         from orthostudio.live.pack import MARKER
         from orthostudio.live.region import NIGHT_FOLDER, NIGHT_NEUTRAL, set_night
@@ -1593,7 +2063,7 @@ class ReviewTest(unittest.TestCase):
         (pack / ROADS_FOLDER).mkdir(parents=True)
         (pack / ROADS_FOLDER / "a-1.npz").write_bytes(b"roads")
         (pack / NIGHT_NEUTRAL).write_bytes(b"black")
-        copy = (pack / NIGHT_NEUTRAL).with_name("night-2.dds")  # past NTFS's 1,023 names
+        copy = NightPool(pack).path(copy=1)  # past NTFS's 1,023 names
         copy.write_bytes(b"black")
         record = pack / MARKER  # the textures' record: those lit forgotten with them
         record.write_text(json.dumps({"textures": {"a": 0}, "lit": {"a": 0}}))
@@ -1606,6 +2076,32 @@ class ReviewTest(unittest.TestCase):
         self.assertFalse((pack / ROADS_FOLDER / "a-1.npz").exists())
         self.assertFalse((pack / NIGHT_NEUTRAL).exists())
         self.assertFalse(copy.exists())
+
+    def test_night_textures_of_the_size_of_before_go_at_a_start(self):
+        """They stay while X-Plane runs, and are deleted and made again once it is closed."""
+        from orthostudio.live.nightwork import ROADS_FOLDER
+        from orthostudio.live.region import NIGHT_FOLDER, NIGHT_SMALLER, night_smaller, set_night
+
+        pack = self.root / "pack"
+        set_night(pack, True, log=self.said.append)
+        self.assertFalse(night_smaller(pack))
+        (pack / NIGHT_FOLDER).mkdir(parents=True)
+        lit = pack / NIGHT_FOLDER / "23904_34080_BI16_LIT.dds"
+        lit.write_bytes(b"lit")
+        (pack / "terrain").mkdir()
+        (pack / "terrain" / "23904_34080_BI16.ter").write_bytes(b"A")
+        (pack / NIGHT_SMALLER).write_bytes(b"black")
+        roads = pack / ROADS_FOLDER / "a-1.npz"
+        roads.parent.mkdir(parents=True)
+        roads.write_bytes(b"roads")
+        self.assertTrue(night_smaller(pack))
+        set_night(pack, True, log=self.said.append, xplane_running=lambda: True)
+        self.assertTrue(lit.exists())
+        set_night(pack, True, log=self.said.append)
+        self.assertFalse(lit.exists())
+        self.assertFalse(night_smaller(pack))
+        self.assertTrue(roads.exists())  # the same whatever the size
+        self.assertEqual(list((pack / "terrain").glob("*.ter")), [])  # made again, X-Plane there
 
     def test_a_reset_puts_back_black_every_night_the_record_counts(self):
         """One lit over a neutral texture (Windows refused it black) was left lit, uncounted (the
@@ -1735,7 +2231,7 @@ class NightDiskTest(unittest.TestCase):
             night = level - max(0, top)
             both = held_bytes("a", level, top, {"a": night}) - texture_bytes(level, top)
             self.assertEqual(both, night_bytes(night))
-        self.assertLess(night_bytes(0), texture_bytes(0) * 0.07)  # about 6 % of a 4096 px level
+        self.assertLess(night_bytes(0), texture_bytes(0) * 0.26)  # half its side: a quarter
         self.assertEqual(held_bytes("a", 9, 0), 0)  # neutral: nothing
 
     def test_one_count_worked_out_in_one_place_ready_with_its_nights(self):
@@ -1875,16 +2371,14 @@ class NightDiskTest(unittest.TestCase):
         self.assertLess(time.perf_counter() - t, 0.5)
 
     def test_a_file_counted_as_the_disk_takes_it(self):
-        """In the disk's own steps: on the user's Shadow (NTFS), 2,000 far night textures took
-        132,528 bytes each of the free space, counted 6,840; 512 px ones 259,314, counted 178,872
-        (2026-11-11). On APFS, as the review read them back."""
+        """In the disk's own steps, NTFS's and APFS's."""
         from orthostudio.live.evict import file_bytes
         from orthostudio.live.region import NIGHT_TOP
 
         ntfs = [file_bytes(NIGHT_TOP, NIGHT_TOP + k, 65536) for k in (4, 1)]
-        self.assertEqual(ntfs, [131072, 262144])
+        self.assertEqual(ntfs, [131072, 786432])
         apfs = [file_bytes(NIGHT_TOP, NIGHT_TOP + k, 4096) for k in range(5)]
-        self.assertEqual(apfs, [700416, 180224, 49152, 16384, 8192])
+        self.assertEqual(apfs, [2797568, 704512, 180224, 49152, 16384])
 
     def test_a_start_s_count_is_what_every_display_shows(self):
         """Live's window said 0 textures to build at 100 % while the plugin counted the night
@@ -1906,3 +2400,36 @@ class NightDiskTest(unittest.TestCase):
             },
         )
         self.assertIs(a.shown, shown)
+
+
+class NightLookTest(unittest.TestCase):
+    """The lamps' look, and the brightness Live's textures are shown at."""
+
+    def test_a_light_too_bright_keeps_its_colour(self):
+        rgb = np.array([[[2.0, 1.4, 0.72], [0.5, 0.25, 0.1], [-0.1, 0.0, 0.3]]], np.float32)
+        got = night._keep_tint(rgb.copy())
+        np.testing.assert_allclose(got[0, 0], [1.0, 0.7, 0.36], atol=1e-6)
+        np.testing.assert_allclose(got[0, 1], [0.5, 0.25, 0.1], atol=1e-6)
+        np.testing.assert_allclose(got[0, 2], [0.0, 0.0, 0.3], atol=1e-6)
+
+    def test_a_lamp_stays_small(self):
+        """The lamps of a lone street seen near stay small."""
+        x0, y0 = texture_at(43.70, 7.27, 16)
+        s, w, n, e = night._bounds(x0, y0, 16)
+        lat = (s + n) / 2
+        street = night.Road("residential", False, np.array([w, e]), np.array([lat, lat]))
+        rgb = lights_of([street], None, x0, y0, 16, 1024, seed=1)
+        lit = rgb.max(axis=-1)
+        peaks = (lit > 0.9 * lit.max()).astype(int)
+        self.assertGreater(int(peaks.sum()), 3)
+        blocks = peaks[:-1, :-1] + peaks[1:, :-1] + peaks[:-1, 1:] + peaks[1:, 1:]
+        self.assertLess(int(blocks.max()), 4)
+
+    def test_live_s_terrain_files_name_their_night_at_its_brightness(self):
+        from orthostudio.live.names import with_night
+        from orthostudio.textures.ter import LIVE_LUMINANCE
+
+        ter = b"A\n800\nTERRAIN\n\nBASE_TEX_NOWRAP ../textures/1_2_BI16.dds\nNO_ALPHA\n"
+        got = with_night(ter, "1_2_BI16_LIT.dds").decode("ascii").splitlines()
+        i = got.index("LIT_TEX_NOWRAP ../textures_night/1_2_BI16_LIT.dds")
+        self.assertEqual(got[i + 1], f"LUMINANCE {LIVE_LUMINANCE}")

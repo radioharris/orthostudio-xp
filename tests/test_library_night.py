@@ -23,19 +23,21 @@ from orthostudio.clouds.tasks import Tasks
 from orthostudio.errors import OsxpError
 from orthostudio.install import Library, default_library_path
 from orthostudio.install.library import LibraryEntry
+from orthostudio.live import night as live_night
 from orthostudio.live import nightwork
 from orthostudio.model import TileRef
 from orthostudio.pipeline import night
 from orthostudio.pipeline.pack import (
     PackManifest,
     night_listed,
+    night_sum,
     pack_dir_name,
     pack_is_intact,
     read_manifest,
     write_manifest,
     write_pack,
 )
-from orthostudio.textures.ter import NIGHT_FOLDER, night_name
+from orthostudio.textures.ter import LUMINANCE, NIGHT_FOLDER, night_name
 from test_api_fakes import client_for
 from test_build_night import (
     SEA_TEX,
@@ -66,7 +68,7 @@ def _built_pack(root: Path, dsf_dir: Path, **night: Any) -> Path:
     pack = root / pack_dir_name(T)
     listed = {"dsf": T.dsf_relpath.as_posix(), "dsf_size": files.dsf_size, "overlay": ""}
     listed |= {"textures": files.textures, "terrain": files.terrain, "cfg": ""}
-    listed |= night_listed(files.night, night.get("night_lum", 0))
+    listed |= night_listed(files.night, night.get("night_lum", 0), live_night.DRAWN)
     built = {"version": "2.5.0", "night_textures": True} if files.night else {"version": "2.5.0"}
     write_manifest(pack, T, PackManifest(T.name, "BI", 16, files=listed, built=built))
     return pack
@@ -78,6 +80,7 @@ def _add(pack: Path, lum: int = 20) -> int:
         mock.patch.object(night, "global_roads", lambda gs, t: {(t.lat, t.lon): Path("x.dsf")}),
         mock.patch.object(nightwork, "roads_from", lambda *_: _town()),
         mock.patch.object(night, "grid_of", lambda tile: None),
+        mock.patch.object(night, "night_files_of", lambda tile: (Path("/no-night-files"), True)),
         mock.patch.object(night, "luminance", lambda: lum),
     ):
         return night.add_night(pack, global_scenery=None, workers=1)
@@ -142,12 +145,13 @@ def test_a_tile_built_with_night_loses_it_and_gets_it_back(tmp_path: Path) -> No
     assert pack_is_intact(pack, read_manifest(pack))
 
 
+@pytest.mark.parametrize("made_by", ["this version", "an older one", "3.2.0, drawn again"])
 def test_a_night_texture_held_open_is_counted_and_taken_out_at_the_next_try(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, made_by: str
 ) -> None:
     """Windows keeps a file X-Plane holds open: Remove stops at it and says it, the terrain files
     name none, and the manifest counts what is left, so the tile stays whole and keeps its night
-    flag; the next Remove ends it."""
+    flag, and the drawing the files left were made with; the next Remove ends it."""
     dsf_dir = _dsf_dir(tmp_path / "src")
     pack = _built_pack(
         tmp_path / "lit", dsf_dir, night_dir=_run_night(tmp_path / "n", dsf_dir), night_lum=20
@@ -156,6 +160,11 @@ def test_a_night_texture_held_open_is_counted_and_taken_out_at_the_next_try(
     (pack / NIGHT_FOLDER / "held_LIT.dds").write_bytes(lit.read_bytes())
     manifest = read_manifest(pack)
     manifest.files["night"] = 2
+    manifest.files["night_sum"] = night_sum(pack)
+    if made_by == "an older one":
+        del manifest.files["night_drawn"], manifest.files["night_sum"]
+    elif made_by == "3.2.0, drawn again":
+        manifest.files["night_sum"] += 1
     write_manifest(pack, T, manifest)
     real = night.sweep_night
 
@@ -169,6 +178,8 @@ def test_a_night_texture_held_open_is_counted_and_taken_out_at_the_next_try(
     assert err.value.code == "XP_PACK_CONFLICT" and "try again" in err.value.remedy
     left = read_manifest(pack)
     assert left.files["night"] == 1 and left.files["night_lum"] == 0
+    assert ("night_drawn" in left.files) == (made_by == "this version")
+    assert "night_sum" not in left.files  # its texture may be gone
     assert left.built["night_textures"] is True and _lines(pack, TOWN_TEX) == []
     assert pack_is_intact(pack, left)
     monkeypatch.setattr(night, "sweep_night", real)
@@ -200,6 +211,37 @@ def test_live_s_strength_reaches_a_tile_given_its_night_by_the_library(tmp_path:
     assert night.set_strength([pack], 34) == 1
     assert _lines(pack, TOWN_TEX)[1] == "LUMINANCE 34"
     assert read_manifest(pack).files["night_lum"] == 34
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_a_night_drawn_again_by_3_2_0_has_its_own_scale(tmp_path: Path, again: bool) -> None:
+    """Version 3.2.0 gives the textures its strength and may draw them again. It changes nothing
+    else that the manifest says of the night."""
+    pack = _built_pack(tmp_path / "plain", _dsf_dir(tmp_path / "src"))
+    _add(pack, lum=LUMINANCE["strong"])
+    if again:
+        texture = pack / NIGHT_FOLDER / night_name(_photo(TOWN_TEX))
+        texture.write_bytes(texture.read_bytes()[:-1] + b"?")
+    manifest = read_manifest(pack)
+    manifest.files["night_lum"] = night.FIRST_STRONG
+    write_manifest(pack, T, manifest)
+    shown = night.FIRST_STRONG if again else LUMINANCE["strong"]
+    for _ in range(2):  # the app's starts
+        night.set_strength([pack], LUMINANCE["strong"], noted=True)
+        assert read_manifest(pack).files["night_lum"] == shown
+    night.set_strength([pack], LUMINANCE["soft"])
+    shown = round(LUMINANCE["soft"] * shown / LUMINANCE["strong"])
+    assert _lines(pack, TOWN_TEX)[1] == f"LUMINANCE {shown}"
+
+
+def test_a_night_texture_that_cannot_be_read_leaves_the_strength(tmp_path: Path) -> None:
+    pack = _built_pack(tmp_path / "plain", _dsf_dir(tmp_path / "src"))
+    _add(pack, lum=LUMINANCE["normal"])
+    with mock.patch.object(night, "night_sum", side_effect=PermissionError):
+        assert night.set_strength([pack], LUMINANCE["strong"], noted=True) == 0
+    assert read_manifest(pack).files["night_lum"] == LUMINANCE["normal"]
+    night.set_strength([pack], LUMINANCE["strong"], noted=True)
+    assert read_manifest(pack).files["night_lum"] == LUMINANCE["strong"]
 
 
 def test_without_x_plane_s_scenery_of_the_square_nothing_is_written(tmp_path: Path) -> None:

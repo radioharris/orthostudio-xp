@@ -20,6 +20,8 @@ from orthostudio.imagery.grid import TextureId, texture_name, tile_to_wgs84, web
 __all__ = [
     "DECAL_LIB",
     "GROUND_ROUGHNESS",
+    "LIVE_LUMINANCE",
+    "LUMINANCE",
     "NIGHT_FOLDER",
     "ROUGHNESS_STEPS",
     "TEST_TEXTURE",
@@ -234,6 +236,14 @@ def _with_line(text: str, word: str, value: str | None) -> str:
 
 NIGHT_FOLDER = "textures_night"
 """Where a pack's night textures are, beside ``textures``: ``<texture>_LIT.dds`` each."""
+
+LUMINANCE = {"soft": 35, "normal": 60, "strong": 110}
+"""The ``LUMINANCE`` of a terrain file whose night texture is drawn at full strength, for each
+choice of Live's "Night lights" (:data:`orthostudio.live.night.LIGHTS`), so that OrthoStudio XP's
+own tiles follow Live's choice without being drawn again."""
+
+LIVE_LUMINANCE = LUMINANCE["strong"]
+"""The ``LUMINANCE`` of Live's own terrain files, whose lights are drawn at their strength."""
 
 
 def night_name(texture: str) -> str:

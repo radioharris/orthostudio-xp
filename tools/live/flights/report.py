@@ -961,8 +961,8 @@ def report(folder: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
-LIVE_MARKS = ("z_osxp_live", "y_osxp_live_overlays", "OrthoStudio XP Live")
-"""What names Live in X-Plane's log: its pack, its overlay pack, its plugin."""
+LIVE_MARKS = ("z_osxp_live", "y_osxp_live_overlays", "y_osxp_live_lights", "OrthoStudio XP Live")
+"""What names Live in X-Plane's log: its pack, its overlay and lights packs, its plugin."""
 XPLANE_ERROR = re.compile(r"\bE/[A-Z]{2,}|(?i:not found|could not|failed|unable|missing)")
 
 
