@@ -63,6 +63,7 @@ from orthostudio.live.startwork import StartWork
 Log = Callable[[str], None]
 
 WAIT_FOR_XPLANE_S = 2.0  # how often finish() looks whether X-Plane has quit
+BETWEEN_RETRY_S = 60.0  # retry delay, unless own_ground_watch sees a scenery change
 
 
 class RefusedError(Exception):
@@ -677,9 +678,15 @@ def own_ground_watch(
 ) -> Callable[[], None]:
     """What the stream does between two flights: once X-Plane's list of sceneries changed (a tile
     built, taken out or put back in OrthoStudio XP) and X-Plane is not running, which reads that
-    list as it starts, the pilot's own squares are found again (:func:`own_ground`), Live's
-    overlays made for them, and the streamer told: a tile taken out was left alone until Live's
-    next start (Haneda, 2026-10-18)."""
+    list as it starts, the pilot's own squares are found again (:func:`own_ground`) and the
+    streamer told, then Live's overlays made for them: a tile taken out was left alone until
+    Live's next start (Haneda, 2026-10-18).
+
+    A failure (a folder where Live's link goes, the list or an overlay held open by another
+    program) never stops the stream: it is said once, with what the attempt said, and tried again
+    :data:`BETWEEN_RETRY_S` later, or as soon as the list changes again, silent while it fails
+    the same way. The streamer is told the squares found even where the overlays then fail: each
+    square's overlay comes with its ground as it is made (:func:`_overlay_of`)."""
     from orthostudio.live.scenery import _ini
 
     ini = _ini(prepared.xplane)
@@ -691,29 +698,58 @@ def own_ground_watch(
             return 0
 
     seen = [stamp()]
+    # the failure last said, (the list's stamp then, what it was), and when to try again
+    failed: list[tuple[int, str] | None] = [None]
+    retry_at = [0.0]
 
     def rescan() -> None:
-        if stamp() == seen[0] or xplane_running():
+        now = stamp()
+        if now == seen[0] or xplane_running():
             return
-        log("X-Plane's list of sceneries changed: your own sceneries looked for again")
-        covered = own_ground(prepared.xplane, prepared.pack, options, log)
-        _overlays(
-            prepared.xplane,
-            prepared.pack,
-            prepared.sources,
-            covered,
-            options.overlays,
-            False,
-            log,
-            prepared.other_overlays,
-            prepared.chosen_overlays,
-        )
+        if failed[0] is not None and failed[0][0] == now and time.monotonic() < retry_at[0]:
+            return
+        said: list[str] = [
+            "X-Plane's list of sceneries changed: your own sceneries looked for again"
+        ]
+        step = "your own sceneries were not looked for again"
+        try:
+            covered = own_ground(prepared.xplane, prepared.pack, options, said.append)
+            if covered != prepared.covered:
+                streamer.set_covered(covered)
+                prepared.covered = covered
+                if not covered:
+                    said.append(
+                        "your own sceneries cover none of Live's squares now: Live draws them all"
+                    )
+            step = "Live's roads, forests and buildings were not brought up to date"
+            _overlays(
+                prepared.xplane,
+                prepared.pack,
+                prepared.sources,
+                covered,
+                options.overlays,
+                False,
+                said.append,
+                prepared.other_overlays,
+                prepared.chosen_overlays,
+            )
+        except (OsxpError, OSError) as exc:
+            what = f"{exc.message} {exc.remedy}" if isinstance(exc, OsxpError) else str(exc)
+            failure = (stamp(), f"{step} ({what})")
+            retry_at[0] = time.monotonic() + BETWEEN_RETRY_S
+            if failure != failed[0]:  # a failure said once, never at each attempt
+                failed[0] = failure
+                for line in said:
+                    log(line)
+                log(
+                    f"{failure[1]}: the stream goes on, and it is tried again in "
+                    f"{BETWEEN_RETRY_S:.0f} s, or as soon as the list changes again"
+                )
+            return
+        failed[0] = None
         seen[0] = stamp()  # its own lines just written in it
-        if covered != prepared.covered:
-            streamer.set_covered(covered)
-            prepared.covered = covered
-            if not covered:
-                log("your own sceneries cover none of Live's squares now: Live draws them all")
+        for line in said:
+            log(line)
 
     return rescan
 
