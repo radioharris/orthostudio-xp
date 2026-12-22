@@ -293,7 +293,7 @@ to. The subjects:
 - *Ground and water*: the water's edge, the ground grain up close and its shine.
 - *This computer*: the X-Plane folder (one setting with Build's), Live's folder, its disk space (with
   what the textures and the imagery take, and a button to delete either), your SimBrief name and what
-  the app opens on.
+  the app opens on. With Live chosen there, *Auto-start Live* starts Live as the app opens.
 
 The search looks in every subject. The settings apply with Save, at the next start. *Old layout*
 brings back every card on one page, with the same settings.
