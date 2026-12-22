@@ -960,9 +960,9 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     too, a source's own night line replaced; a ``make`` one a third,
     what its water names (:func:`orthostudio.live.waterphoto.ter_text`). ("water", top,
     destination, land, level built or None), a water photo: made from its land where the land is
-    built and it holds no photo yet (``watered``, with those that hold one; why one could not be
-    made in ``water_errors``, never an error of the square), else a name of the placeholder of its
-    size if not there;
+    built and it holds no photo yet, or one an older Live wrote (``watered``, with those that hold
+    one; why one could not be made in ``water_errors``, never an error of the square), else a name
+    of the placeholder of its size if not there;
     ("drop_water", path, mask), a water photo and its mask removed while it holds no photo, kept
     with its texture else, as a night texture built is; ("place", source, destination[, ground]), a
     file of a region put into one of Live's packs where it lacks it, as a start places one (a
@@ -1034,10 +1034,10 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
                     st = os.stat(water)  # the placeholder, perhaps made by this first name
                     placeholders.add((st.st_dev, st.st_ino))
                     empty = True
-                if level is not None and empty:
+                if level is not None and (empty or not waterphoto.is_current(water, level, top)):
                     try:
                         made = waterphoto.make(land, level)
-                    except Exception as e:  # its placeholder stays: X-Plane's water alone
+                    except Exception as e:  # what is there stays, the placeholder or an older one
                         water_errors.append((land.name, f"{type(e).__name__}: {e}"))
                         made = None
                     if made is not None:
@@ -1468,7 +1468,7 @@ class Names:
             name, why = result["water_errors"][0]
             self._say_once(
                 f"  water photos not made from their land, {name}'s first ({why}): their water "
-                "shows X-Plane's alone until built again (said once)"
+                "stays as it was until built again (said once)"
             )
         if result["filled"]:
             from . import writes

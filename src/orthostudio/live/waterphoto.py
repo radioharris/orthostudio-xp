@@ -25,6 +25,10 @@ SHARPEST = 1
 """A water photo's sharpest level, counted as a texture's: 2048 px at most (the module's
 docstring)."""
 HEADER_SIZE = 128
+VERSION = 1
+"""The version of a water photo's content, written in its header. Raise it to have the older ones
+made again (:func:`is_current`)."""
+VERSION_AT = 32  # the header's first reserved field
 BLOCK_BYTES = 16  # BC3: 8 bytes of alpha (as BC4), then 8 of colour (as BC1 in four-colour mode)
 EVEN_BORDER = "osxp_rivers_even.png"
 """The border of rivers and lakes that do not fade: uniform grey :data:`EVEN_GREY`, Live's own name,
@@ -70,12 +74,10 @@ def water_top(file_top: int) -> int:
 
 
 def first_level(level: int, file_top: int) -> int:
-    """The sharpest level a water photo holds for a land built from ``level`` in a file whose
-    sharpest is ``file_top``: one coarser than the land's, where X-Plane reads it. X-Plane counts
-    each file's levels from its top (``orthostudio.live.texture``), and the water photo's top is one
-    level below the land's: so where it reads the land's level ``level``, it reads the water's
-    ``level + 1``. Never sharper than the water photo's own top."""
-    return max(level + 1, water_top(file_top))
+    """Return the sharpest level a water photo holds, for a land built from ``level`` in a file
+    whose sharpest is ``file_top``. It is the land's own, so that the water is as sharp as the land
+    beside it, but never sharper than the water photo's own top."""
+    return max(level, water_top(file_top))
 
 
 def layout(top: int) -> list[tuple[int, int]]:
@@ -98,7 +100,8 @@ def file_size(top: int) -> int:
 
 
 def header(top: int) -> bytes:
-    """The 128-byte DDS header of a BC3 (DXT5) water photo with every level down to 1 x 1."""
+    """The 128-byte DDS header of a BC3 (DXT5) water photo with every level down to 1 x 1, with
+    :data:`VERSION` in its first reserved field."""
     from .dds import size_of
 
     side = size_of(top)
@@ -109,10 +112,22 @@ def header(top: int) -> bytes:
     out = struct.pack(
         "<4s7I44s2I4s5I5I",
         b"DDS ", 124, flags, side, side, linear_size, 0, len(layout(top)),
-        b"\0" * 44, 32, 0x4, b"DXT5", 0, 0, 0, 0, 0, caps, 0, 0, 0, 0,
+        struct.pack("<I40x", VERSION), 32, 0x4, b"DXT5", 0, 0, 0, 0, 0, caps, 0, 0, 0, 0,
     )  # fmt: skip
     assert len(out) == HEADER_SIZE
     return out
+
+
+def is_current(path: Path, level: int, top: int) -> bool:
+    """Return whether a water photo of sharpest level ``top`` holds what :func:`make` writes for a
+    land built from ``level``. An older Live, which wrote no version, left one level out except
+    where the land is sharper than the water photo. False if it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(VERSION_AT)
+            return level < top or f.read(4) == struct.pack("<I", VERSION)
+    except OSError:
+        return False
 
 
 def _write(path: Path, top: int, index: int, blobs: list[bytes]) -> None:
@@ -144,7 +159,12 @@ def _write(path: Path, top: int, index: int, blobs: list[bytes]) -> None:
             os.unlink(tmp)
         raise
     os.close(fd)
-    replace(tmp, path)
+    try:
+        replace(tmp, path)
+    except OSError:  # on Windows, a file held open by another program
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def write_placeholder(path: Path, top: int) -> None:

@@ -170,8 +170,8 @@ def night_bytes(level: int, block: int = ALLOC_BLOCK) -> int:
 @cache
 def water_bytes(level: int, top: int = 0) -> int:
     """Disk the water photo of a texture built from ``level``, in a file whose sharpest level is
-    ``top``, takes (orthostudio.live.waterphoto.make): its levels from one coarser than the land's
-    down, 2048 px at most, BC3. A 2048 px one whole, about 5.6 MB."""
+    ``top``, takes (orthostudio.live.waterphoto.make): its levels from the land's own down,
+    2048 px at most, BC3. A 2048 px one whole, about 5.6 MB."""
     from .waterphoto import first_level, layout, water_top
 
     if level >= NEUTRAL_LEVEL:

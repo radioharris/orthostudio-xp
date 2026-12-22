@@ -1601,7 +1601,7 @@ export function riversWords({ mesh, regions }) {
     soft: bytes > 0 ? t("rivers.soft_note_download", { size: amount(bytes) }) : t("rivers.soft_note"),
     applies,
     byRegion: applies && mesh !== "xplane", // X-Plane's masks come as one flies, no region's
-    short: { // each on one line, for the settings by subject
+    short: { // for the settings by subject
       help: t(own ? "rivers.help" : `rivers.short_${mesh}`),
       soft: bytes > 0 ? t("rivers.short_soft_note_download", { size: amount(bytes) }) : t("rivers.short_soft_note"),
     },

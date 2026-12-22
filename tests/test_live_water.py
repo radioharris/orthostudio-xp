@@ -19,7 +19,7 @@ from PIL import Image
 
 from live_helpers import fake_dsf, live_names, save_settings, set_up
 from orthostudio.live import control as control_module
-from orthostudio.live import dds, settings_file
+from orthostudio.live import dds, settings_file, waterphoto
 from orthostudio.live.names import MASK_RE, TER_KINDS, TERRAIN_LISTS, WaterPool, mask_name
 from orthostudio.live.region import (
     WaterRecord,
@@ -227,7 +227,7 @@ def test_the_water_photo_s_layout_and_header() -> None:
     assert (water_top(0), water_top(-1), water_top(1), water_top(2)) == (1, 1, 2, 3)
     assert (first_level(0, 0), first_level(2, 0), first_level(-1, -1), first_level(1, 1)) == (
         1,
-        3,
+        2,
         1,
         2,
     )
@@ -252,14 +252,14 @@ def test_the_placeholder_is_x_plane_s_water_alone(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("file_top", "level", "first"),
-    [(0, 0, 1), (0, 2, 3), (-1, -1, 1), (-1, 2, 3), (1, 1, 2), (1, 3, 4)],
+    [(0, 0, 1), (0, 2, 2), (-1, -1, 1), (-1, 2, 2), (1, 1, 2), (1, 3, 3)],
 )
 def test_a_water_photo_is_made_from_its_land_s_own_levels(
     tmp_path: Path, file_top: int, level: int, first: int
 ) -> None:
-    """2048 px for a 4096 or 8192 px land file, 1024 for a 2048 px one; its levels from one coarser
-    than the land's built, a hole above; their colours the land's own blocks, nothing encoded
-    again; its placeholder's other names untouched."""
+    """2048 px for a 4096 or 8192 px land file, 1024 for a 2048 px one; its levels from the land's
+    own, a hole above; their colours the land's own blocks, nothing encoded again; its
+    placeholder's other names untouched."""
     pack = tmp_path / "pack"
     land = land_file(pack, SEA, level, file_top)
     water = land.with_name(water_name(land.name))
@@ -302,7 +302,7 @@ def test_no_water_photo_for_a_texture_without_one(tmp_path: Path) -> None:
 
 
 def test_the_water_photo_follows_its_land(tmp_path: Path) -> None:
-    """Made coarser, it keeps its levels from one below the land's; set to a new zoom, made again at
+    """Made coarser, it keeps its levels from the land's own; set to a new zoom, made again at
     the new file's size; made neutral, back to the placeholder of its size; the 8192 px copy of a
     land leaves it as it is."""
     from orthostudio.live.region import ensure_neutral
@@ -314,11 +314,11 @@ def test_the_water_photo_follows_its_land(tmp_path: Path) -> None:
     make(land, 0)
     assert downgrade(land, 4, ensure_neutral(pack, 0), file_top=0) == 4
     data = water.read_bytes()
-    assert set(data[128 : layout(1)[4][0]]) == {0} and any(data[layout(1)[4][0] :])
-    assert water_levels(water, 5)[0][:, 8:].tobytes() == levels_from(land, 5, 0)[0]
+    assert set(data[128 : layout(1)[3][0]]) == {0} and any(data[layout(1)[3][0] :])
+    assert water_levels(water, 4)[0][:, 8:].tobytes() == levels_from(land, 4, 0)[0]
     assert resize(land, 4, 0, 1, ensure_neutral(pack, 1)) == 4  # ZL15: a 2048 px land
     assert dds.read_top(water) == 2 and len(water.read_bytes()) == file_size(2)
-    assert water_levels(water, 5)[0][:, 8:].tobytes() == levels_from(land, 5, 1)[0]
+    assert water_levels(water, 4)[0][:, 8:].tobytes() == levels_from(land, 4, 1)[0]
     assert downgrade(land, 5, ensure_neutral(pack, 1), file_top=1) is None
     assert os.path.samefile(water, WaterPool(pack).path(2))
     sharp = land_file(pack, BOTH, 0, -1)  # an 8192 px file built from its 4096 px level
@@ -398,7 +398,7 @@ def test_the_disk_counts_the_water_photos(tmp_path: Path) -> None:
     assert 5_590_000 < water_bytes(0, 0) < 5_610_000 + ALLOC_BLOCK  # 64 KB steps on Windows
     assert water_bytes(-1, -1) == water_bytes(0, -1) == water_bytes(0, 0)
     assert water_bytes(1, 1) < water_bytes(0, 0) // 3  # 1024 px for a 2048 px land
-    assert water_bytes(4, 0) < 100_000 + ALLOC_BLOCK and water_bytes(5, 0) == 0
+    assert water_bytes(4, 0) < 100_000 + 2 * ALLOC_BLOCK and water_bytes(5, 0) == 0
     built = {"a.dds": 0, "b.dds": 0}
     water = {"a.dds": 0}
     assert usage(built, water=water) == usage(built) + water_bytes(0, 0)
@@ -646,6 +646,51 @@ def test_a_water_photo_made_stays_with_its_texture_when_its_square_goes(tmp_path
     assert not (pack / "terrain" / f"{SEA}_sea_overlay.ter").exists()
 
 
+@pytest.mark.parametrize(("level", "again"), [(2, True), (0, False), (None, False)])
+def test_a_water_photo_an_older_live_wrote_is_made_again_with_its_square(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, level: int | None, again: bool
+) -> None:
+    """Once, from its land; not where it already holds the same, nor while its land is being
+    built, which makes it. One that cannot be made stays as it was."""
+    pack = live_pack(tmp_path)
+    set_water(pack, True, log=quiet)
+    land = land_file(pack, SEA, level or 0, 0)
+    water = land.with_name(water_name(land.name))
+    with monkeypatch.context() as m:
+        m.setattr(waterphoto, "VERSION", 0)
+        make(land, level or 0)
+    level_of = {land.name: level}.get
+    mask = land.with_name(mask_name(land.name))
+    kept, old = mask.read_bytes(), water.stat().st_ino
+
+    if again:
+        said: list[str] = []
+        mask.write_bytes(b"not a mask")
+        live_names(pack, water=water_record(pack), level_of=level_of, log=said.append).make(TILE)
+        assert water.stat().st_ino == old and any("stays as it was" in line for line in said)
+        mask.write_bytes(kept)
+
+    live_names(pack, water=water_record(pack), level_of=level_of).make(TILE)
+    new = water.stat().st_ino
+    assert (new != old) == again
+    live_names(pack, water=water_record(pack), level_of=level_of).make(TILE)
+    assert water.stat().st_ino == new
+
+
+def test_a_water_photo_held_open_leaves_no_file_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def held(src: Path, dst: Path) -> None:
+        raise PermissionError("held")
+
+    path = tmp_path / "water.dds"
+    write_placeholder(path, 1)
+    monkeypatch.setattr("orthostudio.live.filesystem.replace", held)
+    with pytest.raises(PermissionError):
+        write_placeholder(path, 1)
+    assert [p.name for p in tmp_path.iterdir()] == ["water.dds"]
+
+
 def test_the_streamer_follows_the_record_and_counts_what_its_squares_make(tmp_path: Path) -> None:
     """Its squares' files name what the record says; a water photo made is counted, saved with the
     textures' record and read back; a texture made neutral takes its water photo back to the
@@ -849,8 +894,8 @@ def test_soft_banks_says_what_it_downloads_for_the_regions_installed() -> None:
     js = (UI_DIR / "live.js").read_text(encoding="utf-8")
     assert "r.rivers_bytes" in js and '"rivers.soft_note_download"' in js
     strings = (UI_DIR / "strings.js").read_text(encoding="utf-8")
-    assert "memory to spare. {size} to download." in strings
-    assert "en réserve. {size} à télécharger." in strings
+    assert "Uses more disk space. {size} to download." in strings
+    assert "place sur le disque. {size} à télécharger." in strings
     assert strings.count('"rivers.soft_note_download"') == 2
     question = strings[strings.index('"rivers.title"') : strings.index('"rivers.new_mesh"')]
     assert "delet" not in question

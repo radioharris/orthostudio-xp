@@ -1019,7 +1019,7 @@ WATER_RECORD = "_live/water.json"
 WATER_PHOTOS = 1
 """The water photos' version (orthostudio.live.waterphoto) the pack's terrain files name: a pack
 whose record says another, or none (made before them), has its terrain files and water photos made
-again once."""
+again once. A change of the photos alone raises ``waterphoto.VERSION`` instead."""
 
 
 @dataclass(frozen=True)

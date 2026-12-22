@@ -419,7 +419,8 @@ answers are greyed while no region of Live's is installed.
 
 - **Default (recommended)**: the photo lies evenly see-through over rivers and lakes.
 - **Soft banks**: the photo fades into the water near their banks, as on the sea. It takes more
-  graphics memory where water abounds: best left off on a graphics card short of memory.
+  graphics memory and disk space where water abounds: best left off on a graphics card short of
+  memory.
 
 On Live's mesh, the sea and the largest lakes always fade softly. A region installed by an old
 version of Live fades everywhere, whatever the choice, until you update it in « The mesh, by

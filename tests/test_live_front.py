@@ -950,7 +950,7 @@ def test_the_water_s_edge_question_speaks_of_the_mesh_chosen() -> None:
     assert "Live region" in folder["short"]["help"]
     assert "to download" in folder_eur["short"]["soft"]
     for words in (*said["en"], *said["fr"]):
-        assert len(words["short"]["help"]) < 110 and len(words["short"]["soft"]) < 60  # a line each
+        assert len(words["short"]["help"]) < 110 and len(words["short"]["soft"]) < 90  # short ones
     fr = said["fr"]
     assert fr[1]["help"].startswith("Avec le mesh d'X-Plane, les photos s'arrêtent")
     assert fr[3]["help"].startswith("Avec le mesh d'un autre outil")
