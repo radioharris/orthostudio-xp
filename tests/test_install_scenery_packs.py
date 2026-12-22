@@ -4,9 +4,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import os
 import re
 import shutil
+import stat
 from pathlib import Path
 
 import pytest
@@ -15,6 +18,7 @@ from orthostudio.errors import OsxpError
 from orthostudio.install.scenery_packs import (
     DEFAULT_HEADER,
     GLOBAL_AIRPORTS,
+    PREVIOUS_SUFFIX,
     SceneryPackEntry,
     SceneryPacks,
     pack_kind,
@@ -277,6 +281,35 @@ def test_remove_and_disable() -> None:
 
 
 # ----------------------------------------------------------------- saving
+
+
+@pytest.mark.parametrize("finder", [False, True])
+def test_a_list_once_locked_can_be_saved_again(tmp_path: Path, finder: bool) -> None:
+    if finder and not hasattr(os, "chflags"):
+        pytest.skip("the Finder's lock is macOS's")
+
+    def lock(file: Path, on: bool) -> None:
+        if finder:
+            os.chflags(file, stat.UF_IMMUTABLE if on else 0)
+        else:
+            file.chmod(0o444 if on else 0o644)
+
+    ini, previous = (tmp_path / f"scenery_packs.ini{end}" for end in ("", PREVIOUS_SUFFIX))
+    ini.write_bytes(SYNTHETIC_CRLF)
+    previous.write_bytes(b"older")
+    lock(previous, True)  # as an older version left it
+    p = SceneryPacks.load(ini)
+    p.ensure("zOrthoStudio_+43+005", kind="ortho")
+    lock(ini, True)
+    with contextlib.suppress(OsxpError):  # some systems replace a locked list, others refuse
+        p.save(ini)
+    lock(ini, False)
+    try:
+        p.save(ini)
+        assert b"zOrthoStudio_+43+005" in ini.read_bytes() and os.access(previous, os.W_OK)
+    finally:  # pytest cannot delete a locked file
+        for file in tmp_path.iterdir():
+            lock(file, False)
 
 
 def test_save_is_atomic_with_backup(tmp_path: Path) -> None:

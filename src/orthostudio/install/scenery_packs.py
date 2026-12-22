@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal
@@ -238,10 +239,17 @@ class SceneryPacks:
         path = Path(path)
         try:
             if backup and path.exists():
+                # copyfile, because copy2 would also copy the lock of a locked list
                 original = path.with_name(path.name + BACKUP_SUFFIX)
                 if not original.exists():
-                    shutil.copy2(path, original)
-                shutil.copy2(path, path.with_name(path.name + PREVIOUS_SUFFIX))
+                    shutil.copyfile(path, original)
+                previous = path.with_name(path.name + PREVIOUS_SUFFIX)
+                if previous.exists() and not os.access(previous, os.W_OK):
+                    # older versions copied the lock too, so remove it
+                    if hasattr(os, "chflags"):  # the Finder's lock
+                        os.chflags(previous, 0)
+                    previous.chmod(previous.stat().st_mode | stat.S_IWRITE)
+                shutil.copyfile(path, previous)
             return atomic_write_bytes(path, self.to_bytes())
         except OSError as exc:
             raise OsxpError(
