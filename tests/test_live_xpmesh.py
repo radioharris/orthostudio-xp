@@ -22,6 +22,7 @@ from orthostudio.dsf.container import DsfFormatError, parse_dsf, properties
 from orthostudio.dsf.decode import decode_dsf
 from orthostudio.dsf.encode import RASTER_HEIGHT, atom, dsf_file
 from orthostudio.dsf.networks import read_pool32
+from orthostudio.dsf.params import DsfParams
 from orthostudio.dsf.strips import read_pool
 from orthostudio.dsf.xp12 import Raster, raster_height, read_global_scenery_dsf
 from orthostudio.dsf.zones import AirportCover, texture_map
@@ -474,6 +475,26 @@ def test_the_dsf_keeps_x_planes_points_heights_and_rasters(source: Source, made)
     np.testing.assert_allclose(height[water], LAKE, atol=1e-3)
     land_st = planes[~water][..., 5:7]
     assert land_st.min() >= 0 and land_st.max() <= 1
+
+
+def test_a_crowded_cell_s_points_are_shared_between_pools(
+    made, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same triangles are written, with the same places and heights."""
+    ground, whole, _mesh = made
+    monkeypatch.setattr(DsfParams, "quad_capacity", 5)
+    shared, _times = square_dsf(TILE, ground, airports=[AIRPORT])
+    assert shared.stats["pools"] > whole.stats["pools"]
+
+    def triangles(data: bytes) -> tuple[np.ndarray, np.ndarray]:
+        _dec, terrain, planes = _written(data)
+        places = np.column_stack([terrain, planes[..., :2].reshape(len(planes), -1)])
+        order = np.lexsort(np.round(places, 9).T)
+        return places[order], planes[order, :, 2:]
+
+    (places, rest), (whole_places, whole_rest) = triangles(shared.data), triangles(whole.data)
+    np.testing.assert_allclose(places, whole_places, rtol=0, atol=1e-9)
+    np.testing.assert_allclose(rest, whole_rest, rtol=0, atol=1 / 85)
 
 
 def test_make_square_writes_a_region_live_reads_as_its_own_mesh(

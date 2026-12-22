@@ -749,19 +749,26 @@ def build_dsf_on_grid(
     cx, cy = np.clip(gx // MAX_U16, 0, side - 1), np.clip(gy // MAX_U16, 0, side - 1)
     given = ~np.isnan(z)
     bucket = cx * side + cy + cells * given
-    every = np.arange(2 * cells)
+    # a pool holds a limited number of points, so a crowded cell's points are shared between
+    # several pools, neighbours together
+    for crowded in np.flatnonzero(np.bincount(bucket) > params.quad_capacity):
+        points = np.flatnonzero(bucket == crowded)
+        points = points[np.argsort(gx[points], kind="stable")]
+        bucket[points] += 2 * cells * (np.arange(len(points)) // params.quad_capacity)
+    n_pools = int(bucket.max()) + 1
+    every = np.arange(n_pools)
     part = PoolPartition(
         node_bucket=bucket,
-        level=np.full(2 * cells, mesh.level, dtype=np.int64),
+        level=np.full(n_pools, mesh.level, dtype=np.int64),
         key_x=(every % cells) // side,
         key_y=every % side,
         ix=(gx - cx * MAX_U16).astype(np.uint16),
         iy=(gy - cy * MAX_U16).astype(np.uint16),
     )
-    altmin = np.full(2 * cells, RASTER_HEIGHT, dtype=np.int64)
-    scale_z = np.full(2 * cells, MAX_U16, dtype=np.int64)
-    inv_stp = np.ones(2 * cells, dtype=np.int64)
-    low, high = np.full(2 * cells, np.inf), np.full(2 * cells, -np.inf)
+    altmin = np.full(n_pools, RASTER_HEIGHT, dtype=np.int64)
+    scale_z = np.full(n_pools, MAX_U16, dtype=np.int64)
+    inv_stp = np.ones(n_pools, dtype=np.int64)
+    low, high = np.full(n_pools, np.inf), np.full(n_pools, -np.inf)
     np.minimum.at(low, bucket[given], z[given])
     np.maximum.at(high, bucket[given], z[given])
     used = np.isfinite(low)
