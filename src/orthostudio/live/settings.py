@@ -141,6 +141,10 @@ class LiveSettings(BaseModel):
     app_home: Literal["ask", "live", "build"] = "ask"
     """What the app opens at its start (orthostudio.live.app_start): the question the first time,
     then Live's window or OrthoStudio XP's, as chosen."""
+    auto_start_live: bool = False
+    """Start Live once when the app opens, as the Start button does, if :attr:`app_home` is
+    ``"live"``. Never restart it in that run after returning from Build or stopping Live
+    (``app_start.take_auto_start_live``)."""
     simbrief_user: str = Field("", max_length=64)
     """The SimBrief name or pilot ID whose last plan the path ahead follows
     (:mod:`orthostudio.live.flightplan`); empty: nothing is asked of simbrief.com."""

@@ -566,8 +566,11 @@
             <span class="choice-text"><span class="choice-label" data-i18n="home.ask">Ask me</span></span></label>
           <label class="choice"><input type="radio" name="app_home" value="live">
             <span class="choice-text"><span class="choice-label" data-i18n="home.live">Live's window</span></span></label>
+          <!-- under Live, shown with Live chosen only (live.js drawAutoStartLive): Live started as the app opens -->
+          <label class="live-check live-auto-start" id="auto-start-live-row" hidden><input type="checkbox" id="set-auto-start-live" name="auto_start_live">
+            <span data-i18n="home.auto_start_live">Auto-start Live</span></label>
           <label class="choice"><input type="radio" name="app_home" value="build">
-            <span class="choice-text"><span class="choice-label" data-i18n="home.build">OrthoStudio XP, to build tiles</span></span></label>
+            <span class="choice-text"><span class="choice-label" data-i18n="home.build">Build</span></span></label>
         </div>
       </fieldset>
     </div>

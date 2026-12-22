@@ -29,6 +29,9 @@
 .live-jump .path-row + .path-row { margin-top: 6px; }
 /* a box and its words, as OrthoStudio XP's plain checkboxes (.disk-check), not its wide .switch */
 .live-check { display: inline-flex; align-items: center; gap: 6px; height: 28px; cursor: pointer; }
+/* "Auto-start Live", under Live's choice when selected */
+.live-auto-start { align-self: flex-start; margin: -4px 0 0 calc(6px + 13px + 8px); }
+.live-auto-start input { accent-color: var(--accent); }
 .live-departure-update { margin-top: var(--help-gap); }
 /* the plan line's button: OrthoStudio XP's icon button (.btn-icon, its icon as .reveal-btn's),
    a small arrow after the plan's name, turning while SimBrief is asked (OrthoStudio XP's spin) */

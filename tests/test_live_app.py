@@ -140,6 +140,49 @@ def test_a_frame_that_cannot_be_shown_leaves_the_windows_of_before(
     assert app_start.app_start(home / "log") and shown == [(app_start.LIVE_PORT, None)]
 
 
+def test_auto_start_live_only_as_the_app_opens_on_it(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Auto-start Live: the Live the app's start opens starts, once; not with Build or the
+    question chosen, not when a window's button asks for Live, nor for a Live set up after."""
+    windows(monkeypatch)
+    app_start.take_auto_start_live()  # none left by another test
+    switch_on()
+    for chosen, auto in (("live", False), ("build", True), ("ask", True)):
+        save_settings(LiveSettings(app_home=chosen, auto_start_live=auto))
+        app_start.app_start(home / "log")
+        assert not app_start.take_auto_start_live()
+    save_settings(LiveSettings(app_home="live", auto_start_live=True))
+    monkeypatch.setenv(app_start.START_ENV, "live")  # OrthoStudio XP's Live button, on a Mac
+    app_start.app_start(home / "log")
+    assert not app_start.take_auto_start_live()
+    monkeypatch.delenv(app_start.START_ENV)
+    app_start.app_start(home / "log")
+    assert app_start.take_auto_start_live()  # the app opening on Live
+    assert not app_start.take_auto_start_live()  # once only
+
+
+@pytest.mark.anyio
+async def test_the_page_answers_the_auto_start_live_once(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page starts Live as the app opened (the status's auto_start_live), or says not to; asked
+    once, whatever it answered: Live stopped, or the page opened again, it does not start again."""
+    for answer, started in ((True, [1]), (False, [])):
+        control = LiveControl(echo=lambda _: None)
+        starts: list[int] = []
+        monkeypatch.setattr(control, "start", lambda starts=starts: starts.append(1) or True)
+        async with client_for(create_live_app(control)) as client:
+            assert (await client.get("/api/live/status")).json()["auto_start_live"] is False
+            control.auto_start_live = True
+            assert (await client.get("/api/live/status")).json()["auto_start_live"] is True
+            got = await client.post("/api/live/auto-start-live", json={"start": answer})
+            assert got.json()["started"] is answer and starts == started
+            assert (await client.get("/api/live/status")).json()["auto_start_live"] is False
+            got = await client.post("/api/live/auto-start-live", json={"start": True})
+            assert got.json()["started"] is False and starts == started
+
+
 @pytest.mark.anyio
 async def test_in_the_frame_the_welcome_and_build_tiles_show_its_other_part(
     home: Path, monkeypatch: pytest.MonkeyPatch
