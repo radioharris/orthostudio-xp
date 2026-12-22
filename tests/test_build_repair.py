@@ -31,7 +31,7 @@ from orthostudio.live.lights import LIGHTS_FILE
 from orthostudio.live.meshstore import STAMP
 from orthostudio.live.nightwork import night_files
 from orthostudio.live.pack import live_root
-from orthostudio.model import LIGHTS_PACK, ArtifactRef
+from orthostudio.model import LIGHTS_PACK, OVERLAY_PACK, ArtifactRef
 from orthostudio.pipeline import build as build_mod
 from orthostudio.pipeline import native
 from orthostudio.pipeline.build import BuildEnv, BuildSpec
@@ -240,6 +240,28 @@ def test_a_tile_whose_roads_are_left_to_another_pack_is_not_repaired_at_each_bui
     after = (pack / "orthostudio.toml").read_text()
     assert read_manifest(pack).files["overlay"] == ""
     assert three_builds(after) == [[], [], []]
+
+
+def test_a_build_that_does_not_install_puts_lost_roads_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, xplane: Path
+) -> None:
+    """The Library's Build again does not install: the tile X-Plane shows still gets its roads."""
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSXP_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(install_packs, "xplane_running", lambda: False)
+    monkeypatch.setattr(scenery, "xplane_running", lambda: False)
+    cs = xplane / "Custom Scenery"
+    w = World(tmp_path)
+    keys = w.build(A, 1, osm=w.osm)
+    install_receipt(w.pack(A, keys, w.tiles), cs, tile=A, library_path=w.library)
+    ini = cs / "scenery_packs.ini"
+    listed = ini.read_bytes()
+    packs = SceneryPacks.load(ini)
+    assert packs.remove(OVERLAY_PACK)
+    packs.save(ini)
+    report = _built_again(w, tmp_path, monkeypatch, keys, custom_scenery=cs)
+    assert report.tiles[0].ok and not report.tiles[0].installed
+    assert ini.read_bytes() == listed
 
 
 def test_a_build_that_does_not_install_gives_the_tile_its_lights(

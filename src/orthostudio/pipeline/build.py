@@ -154,6 +154,7 @@ from orthostudio.pipeline.pack import (
     pack_dir_name,
     pack_env,
     pack_is_intact,
+    put_roads_back,
     write_manifest,
 )
 from orthostudio.pipeline.textures import (
@@ -4288,6 +4289,7 @@ def build_tiles(
         )
     # do this even without an install, since X-Plane may already show these tiles
     for cs in {Path(s.custom_scenery).expanduser() for s in every_spec if s.custom_scenery}:
+        put_roads_back(cs)
         lights.sync(cs)
     for d in collector.done.values():
         if d.hit:

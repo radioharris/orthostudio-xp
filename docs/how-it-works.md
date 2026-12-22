@@ -45,7 +45,10 @@ how to get that space back.
   only*, leaves X-Plane's forests and buildings out: for a pack that brings its own but whose roads
   you would rather replace by X-Plane's (turn that pack's roads off then, or it hides X-Plane's).
   Bridges belong to the roads and stay. A
-  `yOrthoStudio_Overlays` line you disable in X-Plane stays disabled. One thing is left behind on
+  `yOrthoStudio_Overlays` line you disable in X-Plane stays disabled, and one you move stays where
+  you put it. To hide the roads, disable the line instead of deleting it: with X-Plane closed,
+  OrthoStudio XP puts a deleted line back when it opens or finishes a build, unless another active
+  overlay pack already draws some of its tiles. One thing is left behind on
   purpose: the line X-Plane 12 draws around airport grass to blend it into the terrain. Over a
   photograph it has nothing to blend and shows as an outline around every airfield, so it is
   dropped.

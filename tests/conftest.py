@@ -196,6 +196,15 @@ def _tiles_lights_kept_from_this_machine(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 
 @pytest.fixture(autouse=True)
+def _tiles_roads_kept_from_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app's start never puts roads back in this machine's X-Plane. A test about it sets its
+    own X-Plane."""
+    from orthostudio.pipeline import pack
+
+    monkeypatch.setattr(pack, "put_chosen_roads_back", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_xplane_folder_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """The X-Plane folder a user named (``essential.xplane_dir``) is read from
     ``$OSXP_HOME/config.toml``: a test that does not set ``$OSXP_HOME`` never reads that of the

@@ -10,6 +10,7 @@ loses its night, when Live's night lights change strength (their No puts the til
 X-Plane has quit after any of these, and as the app starts, on Build or on Live. A tile filed
 elsewhere finds its lights again when it is installed: they come from its square's night file
 (:func:`_lights_of`), never from the tile's folder.
+:func:`sync_at_start` also puts back the tiles' roads when they are missing from the list.
 """
 
 from __future__ import annotations
@@ -143,23 +144,21 @@ def sync(custom_scenery: Path) -> int:
 
 def sync_chosen() -> int:
     """:func:`sync` in the X-Plane Build works with (``live.scenery.find_xplane``), 0 without."""
-    from orthostudio.errors import OsxpError
-    from orthostudio.install.xplane import custom_scenery_dir
-    from orthostudio.live.scenery import find_xplane
+    from orthostudio.live.scenery import chosen_custom_scenery
 
-    try:
-        xplane = find_xplane()
-    except (OSError, OsxpError):  # none, or the settings cannot be read
-        return 0
-    return sync(custom_scenery_dir(xplane))
+    cs = chosen_custom_scenery()
+    return 0 if cs is None else sync(cs)
 
 
 def sync_at_start() -> None:
-    """As the app starts, on Build or on Live: bring the tiles' night to Live's choice, and their
-    lights to X-Plane's list, in case either changed while the app was closed. In a thread, so
-    that the start does not wait for the tiles' disk."""
+    """Bring X-Plane's list up to date when the app starts, on Build or on Live: put back the
+    tiles' missing roads, then their night lights at Live's strength. Use a thread, so that the
+    start does not wait for the tiles' disk."""
     from orthostudio.pipeline.night import library_strength
+    from orthostudio.pipeline.pack import put_chosen_roads_back
 
-    threading.Thread(
-        target=library_strength, kwargs={"noted": True}, name="night-lights", daemon=True
-    ).start()
+    def catch_up() -> None:
+        put_chosen_roads_back()
+        library_strength(noted=True)
+
+    threading.Thread(target=catch_up, name="tiles-at-start", daemon=True).start()

@@ -79,6 +79,15 @@ def find_xplane(explicit: Path | None = None) -> Path:
     return found
 
 
+def chosen_custom_scenery() -> Path | None:
+    """Return the Custom Scenery folder of :func:`find_xplane`, or None when there is no X-Plane
+    or the settings cannot be read."""
+    try:
+        return custom_scenery_dir(find_xplane())
+    except (OSError, OsxpError):
+        return None
+
+
 def autoortho_scenery(xplane: Path) -> Path:
     """Where AutoOrtho installs its regions, a ``z_ao_<region>`` folder each."""
     return xplane / "Custom Scenery" / "z_autoortho" / "scenery"
@@ -787,7 +796,7 @@ _LIST_LOCK = threading.RLock()
 @contextlib.contextmanager
 def _one_at_a_time() -> Iterator[None]:
     """Let one thread at a time change X-Plane's list, since Live may start while the tiles'
-    lights are being listed, and the last to save would undo the other's line."""
+    lights or roads are being listed, and the last to save would undo the other's line."""
     with _LIST_LOCK:
         yield
 

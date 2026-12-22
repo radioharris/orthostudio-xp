@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import filecmp
 import json
+import logging
 import os
 import shutil
 import threading
@@ -102,6 +103,8 @@ __all__ = [
     "pack_is_intact",
     "pack_locked",
     "pack_to_delete",
+    "put_chosen_roads_back",
+    "put_roads_back",
     "read_manifest",
     "sweep_night",
     "take_back_overlay",
@@ -109,6 +112,8 @@ __all__ = [
     "write_manifest",
     "write_pack",
 ]
+
+log = logging.getLogger(__name__)
 
 PACK_FORMAT = "osxp-pack-1"
 ORTHO4XP_MAIN = "Ortho4XP.py"
@@ -1270,7 +1275,9 @@ def overlay_states(custom_scenery: Path) -> dict[str, OverlayState]:
     others = [
         (e.name, _entry_dir(e, cs))
         for e in active
-        if not OVERLAY_LINK_NAME.fullmatch(e.name) and OTHER_OVERLAYS.search(e.name)
+        if not OVERLAY_LINK_NAME.fullmatch(e.name)
+        and OTHER_OVERLAYS.search(e.name)
+        and not _is_airport(_entry_dir(e, cs))
     ]
     shared_links: dict[Path, Path | None] = {}
     out: dict[str, OverlayState] = {}
@@ -1303,6 +1310,85 @@ def overlay_states(custom_scenery: Path) -> dict[str, OverlayState]:
             continue
         out[tile.name] = OverlayState(tile.name, pack_dir, state, holding)
     return out
+
+
+def _is_airport(folder: Path) -> bool:
+    """Return whether a pack is an airport, which draws only its own things."""
+    return (folder / "Earth nav data" / "apt.dat").is_file()
+
+
+def put_roads_back(custom_scenery: Path) -> None:
+    """Put back the link and the line of the tiles' overlays pack when one of them was deleted.
+    Leave a line that was moved, unchecked or renamed as it is.
+
+    Do nothing while X-Plane runs, or when another pack may already draw the same roads. Only log a
+    failure, so that a build or the app's start never fails because of it."""
+    # use Live's check of X-Plane, since this also runs in Live's process
+    from orthostudio.live.scenery import install_link, xplane_running
+
+    cs = Path(custom_scenery)
+    try:
+        with _INSTALL_LOCK:
+            for overlays in _overlays_without_line(cs):
+                other = _line_with_same_squares(overlays, cs)
+                if other is not None:
+                    log.info("%s stays out of X-Plane's list because of %s", overlays, other)
+                    continue
+                if xplane_running():  # check last, since X-Plane may start meanwhile
+                    return
+                link = overlay_link(cs, overlays) or _new_overlay_link(cs)
+                install_link(
+                    cs.parent, overlays, link.name, log=log.info, kind="overlay", reenable=False
+                )
+    except Exception as exc:
+        log.warning("the tiles' roads stay as they were in X-Plane's list: %s", exc)
+
+
+def _overlays_without_line(custom_scenery: Path) -> list[Path]:
+    """Return the overlays packs whose link or line is missing, among those that hold the roads of
+    a tile checked in X-Plane's list."""
+    packs = SceneryPacks.load(custom_scenery / SCENERY_PACKS_INI)
+    found: set[Path] = set()
+    for entry in packs.entries:
+        link = custom_scenery / entry.name
+        tile = pack_tile(entry.name) if entry.name.startswith(PACK_PREFIX) else None
+        if tile is None or not entry.enabled or not is_link(link):
+            continue
+        pack_dir = Path(os.path.realpath(link))
+        overlays = pack_dir.parent / OVERLAY_PACK
+        if (pack_dir / MANIFEST_NAME).is_file() and (overlays / tile.dsf_relpath).is_file():
+            found.add(overlays)
+    links = {overlays: overlay_link(custom_scenery, overlays) for overlays in found}
+    return sorted(o for o, link in links.items() if link is None or packs.find(link.name) is None)
+
+
+def _line_with_same_squares(overlays: Path, custom_scenery: Path) -> str | None:
+    """Return the name of the first line in X-Plane's list whose pack shares a square with
+    ``overlays``, or None.
+
+    A line of OrthoStudio XP counts even when unchecked, since the user chose to uncheck it. A line
+    of another tool counts when it is checked and has "overlay" in its name, even if its folder is
+    missing, since its disk may be unplugged. An airport does not count, whatever its name."""
+    squares = [f.relative_to(overlays) for f in overlays.glob("Earth nav data/*/*.dsf")]
+    for entry in SceneryPacks.load(custom_scenery / SCENERY_PACKS_INI).entries:
+        folder = _entry_dir(entry, custom_scenery)
+        own = OVERLAY_LINK_NAME.fullmatch(entry.name) or _same_file(folder, overlays)
+        named = entry.enabled and "overlay" in entry.name.lower()
+        other = not own and named and not _is_airport(folder)
+        if (other and not folder.is_dir()) or (
+            (own or other) and any((folder / square).is_file() for square in squares)
+        ):
+            return entry.name
+    return None
+
+
+def put_chosen_roads_back() -> None:
+    """Run :func:`put_roads_back` in the X-Plane that Build and Live use, if there is one."""
+    from orthostudio.live.scenery import chosen_custom_scenery
+
+    cs = chosen_custom_scenery()
+    if cs is not None:
+        put_roads_back(cs)
 
 
 def leave_overlay(pack_dir: Path, tile: TileRef) -> bool:
