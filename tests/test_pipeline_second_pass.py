@@ -794,7 +794,7 @@ def test_cancel_during_a_wide_round_does_not_wait_for_its_requests(
     def trip() -> None:
         deadline = time.perf_counter() + 20
         while time.perf_counter() < deadline:
-            if made and made[0].in_flight >= 64:
+            if made and made[0].max_in_flight["s"] >= 64:
                 cancelled_at.append(time.perf_counter())
                 cancel.set()
                 return
