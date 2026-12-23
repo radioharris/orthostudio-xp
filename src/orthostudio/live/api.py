@@ -68,6 +68,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, HTTPException, Response
 from pydantic import BaseModel, Field, ValidationError
 
+from orthostudio.codemark import code_mark
 from orthostudio.errors import OsxpError
 from orthostudio.live import session
 from orthostudio.live.control import LiveControl, Refusal
@@ -173,12 +174,13 @@ def live_router(
     window by default); ``seen`` hears the page's every status, its sign of life
     (``orthostudio.live.web``)."""
     router = APIRouter(prefix="/api/live")
+    code = code_mark()  # the code this Live started with (app_start.replace_older_live)
 
     @router.get("/status")
     def status() -> dict[str, Any]:
         if seen is not None:
             seen()
-        return control.status()
+        return {**control.status(), "code": code}
 
     @router.post("/presence")
     def presence() -> dict[str, Any]:

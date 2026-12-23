@@ -29,12 +29,14 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from orthostudio import launch
+from orthostudio.codemark import code_mark
 from orthostudio.live import enabled
 
 LIVE_PORT = 8642  # the Live window's (``python -m orthostudio.live ui``)
@@ -104,6 +106,20 @@ def ask_live_to_quit(port: int = LIVE_PORT) -> None:
     _ask_live("quit", post=True, body={"force": True}, port=port)
 
 
+def replace_older_live(port: int = LIVE_PORT) -> None:
+    """Ask a Live started before the app's files changed (a new version copied over it) to quit,
+    and wait until it has, so that the new one starts. It stays if X-Plane is flying with it, or if
+    it does not say which code it runs in time."""
+    status = live_status(port)
+    if status is None or "state" not in status or status.get("code") == code_mark():
+        return
+    if _ask_live("quit", post=True, port=port) is None:
+        return
+    deadline = time.monotonic() + 40.0  # more than control.DOWNLOAD_STOP_S
+    while live_listening(port) and time.monotonic() < deadline:
+        time.sleep(0.2)
+
+
 def _detached(args: list[str], env: dict[str, str] | None = None) -> None:
     """A process of the app's own, apart from this one: the other window."""
     launch.popen(
@@ -153,6 +169,7 @@ def open_live() -> str:
     program of its own. Says which."""
     from orthostudio.desktop import ENGINE_PORT
 
+    replace_older_live()
     if live_listening() and _ask_live("front", post=True) is not None:
         return "front"
     if _ask_osxp_window(ENGINE_PORT, b"live"):
@@ -293,6 +310,7 @@ def app_start(log: Path) -> bool:
         return True
     if wanted == "build" or (home == "build" and wanted != "live"):
         return False
+    replace_older_live()
     if live_listening():  # its window is open already, in a process of its own
         _ask_live("front", post=True)
         return True

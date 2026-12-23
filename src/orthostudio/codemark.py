@@ -7,7 +7,8 @@ branch, an edit. Opened again, the checkout showed the engine started before, th
 the new page, and a pilot tested a fix that was not running (2026-09-25). The engine says the mark
 it started with (``engine.code`` in ``GET /api/engine``); a launch compares it with the files and
 has an engine whose code is no longer the one on disk make way (``api/serve.py`` ``take_over``,
-``desktop.py`` ``engine_here``).
+``desktop.py`` ``engine_here``). Live says its own in ``GET /api/live/status``
+(``live/app_start.py`` ``replace_older_live``).
 
 The mark reads no file: the name, the size and the time of change of each ``.py`` of the package,
 a few milliseconds for its 160 files. Light on purpose: the app asks it before the engine's imports.

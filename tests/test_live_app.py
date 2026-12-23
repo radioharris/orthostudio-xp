@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -138,6 +139,47 @@ def test_a_frame_that_cannot_be_shown_leaves_the_windows_of_before(
     switch_on("live")
     shown = windows(monkeypatch)
     assert app_start.app_start(home / "log") and shown == [(app_start.LIVE_PORT, None)]
+
+
+def test_a_live_older_than_the_files_on_disk_makes_way(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app opened while a Live runs: shown if it runs the same code, answers too late, or if
+    X-Plane flies with it; one started before the files changed quits, and the app opens a new
+    one."""
+    from orthostudio.live import web
+
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    control = LiveControl(echo=lambda _: None)
+    server, thread = web._serve(create_live_app(control), port)
+
+    def until_it_goes() -> None:  # as web._in_the_browser waits
+        while not control.gone():
+            time.sleep(0.05)
+        server.should_exit = True
+
+    waiting = threading.Thread(target=until_it_goes, daemon=True)
+    waiting.start()
+    try:
+        app_start.replace_older_live(port)
+        assert control.leaving_for is None and app_start.live_listening(port)
+        monkeypatch.setattr(app_start, "code_mark", lambda: "the new files")
+        with monkeypatch.context() as late:
+            late.setattr(app_start, "live_status", lambda port: {"busy": True})
+            app_start.replace_older_live(port)
+        assert control.leaving_for is None
+        with monkeypatch.context() as flying:
+            flying.setattr(control, "quit", lambda force: False)
+            app_start.replace_older_live(port)
+        assert control.leaving_for is None and app_start.live_listening(port)
+        app_start.replace_older_live(port)
+        assert control.leaving_for == "quit" and not app_start.live_listening(port)
+    finally:
+        control.leaving_for = "quit"
+        waiting.join(5)
+        thread.join(5)
 
 
 def test_auto_start_live_only_as_the_app_opens_on_it(
@@ -320,9 +362,10 @@ def test_a_live_window_open_already_comes_to_the_front(
     shown = windows(monkeypatch)
     asked = []
     monkeypatch.setattr(app_start, "live_listening", lambda port=app_start.LIVE_PORT: True)
-    monkeypatch.setattr(app_start, "_ask_live", lambda path, **kw: asked.append(path) or {})
+    same = {"state": "idle", "code": app_start.code_mark()}
+    monkeypatch.setattr(app_start, "_ask_live", lambda path, **kw: asked.append(path) or same)
     assert app_start.app_start(home / "log")
-    assert asked == ["front"] and shown == []
+    assert asked == ["status", "front"] and shown == []
 
 
 def test_an_osxp_window_open_already_comes_to_the_front(
