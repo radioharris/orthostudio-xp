@@ -923,7 +923,7 @@ def prune(folder: Path) -> int:
 Square = tuple[int, int]
 STAMP = "stamp"
 """The file that marks a square's folder as whole (:class:`SquareFiles`): the world of each of its
-files (``sea=...,rivers=...``), empty when the host offers the square none."""
+files (``night=...``), empty when the host offers the square none."""
 
 
 def folder_state(folder: Path) -> tuple[bool, str | None]:
@@ -967,7 +967,7 @@ class SquareFiles:
         self._closed = False
         self._threads: list[threading.Thread] = []
         self._listed: dict[str, dict[str, File]] | None = None
-        self._partial = False  # a region's list did not read: a square unlisted left as it is
+        self._partial = False  # a list not read, or older than the files: a square unlisted left
         self._reading = threading.Lock()  # the lists read by one worker, once
         self._said: set[str] = set()
         self._came: set[Square] = set()  # put in place since :meth:`came` was last asked
@@ -1119,6 +1119,8 @@ class SquareFiles:
                 kept = {k: f for k, f in files.items() if k in self.KINDS}
                 if kept:
                     listed.setdefault(name, {}).update(kept)
+        if not listed:  # lists from before the host had such files
+            self._partial = True
         return listed
 
     def _take(self, square: Square, c, url: str) -> None:
@@ -1127,7 +1129,7 @@ class SquareFiles:
         import tempfile
 
         files = self._files(c, url).get(tile_name(*square), {})
-        if not files and self._partial:  # perhaps in the region unread: left as it is
+        if not files and self._partial:  # perhaps in a list not read: left as it is
             return
         folder = self.folder_of(square)
         whole, stamp = folder_state(folder)

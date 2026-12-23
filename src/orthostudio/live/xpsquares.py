@@ -32,12 +32,11 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   because its masks are missing: a host that does not answer changes nothing.
 - *Soft banks.* Its water fades into the photo by the shores of each texture it has a mask of
   (``xpmesh.masks_in``), the mask linked beside it (``xpmesh.write_masks``), or made there from
-  those of the other zoom where X-Plane's airports are not Live's own mesh's. Its masks are the
-  host's files of the square, downloaded ahead, apart from its making (:class:`Masks`, its folder
-  :func:`masks_of`); the square takes them where its folder is whole, else none. While the plugin
-  holds X-Plane, at a start or a jump, it waits for them, up to :data:`MASKS_WAIT_S`. A square made
-  early can wait longer, because nobody needs it yet. Without soft banks, all its water stays
-  X-Plane's.
+  the mask around it for an airport's texture. Its masks are the host's file of the square,
+  downloaded ahead, apart from its making (:class:`Masks`, its folder :func:`masks_of`); the
+  square takes them where its folder is whole, else none. While the plugin holds X-Plane, at a
+  start or a jump, it waits for them, up to :data:`MASKS_WAIT_S`. A square made early can wait
+  longer, because nobody needs it yet. Without soft banks, all its water stays X-Plane's.
 - *Room.* The squares made are a cache counted in Live's disk space with its textures, whatever
   the mesh Live streams onto (``evict.pick``, :meth:`Maker.drop`): the least recently used go
   first when room is needed, never one X-Plane may hold or the pack holds, their records kept, so
@@ -51,7 +50,7 @@ import contextlib
 import os
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from concurrent.futures import Executor, Future
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -195,10 +194,8 @@ def made_from(source: Path, stamp: str | None = None) -> str:
 
 MASKS = "masks"
 """In X-Plane's mesh folder, each square's masks downloaded from the host (:class:`Masks`), in a
-folder of its own laid out as a region's (``textures``, ``rivers/textures``) with its
+folder of its own laid out as a region's (``textures``) with its
 :data:`meshstore.STAMP`: on the disk whole or not at all (written aside, then renamed)."""
-MASK_FILES = ("sea", "rivers")
-"""The host's files of a square that hold its masks for X-Plane's mesh: its sea's, its rivers'."""
 MASKS_WAIT_S = 20.0
 """How long the squares of a start or a jump wait for their masks, counted from its beginning."""
 
@@ -208,12 +205,12 @@ def masks_of(mesh: Path, square: Square) -> Path:
     return mesh / MASKS / tile_name(*square)
 
 
-def masks_on_disk(mesh: Path, square: Square) -> tuple[tuple[Path, ...] | None, str | None]:
+def masks_on_disk(mesh: Path, square: Square) -> tuple[Path | None, str | None]:
     """The masks ``square`` takes: its folder and its stamp where it is whole and holds some,
     else None and None, made as without soft banks. The maker's rule and ``xplane-mesh``'s."""
     folder = masks_of(mesh, square)
     whole, stamp = meshstore.folder_state(folder)
-    return ((folder,), stamp) if whole and stamp else (None, None)
+    return (folder, stamp) if whole and stamp else (None, None)
 
 
 def _masks_bytes(mesh: Path, square: Square) -> int:
@@ -484,14 +481,14 @@ def make(
     overlays: Path | None,
     airports: Path | None,
     *,
-    regions: Sequence[Path] | None = None,
+    masks: Path | None = None,
 ) -> SquareMade:
     """A square of X-Plane's mesh made from X-Plane's DSF ``source``: its ground into ``mesh`` and
     its roads, forests and buildings into ``overlays`` (none without; ``xpmesh.make_square``: an
     overlay that fails leaves the ground as made, said), the airports' textures from X-Plane's
     list ``airports`` (:func:`airport_list`) where given; with soft banks, its water faded through
-    the masks of ``regions``, its masks folder (:func:`masks_of`). What :class:`Maker` and the
-    command line's ``xplane-mesh`` make."""
+    the masks of its folder ``masks`` (:func:`masks_of`). What :class:`Maker` and the command
+    line's ``xplane-mesh`` make."""
     import sqlite3
 
     from orthostudio.airports import AirportIndex
@@ -503,8 +500,8 @@ def make(
     if airports is not None:
         with contextlib.suppress(OSError, sqlite3.Error):
             covers = listed_airport_covers(AirportIndex(airports), tile)
-    masks = None if regions is None else masks_in(regions, tile, mesh)
-    return make_square(tile, source, mesh, overlays, airports=covers, masks=masks)
+    find = None if masks is None else masks_in(masks, mesh)
+    return make_square(tile, source, mesh, overlays, airports=covers, masks=find)
 
 
 def _make(
@@ -513,14 +510,14 @@ def _make(
     mesh: Path,
     overlays: Path,
     airports: Path | None,
-    regions: Sequence[Path] | None,
+    masks: Path | None,
     stamp: str | None,
 ) -> tuple[str, SquareMade]:
     """A square made in a process of the maker's pool (:func:`make`), with what it was made from
     (:func:`made_from`, read first; ``stamp``: its masks folder's, :func:`meshstore.folder_state`,
-    None where it takes none, ``regions`` then None too)."""
+    None where it takes none, ``masks`` then None too)."""
     fingerprint = made_from(source, stamp)
-    return fingerprint, make(TileRef(*square), source, mesh, overlays, airports, regions=regions)
+    return fingerprint, make(TileRef(*square), source, mesh, overlays, airports, masks=masks)
 
 
 class Maker:
@@ -758,7 +755,7 @@ class Maker:
             *self._masks(square),
         )
 
-    def _masks(self, square: Square) -> tuple[Sequence[Path] | None, str | None]:
+    def _masks(self, square: Square) -> tuple[Path | None, str | None]:
         return (None, None) if self.masks is None else masks_on_disk(self.mesh, square)
 
     def _collect(self) -> None:
@@ -851,9 +848,9 @@ class Maker:
 
 class Masks(meshstore.SquareFiles):
     """The masks of X-Plane's squares downloaded ahead (:class:`meshstore.SquareFiles`): each
-    square's sea and river files into its masks folder (:func:`masks_of`)."""
+    square's file into its masks folder (:func:`masks_of`)."""
 
-    KINDS = MASK_FILES
+    KINDS = ("xplane-water",)
     WHAT = "masks"
     WHERE = "X-Plane's mesh"
     WITHOUT = "squares without masks keep X-Plane's shores"

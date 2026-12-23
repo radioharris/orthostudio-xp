@@ -21,7 +21,6 @@ import numpy as np
 import pytest
 
 from live_helpers import FakeDownloader, MeshHost, make_xplane, put, zipped
-from orthostudio.imagery.grid import TextureId
 from orthostudio.live import aoregions, meshstore, overlays, scenery, session, xpsquares
 from orthostudio.live import names as live_names
 from orthostudio.live.aoregions import lists_dir, regions_dir
@@ -46,8 +45,6 @@ from orthostudio.live.settings import (
 )
 from orthostudio.live.streamer import PAUSED, Fix, Streamer
 from orthostudio.live.xpmesh import SquareMade
-from orthostudio.model import TileRef
-from orthostudio.pipeline.textures import border_mask_filename, write_border_mask
 from test_live_xpmesh import TILE, xplane_square
 
 SQ = (TILE.lat, TILE.lon)  # +47+011: X-Plane's square of the tests
@@ -729,20 +726,18 @@ def test_a_download_s_leftovers_are_swept_once_old(home: Path) -> None:
 def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A square's masks asked, then its neighbours': its host files (sea, rivers) downloaded aside
+    """A square's masks asked, then its neighbours': its host file downloaded aside
     and put in place whole with their stamp; a square the host offers none, an empty stamp; one
-    taken off the disk, asked again; a region's list that does not read, its masks left as they
-    are; a file missing: nothing left, not asked again this session;
+    taken off the disk, asked again; a region's list that does not read, or lists that know no such
+    file, its masks left as they are; a file missing: nothing left, not asked again this session;
     the host down, even at a first start with no copy of its lists: none asked for RETRY_S, then
     asked again."""
     from live_helpers import MESH_WORLD
 
     mesh = xpsquares.mesh_dir(home)
-    sea = zipped({"textures/1_2_ZL16.png": b"sea"})
-    rivers = zipped({"rivers/textures/1_2_ZL16.png": b"river"})
-    host = masks_host(
-        monkeypatch, {"+47+011": {"sea": sea, "rivers": rivers}, "+47+012": {"rivers": rivers}}
-    )
+    water = {"xplane-water": zipped({"textures/1_2_ZL16.png": b"water"})}
+    live = {"sea": zipped({"textures/1_2_ZL16.png": b"sea"})}  # Live's own mesh's: not taken
+    host = masks_host(monkeypatch, {"+47+011": water | live, "+47+012": water, "+46+010": live})
     monkeypatch.setattr(xpsquares.Masks, "WORKERS", 1)
     folder, empty = xpsquares.masks_of(mesh, SQ), xpsquares.masks_of(mesh, (46, 10))
     masks = xpsquares.Masks(mesh, home, quiet)
@@ -750,14 +745,12 @@ def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
         masks.ask(SQ)
         masks.ask((47, 12))  # asked after it, before its other neighbours
         assert wait_for(lambda: meshstore.folder_state(empty)[0])  # a neighbour, after them
-        assert host.zips()[:3] == [  # in the order asked, as names asks, nearest first
-            f"/eur/{MESH_WORLD}/squares/sea/+47+011.zip",
-            f"/eur/{MESH_WORLD}/squares/rivers/+47+011.zip",
-            f"/eur/{MESH_WORLD}/squares/rivers/+47+012.zip",
+        assert host.zips() == [  # in the order asked, as names asks, nearest first
+            "/eur/xplane-water/+47+011.zip",
+            "/eur/xplane-water/+47+012.zip",
         ]
-        assert meshstore.folder_state(folder) == (True, f"sea={MESH_WORLD},rivers={MESH_WORLD}")
-        assert (folder / "textures" / "1_2_ZL16.png").read_bytes() == b"sea"
-        assert (folder / "rivers" / "textures" / "1_2_ZL16.png").read_bytes() == b"river"
+        assert meshstore.folder_state(folder) == (True, f"xplane-water={MESH_WORLD}")
+        assert (folder / "textures" / "1_2_ZL16.png").read_bytes() == b"water"
         assert meshstore.folder_state(empty) == (True, None)  # offered none
         assert not masks.coming(SQ)
         shutil.rmtree(folder)  # taken off the disk with its square (Maker.drop)
@@ -774,13 +767,22 @@ def test_a_square_s_masks_are_downloaded_ahead_whole_or_not_at_all(
     try:
         masks.ask(SQ)
         assert wait_for(lambda: unread in host.asked and not masks.coming(SQ))
-        assert meshstore.folder_state(folder)[1] == f"sea={MESH_WORLD},rivers={MESH_WORLD}"  # kept
+        assert meshstore.folder_state(folder)[1] == f"xplane-water={MESH_WORLD}"  # kept
     finally:
         masks.close()
     del host.answers[unread]
 
+    with monkeypatch.context() as older:
+        masks_host(older, {"+47+011": live})  # a host without them yet
+        masks = xpsquares.Masks(mesh, home, quiet)
+        try:
+            masks.fetch(SQ)
+        finally:
+            masks.close()
+        assert meshstore.folder_state(folder)[1] == f"xplane-water={MESH_WORLD}"  # kept
+
     shutil.rmtree(mesh / xpsquares.MASKS)
-    missing = f"/eur/{MESH_WORLD}/squares/rivers/+47+011.zip"
+    missing = "/eur/xplane-water/+47+011.zip"
     host.answers[missing] = 404
     before = host.asked.count(missing)
     masks = xpsquares.Masks(mesh, home, quiet)
@@ -931,25 +933,6 @@ def test_the_log_says_which_squares_were_made_without_their_masks(
     assert any("made without their masks" in line for line in said) == (banks == "without masks")
 
 
-def test_a_mask_made_for_a_square_goes_with_its_files_never_with_those_downloaded(
-    tmp_path: Path, home: Path, square: bytes
-) -> None:
-    """The masks folder of a square stays as the host gave it: kept for the square made again, it
-    would give an older engine's masks back."""
-    source = tmp_path / "+47+011.dsf"
-    source.write_bytes(square)
-    mesh = xpsquares.mesh_dir(home)
-    folder = xpsquares.masks_of(mesh, SQ)
-    pond = np.full((16, 16), 255, np.uint8)
-    pond[4:12, 4:12] = 40
-    texture = TextureId(34848, 22864, 16, "BI")  # on the square's lake
-    under = TextureId(4 * texture.til_x, 4 * texture.til_y, 18, "BI")
-    given = write_border_mask(folder / "rivers", under, pond)
-    xpsquares.make(TileRef(*SQ), source, mesh, None, None, regions=(folder,))
-    assert (mesh / "textures" / border_mask_filename(texture)).is_file()
-    assert [p for p in folder.rglob("*") if p.is_file()] == [given]
-
-
 def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
     tmp_path: Path, home: Path, square: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -989,7 +972,7 @@ def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
     pngs = [mask_name(n.removesuffix(".ter") + ".dds") for n in names]
     host = masks_host(
         monkeypatch,
-        {"+47+011": {"sea": zipped({f"textures/{png}": b"mask" for png in pngs})}},
+        {"+47+011": {"xplane-water": zipped({f"textures/{png}": b"mask" for png in pngs})}},
     )
     folder = xpsquares.masks_of(mesh, SQ)
     host.down = True

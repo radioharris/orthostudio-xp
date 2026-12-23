@@ -430,19 +430,19 @@ class MeshHost:
                 "since": when,
             }
 
+        folders = {
+            "mesh": f"{world}/squares",
+            "rivers": f"{world}/squares/rivers",
+            "sea": f"{world}/squares/sea",
+            "overlay": "overlay-squares",
+            "night": "night-squares",
+            "xplane-water": "xplane-water",
+        }
         listed = {}
         for square, kinds in squares.items():
             listed[square] = {}
             for kind, data in kinds.items():
-                path = (
-                    f"{region}/overlay-squares/{square}.zip"
-                    if kind == "overlay"
-                    else f"{region}/night-squares/{square}.zip"
-                    if kind == "night"
-                    else f"{region}/{world}/squares/"
-                    + ("rivers/" if kind == "rivers" else "sea/" if kind == "sea" else "")
-                    + f"{square}.zip"
-                )
+                path = f"{region}/{folders[kind]}/{square}.zip"
                 listed[square][kind] = entry(path, data, (since or {}).get((square, kind), world))
         lst = json.dumps({"format": 3, "region": region, "release": world, "squares": listed})
         top_entry = entry(f"{region}/{world}/squares.json", lst.encode(), world)

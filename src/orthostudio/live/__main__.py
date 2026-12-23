@@ -423,11 +423,11 @@ def xplane_mesh(
     if xp is not None and out.resolve().is_relative_to(xp.resolve()):
         raise typer.Exit(_fail(f"{out} is in X-Plane's folder: give a folder of your own"))
     src = source or xpsquares.source_of(global_scenery_dir(xp), (tile.lat, tile.lon))
-    regions = None
+    masks = None
     if soft_banks:  # those Live downloaded for the square, where they are whole
         mesh = xpsquares.mesh_dir(live_root())
-        regions, _stamp = xpsquares.masks_on_disk(mesh, (tile.lat, tile.lon))
-        if regions is None:
+        masks, _stamp = xpsquares.masks_on_disk(mesh, (tile.lat, tile.lon))
+        if masks is None:
             typer.echo("no masks of the square on the disk: made without (Live downloads them)")
     try:
         made = xpsquares.make(
@@ -436,7 +436,7 @@ def xplane_mesh(
             out / "region",
             out / "overlays" if overlays else None,
             xpsquares.airport_list(typer.echo),
-            regions=regions,
+            masks=masks,
         )
     except (OsxpError, ValueError) as exc:
         raise typer.Exit(_fail(f"{tile.name}: {exc}")) from exc

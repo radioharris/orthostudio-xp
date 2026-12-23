@@ -799,9 +799,9 @@ def test_soft_banks_fade_x_plane_s_water_through_live_s_masks(
 
 
 def _masks(folder: Path, masks: dict[tuple[int, int, int], np.ndarray]) -> None:
-    """Masks ``{(til_x, til_y, zl): pixels}`` in a square's ``rivers/textures``."""
+    """Masks ``{(til_x, til_y, zl): pixels}`` in a square's ``textures``."""
     for (x, y, zl), pixels in masks.items():
-        write_border_mask(folder / "rivers", TextureId(x, y, zl, "BI"), pixels)
+        write_border_mask(folder, TextureId(x, y, zl, "BI"), pixels)
 
 
 def _corner(lat: float, lon: float) -> tuple[int, int]:
@@ -813,7 +813,7 @@ def _corner(lat: float, lon: float) -> tuple[int, int]:
 def _finder(folder: Path, masks: dict[tuple[int, int, int], np.ndarray]):
     """The pixels of a texture's mask with those ``masks`` alone, None for none."""
     _masks(folder / "host", masks)
-    find = masks_in([folder / "host"], TILE, folder / "made")
+    find = masks_in(folder / "host", folder / "made")
 
     def mask_of(x: int, y: int, zl: int) -> np.ndarray | None:
         path = find(border_mask_filename(TextureId(x, y, zl, "BI")))
@@ -842,36 +842,8 @@ def test_an_airport_s_texture_without_a_mask_takes_its_part_of_the_one_over_it(
         f"{4 * y + 16}_{4 * x + 32}_ZL18.png"
     ]
     host[0].write_bytes(host[0].read_bytes()[:60])  # cut short
-    find = masks_in([tmp_path / "host"], TILE, tmp_path / "made")
+    find = masks_in(tmp_path / "host", tmp_path / "made")
     assert find(f"{4 * y + 16}_{4 * x + 32}_ZL18.png") is None
-
-
-def test_a_texture_without_a_mask_takes_those_of_the_airports_textures_under_it(
-    tmp_path: Path,
-) -> None:
-    """Land elsewhere; none where their water goes on beyond them, on any side, nor where the
-    texture lies across the square's edge, on any side; two that share their water are enough."""
-    x, y = _corner(TILE.lat + 0.5, TILE.lon + 0.5)
-    pond = np.full((16, 16), 255, np.uint8)
-    pond[4:12, 4:12] = 40
-    at = (4 * x + 16, 4 * y + 32, 18)  # its row 2, column 1
-    made = np.full((64, 64), 255, np.uint8)
-    made[32:48, 16:32] = pond
-    mask_of = _finder(tmp_path / "pond", {at: pond})
-    assert (mask_of(x, y, 16) == made).all()
-    assert mask_of(x + 16, y, 16) is None  # none under it
-    spill = pond.copy()
-    spill[4:12, 12:] = 40  # to one side, then to each other
-    for side in range(4):
-        assert _finder(tmp_path / f"spill{side}", {at: np.rot90(spill, side)})(x, y, 16) is None
-    half = pond.copy()
-    half[4:12, 4:] = 40  # to its eastern side, the other half beside it
-    both = _finder(tmp_path / "both", {at: half, (at[0] + 16, at[1], 18): half[:, ::-1]})(x, y, 16)
-    assert both is not None and (both[36:44, 20:44] == 40).all()
-    for n, place in enumerate([(0.5, 0.0), (0.5, 1.0), (0.0, 0.5), (1.0, 0.5)]):
-        ex, ey = _corner(TILE.lat + place[0], TILE.lon + place[1])
-        edge = _finder(tmp_path / f"edge{n}", {(4 * ex + 16, 4 * ey + 32, 18): pond})
-        assert edge(ex, ey, 16) is None
 
 
 def test_a_square_s_water_fades_by_an_airport_its_masks_know_nothing_of(
@@ -895,9 +867,7 @@ def test_a_square_s_water_fades_by_an_airport_its_masks_know_nothing_of(
             for y in range(north, south + 16, 16)
         },
     )
-    made = make_square(
-        TILE, dsf, region, airports=[by_the_lake], masks=masks_in([host], TILE, region)
-    )
+    made = make_square(TILE, dsf, region, airports=[by_the_lake], masks=masks_in(host, region))
     names = made.terrain_list.read_text().split()
     airport = [n for n in names if n.endswith("BI18_sea_overlay.ter")]
     assert airport
@@ -906,43 +876,33 @@ def test_a_square_s_water_fades_by_an_airport_its_masks_know_nothing_of(
         assert mask.size == (16, 16)
 
 
-def test_a_mask_is_taken_from_the_first_folder_that_has_it_and_linked_whole(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``masks_in`` looks in Live's regions in order, each region's sea masks before its rivers', as
-    Live's own mesh reads them; ``_link`` makes the mask the same file (a hard link, a copy where a
-    link cannot be made), leaves it where it is that file already, puts a new one in place whole,
-    and fails where it can put none."""
-    eur, afr = tmp_path / "z_osxp_eur", tmp_path / "z_osxp_afr"
-    sea, rivers = eur / "textures", eur / "rivers" / "textures"
-    for folder, data in ((sea, b"sea"), (rivers, b"rivers"), (afr / "textures", b"africa")):
+def test_a_mask_is_linked_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``_link`` makes the mask the same file (a hard link, a copy where a link cannot be made),
+    leaves it where it is that file already, puts a new one in place whole, and fails where it can
+    put none."""
+    first, second = tmp_path / "first" / "textures", tmp_path / "second" / "textures"
+    for folder, data in ((first, b"first"), (second, b"second")):
         folder.mkdir(parents=True)
         (folder / "1_2_ZL16.png").write_bytes(data)
-    (rivers / "3_4_ZL16.png").write_bytes(b"river only")
-    (afr / "textures" / "7_8_ZL16.png").write_bytes(b"africa only")
-    find = masks_in([eur, afr], TILE, tmp_path / "made")
-    assert find("1_2_ZL16.png") == sea / "1_2_ZL16.png"
-    assert find("3_4_ZL16.png") == rivers / "3_4_ZL16.png"
-    assert find("7_8_ZL16.png") == afr / "textures" / "7_8_ZL16.png"
-    assert find("32_48_ZL16.png") is None
+    (second / "7_8_ZL16.png").write_bytes(b"second only")
     out = tmp_path / "out"
     out.mkdir()
-    _link(sea / "1_2_ZL16.png", out / "1_2_ZL16.png")
-    assert (out / "1_2_ZL16.png").samefile(sea / "1_2_ZL16.png")
-    _link(sea / "1_2_ZL16.png", out / "1_2_ZL16.png")  # the same file: left
-    assert (out / "1_2_ZL16.png").samefile(sea / "1_2_ZL16.png")
-    _link(rivers / "1_2_ZL16.png", out / "1_2_ZL16.png")  # another: in its place
-    assert (out / "1_2_ZL16.png").read_bytes() == b"rivers"
+    _link(first / "1_2_ZL16.png", out / "1_2_ZL16.png")
+    assert (out / "1_2_ZL16.png").samefile(first / "1_2_ZL16.png")
+    _link(first / "1_2_ZL16.png", out / "1_2_ZL16.png")  # the same file: left
+    assert (out / "1_2_ZL16.png").samefile(first / "1_2_ZL16.png")
+    _link(second / "1_2_ZL16.png", out / "1_2_ZL16.png")  # another: in its place
+    assert (out / "1_2_ZL16.png").read_bytes() == b"second"
 
     def refused(src, dst):
         raise OSError("no links here")
 
     monkeypatch.setattr("os.link", refused)
-    _link(rivers / "3_4_ZL16.png", out / "3_4_ZL16.png")
-    assert (out / "3_4_ZL16.png").read_bytes() == b"river only"
-    assert not (out / "3_4_ZL16.png").samefile(rivers / "3_4_ZL16.png")  # a copy
-    assert sorted(p.name for p in out.iterdir()) == ["1_2_ZL16.png", "3_4_ZL16.png"]
+    _link(second / "7_8_ZL16.png", out / "7_8_ZL16.png")
+    assert (out / "7_8_ZL16.png").read_bytes() == b"second only"
+    assert not (out / "7_8_ZL16.png").samefile(second / "7_8_ZL16.png")  # a copy
+    assert sorted(p.name for p in out.iterdir()) == ["1_2_ZL16.png", "7_8_ZL16.png"]
     with pytest.raises(OSError):  # neither link nor copy, none there: raised
-        _link(rivers / "gone_ZL16.png", out / "5_6_ZL16.png")
-    _link(rivers / "gone_ZL16.png", out / "3_4_ZL16.png")  # one there: left as it is
-    assert (out / "3_4_ZL16.png").read_bytes() == b"river only"
+        _link(second / "gone_ZL16.png", out / "5_6_ZL16.png")
+    _link(second / "gone_ZL16.png", out / "7_8_ZL16.png")  # one there: left as it is
+    assert (out / "7_8_ZL16.png").read_bytes() == b"second only"

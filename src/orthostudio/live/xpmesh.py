@@ -34,7 +34,7 @@ import contextlib
 import functools
 import math
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,7 +64,6 @@ from orthostudio.fsutil import atomic_write_bytes, atomic_write_text
 from orthostudio.imagery.grid import (
     TextureId,
     parse_texture_name,
-    texture_bbox,
     tile_to_wgs84,
 )
 from orthostudio.model import TileRef
@@ -400,91 +399,47 @@ def square_dsf(
 
 MaskFiles = Callable[[str], "Path | None"]
 """Where the disk has a texture's water mask, by its file name (``100000_148176_ZL18.png``): in
-folders laid out as Live's regions, or made from theirs (:func:`masks_in`); None for a texture it
-has none of."""
+its square's masks folder, or made from one there (:func:`masks_in`); None for a texture without
+one."""
 
 MASK_LAND = 255  # a mask's land, the photo alone
 
 
-def masks_in(regions: Sequence[Path], tile: TileRef, made: Path) -> MaskFiles:
-    """A texture's mask in the first of ``regions`` that has it, folders laid out as Live's regions
-    are, as Live's own mesh reads a region's (``names._water_mask``): its ``textures``, its sea's,
-    then its rivers'. The masks are those of Live's own mesh, whose airports are not always the
-    ones ``tile`` is cut along: a texture that has none there takes it from those of the other zoom
-    over its place (:func:`_other_zoom`), written among the square's own files, in ``made``."""
+def masks_in(folder: Path, made: Path) -> MaskFiles:
+    """A texture's mask in ``textures`` of the masks folder ``folder``. An airport's texture takes
+    its part of the mask around it (:func:`_part`), written among the square's own files, in
+    ``made``."""
     from orthostudio.pipeline.textures import write_border_mask
 
-    from .names import RIVER_MASKS
-
-    held: dict[str, Path] = {}
-    for region in regions:
-        for folder in (region / "textures", region / RIVER_MASKS):
-            for path in folder.glob("*.png"):
-                held.setdefault(path.name, path)
+    textures = folder / "textures"
 
     @functools.cache
     def find(name: str) -> Path | None:
-        if name in held:
-            return held[name]
+        if (textures / name).is_file():
+            return textures / name
         texture = parse_texture_name(name)
-        mask = _other_zoom(texture, held, tile)
+        mask = _part(texture, textures) if texture.zl == AIRPORT_ZOOM else None
         return None if mask is None else write_border_mask(made, texture, mask)
 
     return find
 
 
-def _other_zoom(t: TextureId, held: Mapping[str, Path], tile: TileRef) -> np.ndarray | None:
-    """The mask of ``t`` made from those ``held`` of the other zoom: an airport's texture is a part
-    of the :data:`MESH_ZOOM` one over it; a :data:`MESH_ZOOM` one is its airports' textures, land
-    elsewhere. None where they give no shore or do not read, and where they may leave some out:
-    water that goes on beyond the airports' textures, a texture across the square's edge, whose
-    others the neighbour has."""
+def _part(t: TextureId, textures: Path) -> np.ndarray | None:
+    """The part of an airport's texture ``t`` in the :data:`MESH_ZOOM` mask over it; None where
+    there is none, where it does not read, or where that part holds no shore."""
     from PIL import Image
 
     from orthostudio.pipeline.textures import border_mask_filename
     from orthostudio.textures.imprint import MASK_SIDE, mask_cell, mask_crop_raw, needs_mask
 
-    def read(til_x: int, til_y: int, zl: int) -> np.ndarray | None:
-        path = held.get(border_mask_filename(TextureId(til_x, til_y, zl, t.provider)))
-        if path is None:
-            return None
-        with Image.open(path) as image:
-            return np.asarray(image.convert("L"))
-
+    til_x, til_y, x0, y0, side = mask_cell(t, MESH_ZOOM)
+    path = textures / border_mask_filename(TextureId(til_x, til_y, MESH_ZOOM, t.provider))
     try:
-        if t.zl == AIRPORT_ZOOM:
-            til_x, til_y, x0, y0, side = mask_cell(t, MESH_ZOOM)
-            whole = read(til_x, til_y, MESH_ZOOM)
-            if whole is None:
-                return None
-            scale = MASK_SIDE // len(whole)
-            mask = mask_crop_raw(whole, x0 // scale, y0 // scale, side // scale)
-        else:
-            north, west, south, east = texture_bbox(t)
-            if not (tile.lat <= south and north <= tile.lat + 1):
-                return None
-            if not (tile.lon <= west and east <= tile.lon + 1):
-                return None
-            n = 1 << (AIRPORT_ZOOM - MESH_ZOOM)  # airports' textures along its side
-            parts = {
-                (row, col): part
-                for row in range(n)
-                for col in range(n)
-                if (part := read(t.til_x * n + col * 16, t.til_y * n + row * 16, AIRPORT_ZOOM))
-                is not None
-            }
-            if not parts:
-                return None
-            side = len(next(iter(parts.values())))
-            mask = np.full((n * side, n * side), MASK_LAND, np.uint8)
-            unknown = np.ones(mask.shape, bool)
-            for (row, col), part in parts.items():
-                place = np.s_[row * side : (row + 1) * side, col * side : (col + 1) * side]
-                mask[place], unknown[place] = part, False
-            for water, beyond in ((mask < MASK_LAND, unknown), (mask.T < MASK_LAND, unknown.T)):
-                if (water[1:] & beyond[:-1]).any() or (water[:-1] & beyond[1:]).any():
-                    return None
-    except (OSError, ValueError, SyntaxError):  # a mask that does not read
+        with Image.open(path) as image:
+            whole = np.asarray(image.convert("L"))
+        scale = MASK_SIDE // len(whole)
+        mask = mask_crop_raw(whole, x0 // scale, y0 // scale, side // scale)
+    except (OSError, ValueError, SyntaxError):  # no mask there, or one that does not read
         return None
     return mask if mask.min() < MASK_LAND and needs_mask(mask) else None
 

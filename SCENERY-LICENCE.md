@@ -1,7 +1,7 @@
 # Terms of Live's scenery
 
 These terms cover the files OrthoStudio XP downloads from OrthoStudio XP's server: Live's mesh of
-each region (`z_osxp_*`), its river masks, its overlays (`y_osxp_*`) and its night files
+each region (`z_osxp_*`), its water masks, its overlays (`y_osxp_*`) and its night files
 (`night_*`), here called "the scenery". OrthoStudio XP's program is free software under the GNU GPL
 (see `LICENSE` and `NOTICE`); the scenery is not covered by the GPL.
 

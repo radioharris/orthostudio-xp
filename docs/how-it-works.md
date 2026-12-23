@@ -1089,8 +1089,8 @@ On X-Plane's own mesh (the first of **Mesh**'s three choices), X-Plane's relief,
 and buildings lie under Live's photos, each square made on your
 computer from the scenery X-Plane has as you fly towards it, nothing downloaded for the mesh. The
 photos then stop at X-Plane's shoreline, or with Soft banks fade into its water through Live's
-masks, the sea's too, downloaded for each square as you fly (about 1 MB a square, kept and deleted
-with it). At a start, the squares round the departure are made several at once, and X-Plane
+masks, the sea's too, downloaded for each square as you fly (usually under 2 MB a square, kept and
+deleted with it). At a start, the squares round the departure are made several at once, and X-Plane
 waits on its loading screen until every square it shows and every texture there is built: its
 loading panel counts the squares being made, then the textures. A region of Live's on the disk
 fills the squares X-Plane's scenery lacks, and the Settings say when X-Plane's scenery lacks

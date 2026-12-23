@@ -740,16 +740,14 @@ switch, Live does not start while X-Plane is open.
 
 - The hills, the valleys and the airports are X-Plane's, the same as without Live: its flattened
   airports and its runways, its own roads, forests and buildings.
-- The photos stop at X-Plane's shoreline: the sea, the rivers and the lakes are X-Plane's own
-  water. With Soft banks, its water fades into the photo by the shores, the sea and the big lakes
-  too, through Live's masks, nothing to install: each square's are downloaded as you fly, about
-  1 MB a square, kept with the square in Live's disk space and deleted with it. A square whose
-  masks are not on the disk yet keeps X-Plane's shores until Live's next start with X-Plane
-  closed. A start or a jump waits a moment for them; in flight, only the ground made early for a jump
-  does.
-  Where they cannot be downloaded, the shores stay X-Plane's, and so do those of a few lakes. Soft
-  banks takes more graphics memory here than on Live's mesh: best left off on a graphics card short
-  of memory.
+- The photos stop at X-Plane's shoreline: the sea, the rivers and the lakes are X-Plane's own water.
+  With Soft banks, its water fades into the photo by the shores, the sea and the big lakes too,
+  through Live's masks, nothing to install: each square's are downloaded as you fly, usually under 2
+  MB a square and more over fjords, kept with the square in Live's disk space and deleted with it. A
+  square whose masks are not on the disk yet keeps X-Plane's shores until Live's next start with
+  X-Plane closed. A start or a jump waits a moment for them; in flight, only the ground made early
+  for a jump does. Where they cannot be downloaded, the shores stay X-Plane's. Soft banks takes more
+  graphics memory here than on Live's mesh: best left off on a graphics card short of memory.
 - A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads
   the flight, as it builds their textures.
 
