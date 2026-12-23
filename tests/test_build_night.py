@@ -426,6 +426,9 @@ def test_a_tile_is_drawn_from_its_square_s_night_file(tmp_path: Path) -> None:
     from PIL import Image
     from tests.test_live_night import write_layer
 
+    from orthostudio.live.dds import read_top
+    from orthostudio.live.region import NIGHT_TOP
+
     files = tmp_path / ".night"
     square = files / T.name
     square.mkdir(parents=True)
@@ -442,6 +445,8 @@ def test_a_tile_is_drawn_from_its_square_s_night_file(tmp_path: Path) -> None:
         ):
             drawn[given == files] = night.draw_night(T, [_photo(TOWN_TEX)], {}, given, work, 1)
     assert drawn == {True: [night_name(_photo(TOWN_TEX))], False: []}
+    made = tmp_path / "work-True" / NIGHT_FOLDER / night_name(_photo(TOWN_TEX))
+    assert read_top(made) == NIGHT_TOP
 
 
 def test_a_square_s_night_file_comes_as_live_s_does(

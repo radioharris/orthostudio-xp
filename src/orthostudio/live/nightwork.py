@@ -412,13 +412,16 @@ def make_night(
     night_folder, place = Path(files) if files else None, (tex.x, tex.y, tex.zoom)
 
     @functools.cache
-    def town(side: int) -> tuple[np.ndarray, np.ndarray | None]:
-        """Return the lights at ``side`` and their glow apart, drawn only once."""
+    def town(side: int) -> tuple[np.ndarray, np.ndarray | None] | None:
+        """Return the lights at ``side`` and their glow apart, drawn only once; None without any."""
         return draw(roads, density, *place, side, seed_of(tex.x, tex.y), night_folder)
 
     def drawn(side: int, glow: bool) -> np.ndarray:
         """Return the lights at ``side``, with the ``glow`` of car parks and pitches or not."""
-        rgb, grounds = town(side)
+        found = town(side)
+        if found is None:
+            return np.zeros((side, side, 3), dtype=np.uint8)
+        rgb, grounds = found
         lights = with_glow(rgb, grounds if glow else None)
         if density is None:
             lights *= np.float32(0.85)
@@ -431,8 +434,12 @@ def make_night(
             return lit_levels(half)[first - 1 :]
         return [matched(drawn(LIT_SIDE, glow), half), *lit_levels(half)]
 
-    large = large_lots(night_folder, *place)
-    file_top = NIGHT_TOP + (smallest and not (large and tex.zoom == 16))
+    @functools.cache
+    def large() -> bool:
+        """Return whether a large car park or pitch lies here, read only where it matters."""
+        return large_lots(night_folder, *place)
+
+    file_top = NIGHT_TOP + (smallest and not (tex.zoom == 16 and large()))
     first = level + file_top - NIGHT_TOP - 1  # -1: the 2048 px level
     start = max(0, first)
     rgbs = levels_from(start)
@@ -444,8 +451,8 @@ def make_night(
 
         NightPool(pack).replace(0, out)
         return False
-    dark = tex.zoom - 16 if large else -1
-    near = levels_from(start, glow=False) if first < dark else rgbs
+    dark = tex.zoom - 16
+    near = levels_from(start, glow=False) if first < dark and large() else rgbs
     bare = max(0, dark - start)
     rgbs = [*near[:bare], *rgbs[bare:]]
     if first < 0:

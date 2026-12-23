@@ -336,10 +336,11 @@ def draw(
     side: int = LIT_SIDE,
     seed: int = 0,
     files: Path | None = None,
-) -> tuple[np.ndarray, np.ndarray | None]:
-    """Return the lights of one texture, ``(side, side, 3)`` RGB (float32), before :data:`GAIN`,
-    and apart from them its lit car parks and pitches, ``(side, side)``, None without any: both
-    for :func:`with_glow`. The same roads, place and ``seed`` always give the same image.
+) -> tuple[np.ndarray, np.ndarray | None] | None:
+    """Return None where there is nothing to light, else the lights of one texture,
+    ``(side, side, 3)`` RGB (float32), before :data:`GAIN`, and apart from them its lit car parks
+    and pitches, ``(side, side)``, None without any: both for :func:`with_glow`. The same roads,
+    place and ``seed`` always give the same image.
     ``roads``: one square's, several squares' (drawn in turn rather than joined, to save memory),
     or :class:`Road` objects. ``files``: the folder of the squares' night files
     (:func:`read_layers`), when ``density`` is their grid."""
@@ -354,7 +355,10 @@ def draw(
             parts = [Roads.of(r for r in items if isinstance(r, Road))]
     shrink = 2 ** max(0, zoom_level - 16)
     inner = max(1, side // shrink)
-    rgb, lamps, grounds = _draw(parts, density, x0, y0, zoom_level, inner, seed, files, shrink > 1)
+    lights = _draw(parts, density, x0, y0, zoom_level, inner, seed, files, shrink > 1)
+    if lights is None:
+        return None
+    rgb, lamps, grounds = lights
     if shrink > 1:
         rgb = _zoom_linear(rgb, side)
         rgb += np.repeat(np.repeat(lamps, shrink, axis=0), shrink, axis=1)
@@ -374,26 +378,31 @@ def _keep_tint(rgb: np.ndarray) -> np.ndarray:
 
 def _draw(
     parts: list[Roads], density, x0, y0, zoom_level, side, seed, files, lamps_apart
-) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
-    """Return the lights of :func:`draw` at ``side``, its lamps apart when ``lamps_apart`` (else
-    None), and its lit grounds."""
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None] | None:
+    """Return None where there is nothing to light, else the lights of :func:`draw` at ``side``,
+    its lamps apart when ``lamps_apart`` (else None), and its lit grounds."""
     s, w, n, e = _bounds(x0, y0, zoom_level)
     m_per_px = _m_per_px(y0, zoom_level, side)
     ref = m_per_px * side / LIT_SIDE * 2.0 ** (zoom_level - 16)
     k = max(1, round(m_per_px / ref))
     halo_k = np.float32(LAMP_PIXEL / k**2)
     margin = 0.01
+    box = (s - margin, w - margin, n + margin, e + margin)
+    dens = None if density is None else _field(density.at, x0, y0, zoom_level, side)
+    grounds = None
+    if files is not None:
+        grounds = _lit_grounds(files, (x0, y0, zoom_level, side), dens, m_per_px)
+    if grounds is None and not any(len(part.near(*box)) for part in parts):
+        return None  # the sea or a forest, for instance
     rng = np.random.default_rng(seed)
     layers = read_layers(files, x0, y0, zoom_level, side, ("led",)) if files is not None else {}
     core, country = Image.new("F", (side, side), 0.0), Image.new("1", (side, side))
     sodium = np.zeros((side, side), dtype=np.float32)
     white = np.zeros((side, side), dtype=np.float32)
-    dens = least = None
-    if density is not None:
-        dens = _field(density.at, x0, y0, zoom_level, side)
+    least = None
+    if dens is not None:
         low, high = (np.float32(v) for v in LIT_SHARE_MIN)
         least = low + (high - low) * _field(village_at, x0, y0, zoom_level, side)
-    box = (s - margin, w - margin, n + margin, e + margin)
     _roads_and_lamps(
         parts, box, (x0, y0, zoom_level, side), m_per_px, ref, rng, dens, least,
         ImageDraw.Draw(core), ImageDraw.Draw(country), (sodium, white), layers.get("led"),
@@ -422,9 +431,7 @@ def _draw(
         warm += sodium
         cool += white
         del sodium, white
-    grounds = None
     if files is not None:
-        grounds = _lit_grounds(files, (x0, y0, zoom_level, side), dens, m_per_px)
         for light in (warm, cool, grounds) + ((sodium, white) if lamps_apart else ()):
             if light is not None:
                 light *= np.float32(FILE_GAIN)
@@ -519,17 +526,18 @@ def read_layers(
                     continue
                 rows = np.floor((sq_lat + 1 - lat) * head.height).astype(np.int64)
                 cols = np.floor((lon - sq_lon) * head.width).astype(np.int64)
-                r_idx = np.nonzero((rows >= 0) & (rows < head.height))[0]
-                c_idx = np.nonzero((cols >= 0) & (cols < head.width))[0]
-                if not len(r_idx) or not len(c_idx):
+                # rows and columns only grow, so those inside the square are one slice
+                top, bottom = np.searchsorted(rows, (0, head.height))
+                left, right = np.searchsorted(cols, (0, head.width))
+                if top == bottom or left == right:
                     continue
-                rows, cols = rows[r_idx], cols[c_idx]
-                r0, c0 = int(rows.min()), int(cols.min())
-                block = _window(path, head, r0, int(rows.max()) + 1, c0, int(cols.max()) + 1)
+                rows, cols = rows[top:bottom], cols[left:right]
+                r0, c0 = int(rows[0]), int(cols[0])
+                block = _window(path, head, r0, int(rows[-1]) + 1, c0, int(cols[-1]) + 1)
                 empty = WHITE_SHARE if name == "led" else 0.0
                 layer = out.setdefault(name, np.full((len(t), len(t)), empty, np.float32))
                 picked = block.take(rows - r0, axis=0).take(cols - c0, axis=1)
-                layer[np.ix_(r_idx, c_idx)] = picked.astype(np.float32) / 255  # from its own square
+                np.divide(picked, np.float32(255), out=layer[top:bottom, left:right])
     return out
 
 
@@ -840,6 +848,9 @@ def lit_levels(rgb: np.ndarray) -> list[np.ndarray]:
     """Return ``rgb`` (square, power-of-two side, uint8) and its smaller levels."""
     if rgb.ndim != 3 or rgb.shape[0] != rgb.shape[1]:
         raise ValueError(f"lit_levels needs a square RGB image, got {rgb.shape}")
+    if not rgb.any():  # black at every level
+        side = len(rgb)
+        return [np.zeros((side >> n, side >> n, 3), np.uint8) for n in range(side.bit_length())]
     return [rgb, *(_floored(level) for level in mip_chain(rgb, mode="srgb")[1:])]
 
 
@@ -849,6 +860,8 @@ MATCH_CELLS = 32
 
 def matched(rgb: np.ndarray, half: np.ndarray) -> np.ndarray:
     """Return ``rgb`` (a level, uint8) matched to ``half``, the level below."""
+    if not rgb.any():
+        return rgb
     want = _light_by_place(half)
     for _ in range(2):
         ratio = np.clip(want / np.maximum(_light_by_place(rgb), 1e-6), 0.5, 2.0)

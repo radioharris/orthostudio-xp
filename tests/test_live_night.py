@@ -44,10 +44,10 @@ class DrawTest(unittest.TestCase):
         np.testing.assert_array_equal(a, b)
         self.assertGreater(a.mean(), 0.0)
 
-    def test_no_road_no_light(self):
+    def test_a_texture_with_nothing_to_light_is_not_drawn(self):
         x0, y0 = texture_at(self.lat, self.lon)
         far = grid_of_streets(self.lat + 1.0, self.lon + 1.0)
-        self.assertEqual(lights_of(far, None, x0, y0, 16, 256).max(), 0.0)
+        self.assertIsNone(night.draw(far, None, x0, y0, 16, 512))
 
     def test_zl18_has_the_light_of_zl16_where_they_overlap(self):
         roads = grid_of_streets(self.lat, self.lon, span=0.05)
@@ -162,6 +162,9 @@ class LevelsTest(unittest.TestCase):
             light = [float(shown(lv).mean()) for lv in levels]
             for smaller in light[1:]:
                 self.assertAlmostEqual(smaller / light[0], 1.0, delta=0.04, msg=str(lamp))
+        black = night.lit_levels(np.zeros((64, 64, 3), np.uint8))
+        self.assertEqual([lv.shape for lv in black], [lv.shape for lv in levels])
+        self.assertFalse(any(lv.any() for lv in black))
 
     def test_the_table_back_to_stored_values_is_the_curve_s(self):
         light = np.linspace(0, 1.5, 1 << 18, dtype=np.float32).reshape(512, 512)
@@ -629,7 +632,9 @@ class NightJobTest(unittest.TestCase):
         self.assertFalse(lit)  # without it, no road no light
 
     def test_a_small_car_park_is_lit_near(self):
+        from orthostudio.live import dds, nightwork
         from orthostudio.live.geo import parse_texture_name
+        from orthostudio.live.region import NIGHT_TOP
 
         tex = parse_texture_name(self.name)
         files = self.pack / ".night"
@@ -641,6 +646,12 @@ class NightJobTest(unittest.TestCase):
             lots[y : y + wide[0], x : x + wide[1]] = 255
             write_layer(files / "+43+007" / "lots.layer", lots)
             self.assertIs(night.large_lots(files, tex.x, tex.y, tex.zoom), large, metres)
+            job = (str(self.pack), self.name, 0, [], None, None, False, str(files))
+            with mock.patch.object(nightwork, "roads_from", lambda *_: []):
+                self.assertTrue(nightwork.night_batch([job])[0][2])
+            offset, length = dds.level_layout(NIGHT_TOP)[0]
+            near = decode_bc1(self.lit.read_bytes()[offset : offset + length], 2048)
+            self.assertEqual(bool(near.any()), not large, metres)
         self.assertFalse(night.large_lots(None, tex.x, tex.y, tex.zoom))
 
     def test_a_car_park_across_an_edge_is_large_on_both_sides(self):
