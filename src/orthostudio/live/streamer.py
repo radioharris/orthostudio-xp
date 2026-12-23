@@ -2810,6 +2810,7 @@ class Streamer:
 
     def close(self) -> None:
         self.stop.set()
+        self.ground.close()
         if self._thread is not None:
             self._thread.join()
         if self.names is not None:
