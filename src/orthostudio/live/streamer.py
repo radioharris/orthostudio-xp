@@ -236,7 +236,9 @@ def _settle(whole: Future, each: list[Future]) -> None:
 SHARP_WORKERS = 4
 # The photos of the levels this sharp and sharper (4096 and 8192 px) are not kept in the imagery
 # cache: the texture built holds them, and they took most of what the cache wrote (2026-09-28).
-# Built again after being made coarser, a texture downloads them again, as the first time.
+# Built again after being made coarser, a texture downloads them again, as the first time. One built
+# without some of its photos (patchy) retains the good photos so only those missing are fetched
+# again.
 UNCACHED_FROM = 0
 COPY_UP_AT = 1.1  # an 8192 px level not built yet this near where X-Plane reads it: late
 # At a start, the airport's block is followed this far from the start at most: airports near each
@@ -424,6 +426,8 @@ class _Job:
     # pieces not the source's: the zoom below's where they did not come, or the backup's
     patched: set[Key] = field(default_factory=set)
     lacking: bool = False  # some of them with no photo at all: the zoom below's, or none
+    # good pieces not cached yet: cached only if others are missing for rebuilding the texture
+    unkept: list[Key] = field(default_factory=list)
     gen: int = 0  # the season it was encoded in (Streamer.look_gen)
     top: int = 0  # its file's sharpest level, and the level it held when sent (writes.py)
     built: int | None = None
@@ -2302,6 +2306,9 @@ class Streamer:
                 ask(job, job.parents_missing)
             if job.stage == "parents" and not job.parents_missing:
                 job.stage = "ready"
+                if job.patched:  # built again later: only the missing pieces are asked for
+                    to_cache.extend((k, IMAGE, job.pieces[k]) for k in job.unkept)
+                    job.unkept.clear()
                 ready.append(job)  # encoded from the pass's end (submit_ready)
 
         def submit_ready(pool) -> None:
@@ -2423,7 +2430,10 @@ class Streamer:
             # it (never kept); the texture is built again later
             again = status not in (IMAGE, NO_IMAGERY)
             names = waiting.pop(key, set())
-            if not again and (status != IMAGE or not baked_in(key, names)):
+            if status == IMAGE and baked_in(key, names):
+                for name in names:
+                    jobs[name].unkept.append(key)  # kept after all if it is patched (advance)
+            elif not again:
                 to_cache.append((key, status, value))
             if status != FAILED:
                 self.last_progress = time.monotonic()
@@ -2434,7 +2444,8 @@ class Streamer:
 
         def baked_in(key: Key, names: set[str]) -> bool:
             """A photo only textures built to UNCACHED_FROM or sharper asked for, as one of their
-            own pieces (not a parent): not kept, the texture built holds it."""
+            own pieces (not a parent): not kept, the texture built holds it, unless one of them
+            is built with missing pieces (``_Job.unkept``)."""
             wanting = [jobs.get(name) for name in names]
             return bool(wanting) and all(
                 job is not None and job.level <= UNCACHED_FROM and key in job.missing
