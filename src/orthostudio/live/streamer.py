@@ -2293,6 +2293,11 @@ class Streamer:
                 if crossed:
                     ask(job, job.missing | job.parents_missing)
 
+        def keep(job: _Job) -> None:
+            """The job's good pieces not cached yet (``_Job.unkept``) put in the cache after all."""
+            to_cache.extend((k, IMAGE, job.pieces[k]) for k in job.unkept)
+            job.unkept.clear()
+
         def advance(job: _Job, pool) -> None:
             if job.stage == "pieces" and not job.missing:
                 lacking = [k for k in job.keys if job.pieces.get(k) is None]
@@ -2307,8 +2312,7 @@ class Streamer:
             if job.stage == "parents" and not job.parents_missing:
                 job.stage = "ready"
                 if job.patched:  # built again later: only the missing pieces are asked for
-                    to_cache.extend((k, IMAGE, job.pieces[k]) for k in job.unkept)
-                    job.unkept.clear()
+                    keep(job)
                 ready.append(job)  # encoded from the pass's end (submit_ready)
 
         def submit_ready(pool) -> None:
@@ -2611,6 +2615,9 @@ class Streamer:
                     if self.stop.is_set() and not encoding:
                         break
             finally:
+                for job in jobs.values():
+                    if job.patched:  # stopped before it had every piece: the good ones kept too
+                        keep(job)
                 if to_cache:
                     self.cache.put_many(self.provider, to_cache)
                     writes.add(

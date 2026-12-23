@@ -52,6 +52,7 @@ from orthostudio.live.texture import (
     double_bc1,
     downgrade,
     needs_copy,
+    parent_keys,
     piece_keys,
     write_sparse,
 )
@@ -1154,6 +1155,57 @@ def test_a_sharp_texture_lacking_a_photo_asks_for_that_one_alone_again(
     assert made[0].asked.count(bad) == (1 if lack == "stuck" else 3)
     assert all(written.count(key) == 1 for key in others)  # read again, never written again
     assert bad not in written or lack == "stuck"  # whole at last: that photo is in the texture
+
+
+@pytest.mark.skipif(Image is None, reason="needs numpy, Pillow and ispc_texcomp")
+@pytest.mark.parametrize("awaited", ["piece", "parents", "nothing failed"])
+def test_live_stopped_keeps_the_photos_of_a_sharp_texture_lacking_one(
+    tmp_path: Path, monkeypatch, awaited: str
+) -> None:
+    """Live stopped while a 4096 px texture lacking a photo still awaits another piece, or the
+    zoom below's: its good photos are kept in the cache. One lacking none so far keeps none, as
+    ever."""
+    from orthostudio.live import streamer as st
+    from orthostudio.live.downloader import FAILED, IMAGE
+
+    monkeypatch.setattr(st, "STUCK_S", 600.0)
+    name = f"{NAMES[0]}.dds"
+    tex = parse_texture_name(name)
+    keys = piece_keys(tex, 0)
+    failed = set() if awaited == "nothing failed" else {keys[5]}
+    never = set(parent_keys(keys[5])) if awaited == "parents" else {keys[9]}
+    made = []
+
+    class Silent(FakeDownloader):
+        def submit(self, key, priority):
+            self.asked.append(key)
+            if key in failed:
+                self.on_piece(key, FAILED, None)
+            elif key not in never:
+                self.on_piece(key, IMAGE, self.body)
+
+    def factory(on_piece):
+        made.append(Silent(on_piece))
+        return made[-1]
+
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    s = Streamer(
+        region(tmp_path, Zooms(16, 18)), cache, factory, workers=2, reach_km=0.0, log=quiet
+    )
+    try:
+        s.plan(Fix(*tex.center, gs_ms=150.0, trk_deg=90.0), x_plane_there=False)
+        s.start()
+        deadline = time.time() + 60
+        # every answer that comes taken, only the pieces that never come awaited
+        while not (made and never & set(made[0].asked) and 0 < s.pieces_pending <= len(never)):
+            assert time.time() < deadline
+            time.sleep(0.05)
+    finally:
+        s.close()
+    held = cache.get_many(s.provider, keys)
+    cache.close()
+    assert name not in s.built
+    assert set(held) == (set(keys) - failed - never if failed else set())
 
 
 def test_live_holds_back_while_x_plane_loads_scenery(tmp_path: Path) -> None:
