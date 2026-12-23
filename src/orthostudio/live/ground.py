@@ -62,8 +62,9 @@ class Ground:
         self._dsf_of = dsf_of
         self._cells: dict[Square, np.ndarray] = {}
         self._asked: set[Square] = set()
-        self._todo: queue.Queue[Square] = queue.Queue()
+        self._todo: queue.Queue[Square | None] = queue.Queue()
         self._thread: threading.Thread | None = None
+        self._closed = False
         self._asking = threading.Lock()  # the plan's thread and the test flights' audit ask
 
     def highest_m(self, lat: float, lon: float) -> float | None:
@@ -72,7 +73,7 @@ class Ground:
         cells = self._cells.get(square)
         if cells is None:
             with self._asking:
-                if square not in self._asked:
+                if square not in self._asked and not self._closed:
                     self._asked.add(square)
                     self._todo.put(square)
                     if self._thread is None:
@@ -101,9 +102,15 @@ class Ground:
                 found.append(value)
         return max(found, default=None)
 
+    def close(self) -> None:
+        """End the background thread."""
+        with self._asking:
+            self._closed = True
+            self._todo.put(None)
+
     def _read_all(self) -> None:
-        while True:
-            self._read_now(self._todo.get())
+        while (square := self._todo.get()) is not None and not self._closed:
+            self._read_now(square)
 
     def _read_now(self, square: Square) -> np.ndarray | None:
         """``square``'s highest cells read now and kept; None without a DSF, or where it does not

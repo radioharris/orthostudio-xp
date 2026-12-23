@@ -5,14 +5,19 @@ cell of a square, read from its DSF's elevation raster by ``dem.xplane``."""
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import struct
+import threading
 import time
+import weakref
 from pathlib import Path
 
 import numpy as np
 
+from orthostudio.live.cache import ChunkCache
 from orthostudio.live.ground import CELLS, Ground, highest_cells
+from orthostudio.live.streamer import Streamer
 
 
 def _atom(name: str, payload: bytes) -> bytes:
@@ -85,6 +90,49 @@ def test_a_dsf_that_does_not_read_skips_its_square_alone(tmp_path: Path) -> None
     assert ground.highest_m(45.5, 7.5) is None
     assert _known(ground, 45.5, 8.5) == 900.0
     assert ground.highest_m(45.5, 7.5) is None
+
+
+def test_the_ground_closed_ends_its_thread() -> None:
+    """Closed, its background thread ends after the square it is reading, those still to read left,
+    and a square asked after starts no other."""
+    reading, go_on = threading.Event(), threading.Event()
+    read = []
+
+    def slow(square):
+        read.append(square)
+        reading.set()
+        go_on.wait(30)
+
+    ground = Ground(lambda square: None)
+    ground.read = slow
+    assert ground.highest_m(45.5, 7.5) is None and reading.wait(30)
+    assert ground.highest_m(45.5, 8.5) is None  # waits its turn
+    thread = ground._thread
+    ground.close()
+    go_on.set()
+    thread.join(30)
+    assert not thread.is_alive()
+    assert ground.highest_m(45.5, 9.5) is None and ground._thread is thread
+    assert read == [(45, 7)]
+    Ground(lambda square: None).close()  # nothing ever asked: nothing to end
+
+
+def test_live_stopped_leaves_nothing_of_its_stream_in_memory(tmp_path: Path) -> None:
+    """The ground asked, then the stream closed: nothing holds it any more. The ground's thread,
+    waiting for good, held each one stopped, its regions' lists with it, until the app quit."""
+    (tmp_path / "textures").mkdir()
+    (tmp_path / "_live").mkdir()
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    s = Streamer(tmp_path, cache, None, log=lambda _: None)
+    assert s.ground.highest_m(45.5, 7.5) is None
+    thread, stream = s.ground._thread, weakref.ref(s)
+    assert thread.is_alive()
+    s.close()
+    cache.close()
+    thread.join(30)
+    del s
+    gc.collect()
+    assert stream() is None
 
 
 def test_a_jump_s_destination_reads_its_ground_at_once() -> None:
