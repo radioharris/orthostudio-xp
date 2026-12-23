@@ -280,8 +280,9 @@ the map, as on the Plan: how sharp the textures are, then under "Show" a box for
 regions installed, your tiles, other tools' meshes behind or in front of Live, the route, the
 borders, the airports) to hide it or show it again. The chevron of each group folds its lines
 away; the chevron in its corner folds the whole legend, and its "Legend" button brings it back;
-the page remembers each choice. The map follows the
-aircraft, and comes to it when a flight starts (about 60 km across); drag it away in flight
+the page remembers each choice. The map opens on your last SimBrief plan's departure, or else
+where you left it. It follows the aircraft, and comes to it when a flight starts (about 60 km
+across); drag it away in flight
 to look elsewhere, and "Follow the aircraft" brings it back. The next flight is followed again by
 itself. Prepare brings the map to the departure, as close as a flight's start.
 
@@ -854,8 +855,8 @@ imagery (downloaded again when needed).
 
 On Windows, Live keeps its folder out of Windows Search. Microsoft Defender checks each new file
 Live writes, which keeps the processor busy for a while at Live's first start. To spare it, add Live's folder as an exclusion
-(Windows Security, Virus & threat protection, Manage settings, Exclusions, Add an exclusion,
-Folder): a security setting for you to choose, which Live never changes itself.
+(Windows Security, Virus & threat protection, Manage settings, Add or remove exclusions,
+Add an exclusion, Folder): a security setting for you to choose, which Live never changes itself.
 
 To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's own folder
 (`~/.orthostudio`, `%USERPROFILE%\.orthostudio` on Windows).

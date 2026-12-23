@@ -9,7 +9,7 @@ import time as _time
 # loads. A value set before the start is kept.
 _os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
-__version__ = "3.2.0"
+__version__ = "3.3.0"
 
 STARTED_AT = _time.time()
 """When this process reached OrthoStudio XP's own code, Python's own start behind it: what a start

@@ -120,7 +120,8 @@ again, without downloading again the photos it still has.
 
 The floodlights of your tiles stay in X-Plane with the older version, even for a tile you remove.
 To take them away, delete `yOrthoStudio_Lights` from X-Plane's `Custom Scenery` folder: the
-newer version puts them back.
+newer version puts them back. If Live crashed before you went back, delete `y_osxp_live_lights`
+there too.
 
 At its first start the app asks what you want to do: build your tiles, or fly now with
 OrthoStudio XP Live. Both are in its one window, Build | Live at the top. To

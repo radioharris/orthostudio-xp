@@ -32,8 +32,9 @@ million.
 Microsoft Defender checks each file a build writes and each file X-Plane reads. Adding OrthoStudio
 XP's data folder (`.orthostudio` in your user folder, or the one chosen in Settings) as an
 exclusion spares that work: with Live's scenery, X-Plane's scenery loads took about 30 % less time
-in a test. Windows Security › Virus & threat protection › Manage settings › Exclusions › Add an
-exclusion › Folder. It is a security setting for you to choose: the app never changes it.
+in a test. Windows Security › Virus & threat protection › Manage settings › Add or remove
+exclusions › Add an exclusion › Folder. It is a security setting for you to choose: the app never
+changes it.
 
 ## What you get
 
