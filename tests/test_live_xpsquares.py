@@ -904,6 +904,33 @@ def test_a_square_waits_for_its_masks_until_the_limit(
         assert xpsquares.record_stamp({"mesh": fingerprint}) is None  # without them
 
 
+@pytest.mark.parametrize(
+    ("stamp", "banks"),
+    [(None, "without masks"), ("sea=1", "without masks"), ("", "no masks offered")],
+)
+def test_the_log_says_which_squares_were_made_without_their_masks(
+    tmp_path: Path, home: Path, stamp: str | None, banks: str
+) -> None:
+    """A square is said to be without masks when they are missing or came too late. When the host
+    has none for it, the log says that instead."""
+    mesh = xpsquares.mesh_dir(home)
+    if stamp is not None:
+        folder = xpsquares.masks_of(mesh, SQ)
+        folder.mkdir(parents=True)
+        (folder / meshstore.STAMP).write_text(stamp)
+    said: list[str] = []
+    masks = xpsquares.Masks(mesh, home, quiet)
+    maker = xpsquares.Maker(
+        mesh, 0, lambda sq: 0, lambda sq: None, said.append, plans=lambda: (0, 0), masks=masks
+    )
+    try:
+        maker._record(SQ, made_in(mesh, SQ))
+    finally:
+        masks.close()
+    assert said[0].endswith(f"+47+011 made in 0.0 s, 0 textures, {banks}")
+    assert any("made without their masks" in line for line in said) == (banks == "without masks")
+
+
 def test_a_mask_made_for_a_square_goes_with_its_files_never_with_those_downloaded(
     tmp_path: Path, home: Path, square: bytes
 ) -> None:
@@ -942,7 +969,7 @@ def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
         options = session.Options(xplane=xp, pack=pack, no_plugin=True, rivers_fade=soft_banks)
         session.prepare(options, log=lines.append)
         if fly:
-            st = stream(pack, tmp_path, [])
+            st = stream(pack, tmp_path, lines)
             try:
                 if SQ in st.xplane_mesh.made:  # its files placed, its masks asked
                     st.names._make_batch([SQ])
@@ -955,7 +982,8 @@ def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
                 close(st)
         return lines
 
-    start(False)
+    said = start(False)
+    assert "Soft banks: off" in said and not any("without masks" in line for line in said)
     plain = xpsquares.made_from(source)
     names = square_list(mesh, SQ).read_text().split()
     pngs = [mask_name(n.removesuffix(".ter") + ".dds") for n in names]
@@ -965,7 +993,9 @@ def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
     )
     folder = xpsquares.masks_of(mesh, SQ)
     host.down = True
-    start(True)
+    said = start(True)
+    assert "Soft banks: on" in said
+    assert "X-Plane's mesh: squares on the disk made without masks: +47+011" in said
     assert meshstore.squares_of(mesh)["+47+011"]["mesh"] == plain  # X-Plane's shores
     assert not folder.exists()
     host.down = False
@@ -973,7 +1003,10 @@ def test_soft_banks_on_x_plane_s_mesh_through_masks_downloaded_as_it_flies(
     assert meshstore.folder_state(folder)[0]
     before = (pack / dsf_rel_path(*SQ)).read_bytes()
 
-    assert any("1 square made again" in line for line in start(True))
+    said = start(True)
+    assert any("1 square made again" in line for line in said)
+    assert any("+47+011 made in" in line and line.endswith(", soft banks") for line in said)
+    assert not any("without masks" in line for line in said)
     soft = meshstore.squares_of(mesh)["+47+011"]["mesh"]
     assert soft == xpsquares.made_from(source, meshstore.folder_state(folder)[1]) != plain
     assert (pack / dsf_rel_path(*SQ)).read_bytes() == (mesh / dsf_rel_path(*SQ)).read_bytes()

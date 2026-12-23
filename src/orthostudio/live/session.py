@@ -367,6 +367,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         set_water,
         set_zooms,
         setup_region,
+        soft_banks,
     )
     from orthostudio.live.route import AirportIndex, Route, airport_files, apt_dat
     from orthostudio.live.streamer import Fix
@@ -491,6 +492,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         set_ter_lines(pack_dir, lines, log=log, xplane_running=xplane_running)
         set_night(pack_dir, options.night, log=log, xplane_running=xplane_running)
         set_water(pack_dir, options.rivers_fade, log=log, xplane_running=xplane_running)
+        log(f"Soft banks: {'on' if soft_banks(pack_dir) else 'off'}")
         clock.done("terrain")
         left = remove_temps(pack_dir)  # before anything writes there
         if left:

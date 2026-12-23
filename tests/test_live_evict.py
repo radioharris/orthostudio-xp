@@ -25,7 +25,7 @@ from orthostudio.live.filesystem import allocated
 from orthostudio.live.flightplan import FlightPlan
 from orthostudio.live.geo import Texture, parse_texture_name
 from orthostudio.live.region import NEUTRAL_FILE, NEUTRAL_LEVEL
-from orthostudio.live.streamer import Fix, Streamer, camera_position
+from orthostudio.live.streamer import Fix, Streamer, camera_position, camera_said
 from orthostudio.live.texture import downgrade, write_sparse
 
 NAMES = ("23296_33152_BI16", "23296_33168_BI16")
@@ -259,6 +259,12 @@ class CameraTest(unittest.TestCase):
         lat, lon = camera_position(45.0, 6.0, (100.0, 0.0, 500.0), (1100.0, 30.0, -1500.0))
         self.assertAlmostEqual((lat - 45.0) * 111_195, 2000, delta=1)
         self.assertAlmostEqual((lon - 6.0) * 111_195 * 0.70711, 1000, delta=1)
+
+    def test_the_log_says_where_the_camera_is_away_from_the_aircraft(self):
+        self.assertEqual(camera_said(Fix(45.0, 6.0)), "")
+        self.assertEqual(camera_said(Fix(45.0, 6.0, cam_lat=45.001, cam_lon=6.0)), "")
+        away = camera_said(Fix(45.0, -6.0, cam_lat=45.09, cam_lon=-6.0))
+        self.assertEqual(away, " (camera 45.0900 -6.0000, 10.0 km away)")
 
 
 class StreamerTest(unittest.TestCase):

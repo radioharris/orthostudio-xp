@@ -231,6 +231,13 @@ def record_stamp(kinds: object) -> str | None:
     return mesh.partition(" soft ")[2] or None
 
 
+def lacks_masks(mesh: Path, square: Square, kinds: object) -> bool:
+    """Return whether the record ``kinds`` says ``square`` was made without masks, unless the host
+    has none for it."""
+    none_offered = meshstore.folder_state(masks_of(mesh, square)) == (True, None)
+    return record_stamp(kinds) is None and not none_offered
+
+
 def source_of(scenery: Path, square: Square) -> Path:
     """X-Plane's DSF of ``square``: in its Global Scenery ``scenery``, else its demo areas."""
     from orthostudio.dsf.xp12 import global_scenery_dsf
@@ -577,6 +584,12 @@ class Maker:
         self._said: set[str] = set()
         self.lock = threading.Lock()
         self._kept = on_disk(mesh)  # the squares on the disk: their bytes, their last use
+        if masks is not None:
+            record = meshstore.squares_of(mesh)
+            names = {tile_name(*square): square for square in sorted(self._kept)}
+            bare = [n for n, square in names.items() if lacks_masks(mesh, square, record.get(n))]
+            if bare:
+                log(f"X-Plane's mesh: squares on the disk made without masks: {', '.join(bare)}")
 
     @classmethod
     def among(
@@ -775,17 +788,22 @@ class Maker:
         write_marker(self.mesh, {**marker, "squares": squares})
         self.made.add(square)
         self._kept[square] = (_size(self.mesh, square), time.time())
+        lacking = self.masks is not None and lacks_masks(self.mesh, square, squares[name])
+        if self.masks is None:
+            banks = ""
+        elif lacking:
+            banks = ", without masks"
+        else:
+            banks = ", soft banks" if record_stamp(squares[name]) else ", no masks offered"
         self.log(
             f"  X-Plane's mesh: square {name} made in {made.stats['total_s']:.1f} s, "
-            f"{made.stats['textures']} textures"
+            f"{made.stats['textures']} textures{banks}"
         )
-        if self.masks is not None and record_stamp({"mesh": fingerprint}) is None:
-            whole, _ = meshstore.folder_state(masks_of(self.mesh, square))
-            if not whole:
-                self._say(
-                    "  X-Plane's mesh: squares made without their masks, not downloaded yet: made "
-                    "again with them at a later start with X-Plane closed"
-                )
+        if lacking:
+            self._say(
+                "  X-Plane's mesh: squares made without their masks: made again with them at a "
+                "later start with X-Plane closed"
+            )
         why = made.overlay_error
         if why:
             said = f"  X-Plane's mesh: no roads, forests or buildings on {name} ({why})"

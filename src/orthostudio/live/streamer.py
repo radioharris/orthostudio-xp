@@ -353,6 +353,14 @@ def camera_position(lat: float, lon: float, plane_xyz, view_xyz) -> tuple[float,
     return lat + north / k, lon + east / (k * max(0.01, math.cos(math.radians(lat))))
 
 
+def camera_said(fix: Fix) -> str:
+    """Return the camera's position for the log, or "" when unknown or near the aircraft."""
+    if fix.cam_lat is None or fix.cam_lon is None:
+        return ""
+    km = haversine_m(fix.lat, fix.lon, fix.cam_lat, fix.cam_lon) / 1000.0
+    return f" (camera {fix.cam_lat:.4f} {fix.cam_lon:.4f}, {km:.1f} km away)" if km > 0.5 else ""
+
+
 # faster between two positions: a jump, not a flight (Mach 3)
 MAX_MOVING_MS = 1000.0
 
@@ -4005,18 +4013,8 @@ def run(
                         + (", X-Plane held" if arrival.holding(now) else "")
                         + ")"
                     )
-                elif streamer.last_fix is not None and streamer.last_fix.cam_lat is not None:
-                    cam_km = (
-                        haversine_m(
-                            streamer.last_fix.lat,
-                            streamer.last_fix.lon,
-                            streamer.last_fix.cam_lat,
-                            streamer.last_fix.cam_lon,
-                        )
-                        / 1000.0
-                    )
-                    if cam_km > 0.5:
-                        where += f" (camera {cam_km:.1f} km away)"
+                elif streamer.last_fix is not None:
+                    where += camera_said(streamer.last_fix)
                 log(f"  {where} | {streamer.status()} | {mbs:.1f} MB/s")
             if report is not None and now - last_report >= REPORT_EVERY_S:
                 last_report = now
