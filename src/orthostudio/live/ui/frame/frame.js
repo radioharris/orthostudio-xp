@@ -334,8 +334,12 @@ async function askQuit() {
   if (dialog.open) return;
   const api = await tools();
   const { ask, lines } = await api.quit_words();
+  const quit = () => {
+    post("live", { type: "frame:quit" }); // the window goes a moment later: Live saves its map's view
+    return api.quit_now();
+  };
   if (!ask) {
-    await api.quit_now();
+    await quit();
     return;
   }
   $("quit-confirm-text").replaceChildren(...lines.map((line) => {
@@ -350,7 +354,7 @@ async function askQuit() {
     dialog.close(); // as Stay
   };
   dialog.addEventListener("close", () => {
-    if (dialog.returnValue === "quit") api.quit_now();
+    if (dialog.returnValue === "quit") quit();
   }, { once: true });
   dialog.showModal();
 }

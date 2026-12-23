@@ -202,7 +202,7 @@ def live_router(
         return {"started": control.take_auto_start_live(body.start), "state": control.state}
 
     @router.get("/departure")
-    def departure(fresh: bool = False, now: bool = False) -> dict[str, str]:
+    def departure(fresh: bool = False, now: bool = False) -> dict[str, Any]:
         """What the "Prepare" box offers: the departure of the pilot's last SimBrief plan;
         ``fresh``: asked again sooner, the window looking for a new plan; ``now``: at once, the
         pilot asking with the plan line's button."""

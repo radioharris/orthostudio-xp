@@ -502,7 +502,7 @@ class LiveControl:
         self._departure: tuple[float, float, str] | None = None
         self._jump: tuple[str, object] | None = None  # the window's jump, for the running stream
         self._standby: bool | None = None  # the window's Pause (True) or Resume, for the stream
-        self._suggested: tuple[float, str, dict[str, str]] = (0.0, "", {})
+        self._suggested: tuple[float, str, dict[str, Any]] = (0.0, "", {})
         # the running streamer, for the map: what it has built, from its memory
         self.streamer: Any = None
         self._map_rows: tuple[int, list] = (-1, [])
@@ -724,13 +724,14 @@ class LiveControl:
             wanted, self._standby = self._standby, None
         return wanted
 
-    def departure_suggestion(self, fresh: bool = False, now: bool = False) -> dict[str, str]:
+    def departure_suggestion(self, fresh: bool = False, now: bool = False) -> dict[str, Any]:
         """The departure of the pilot's last SimBrief plan, which the window's "Prepare" box
-        offers: {"icao": "LFMN", "plan": "LFMN-LFPG", "briefing": "123456"}, the briefing telling
-        the window a new plan from the one it shows; {} where no SimBrief name is set in Live's
-        settings (nothing is asked of simbrief.com then) or no plan came. Asked at most every
-        SUGGEST_S, FRESH_S when the window looks for a new plan (``fresh``), NOW_S when the pilot
-        asks with the plan line's button (``now``)."""
+        offers: {"icao": "LFMN", "plan": "LFMN-LFPG", "briefing": "123456",
+        "coordinates": [43.66, 7.22]}, the briefing telling the window a new plan from the one it
+        shows; {} where no SimBrief name is set in Live's settings (nothing is asked of
+        simbrief.com then) or no plan came. Asked at most every SUGGEST_S, FRESH_S when the window
+        looks for a new plan (``fresh``), NOW_S when the pilot asks with the plan line's button
+        (``now``)."""
         user = self._settings().simbrief_user.strip()
         if not user:
             return {}
@@ -751,6 +752,7 @@ class LiveControl:
                 "icao": plan.name.split("-")[0],
                 "plan": plan.name,
                 "briefing": plan.briefing or plan.name,
+                "coordinates": list(plan.points[0]),
             }
         )
         self._suggested = (time.monotonic(), user, got)

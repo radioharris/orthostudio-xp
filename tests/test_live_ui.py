@@ -814,7 +814,10 @@ def test_the_departure_offered_is_the_last_simbrief_plan_s(home: Path) -> None:
     c._simbrief = simbrief
     assert c.departure_suggestion() == {}  # no SimBrief name: nothing asked
     c._settings = lambda: LiveSettings(disk_gb=66, simbrief_user="pilot")
-    plan = {"icao": "LFMN", "plan": "LFMN-LFPG", "briefing": "LFMN-LFPG"}
+    plan = {
+        "icao": "LFMN", "plan": "LFMN-LFPG", "briefing": "LFMN-LFPG",
+        "coordinates": [43.6584, 7.2159],
+    }  # fmt: skip
     assert c.departure_suggestion() == plan
     assert c.departure_suggestion() == plan
     assert c.departure_suggestion(fresh=True) == plan  # the window looking for a new plan...
@@ -847,8 +850,38 @@ def test_a_new_simbrief_plan_is_another_briefing(home: Path) -> None:
     assert c.departure_suggestion()["briefing"] == "101"
     c._suggested = (c._suggested[0] - control_module.FRESH_S, *c._suggested[1:])
     assert c.departure_suggestion(fresh=True) == {
-        "icao": "LFBO", "plan": "LFBO-LFMN", "briefing": "102",
+        "icao": "LFBO", "plan": "LFBO-LFMN", "briefing": "102", "coordinates": [43.6, 1.4],
     }  # fmt: skip
+
+
+@pytest.mark.anyio
+async def test_the_window_is_told_where_the_last_plan_starts(home: Path) -> None:
+    c = control_for(FakeStream())
+    c._simbrief = lambda user: (fakes_plan("LFMN-LFPG"), "")
+    c._settings = lambda: LiveSettings(disk_gb=66, simbrief_user="pilot")
+    async with client_for(create_live_app(c)) as client:
+        got = (await client.get("/api/live/departure")).json()
+    assert got["icao"] == "LFMN" and got["coordinates"] == [43.6584, 7.2159]
+
+
+def test_the_map_opens_on_the_departure_in_the_box() -> None:
+    """Whichever comes first, the plan or the map; never over an aircraft on the map, nor once the
+    view has moved."""
+    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
+    suggest = js[js.index("async function suggestDeparture(") :]
+    suggest = suggest[: suggest.index("\n}\n")]
+    filled = suggest[suggest.index("if (view.fill) {") :]
+    assert "liveMap?.openAt(departurePlan.coordinates);" in filled[: filled.index("}")]
+    start = js[js.index("async function startMap() {") :]
+    assert start.index("createLiveMap(") < start.index(
+        "liveMap.openAt(departurePlan?.coordinates);"
+    )
+    livemap = (UI_DIR / "livemap.js").read_text(encoding="utf-8")
+    open_at = livemap[livemap.index("    openAt(at) {") :]
+    open_at = open_at[: open_at.index("\n    },\n")]
+    assert "if (!at || plane || !asOpened) return;" in open_at
+    assert "map.setView(at, Math.max(map.getZoom(), START_ZOOM)" in open_at  # never zoomed out
+    assert 'map.once("movestart", () => { asOpened = false; });' in livemap
 
 
 @pytest.mark.anyio
