@@ -394,7 +394,7 @@ def test_cancel_mid_download_keeps_received_tiles_and_resumes(
     st.hits.clear()
     report2 = build_textures(make_spec(server, tmp_path, mask_dir, workers=2))
     assert report2.ok, report2.errors
-    assert st.total_hits() == 512 - oks
+    assert len(st.hits) == 512 - oks
     assert report2.counts["tiles_cached"] == oks
 
 
