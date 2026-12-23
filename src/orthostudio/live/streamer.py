@@ -640,7 +640,11 @@ class Streamer:
                     "comes"
                 )
                 self._make_stale(coarse)
-        if self.meta.get("white_fill") != WHITE_FILL_RULE and self.built:
+        # the dates differ when an older version has built textures since
+        if (
+            self.meta.get("white_fill") != [WHITE_FILL_RULE, self.meta.get("updated")]
+            and self.built
+        ):
             # texture names do not say which source built them, so pick them by place: those in
             # a map's bounds where it says border or none
             mapped = [p for p in registry().values() if has_map(p)]
@@ -2903,7 +2907,6 @@ class Streamer:
             meta["season"] = season
             meta["stale"] = stale
             meta["photo_floor"] = PHOTO_FLOOR_RULE  # the textures recorded follow the floors
-            meta["white_fill"] = WHITE_FILL_RULE
             if self.screen is not None:
                 meta["screen"] = self.screen
             meta["textures"] = textures
@@ -2913,6 +2916,7 @@ class Streamer:
             meta["lit"], meta["copied"] = lit, copied  # what their files hold besides (evict.usage)
             meta["water"] = water
             meta["updated"] = meta["copied_with"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            meta["white_fill"] = [WHITE_FILL_RULE, meta["updated"]]
             if self.night is not None:  # made still at the next start (NightWork.recall)
                 meta["nights"] = self.night.record(meta["updated"])
             size = save_built(self.pack_dir, meta)

@@ -1643,7 +1643,7 @@ def test_textures_where_a_source_has_a_map_of_no_photo_are_built_again(tmp_path:
     """A record of before names textures across Luxembourg's border, where geoportail.lu's map
     says border or none: built again, whatever source built them (their names say Bing's); those
     inside the country (photo cells only) and far from it kept, and a record that follows the
-    map kept whole."""
+    map kept whole, unless an older version saved it since."""
     import numpy as np
 
     from orthostudio.live.providers import empty_map
@@ -1657,12 +1657,17 @@ def test_textures_where_a_source_has_a_map_of_no_photo_are_built_again(tmp_path:
     record(s.pack_dir, {border: 0, inside: 0, far: 0}, photo_floor=streamer.PHOTO_FLOOR_RULE)
     again = Streamer(s.pack_dir, ChunkCache(tmp_path / "c2.sqlite"), FakeDownloader, log=quiet)
     assert set(again.stale) == {border} and set(again.built) == {inside, far}
+    again.built[border] = 0  # built again
+    again.save()
     again.cache.close()
-    rule = {"photo_floor": streamer.PHOTO_FLOOR_RULE, "white_fill": streamer.WHITE_FILL_RULE}
-    record(s.pack_dir, {border: 0}, **rule)
     kept = Streamer(s.pack_dir, ChunkCache(tmp_path / "c3.sqlite"), FakeDownloader, log=quiet)
-    assert set(kept.built) == {border}
+    assert set(kept.built) == {border, inside, far}
     kept.cache.close()
+    older = recorded(s.pack_dir) | {"updated": "2026-01-01T00:00:00+0000"}
+    (s.pack_dir / "_live" / "ortho.json").write_text(json.dumps(older))
+    back = Streamer(s.pack_dir, ChunkCache(tmp_path / "c4.sqlite"), FakeDownloader, log=quiet)
+    assert set(back.stale) == {border} and set(back.built) == {inside, far}
+    back.cache.close()
 
 
 def test_a_see_through_piece_kept_by_a_live_before_is_asked_again(tmp_path: Path) -> None:
