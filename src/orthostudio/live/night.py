@@ -11,7 +11,7 @@ from __future__ import annotations
 import functools
 import math
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -62,11 +62,21 @@ WHITE = np.array([0.95, 0.92, 0.85])
 WHITE_SHARE = 0.35
 LAMPS_OUT = 0.12
 
-LIT_SHARE_MIN, LIT_FULL = 0.2, 0.12
-"""The limits of the share of lamps lit."""
+LIT_SHARE_MIN = (0.2, 0.4)
+"""The least share of lamps lit in a village, from one village to another."""
+
+LIT_FULL = 0.12
+"""The light level all the lamps are lit from."""
+
+VILLAGES_DEG = 360 / (64 * 140)
+"""The spacing of the values of :func:`village_at`, in degrees. Their table goes round the Earth a
+whole number of times."""
+
+HIGHWAYS = ("motorway", "motorway_link")
+"""The road classes with no least share of lamps lit, like rural roads."""
 
 LAMP_COUNTRY = 0.8
-"""The brightness of a lamp in the country."""
+"""The brightness of a lamp where there is little light."""
 
 DENSITY_SAMPLES = 64
 """How many points a side of a texture the light level is read at."""
@@ -77,9 +87,9 @@ LIGHTS = {name: lum / LUMINANCE["strong"] for name, lum in LUMINANCE.items()}
 
 GAIN = LIGHTS["normal"]
 
-DRAWN = 5
+DRAWN = 6
 """The drawing's version (here and ``orthostudio.live.nightwork.make_night``). A new one makes Live
-draw its kept night textures again."""
+draw its kept night textures again. Build's rule ``tile.night`` has the same version."""
 
 FLOOR = 3
 """Light fainter than this, out of 255, is written black."""
@@ -268,6 +278,27 @@ class Density:
         )
 
 
+@functools.cache
+def _village_values() -> np.ndarray:
+    return np.random.default_rng(1).random((64, 64))
+
+
+def village_at(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    """Return a random value, 0 to 1, for each point, always the same there."""
+    values = _village_values()
+    c, r = lon / VILLAGES_DEG, lat / VILLAGES_DEG
+    c0, r0 = np.floor(c).astype(int), np.floor(r).astype(int)
+    fc, fr = c - c0, r - r0
+    fc, fr = fc * fc * (3 - 2 * fc), fr * fr * (3 - 2 * fr)
+    a, b, d, e = (values[(r0 + i) % 64, (c0 + j) % 64] for i in (0, 1) for j in (0, 1))
+    return (a * (1 - fc) + b * fc) * (1 - fr) + (d * (1 - fc) + e * fc) * fr
+
+
+def _lit_share(level: np.ndarray, least: np.ndarray) -> np.ndarray:
+    """Return the share of lamps lit at a light level, never under ``least``."""
+    return least + (1 - least) * np.minimum(level / np.float32(LIT_FULL), np.float32(1.0))
+
+
 def _pixels(
     x0: int, y0: int, zoom_level: int, side: int, lon, lat
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -354,27 +385,26 @@ def _draw(
     margin = 0.01
     rng = np.random.default_rng(seed)
     layers = read_layers(files, x0, y0, zoom_level, side, ("led",)) if files is not None else {}
-    core = Image.new("F", (side, side), 0.0)
-    draw_core = ImageDraw.Draw(core)
+    core, country = Image.new("F", (side, side), 0.0), Image.new("1", (side, side))
     sodium = np.zeros((side, side), dtype=np.float32)
     white = np.zeros((side, side), dtype=np.float32)
-    dens = None if density is None else _density_field(density, x0, y0, zoom_level, side)
+    dens = least = None
+    if density is not None:
+        dens = _field(density.at, x0, y0, zoom_level, side)
+        low, high = (np.float32(v) for v in LIT_SHARE_MIN)
+        least = low + (high - low) * _field(village_at, x0, y0, zoom_level, side)
     box = (s - margin, w - margin, n + margin, e + margin)
     _roads_and_lamps(
-        parts, box, (x0, y0, zoom_level, side), m_per_px, ref, rng, dens,
-        draw_core, (sodium, white), layers.get("led"),
+        parts, box, (x0, y0, zoom_level, side), m_per_px, ref, rng, dens, least,
+        ImageDraw.Draw(core), ImageDraw.Draw(country), (sodium, white), layers.get("led"),
     )  # fmt: skip
     sigma = max(1.5, 12.0 / m_per_px)
     a, b, c = (np.float32(v) for v in WEIGHTS)
     # worked in place, a few arrays at a time, to keep the process's memory low
     core_a = np.asarray(core, dtype=np.float32)
-    del draw_core, core
     if dens is not None:
-        share = np.minimum(dens / np.float32(LIT_FULL), np.float32(1.0))
-        share *= np.float32(1 - LIT_SHARE_MIN)
-        share += np.float32(LIT_SHARE_MIN)
-        core_a = core_a * share
-        del share
+        core_a = core_a * _lit_share(dens, np.where(np.asarray(country), np.float32(0), least))
+    del core, country, least
     tmp = core_a * np.float32(0.5)
     tmp += sodium * halo_k
     warm = _blur(tmp, sigma)
@@ -620,9 +650,11 @@ def _lit_grounds(files: Path, place, dens, m_per_px: float) -> np.ndarray | None
     return lit.astype(np.float32) if lit.any() else None
 
 
-def _roads_and_lamps(parts, box, where, m_per_px, ref, rng, dens, draw_core, lamps, share):
-    """Draw every road of the texture at once: their lines into ``draw_core``, their lamps into
-    ``lamps`` (sodium, white)."""
+def _roads_and_lamps(
+    parts, box, where, m_per_px, ref, rng, dens, least, draw_core, draw_country, lamps, share
+):
+    """Draw every road of the texture at once: their lines into ``draw_core``, which of them are
+    country roads into ``draw_country``, their lamps into ``lamps`` (sodium, white)."""
     x0, y0, zoom_level, side = where
     sodium, white = lamps
     lon_parts, lat_parts, kinds, rurals, lengths = [], [], [], [], []
@@ -648,6 +680,7 @@ def _roads_and_lamps(parts, box, where, m_per_px, ref, rng, dens, draw_core, lam
     end = begin + count
     table = np.array([ROADS[k] for k in KINDS])  # width, brightness, spacing by class
     width_m, bright, spacing_m = table[kind, 0], table[kind, 1].copy(), table[kind, 2].copy()
+    country = rural | np.isin(kind, [KINDS.index(k) for k in HIGHWAYS])
     bright[rural] *= RURAL[0]
     spacing_m[rural] *= RURAL[1]
     # each line drawn with Pillow
@@ -657,8 +690,11 @@ def _roads_and_lamps(parts, box, where, m_per_px, ref, rng, dens, draw_core, lam
     width_k = np.array([_width_k(ROADS[k][0], m_per_px, ref) for k in KINDS])  # by class
     core_fill = (bright * width_k[kind]).tolist()
     core_width = np.maximum(1, np.round(width_m / m_per_px)).astype(int).tolist()
+    in_country = country.tolist()
     for r, (b, e) in enumerate(zip(begin.tolist(), end.tolist(), strict=True)):
-        draw_core.line(coords[2 * b : 2 * e], fill=core_fill[r], width=core_width[r])
+        line, width = coords[2 * b : 2 * e], core_width[r]
+        draw_core.line(line, fill=core_fill[r], width=width)
+        draw_country.line(line, fill=in_country[r], width=width)
     step = np.hypot(np.diff(px), np.diff(py))
     step[begin[1:] - 1] = 0.0  # no step from one road to the next
     along = np.concatenate(([0.0], np.cumsum(step)))
@@ -680,9 +716,8 @@ def _roads_and_lamps(parts, box, where, m_per_px, ref, rng, dens, draw_core, lam
     ix, iy, level, road = ix[keep], iy[keep], level[keep], road[keep]
     if dens is not None:
         here = dens[iy, ix]
-        on = rng.random(len(ix)) < LIT_SHARE_MIN + (1 - LIT_SHARE_MIN) * np.minimum(
-            here / LIT_FULL, 1.0
-        )
+        low = np.where(country[road], np.float32(0), least[iy, ix])
+        on = rng.random(len(ix)) < _lit_share(here, low)
         ix, iy, road = ix[on], iy[on], road[on]
         level = level[on] * (LAMP_COUNTRY + (2 * (1 - LAMP_COUNTRY)) * here[on])
     road_share = np.full(len(kind), WHITE_SHARE)
@@ -745,8 +780,8 @@ def _zoom_linear(a: np.ndarray, side: int) -> np.ndarray:
     return rows[:, i0] * g.reshape(shape) + rows[:, i0 + 1] * f.reshape(shape)
 
 
-def _density_field(density: Density, x0: int, y0: int, zoom_level: int, side: int) -> np.ndarray:
-    """Return the light level, 0 to 1, at each pixel."""
+def _field(at: Callable, x0: int, y0: int, zoom_level: int, side: int) -> np.ndarray:
+    """Return the value of ``at``, 0 to 1, at each pixel."""
     n = min(side, DENSITY_SAMPLES)
     # the pixels sampled are those zoom keeps: the first, the last and evenly between
     u = np.linspace(0.0, side - 1.0, n) + 0.5
@@ -754,7 +789,7 @@ def _density_field(density: Density, x0: int, y0: int, zoom_level: int, side: in
     lon = (x0 + u / side * 16.0) / nn * 360.0 - 180.0
     lat = np.degrees(np.arctan(np.sinh(math.pi * (1 - 2 * (y0 + u / side * 16.0) / nn))))
     lons, lats = np.meshgrid(lon, lat)
-    small = np.clip(density.at(lons, lats), 0.0, 1.0).astype(np.float32)
+    small = np.clip(at(lons, lats), 0.0, 1.0).astype(np.float32)
     return small if n == side else _zoom_linear(small, side)
 
 

@@ -390,8 +390,9 @@ again as X-Plane comes.
 ## Towns at night
 
 With "Night lights" on (Settings, Season and night, on by default), the towns on Live's photos are lit at
-night: street lamps along the roads, orange or white, and floodlit car parks and pitches. Without
-it, a photo is dark at night but for X-Plane's own roads and buildings.
+night: street lamps along the roads, orange or white, and floodlit car parks and pitches. Country
+roads and motorways stay dark away from the towns. With "No", a photo is dark at night but for
+X-Plane's own roads and buildings.
 
 - Nothing is made by day. The lights are ready from two hours before sunset, and X-Plane fades them
   in at dusk.

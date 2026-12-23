@@ -4,6 +4,7 @@
 
 import math
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -19,14 +20,16 @@ def texture_at(lat: float, lon: float, zoom_level: int = 16) -> tuple[int, int]:
     return int(x) // 16 * 16, int(y) // 16 * 16
 
 
-def grid_of_streets(lat: float, lon: float, span: float = 0.02, step: float = 0.002, rural=False):
+def grid_of_streets(
+    lat: float, lon: float, span: float = 0.02, step: float = 0.002, rural=False, kind="residential"
+):
     """A town of straight streets round a point."""
     out = []
     for k in np.arange(-span, span + 1e-9, step):
         xs = np.linspace(lon - span, lon + span, 40)
-        out.append(night.Road("residential", rural, xs, np.full_like(xs, lat + k)))
+        out.append(night.Road(kind, rural, xs, np.full_like(xs, lat + k)))
         ys = np.linspace(lat - span, lat + span, 40)
-        out.append(night.Road("residential", rural, np.full_like(ys, lon + k), ys))
+        out.append(night.Road(kind, rural, np.full_like(ys, lon + k), ys))
     return out
 
 
@@ -63,14 +66,63 @@ class DrawTest(unittest.TestCase):
         fields = lights_of(grid_of_streets(self.lat, self.lon, rural=True), None, x0, y0, 16, 256)
         self.assertLess(fields.mean(), town.mean() * 0.6)
 
-    def test_a_low_density_dims(self):
+    def test_only_a_town_is_lit_in_the_dark(self):
+        """Without light around, a village keeps some lamps and a country road has none."""
         x0, y0 = texture_at(self.lat, self.lon)
-        roads = grid_of_streets(self.lat, self.lon)
         bright = night.Density(np.full((10, 10), 255, np.uint8), 7.0, 44.0, 0.1)
         dark = night.Density(np.zeros((10, 10), np.uint8), 7.0, 44.0, 0.1)
-        lit = lights_of(roads, bright, x0, y0, 16, 256)
-        unlit = lights_of(roads, dark, x0, y0, 16, 256)
-        self.assertLess(unlit.mean(), lit.mean() * 0.3)
+
+        def light(density, **road):
+            roads = grid_of_streets(self.lat, self.lon, **road)
+            return lights_of(roads, density, x0, y0, 16, 256).mean()
+
+        self.assertGreater(light(dark), light(bright) * 0.05)
+        self.assertLess(light(dark), light(bright) * 0.5)
+        for road in ({"rural": True}, {"kind": "motorway"}, {"kind": "motorway_link"}):
+            with self.subTest(**road):
+                self.assertEqual(light(dark, **road), 0.0)
+                self.assertGreater(light(bright, **road), 0.0)
+
+    def test_a_village_keeps_its_lamps_and_its_lines(self):
+        x0, y0 = texture_at(self.lat, self.lon)
+        dark = night.Density(np.zeros((10, 10), np.uint8), 7.0, 44.0, 0.1)
+        roads = grid_of_streets(self.lat, self.lon)
+        lines, lamps, _ = night.WEIGHTS
+        for weights in ((lines, 0.0, 0.0), (0.0, lamps, 0.0)):
+            with self.subTest(weights=weights), mock.patch.object(night, "WEIGHTS", weights):
+                self.assertGreater(lights_of(roads, dark, x0, y0, 16, 256).mean(), 0.0)
+
+    def test_villages_are_not_all_lit_the_same(self):
+        x0, y0 = texture_at(self.lat, self.lon)
+        dark = night.Density(np.zeros((10, 10), np.uint8), 7.0, 44.0, 0.1)
+        roads = grid_of_streets(self.lat, self.lon)
+        lit = []
+        for value in (0.0, 1.0):
+            with mock.patch.object(
+                night, "village_at", lambda lon, lat, v=value: np.full(lon.shape, v)
+            ):
+                lit.append(lights_of(roads, dark, x0, y0, 16, 256).mean())
+        self.assertGreater(lit[1], lit[0] * 1.5)
+
+    def test_the_least_share_changes_nothing_in_a_city(self):
+        x0, y0 = texture_at(self.lat, self.lon)
+        roads = grid_of_streets(self.lat, self.lon)
+        level = round(255 * night.LIT_FULL) + 1
+        city = night.Density(np.full((10, 10), level, np.uint8), 7.0, 44.0, 0.1)
+        lit = lights_of(roads, city, x0, y0, 16, 256)
+        with mock.patch.object(night, "LIT_SHARE_MIN", (0.0, 0.0)):
+            np.testing.assert_allclose(lights_of(roads, city, x0, y0, 16, 256), lit, atol=1e-6)
+
+
+class VillagesTest(unittest.TestCase):
+    def test_the_same_at_the_same_place(self):
+        lon, lat = np.array([9.55, -1.5, 175.0]), np.array([49.72, 46.8, -40.3])
+        np.testing.assert_allclose(night.village_at(lon, lat), [0.4216, 0.2107, 0.4005], atol=1e-4)
+
+    def test_no_edge(self):
+        lon = np.append(np.linspace(170.0, 180.0, 5000), np.linspace(-180.0, -170.0, 5000))
+        values = night.village_at(lon, np.full(len(lon), -17.0))
+        self.assertLess(np.abs(np.diff(values)).max(), 0.1)
 
 
 class DensityTest(unittest.TestCase):

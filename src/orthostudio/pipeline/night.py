@@ -247,7 +247,7 @@ def _tile_night(ctx: RunContext) -> None:
 
 TILE_NIGHT: Rule = rule(
     name="tile.night",
-    version=5,
+    version=6,
     params=NightParams,
     inputs=("dsf", *XP12_INPUTS),
     ram_mb=BASE_MB,

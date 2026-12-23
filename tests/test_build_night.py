@@ -465,6 +465,11 @@ def test_a_square_s_night_file_comes_as_live_s_does(
     assert whole and nightwork.file_grid(folder, (44, 7)) == (False, None)
 
 
+def test_build_and_live_have_the_same_drawing_version() -> None:
+    """A new drawing is made again by both."""
+    assert night.TILE_NIGHT.version == live_night.DRAWN
+
+
 def test_a_night_drawn_without_its_file_is_drawn_again_at_the_next_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
