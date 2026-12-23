@@ -52,6 +52,7 @@ from orthostudio.live.texture import (
     double_bc1,
     downgrade,
     needs_copy,
+    parent_keys,
     piece_keys,
     write_sparse,
 )
@@ -1069,6 +1070,142 @@ def test_the_photos_of_the_sharp_levels_are_not_kept(
     cache.close()
     assert s.built[name] == level
     assert len(held) == (len(keys) if kept else 0)
+
+
+@pytest.mark.skipif(Image is None, reason="needs numpy, Pillow and ispc_texcomp")
+@pytest.mark.parametrize("lack", ["failed", "backup", "stuck"])
+@pytest.mark.parametrize(("max_zoom", "level"), [(17, -1), (16, 0)])
+def test_a_sharp_texture_lacking_a_photo_asks_for_that_one_alone_again(
+    tmp_path: Path, monkeypatch, max_zoom: int, level: int, lack: str
+) -> None:
+    """A texture of 4096 or 8192 px built without one of its photos (failed, the backup's in its
+    place, or given up): the others are kept in the cache, once, and only the one lacking is asked
+    for at each build after. Every other photo was downloaded again each time, 255 or 1,023."""
+    from orthostudio.live import streamer as st
+    from orthostudio.live.downloader import BACKUP, FAILED, IMAGE
+
+    monkeypatch.setattr(st, "PATCH_RETRY_S", 0.0)
+    monkeypatch.setattr(st, "STUCK_S", 0.5 if lack == "stuck" else 600.0)
+    name = f"{NAMES[0]}.dds"
+    tex = parse_texture_name(name)
+    keys = piece_keys(tex, level)
+    bad = keys[5]
+    # what the piece lacking gets, ask after ask, before its photo comes
+    answers = {"failed": [FAILED, FAILED], "backup": [BACKUP, FAILED], "stuck": [None]}[lack]
+    lacking_builds = len(answers)
+    made = []
+
+    class Lacking(FakeDownloader):
+        def submit(self, key, priority):
+            self.asked.append(key)
+            status = answers.pop(0) if key == bad and answers else IMAGE
+            if status is not None:  # else the test sends it later
+                self.on_piece(key, status, None if status == FAILED else self.body)
+
+    def factory(on_piece):
+        made.append(Lacking(on_piece))
+        return made[-1]
+
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    written: list = []  # the pieces put in the cache, in order
+    put_many = cache.put_many
+
+    def put(provider, rows):
+        rows = list(rows)
+        put_many(provider, rows)
+        written.extend(key for key, _, _ in rows)
+
+    monkeypatch.setattr(cache, "put_many", put)
+    s = Streamer(
+        region(tmp_path, Zooms(max_zoom, 18)),
+        cache,
+        factory,
+        max_zoom=max_zoom,
+        max_zoom_airports=18,
+        workers=2,
+        reach_km=0.0,
+        log=quiet,
+    )
+    fix = Fix(*tex.center, gs_ms=150.0, trk_deg=90.0)
+
+    def wait(test) -> None:
+        deadline = time.time() + 60
+        while not test():
+            assert time.time() < deadline
+            time.sleep(0.05)
+
+    others = set(keys) - {bad}
+    try:
+        s.plan(fix, x_plane_there=False)
+        s.start()
+        for tries in range(1, lacking_builds + 1):
+            wait(lambda tries=tries: s.patchy.get(name, (0.0, 0))[1] == tries)
+            assert s.built[name] == level
+            wait(lambda: others <= set(written))
+            if lack == "stuck":  # it comes late, for no texture any more: kept for the next build
+                made[0].on_piece(bad, IMAGE, made[0].body)
+                wait(lambda: bad in written)
+            s.plan(fix, x_plane_there=False)
+        wait(lambda: name not in s.patchy)
+    finally:
+        s.close()
+        cache.close()
+    assert s.built[name] == level
+    assert {key: made[0].asked.count(key) for key in others} == dict.fromkeys(others, 1)
+    assert made[0].asked.count(bad) == (1 if lack == "stuck" else 3)
+    assert all(written.count(key) == 1 for key in others)  # read again, never written again
+    assert bad not in written or lack == "stuck"  # whole at last: that photo is in the texture
+
+
+@pytest.mark.skipif(Image is None, reason="needs numpy, Pillow and ispc_texcomp")
+@pytest.mark.parametrize("awaited", ["piece", "parents", "nothing failed"])
+def test_live_stopped_keeps_the_photos_of_a_sharp_texture_lacking_one(
+    tmp_path: Path, monkeypatch, awaited: str
+) -> None:
+    """Live stopped while a 4096 px texture lacking a photo still awaits another piece, or the
+    zoom below's: its good photos are kept in the cache. One lacking none so far keeps none, as
+    ever."""
+    from orthostudio.live import streamer as st
+    from orthostudio.live.downloader import FAILED, IMAGE
+
+    monkeypatch.setattr(st, "STUCK_S", 600.0)
+    name = f"{NAMES[0]}.dds"
+    tex = parse_texture_name(name)
+    keys = piece_keys(tex, 0)
+    failed = set() if awaited == "nothing failed" else {keys[5]}
+    never = set(parent_keys(keys[5])) if awaited == "parents" else {keys[9]}
+    made = []
+
+    class Silent(FakeDownloader):
+        def submit(self, key, priority):
+            self.asked.append(key)
+            if key in failed:
+                self.on_piece(key, FAILED, None)
+            elif key not in never:
+                self.on_piece(key, IMAGE, self.body)
+
+    def factory(on_piece):
+        made.append(Silent(on_piece))
+        return made[-1]
+
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    s = Streamer(
+        region(tmp_path, Zooms(16, 18)), cache, factory, workers=2, reach_km=0.0, log=quiet
+    )
+    try:
+        s.plan(Fix(*tex.center, gs_ms=150.0, trk_deg=90.0), x_plane_there=False)
+        s.start()
+        deadline = time.time() + 60
+        # every answer that comes taken, only the pieces that never come awaited
+        while not (made and never & set(made[0].asked) and 0 < s.pieces_pending <= len(never)):
+            assert time.time() < deadline
+            time.sleep(0.05)
+    finally:
+        s.close()
+    held = cache.get_many(s.provider, keys)
+    cache.close()
+    assert name not in s.built
+    assert set(held) == (set(keys) - failed - never if failed else set())
 
 
 def test_live_holds_back_while_x_plane_loads_scenery(tmp_path: Path) -> None:
