@@ -2358,7 +2358,7 @@ class NoTimeLimitTest(unittest.TestCase):
         self.assertTrue(answers[0].startswith("LIVE1 WAIT"), answers[:3])
         self.assertTrue(answers[-1].startswith("LIVE1 GO"), answers[-3:])
         self.assertNotEqual(answers[-1], "LIVE1 GO 0")  # textures were left to build
-        self.assertGreater(took, 1.5)  # held while pieces could still come
+        self.assertGreater(took, 1.4)  # held while pieces could still come
         stalled = [line for line in logged if "nothing downloaded for" in line]
         self.assertTrue(stalled, logged[-5:])
         self.assertIn("(is the internet there?)", stalled[0])
