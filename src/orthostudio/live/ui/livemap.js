@@ -51,7 +51,25 @@ const LEGEND_SHOW_KEY = "osxp.live.mapLegendShow";
 const LEGEND_SHARP_KEY = "osxp.live.mapLegendSharp";
 // + a layer's name (LAYERS): "0" while its box under "Show" is unticked, else shown
 const SHOWN_KEY = "osxp.live.mapShown.";
+// where the map was left, "[lat, lon, zoom]": it opens there, unless SimBrief's plan says where
+const VIEW_KEY = "osxp.live.mapView";
+// How long to wait after the map moves before saving its position, so that several moves in a row
+// make one save. Longer with an aircraft on the map, since following it moves the map every second.
+const VIEW_AFTER_MS = 1000;
+const VIEW_FLYING_MS = 10_000;
 const LAYERS = ["regions", "xplane", "xplane-missing", "own-osxp", "own-ortho4xp", "own-other", "own-mesh", "other-behind", "other-front", "route", "borders", "airports"];
+
+/** The view kept (VIEW_KEY), as createBaseMap takes it; undefined with none, or one no map has. */
+export function viewKept(text) {
+  try {
+    const [lat, lon, zoom] = JSON.parse(text);
+    const within = (x, low, high) => typeof x === "number" && x >= low && x <= high;
+    if (within(lat, -90, 90) && within(lon, -180, 180) && within(zoom, 2, 19)) return { center: [lat, lon], zoom };
+  } catch (_e) {
+    // nothing kept, or not a view
+  }
+  return undefined;
+}
 
 export function photoColour(zoom) {
   return PHOTO_COLOURS[Math.min(19, zoom)] || PHOTO_COLOURS.coarser;
@@ -108,7 +126,7 @@ function planeIcon(heading) {
 }
 
 export function createLiveMap(el, { api, info = null, legend = null, onOther = null }) {
-  const base = createBaseMap(el);
+  const base = createBaseMap(el, viewKept(pageKept(VIEW_KEY)));
   const { map } = base;
   // each layer under the legend's "Show", shown unless its box was unticked
   const shown = Object.fromEntries(LAYERS.map((name) => [name, pageKept(SHOWN_KEY + name) !== "0"]));
@@ -548,6 +566,30 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     el.dispatchEvent(new CustomEvent("live-map-follow", { detail: false }));
   });
 
+  // True until the map first moves or zooms, whether by the pilot or the page. openAt() checks it so
+  // that a SimBrief plan arriving late doesn't pull the map away from where the pilot has moved it.
+  // Resizing the window doesn't count: Leaflet fires no "movestart" for it.
+  let asOpened = true;
+  map.once("movestart", () => { asOpened = false; });
+
+  let viewTimer = 0;
+  /** Save where the map is now, for the next opening. */
+  function keepView() {
+    clearTimeout(viewTimer);
+    viewTimer = 0;
+    if (asOpened) return; // only resized: saving its rounded centre each time would make it drift
+    const { lat, lng } = map.getCenter().wrap();
+    pageKeep(VIEW_KEY, JSON.stringify([Number(lat.toFixed(5)), Number(lng.toFixed(5)), map.getZoom()]));
+  }
+  map.on("moveend", () => {
+    viewTimer ||= setTimeout(keepView, plane ? VIEW_FLYING_MS : VIEW_AFTER_MS);
+  });
+  // The window hidden or closed: save at once, since timers may be paused or never run.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") keepView();
+  });
+  window.addEventListener("pagehide", keepView);
+
   showRegions();
   drawBuilt();
   readOwn();
@@ -598,8 +640,9 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
         if (!plane) {
           plane = L.marker(at, { icon: planeIcon(a.hdg ?? a.trk ?? 0), interactive: false, zIndexOffset: 1000 }).addTo(map);
           // a flight starts: the map closer on the aircraft, unless already closer (the user,
-          // 2026-10-09)
-          if (follow && map.getZoom() < START_ZOOM) map.setView(at, START_ZOOM, { animate: false });
+          // 2026-10-09). A map not moved since it opened is always set to START_ZOOM.
+          if (follow && (asOpened || map.getZoom() < START_ZOOM)) map.setView(at, START_ZOOM, { animate: false });
+          asOpened = false; // following it may pan the map with no "movestart"
         } else {
           plane.setLatLng(at);
           plane.setIcon(planeIcon(a.hdg ?? a.trk ?? 0));
@@ -652,8 +695,8 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     /** A square of other tools' meshes put in front or back, their folders changed: asked anew. */
     otherChanged: readOther,
     /**
-     * A departure prepared: the map on it, as close as at a flight's start unless closer already;
-     * an aircraft followed no longer, as after a drag (the user, 2026-10-31).
+     * A departure prepared: centre the map on it, always at START_ZOOM regardless of the current
+     * zoom. Stops following the aircraft, as after a drag (the user, 2026-10-31).
      */
     showDeparture(at) {
       if (!at) return;
@@ -661,7 +704,18 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
         follow = false;
         el.dispatchEvent(new CustomEvent("live-map-follow", { detail: false }));
       }
-      map.setView(at, Math.max(map.getZoom(), START_ZOOM), { animate: false });
+      asOpened = false; // a short move sends no "movestart"
+      map.setView(at, START_ZOOM, { animate: false });
+    },
+    /**
+     * Centre the map on the SimBrief plan's departure when the page opens, always at the zoom used
+     * when a flight starts. Does nothing without coordinates, while an aircraft is shown, or once the
+     * map has moved.
+     */
+    openAt(at) {
+      if (!at || plane || !asOpened) return;
+      asOpened = false;
+      map.setView(at, START_ZOOM, { animate: false });
     },
     /** The bar over the map, shown or hidden (the header's box). */
     setDetails(on) {

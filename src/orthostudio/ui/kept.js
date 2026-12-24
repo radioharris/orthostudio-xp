@@ -48,9 +48,11 @@ export function pageKeep(key, value) {
   else values.set(key, text);
   if (!sends) return;
   const body = JSON.stringify({ values: { [key]: text } });
+  // a small change still goes when the page closes; browsers refuse this over 64 KiB
+  const keepalive = body.length < 20_000;
   // one after the other, in the order made: two quick clicks end on the second
   sending = sending
-    .then(() => fetch(ROUTE, { method: "PUT", headers: { "Content-Type": "application/json" }, body }))
+    .then(() => fetch(ROUTE, { method: "PUT", headers: { "Content-Type": "application/json" }, body, keepalive }))
     .catch(() => {
       // the server gone: kept for this visit (a refusal is an answer, and is not retried either)
     });

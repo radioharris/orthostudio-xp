@@ -180,6 +180,40 @@ def test_the_map_s_scripts_parse() -> None:
         subprocess.run([NODE or "node", "--check", str(UI_DIR / name)], check=True)
 
 
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_a_view_kept_that_no_map_has_is_left_out() -> None:
+    kept = ["[47.45, -122.31, 9.5]", None, "", "null", "[91, 0, 5]", "[0, 181, 5]", "[0, 0, 40]"]
+    kept += ["[0, 0]", '["1", 2, 5]', "{}"]
+    # its imports are the page's (static/), which node does not find: the function alone
+    js = (UI_DIR / "livemap.js").read_text(encoding="utf-8")
+    view = js[js.index("export function viewKept(") :]
+    view = view[: view.index("\n}\n") + 3].removeprefix("export ")
+    said = f"{json.dumps(kept)}.map((x) => viewKept(x) ?? null)"
+    script = f"{view}console.log(JSON.stringify({said}))"
+    out = subprocess.run(
+        [NODE or "node", "-e", script], capture_output=True, encoding="utf-8", check=True
+    )
+    assert json.loads(out.stdout) == [{"center": [47.45, -122.31], "zoom": 9.5}, *[None] * 9]
+
+
+def test_the_map_opens_where_it_was_left() -> None:
+    """Its view kept as it moves, less often while an aircraft moves it, and opened on again."""
+    js = (UI_DIR / "livemap.js").read_text(encoding="utf-8")
+    assert "createBaseMap(el, viewKept(pageKept(VIEW_KEY)));" in js
+    keep = js[js.index("  function keepView() {") :]
+    keep = keep[: keep.index("\n  }\n")]
+    # a view only resized is not saved: rounded at each opening, it would drift
+    assert keep.index("if (asOpened) return;") < keep.index("pageKeep(VIEW_KEY,")
+    assert "setTimeout(keepView, plane ? VIEW_FLYING_MS : VIEW_AFTER_MS)" in js
+
+
+def test_the_map_s_view_is_saved_as_the_app_closes() -> None:
+    """At once, not after its delay: the window hidden or closed."""
+    js = (UI_DIR / "livemap.js").read_text(encoding="utf-8")
+    assert 'if (document.visibilityState === "hidden") keepView();' in js
+    assert 'window.addEventListener("pagehide", keepView);' in js
+
+
 def test_the_map_s_legend_is_osxp_s_laid_on_the_map() -> None:
     """Live's map has the legend of OrthoStudio XP's Plan map, laid on it, folded away or open, by
     the same module (static/legend.js) and the same style sheet: how sharp the textures are, then

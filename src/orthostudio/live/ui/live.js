@@ -2415,7 +2415,7 @@ async function act(path, body) {
 
 // --- a departure prepared before X-Plane loads it ------------------------------------------------
 
-let departurePlan = null; // the SimBrief plan the box was filled from: {icao, plan, briefing}
+let departurePlan = null; // the SimBrief plan the box was filled from: {icao, plan, briefing, coordinates}
 let departureOffer = null; // a newer plan, offered to load ("Flight plan updated")
 let departureAskedAt = 0;
 const DEPARTURE_AGAIN_MS = 30_000; // asked again at most this often, the window back in front...
@@ -2423,10 +2423,11 @@ const DEPARTURE_EVERY_MS = 120_000; // ... and this often while it is shown
 
 /**
  * What the "Prepare" box shows of the pilot's SimBrief plans, from the plan it was filled from
- * (`shown`), the last one SimBrief gave (`got`: {icao, plan, briefing}, or {}) and the code in the
- * box (`typed`): `fill`, the code to put in the box (the first plan, into an empty box); `shown`,
- * the plan the box now comes from; `offer`, a plan to offer instead, never put in the box unasked
- * (the pilot may have typed another departure): one of another briefing than the box's.
+ * (`shown`), the last one SimBrief gave (`got`: {icao, plan, briefing, coordinates}, or {}) and the
+ * code in the box (`typed`): `fill`, the code to put in the box (the first plan, into an empty
+ * box); `shown`, the plan the box now comes from; `offer`, a plan to offer instead, never put in
+ * the box unasked (the pilot may have typed another departure): one of another briefing than the
+ * box's.
  */
 export function departureView(shown, got, typed) {
   const plan = got && got.icao ? got : null;
@@ -2463,9 +2464,12 @@ async function suggestDeparture({ fresh = false, now = false } = {}) {
   try {
     got = await api(now ? "departure?fresh=true&now=true" : fresh ? "departure?fresh=true" : "departure");
     const view = departureView(departurePlan, got, $("departure").value);
-    if (view.fill) $("departure").value = view.fill;
     departurePlan = view.shown;
     departureOffer = view.offer;
+    if (view.fill) {
+      $("departure").value = view.fill;
+      liveMap?.openAt(departurePlan.coordinates); // a map not loaded yet opens there by itself (startMap)
+    }
   } catch (_e) {
     // no suggestion: the box stays as it is
   }
@@ -2551,6 +2555,7 @@ async function startMap() {
     liveMap = null;
     return;
   }
+  liveMap.openAt(departurePlan?.coordinates); // the box filled before the map came
   $("map-follow").addEventListener("change", (event) => liveMap.setFollow(event.target.checked));
   // the bar over the map: shown unless hidden once, kept by the page's server (static/kept.js)
   const details = keptTools?.pageKept(MAP_DETAILS_KEY) !== "0";
