@@ -2370,7 +2370,6 @@ async function quitLive() {
   if (status?.checks?.downloading) lines.push(t("quit.downloading")); // stopped too (control.close)
   if (running && status.checks?.xplane_running) lines.push(t("quit.xplane"));
   if (!(await confirmQuit(lines))) return;
-  liveMap?.keepView();
   await act("close");
 }
 
@@ -2669,7 +2668,6 @@ async function bindPageTools() {
       },
       prefs: framePrefs,
       ownPrefs: () => ({ language: language(), textSize: textSize.savedTextSize() }), // no theme, so that the window takes Build's at its first start
-      quitting: () => liveMap?.keepView(),
       busy: () => last?.state || "",
       unsaved: () => (settingsChanged() ? t("settings.left_unsaved") : ""),
     });

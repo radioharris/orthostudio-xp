@@ -638,11 +638,11 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
       if (a) {
         const at = [a.lat, a.lon];
         if (!plane) {
-          asOpened = false; // following it may pan the map with no "movestart"
           plane = L.marker(at, { icon: planeIcon(a.hdg ?? a.trk ?? 0), interactive: false, zIndexOffset: 1000 }).addTo(map);
           // a flight starts: the map closer on the aircraft, unless already closer (the user,
-          // 2026-10-09)
-          if (follow && map.getZoom() < START_ZOOM) map.setView(at, START_ZOOM, { animate: false });
+          // 2026-10-09). A map not moved since it opened is always set to START_ZOOM.
+          if (follow && (asOpened || map.getZoom() < START_ZOOM)) map.setView(at, START_ZOOM, { animate: false });
+          asOpened = false; // following it may pan the map with no "movestart"
         } else {
           plane.setLatLng(at);
           plane.setIcon(planeIcon(a.hdg ?? a.trk ?? 0));
@@ -695,8 +695,9 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     /** A square of other tools' meshes put in front or back, their folders changed: asked anew. */
     otherChanged: readOther,
     /**
-     * A departure prepared: the map on it, as close as at a flight's start unless closer already;
-     * an aircraft followed no longer, as after a drag (the user, 2026-10-31).
+     * A departure prepared: the map on it, as close as at a flight's start, unless the map has
+     * moved since it opened and is closer already; an aircraft followed no longer, as after a drag
+     * (the user, 2026-10-31).
      */
     showDeparture(at) {
       if (!at) return;
@@ -704,20 +705,20 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
         follow = false;
         el.dispatchEvent(new CustomEvent("live-map-follow", { detail: false }));
       }
+      const zoom = asOpened ? START_ZOOM : Math.max(map.getZoom(), START_ZOOM);
       asOpened = false; // a short move sends no "movestart"
-      map.setView(at, Math.max(map.getZoom(), START_ZOOM), { animate: false });
+      map.setView(at, zoom, { animate: false });
     },
     /**
-     * Centre the map on the SimBrief plan's departure when the page opens, at the zoom used when a
-     * flight starts, or closer if the map already is. Does nothing without coordinates, while an
-     * aircraft is shown, or once the map has moved.
+     * Centre the map on the SimBrief plan's departure when the page opens, always at the zoom used
+     * when a flight starts. Does nothing without coordinates, while an aircraft is shown, or once the
+     * map has moved.
      */
     openAt(at) {
       if (!at || plane || !asOpened) return;
       asOpened = false;
-      map.setView(at, Math.max(map.getZoom(), START_ZOOM), { animate: false });
+      map.setView(at, START_ZOOM, { animate: false });
     },
-    keepView,
     /** The bar over the map, shown or hidden (the header's box). */
     setDetails(on) {
       if (info) info.hidden = !on;

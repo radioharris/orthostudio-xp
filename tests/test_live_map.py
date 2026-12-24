@@ -208,22 +208,10 @@ def test_the_map_opens_where_it_was_left() -> None:
 
 
 def test_the_map_s_view_is_saved_as_the_app_closes() -> None:
-    """At once, not after its delay: the window hidden or closed, Live's own Quit, and the frame's,
-    which tells the page before the window goes."""
+    """At once, not after its delay: the window hidden or closed."""
     js = (UI_DIR / "livemap.js").read_text(encoding="utf-8")
     assert 'if (document.visibilityState === "hidden") keepView();' in js
     assert 'window.addEventListener("pagehide", keepView);' in js
-    live = (UI_DIR / "live.js").read_text(encoding="utf-8")
-    leave = live[live.index("async function quitLive() {") :]
-    assert leave.index("liveMap?.keepView();") < leave.index('act("close")')
-    assert "quitting: () => liveMap?.keepView()," in live
-    embed = (ui_dir() / "embed.js").read_text(encoding="utf-8")
-    assert 'if (data.type === "frame:quit") page.quitting?.();' in embed
-    frame = (UI_DIR / "frame" / "frame.js").read_text(encoding="utf-8")
-    ask = frame[frame.index("async function askQuit() {") :]
-    ask = ask[: ask.index("\n}\n")]
-    assert ask.index('post("live", { type: "frame:quit" });') < ask.index("api.quit_now()")
-    assert ask.count("quit_now()") == 1  # one way out, which tells the page
 
 
 def test_the_map_s_legend_is_osxp_s_laid_on_the_map() -> None:

@@ -43,7 +43,6 @@ export function zoomStep(e) {
  * `prefs({language, theme, textSize})`, what the pilot chose in the frame; `ownPrefs()`, what the
  * page had kept of its own, which the frame takes the first time it has none; `shown()`, told
  * when the frame shows the page again after the other part (a resize is sent first);
- * `quitting()`, told when the pilot quits from the frame, just before the window goes;
  * `busy()`, what the page is doing in a word the frame says beside its name while the other part
  * is shown ("" for nothing worth saying); and `unsaved()`, a text about unsaved settings ("" when
  * all are saved), which the frame shows as a dot on the Settings tab.
@@ -68,8 +67,7 @@ export function bindFrame(page, win = typeof window !== "undefined" ? window : n
       // (a map, the room under the top bar, a table's width), and measures again on a resize
       win.dispatchEvent(new win.Event("resize"));
       page.shown?.();
-    } else if (data.type === "frame:quit") page.quitting?.();
-    else if (data.type === "frame:foot") {
+    } else if (data.type === "frame:foot") {
       // the room the frame's credits, text size and zoom take over the right end of this page's own
       // foot, which follows their width (the text size, the language)
       const width = Number(data.width);
