@@ -2,22 +2,28 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Night textures as drawn, and the work that makes them."""
 
-import math
 import unittest
 from unittest import mock
 
 import numpy as np
 
-from live_helpers import decode_bc1, lights_of, set_up
-from orthostudio.live import meshstore, night
+from live_helpers import decode_bc1, lights_of, set_up, texture_at
+from orthostudio.live import meshstore, names, night, nightwork
+
+_everywhere = [
+    mock.patch.object(module, "may_hold_light", return_value=True) for module in (names, nightwork)
+]
 
 
-def texture_at(lat: float, lon: float, zoom_level: int = 16) -> tuple[int, int]:
-    """``x0``, ``y0`` of the texture (16 x 16 tiles) holding a point."""
-    n = 2.0**zoom_level
-    x = (lon + 180.0) / 360.0 * n
-    y = (1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n
-    return int(x) // 16 * 16, int(y) // 16 * 16
+def setUpModule():
+    """The tests' textures may hold a light wherever they lie in the world."""
+    for patch in _everywhere:
+        patch.start()
+
+
+def tearDownModule():
+    for patch in _everywhere:
+        patch.stop()
 
 
 def grid_of_streets(
@@ -310,6 +316,24 @@ class PackTest(unittest.TestCase):
         names.named_now = lambda: near
         with names._cond:
             names._named_turned()
+
+    def test_a_land_with_nothing_to_light_names_no_night(self):
+        """A file an older Live wrote loses the name too, once its square is made again."""
+        from live_helpers import live_names
+        from orthostudio.live.region import NIGHT_FOLDER
+
+        live_names(self.pack, night=True).make((46, 2))
+        self.assertEqual(self.lands(), [True] * 11)
+        dark = {f"{name}.dds" for name in self.row[3:]}
+        with mock.patch.object(names, "may_hold_light", side_effect=lambda name: name not in dark):
+            live_names(self.pack, night=True).make((46, 2))
+            self.assertEqual(self.lands(), [True] * 3 + [False] * 8)
+            for file in [*(self.pack / "terrain").iterdir(), *(self.pack / NIGHT_FOLDER).iterdir()]:
+                file.unlink()
+            live_names(self.pack, night=True).make((46, 2))
+            self.assertEqual(self.lands(), [True] * 3 + [False] * 8)
+        made = {file.name for file in (self.pack / NIGHT_FOLDER).iterdir()}
+        self.assertEqual(made, {f"{name}_LIT.dds" for name in self.row[:3]})
 
     def test_by_day_the_night_read_between_two_squares_and_none_named(self):
         """A batch may take minutes: the turn is read before each square, made as now; by day a
@@ -1425,6 +1449,44 @@ class NightsKeptTest(unittest.TestCase):
         self.assertEqual(self.wanted(), {})
         self.assertIn("night textures made before: 4 of 4 kept", self.said)
         self.assertEqual(self.work.record("now"), self.meta["nights"])  # and so at the next
+
+    def test_none_is_wanted_nor_kept_where_there_is_nothing_to_light(self):
+        """Not even once its square's night file comes."""
+        files = _Files(self.root / ".night")
+        lit = mock.patch.object(nightwork, "may_hold_light", side_effect=lambda n: n != self.sea)
+        with lit:
+            self.assertEqual(self.wanted(files=files), {})
+            self.assertNotIn(self.sea, self.work.made)
+            files.arrive((43, 7))
+            self.work._pumped = 0.0
+            self.work.pump()
+            self.assertNotIn(self.sea, {**self.work.wanted, **self.work.running})
+            self.meta["nights"]["made"].clear()
+            self.assertEqual(set(self.wanted()), {self.near, self.edge, self.paris})
+
+    def test_a_square_s_roads_come_from_the_demo_areas_too(self):
+        """Live's own overlays are used only for a square X-Plane has no roads for."""
+        from orthostudio.live.geo import dsf_rel_path
+        from orthostudio.live.nightwork import NightWork
+
+        scenery = self.root / "Global Scenery" / "X-Plane 12 Global Scenery"
+        demo = scenery.with_name("X-Plane 12 Demo Areas") / dsf_rel_path(21, -158)
+        both = [root / dsf_rel_path(43, 7) for root in (scenery, demo.parents[2])]
+        overlay, second = (self.root / "overlays" / dsf_rel_path(*sq) for sq in ((50, 1), (43, 7)))
+        for file in (demo, *both, overlay, second):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"dsf")
+        work = NightWork(self.root, scenery, self.root / "overlays", [], log=self.said.append)
+        for square, dsf in (((21, -158), demo), ((43, 7), both[0]), ((50, 1), overlay)):
+            self.assertEqual(work._dsf(*square), dsf)
+        self.assertIsNone(work._dsf(0, 0))
+
+    def test_the_log_says_a_map_missing(self):
+        for read, said in ((None, True), (np.zeros(1), False)):
+            self.said.clear()
+            with mock.patch.object(nightwork, "read_map", return_value=read):
+                self.live()
+            self.assertEqual(any("night map" in line for line in self.said), said)
 
     def test_those_of_a_square_drawn_from_something_else_are(self):
         from unittest import mock

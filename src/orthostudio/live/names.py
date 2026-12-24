@@ -53,6 +53,7 @@ from .evict import HYSTERESIS_DEG, tiles_of, xplane_tiles
 from .filesystem import BINARY, place_file, replace, too_many_links
 from .geo import _TEXTURE_RE, dsf_rel_path, parse_texture_name, tile_name
 from .meshstore import TERRAIN_LISTS
+from .nightmap import may_hold_light
 from .region import THEIR_LINES, Held, TerLines, owners
 from .startwork import LIST, UNSEEN, StartWork
 
@@ -953,7 +954,7 @@ def run_ops(pack_dir: str, ops: Sequence[tuple]) -> dict:
     while it leads to the neutral texture (one built since stays); ("drop_night", path), a night
     texture's name removed while still black and once its land ``.ter`` is gone. The ``.ter``
     operations may carry two more: the land's night texture and whether it is named now
-    (:attr:`Names.named`, :func:`with_night`), its black name then made first and named only if
+    (:attr:`Names.named`, where one may be lit), its black name then made first and named only if
     it is there (:func:`_night_named`): a night that could not be named is said in ``unlit``, its
     land naming none; a ``.ter`` there is written again where it names its night otherwise
     (:func:`_lay_night`: one left naming a night not there gets it back), a new one laid as now
@@ -1245,7 +1246,8 @@ class Names:
         # (:meth:`_named_turned`)
         self.night = night
         self.named_now: Callable[[], bool] = lambda: True
-        self.named = night  # whether the land .ter files of the squares made name it
+        # whether the land .ter files of the squares made name it, where it may hold a light
+        self.named = night
         self.by_tile = textures  # the streamer's index: textures by the square of their centre
         self.sources = list(sources)
         self.others = list(others)  # each region's .ter of another kind (RegionTextures.others)
@@ -1492,6 +1494,7 @@ class Names:
         shared: set[int] = set()  # the regions whose terrain files Live makes
         for entry in entries:
             land = entry.name[: -len(".dds")] + ".ter"
+            named = self.named and may_hold_light(entry.name)
             for i, folder, file in self._files(entry, own):
                 if folder == "textures":  # the first of its folders that has it
                     dirs = masks_in[i]
@@ -1505,10 +1508,10 @@ class Names:
                     water = None  # a water photo: Live's own mesh's alone
                     if own[i]:
                         water = self._water_ter(file, entry.name, entry.name in masks)
-                    ops.append(("make", src, dst, self.lines, lit, self.named, water))
+                    ops.append(("make", src, dst, self.lines, lit, named, water))
                     shared.add(i)
                 elif (self.lines != THEIR_LINES or self.night) and file.endswith(".ter"):
-                    ops.append(("ter", src, dst, self.lines, lit, self.named))
+                    ops.append(("ter", src, dst, self.lines, lit, named))
                 else:  # a .ter copied as it is, or a mask (textures)
                     ops.append(("mask" if folder == "textures" else "file", src, dst))
         for i in sorted(shared):  # what every terrain file Live makes may name

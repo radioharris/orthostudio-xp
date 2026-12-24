@@ -89,7 +89,8 @@ GAIN = LIGHTS["normal"]
 
 DRAWN = 6
 """The drawing's version (here and ``orthostudio.live.nightwork.make_night``). A new one makes Live
-draw its kept night textures again. Build's rule ``tile.night`` has the same version."""
+draw its kept night textures again. Build's rule ``tile.night`` has the same version. Live's map
+(orthostudio.live.nightmap) must still cover every light drawn."""
 
 FLOOR = 3
 """Light fainter than this, out of 255, is written black."""

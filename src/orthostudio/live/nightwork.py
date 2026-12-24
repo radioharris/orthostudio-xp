@@ -3,7 +3,8 @@
 """The night textures of Live's textures, made while it is night in X-Plane.
 
 Each of the streamer's textures (orthostudio.live.streamer) gets its night texture
-(orthostudio.live.night, :meth:`NightWork.want`), 2048 px across. Night, for Live, is from
+(orthostudio.live.night, :meth:`NightWork.want`), 2048 px across, where it may hold a light
+(orthostudio.live.nightmap). Night, for Live, is from
 :data:`NIGHT_AHEAD_H` before sunset to sunrise, by X-Plane's time at the aircraft
 (:func:`night_at`).
 
@@ -36,6 +37,7 @@ import numpy as np
 from . import meshstore
 from .evict import tiles_of, xplane_tiles
 from .geo import Texture, haversine_m, parse_texture_name
+from .nightmap import may_hold_light, read_map
 from .rings import LOAD_LEVEL
 
 if TYPE_CHECKING:
@@ -575,6 +577,8 @@ class NightWork:
         self._waited_since: float | None = None
         self.gave_up = False
         self.waiting = False  # the start waits for its photos or its night textures: the team
+        if read_map() is None:
+            self.log("the night map is missing or damaged: every texture gets a night one")
 
     # --- from one start of Live to the next ------------------------------------------------
 
@@ -589,14 +593,16 @@ class NightWork:
     def recall(self, meta: dict[str, Any]) -> None:
         """The night textures of the textures' record ``meta`` still made (:meth:`record`): their
         squares would be drawn from the same now, and the file of one with lights has them still.
-        None from a record an older Live saved since: it does not follow them."""
+        None from a record an older Live saved since: it does not follow them. Those that may hold
+        no light are left out."""
         from .names import NIGHT_BLACK, _inodes
 
         nights = meta.get("nights")
         if not isinstance(nights, dict) or nights.get("saved") != meta.get("updated"):
             return
         dark = _inodes(self.pack_dir, NIGHT_BLACK)
-        for name, (level, lights) in nights["made"].items():
+        made = {name: how for name, how in nights["made"].items() if may_hold_light(name)}
+        for name, (level, lights) in made.items():
             same = all(
                 nights["drawn"].get(square_name(*sq)) == self._drawn_from(sq)
                 for sq in self._squares(name)
@@ -605,8 +611,8 @@ class NightWork:
                 self.made[name] = level
                 if lights:  # counted, whatever the record's other list says
                     self.lit.setdefault(name, level)
-        if nights["made"]:
-            self.log(f"night textures made before: {len(self.made)} of {len(nights['made'])} kept")
+        if made:
+            self.log(f"night textures made before: {len(self.made)} of {len(made)} kept")
 
     def _file(self, name: str) -> Path:
         """``name``'s night file."""
@@ -656,9 +662,9 @@ class NightWork:
     # --- what the streamer says ------------------------------------------------------------
 
     def want(self, name: str, level: int) -> None:
-        """``name``'s night wanted at ``level``, at night only; the lock is taken only for a
-        change (:meth:`_asked`)."""
-        if not self.night:
+        """``name``'s night wanted at ``level``, at night only and where it may hold a light; the
+        lock is taken only for a change (:meth:`_asked`)."""
+        if not self.night or not may_hold_light(name):
             return
         level = max(0, level - max(0, self.top_of(name)))
         if self._asked(name, level):  # read without the lock first
@@ -725,7 +731,7 @@ class NightWork:
         return self.start_at is not None and self.night and not self.gave_up and not self.broken
 
     def named(self) -> bool:
-        """Whether the land's terrain files name their night textures now
+        """Whether the land's terrain files name their night textures that may hold a light now
         (``orthostudio.live.names.Names.named_now``): at night as :func:`night_at` says, from
         :data:`NIGHT_AHEAD_H` before sunset, or while X-Plane's time is not known; with the lights
         off in the settings, never once it is known (:meth:`_set_night`)."""
@@ -1036,18 +1042,20 @@ class NightWork:
         )
 
     def _dsf(self, lat: int, lon: int) -> Path | None:
+        """The DSF with a square's roads: X-Plane's, its Demo Areas' included, else Live's."""
+        from orthostudio.dsf.xp12 import global_scenery_dsf
+        from orthostudio.model import TileRef
+
         from .geo import dsf_rel_path
 
         if (lat, lon) in self._dsfs:
             return self._dsfs[(lat, lon)]
-        found = None
-        for root in (self.global_scenery, self.overlays):
-            if root is not None:
-                path = root / dsf_rel_path(lat, lon)
-                if path.is_file():
-                    found = path
-                    break
-        self._dsfs[(lat, lon)] = found
+        paths = []
+        if self.global_scenery is not None:
+            paths.append(global_scenery_dsf(self.global_scenery, TileRef(lat, lon)))
+        if self.overlays is not None:
+            paths.append(self.overlays / dsf_rel_path(lat, lon))
+        found = self._dsfs[(lat, lon)] = next((path for path in paths if path.is_file()), None)
         return found
 
     def _grid(self, lat: int, lon: int) -> Path | None:

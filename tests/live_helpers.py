@@ -6,6 +6,7 @@ a downloader that answers at once, and a look at where a file's blocks sit on th
 from __future__ import annotations
 
 import io
+import math
 import struct
 import time
 from collections.abc import Iterable
@@ -498,3 +499,11 @@ def lights_of(*args, **kw):
     from orthostudio.live import night
 
     return night.with_glow(*night.draw(*args, **kw))
+
+
+def texture_at(lat: float, lon: float, zoom_level: int = 16) -> tuple[int, int]:
+    """``x0``, ``y0`` of the texture (16 x 16 tiles) holding a point."""
+    n = 2.0**zoom_level
+    x = (lon + 180.0) / 360.0 * n
+    y = (1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n
+    return int(x) // 16 * 16, int(y) // 16 * 16
