@@ -278,7 +278,7 @@ def test_import_local_package_dir(tmp_path: Path) -> None:
         qmid=qmid,
         patches=[(100, 500.0, 6.85, 45.40, 6.85, 45.405, np.full((8, 8), 2500.0, np.float32), 23)],
     )
-    local_pkg = tmp_path / "VanoiseLocal"
+    local_pkg = tmp_path / "VanoiseLocal-0.1.4"
     scenery = local_pkg / "adam001d-vanoise" / "scenery"
     scenery.mkdir(parents=True)
     (scenery / "terrain_001.bgl").write_bytes(bgl)
@@ -288,7 +288,7 @@ def test_import_local_package_dir(tmp_path: Path) -> None:
 
     lidar_root = tmp_path / "lidar"
     rec = import_local_package(local_pkg, lidar_root, posts_per_degree=1800)
-    assert rec.id == "VanoiseLocal"
+    assert rec.id == "VanoiseLocal-0.1.4"
     assert rec.title == "Vanoise Local"
     assert rec.version == "0.1.4"
     assert rec.tiles == ("+45+006",)

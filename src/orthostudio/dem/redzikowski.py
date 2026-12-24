@@ -803,7 +803,7 @@ def import_local_package(
     else:
         patches = parse_package_zip(src)
 
-    pid = package_id or src.stem
+    pid = package_id or (src.name if src.is_dir() else src.stem)
     return _commit_patches(
         default_lidar_root() if root is None else root,
         package_id=pid,
