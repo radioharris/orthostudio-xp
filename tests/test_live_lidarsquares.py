@@ -113,9 +113,14 @@ def test_cli_lidar_import_list_remove(tmp_path: Path) -> None:
     assert res_rm.exit_code == 0, res_rm.output
     assert "Removed VanoiseTest" in res_rm.output
 
-    # Ensure import_local_package is also usable directly
+    # Ensure import_local_package is also usable directly and default live_root import works
     rec = import_local_package(pkg, lidar_dir, posts_per_degree=1800)
     assert rec.tiles == ("+45+006",)
+    res_rm_default = runner.invoke(
+        app,
+        ["lidar", "remove", "VanoiseTest", "--lidar-dir", str(lidar_dir)],
+    )
+    assert res_rm_default.exit_code == 0, res_rm_default.output
 
 
 def test_lidar_manager_status_import_and_remove(tmp_path: Path) -> None:

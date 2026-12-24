@@ -1386,7 +1386,7 @@ def lidar_remove(
     if live_dir is not None:
         pruned = prune_unbacked_squares(live_dir, lidar_dir)
     else:
-        from orthostudio.live.settings import live_root
+        from orthostudio.live.pack import live_root
 
         pruned = prune_unbacked_squares(live_root(), lidar_dir)
     typer.echo(
@@ -1405,8 +1405,8 @@ def _build_live_tiles(
 ) -> None:
     from orthostudio.install.xplane import global_scenery_dir as xp_global_scenery
     from orthostudio.live.lidarsquares import build_lidar_square
+    from orthostudio.live.pack import live_root
     from orthostudio.live.scenery import find_xplane
-    from orthostudio.live.settings import live_root
     from orthostudio.model import TileRef
 
     xp_dir: Path | None = None
