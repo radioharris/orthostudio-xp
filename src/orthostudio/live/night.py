@@ -87,7 +87,7 @@ LIGHTS = {name: lum / LUMINANCE["strong"] for name, lum in LUMINANCE.items()}
 
 GAIN = LIGHTS["normal"]
 
-DRAWN = 6
+DRAWN = 7
 """The drawing's version (here and ``orthostudio.live.nightwork.make_night``). A new one makes Live
 draw its kept night textures again. Build's rule ``tile.night`` has the same version. Live's map
 (orthostudio.live.nightmap) must still cover every light drawn."""
@@ -454,14 +454,17 @@ def _coloured(sodium: np.ndarray, white: np.ndarray) -> np.ndarray:
 FILE_GAIN = 1.45
 """How much brighter the lights are drawn where a square has a night file."""
 
-LOT_STRENGTH = 0.72
+LOT_STRENGTH = 0.59
 """How bright lit grounds are drawn."""
 
-LOT_SHADE = 0.8
-"""How soft lit grounds are, out of 1."""
+LOT_SOFT_M = 7.5
+"""How soft the edges of lit grounds are, in metres."""
 
-LOT_SHADE_M = 50.0
-"""How soft lit grounds are, in metres."""
+LOT_SHADE = 0.88
+"""How dark the middle of wide lit grounds is, out of 1."""
+
+LOT_SHADE_M = 45.0
+"""How gradually wide lit grounds darken towards their middle, in metres."""
 
 LOT_LEVEL_MIN = 0.12
 """The light level, out of 1, from which grounds are lit."""
@@ -652,7 +655,7 @@ def _lit_grounds(files: Path, place, dens, m_per_px: float) -> np.ndarray | None
         return None
     level = dens if dens is not None else np.float32(0.5)
     lit_here = level >= np.float32(LOT_LEVEL_MIN)
-    soft = _blur(lots, max(1.0, 15.0 / m_per_px))
+    soft = _blur(lots, max(0.5, LOT_SOFT_M / m_per_px))
     soft *= 1 - np.float32(LOT_SHADE) * _blur(lots, max(1.0, LOT_SHADE_M / m_per_px))
     soft = soft[edge:-edge, edge:-edge]
     lit = soft * (np.float32(0.35) + np.float32(0.6) * level) * lit_here * np.float32(LOT_STRENGTH)
