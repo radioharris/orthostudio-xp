@@ -3,3 +3,5 @@
 tests/data/** -text
 # a Windows batch file keeps its CRLF line ends, whatever the system that checks it out
 tools/8k-test/*.bat text eol=crlf
+# X-Plane gets the same light objects on every system
+src/orthostudio/live/lightobjects/*.obj text eol=lf

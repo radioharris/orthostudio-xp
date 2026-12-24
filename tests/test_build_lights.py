@@ -337,3 +337,10 @@ def test_a_floodlight_lights_the_ground_and_shows_no_point_of_its_own() -> None:
     for obj in objects:
         kinds = {ln.split()[1] for ln in obj.read_text().splitlines() if "LIGHT_PARAM" in ln}
         assert kinds == {"spot_params_sp_pm"}, obj.name
+
+
+def test_each_floodlight_object_holds_a_triangle() -> None:
+    for obj in OBJECTS.glob("*.obj"):
+        lines = [ln.split() for ln in obj.read_text().splitlines()]
+        assert ["POINT_COUNTS", "3", "0", "0", "3"] in lines, obj.name
+        assert ["TRIS", "0", "3"] in lines, obj.name
