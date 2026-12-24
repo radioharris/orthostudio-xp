@@ -2748,7 +2748,7 @@ let oldOrder = null; // the cards in the order of the old layout
 
 /** The cards of each subject, by their name in index.html. */
 const SUBJECTS = {
-  mesh: ["regions", "overlays", "own-tiles"],
+  mesh: ["regions", "lidar", "overlays", "own-tiles"],
   season: ["season", "night"],
   ground: ["rivers", "decal", "roughness"],
   computer: ["xplane", "folder", "disk", "plan", "home"],
@@ -3168,8 +3168,249 @@ function boot() {
   suggestDeparture();
   tellLanguage();
   askRegions();
+  bindLidar();
   setInterval(askRegions, 60_000); // read again only when old (orthostudio/live/control.py)
   poll();
+}
+
+// --------------------------------------------------------------------------- LiDAR panel
+
+let lidarPollTimer = null;
+let lidarCatalogLoaded = false;
+
+function lidarFmtMb(bytes) {
+  if (!bytes) return "";
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.round(bytes / 1e6)} MB`;
+}
+
+function drawLidarState(data) {
+  const installed = data.installed || [];
+  const built = data.built_squares || {};
+  const job = data.job || { running: false };
+  const badges = $("lidar-badges");
+  if (badges) {
+    const nBuilt = Object.keys(built).length;
+    badges.textContent = installed.length
+      ? `${installed.length} · ${nBuilt} Live`
+      : "";
+  }
+
+  const jobBox = $("lidar-job");
+  const errEl = $("lidar-error");
+  if (job.running) {
+    jobBox.hidden = false;
+    let text = job.detail || `${job.phase} ${job.package_id}`;
+    if (job.total_bytes > 0 && job.phase === "downloading") {
+      text += ` (${lidarFmtMb(job.done_bytes)} / ${lidarFmtMb(job.total_bytes)})`;
+      const bar = $("lidar-job-bar");
+      bar.hidden = false;
+      bar.value = Math.min(100, Math.round((job.done_bytes / job.total_bytes) * 100));
+    } else {
+      $("lidar-job-bar").hidden = true;
+    }
+    $("lidar-job-text").textContent = text;
+    if (!lidarPollTimer) {
+      lidarPollTimer = setInterval(() => refreshLidar(false, false), 1000);
+    }
+  } else {
+    jobBox.hidden = true;
+    if (lidarPollTimer) {
+      clearInterval(lidarPollTimer);
+      lidarPollTimer = null;
+      refreshLidar(lidarCatalogLoaded, false);
+    }
+  }
+
+  if (job.error) {
+    errEl.textContent = job.error;
+    errEl.hidden = false;
+  } else if (data.catalog_error) {
+    errEl.textContent = data.catalog_error;
+    errEl.hidden = false;
+  } else {
+    errEl.hidden = true;
+  }
+
+  const instUl = $("lidar-installed");
+  $("lidar-installed-empty").hidden = installed.length > 0;
+  instUl.innerHTML = "";
+  for (const rec of installed) {
+    const li = document.createElement("li");
+    li.className = "lidar-row";
+    const info = document.createElement("div");
+    info.className = "lidar-info";
+    const title = document.createElement("strong");
+    title.textContent = rec.title || rec.id;
+    const meta = document.createElement("span");
+    meta.className = "lidar-meta";
+    const missingTiles = (rec.tiles || []).filter((sq) => !(rec.built_tiles || []).includes(sq));
+    meta.textContent = `${rec.id}${rec.version ? ` v${rec.version}` : ""} · ${(rec.tiles || []).join(", ")}`;
+    info.append(title, meta);
+
+    const acts = document.createElement("div");
+    acts.className = "lidar-actions";
+    if (missingTiles.length === 0 && (rec.tiles || []).length > 0) {
+      const tag = document.createElement("span");
+      tag.className = "lidar-meta";
+      tag.textContent = t("lidar.built_badge");
+      acts.append(tag);
+    } else {
+      for (const sq of missingTiles) {
+        const bBtn = document.createElement("button");
+        bBtn.type = "button";
+        bBtn.className = "btn";
+        bBtn.disabled = job.running;
+        bBtn.textContent = `${t("lidar.build")} (${sq})`;
+        bBtn.addEventListener("click", () => lidarPost("/api/live/lidar/build", { tile: sq }));
+        acts.append(bBtn);
+      }
+    }
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "btn btn-danger";
+    rmBtn.disabled = job.running;
+    rmBtn.textContent = t("lidar.remove");
+    rmBtn.addEventListener("click", async () => {
+      const res = await fetch(`/api/live/lidar/${encodeURIComponent(rec.id)}`, { method: "DELETE" });
+      if (res.ok) refreshLidar(lidarCatalogLoaded, false);
+    });
+    acts.append(rmBtn);
+    li.append(info, acts);
+    instUl.append(li);
+  }
+
+  if (Array.isArray(data.available)) {
+    const avUl = $("lidar-available");
+    avUl.innerHTML = "";
+    const note = $("lidar-catalog-note");
+    if (data.available_total > data.available.length) {
+      note.textContent = `${data.available.length} / ${data.available_total}`;
+      note.hidden = false;
+    } else {
+      note.hidden = true;
+    }
+    for (const pkg of data.available) {
+      const li = document.createElement("li");
+      li.className = "lidar-row";
+      const info = document.createElement("div");
+      info.className = "lidar-info";
+      const title = document.createElement("strong");
+      title.textContent = pkg.title;
+      const meta = document.createElement("span");
+      meta.className = "lidar-meta";
+      const parts = [
+        pkg.id,
+        pkg.version ? `v${pkg.version}` : "",
+        lidarFmtMb(pkg.total_bytes),
+        pkg.best_res_m ? `${pkg.best_res_m} m` : "",
+        (pkg.countries || []).join(", "),
+      ].filter(Boolean);
+      meta.textContent = parts.join(" · ");
+      info.append(title, meta);
+
+      const acts = document.createElement("div");
+      acts.className = "lidar-actions";
+      if (pkg.installed) {
+        const tag = document.createElement("span");
+        tag.className = "lidar-meta";
+        tag.textContent = t("lidar.installed_badge");
+        acts.append(tag);
+      } else {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-primary";
+        btn.disabled = job.running;
+        btn.textContent = t("lidar.install");
+        btn.addEventListener("click", () =>
+          lidarPost("/api/live/lidar/install", { package_id: pkg.id, build_live: true }),
+        );
+        acts.append(btn);
+      }
+      li.append(info, acts);
+      avUl.append(li);
+    }
+  }
+}
+
+async function lidarPost(url, body) {
+  const errEl = $("lidar-error");
+  errEl.hidden = true;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const doc = await res.json().catch(() => ({}));
+      errEl.textContent = doc.detail || `HTTP ${res.status}`;
+      errEl.hidden = false;
+      return;
+    }
+    refreshLidar(lidarCatalogLoaded, false);
+  } catch (e) {
+    errEl.textContent = String(e);
+    errEl.hidden = false;
+  }
+}
+
+async function refreshLidar(includeCatalog, forceRefresh) {
+  const params = new URLSearchParams();
+  if (includeCatalog) {
+    params.set("catalog", "true");
+    params.set("tier", $("lidar-tier")?.value || "lo");
+    params.set("query", $("lidar-search")?.value || "");
+    if (forceRefresh) params.set("refresh", "true");
+    const note = $("lidar-catalog-note");
+    if (note && !lidarCatalogLoaded) {
+      note.textContent = t("lidar.loading");
+      note.hidden = false;
+    }
+  }
+  try {
+    const res = await fetch(`/api/live/lidar?${params.toString()}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (includeCatalog) lidarCatalogLoaded = true;
+    drawLidarState(data);
+  } catch {
+    // ignore transient poll errors
+  }
+}
+
+function bindLidar() {
+  const foldBtn = $("lidar-fold");
+  const body = $("lidar-body");
+  if (!foldBtn || !body) return;
+  foldBtn.addEventListener("click", () => {
+    const closed = body.classList.toggle("is-folded");
+    foldBtn.classList.toggle("is-closed", closed);
+    foldBtn.setAttribute("aria-expanded", String(!closed));
+    if (!closed) refreshLidar(true, false);
+  });
+  $("lidar-cancel")?.addEventListener("click", () => lidarPost("/api/live/lidar/cancel", {}));
+  $("lidar-refresh")?.addEventListener("click", () => refreshLidar(true, true));
+  $("lidar-tier")?.addEventListener("change", () => refreshLidar(true, false));
+  let searchTimer = null;
+  $("lidar-search")?.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => refreshLidar(true, false), 200);
+  });
+  $("lidar-import-choose")?.addEventListener("click", async () => {
+    const res = await fetch("/api/live/choose-folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: t("lidar.import_title") }),
+    });
+    if (!res.ok) return;
+    const doc = await res.json();
+    if (doc.path) $("lidar-import-path").value = doc.path;
+  });
+  $("lidar-import-btn")?.addEventListener("click", () => {
+    const p = $("lidar-import-path").value.trim();
+    if (p) lidarPost("/api/live/lidar/import", { path: p, build_live: true });
+  });
+  refreshLidar(false, false);
 }
 
 if (typeof document !== "undefined") boot();

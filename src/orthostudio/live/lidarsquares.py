@@ -18,14 +18,26 @@ import hashlib
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from orthostudio.dem.dem import Dem
-from orthostudio.dem.redzikowski import default_lidar_root, merged_tile_path
-from orthostudio.dem.sources import EnsureOptions, default_elevation_dir, http_download
+from orthostudio.dem.redzikowski import (
+    Catalog,
+    Tier,
+    default_lidar_root,
+    import_local_package,
+    install_package,
+    list_installed,
+    load_catalog,
+    merged_tile_path,
+    remove_package,
+)
+from orthostudio.dem.sources import DownloadFn, EnsureOptions, default_elevation_dir, http_download
 from orthostudio.dsf.encode import DsfBuild, build_dsf
 from orthostudio.dsf.xp12 import Xp12Rasters, extract_xp12_rasters
 from orthostudio.dsf.zones import AirportCover, listed_airport_covers
@@ -43,6 +55,8 @@ from .xpmesh import live_params, write_square
 
 __all__ = [
     "MESH",
+    "LidarJobSnapshot",
+    "LidarManager",
     "LidarSquareBuilt",
     "build_lidar_square",
     "built_squares",
@@ -262,3 +276,304 @@ def build_lidar_square(
         nodes=len(mesh.vertices),
         elapsed_s=time.perf_counter() - t0,
     )
+
+
+@dataclass(slots=True)
+class LidarJobSnapshot:
+    """State of the background LiDAR download/import/build task shown in the Live UI."""
+
+    running: bool = False
+    phase: str = "idle"
+    package_id: str = ""
+    done_bytes: int = 0
+    total_bytes: int = 0
+    detail: str = ""
+    error: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "running": self.running,
+            "phase": self.phase,
+            "package_id": self.package_id,
+            "done_bytes": self.done_bytes,
+            "total_bytes": self.total_bytes,
+            "detail": self.detail,
+            "error": self.error,
+        }
+
+
+class LidarManager:
+    """Thread-safe controller for Live's LiDAR panel (catalog, install, import, build, remove)."""
+
+    def __init__(
+        self,
+        live_root_fn: Callable[[], Path],
+        *,
+        lidar_root: Path | None = None,
+        xplane_fn: Callable[[], Path | None] | None = None,
+        download: DownloadFn | None = None,
+        stream_download: Callable[[str, Path], None] | None = None,
+        log: Callable[[str], None] = lambda _msg: None,
+    ) -> None:
+        self._live_root = live_root_fn
+        self._lidar_root = lidar_root
+        self._xplane = xplane_fn
+        self._download = download
+        self._stream_download = stream_download
+        self._log = log
+        self._lock = threading.Lock()
+        self._job = LidarJobSnapshot()
+        self._cancel: threading.Event | None = None
+
+    def _lroot(self) -> Path:
+        return self._lidar_root if self._lidar_root is not None else default_lidar_root()
+
+    def _xp_dirs(self) -> tuple[Path | None, Path | None]:
+        if self._xplane is None:
+            return None, None
+        xp = self._xplane()
+        if xp is None:
+            return None, None
+        from orthostudio.install.xplane import global_scenery_dir
+
+        return xp, global_scenery_dir(xp)
+
+    def _update_job(self, **changes: Any) -> None:
+        with self._lock:
+            for k, v in changes.items():
+                setattr(self._job, k, v)
+
+    def job_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return self._job.to_dict()
+
+    def _catalog(self, *, refresh: bool = False) -> Catalog:
+        return load_catalog(self._lroot(), download=self._download, force_refresh=refresh)
+
+    def status(
+        self,
+        *,
+        include_catalog: bool = False,
+        tier: Tier = "lo",
+        query: str = "",
+        refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Installed packs, built Live squares, active job, and optionally filtered catalog."""
+        lroot = self._lroot()
+        live_dir = self._live_root()
+        installed = list_installed(lroot)
+        built = built_squares(live_dir)
+        out: dict[str, Any] = {
+            "installed": [
+                {
+                    **rec.to_dict(),
+                    "built_tiles": [t for t in rec.tiles if t in built],
+                }
+                for rec in installed.values()
+            ],
+            "built_squares": built,
+            "job": self.job_snapshot(),
+        }
+        if include_catalog:
+            try:
+                cat = self._catalog(refresh=refresh)
+            except OsxpError as exc:
+                out["catalog_error"] = exc.message or exc.code
+                out["available"] = []
+                return out
+            q = query.strip().lower()
+            items = cat.for_tier(tier)
+            if q:
+                items = [
+                    p
+                    for p in items
+                    if q in p.id.lower()
+                    or q in p.title.lower()
+                    or any(q in c.lower() for c in p.countries)
+                    or any(q in t.name.lower() for t in p.tiles)
+                ]
+            out["available"] = [
+                {
+                    "id": p.id,
+                    "title": p.title,
+                    "version": p.version,
+                    "tier": p.tier,
+                    "area_km2": p.area_km2,
+                    "best_res_m": p.best_res_m,
+                    "countries": list(p.countries),
+                    "total_bytes": p.total_bytes,
+                    "tiles": sorted(t.name for t in p.tiles),
+                    "installed": p.id in installed,
+                }
+                for p in items[:100]
+            ]
+            out["available_total"] = len(items)
+        return out
+
+    def _start_worker(
+        self, package_id: str, phase: str, target: Callable[[threading.Event], None]
+    ) -> bool:
+        with self._lock:
+            if self._job.running:
+                return False
+            cancel = threading.Event()
+            self._cancel = cancel
+            self._job = LidarJobSnapshot(running=True, phase=phase, package_id=package_id)
+
+        def run() -> None:
+            try:
+                target(cancel)
+            except OsxpError as exc:
+                if exc.code == "SYS_CANCELLED":
+                    self._update_job(running=False, phase="cancelled", detail="Cancelled")
+                else:
+                    msg = exc.message or exc.code
+                    self._update_job(running=False, phase="failed", error=msg)
+                    self._log(f"LiDAR {package_id} failed: {msg}")
+            except Exception as exc:
+                self._update_job(running=False, phase="failed", error=str(exc))
+                self._log(f"LiDAR {package_id} failed: {exc}")
+            else:
+                self._update_job(running=False, phase="done")
+
+        threading.Thread(target=run, name=f"osxp-lidar-{package_id}", daemon=True).start()
+        return True
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self._cancel is not None:
+                self._cancel.set()
+
+    def start_install(
+        self,
+        package_id: str,
+        *,
+        build_live: bool = True,
+        base_dem: str = "COP30",
+        curvature_tol: float = 1.0,
+        limit_tris: float = 4.0,
+    ) -> str | None:
+        """Start downloading/converting ``package_id``. Returns error string or ``None``."""
+        try:
+            cat = self._catalog()
+        except OsxpError as exc:
+            return exc.message or exc.code
+        pkg = cat.packages.get(package_id)
+        if pkg is None:
+            return f"unknown LiDAR package {package_id!r}"
+
+        def work(cancel: threading.Event) -> None:
+            self._update_job(
+                phase="downloading",
+                total_bytes=pkg.total_bytes,
+                detail=f"Downloading {pkg.title}…",
+            )
+            rec = install_package(
+                pkg,
+                self._lroot(),
+                stream_download=self._stream_download,
+                cancel=cancel,
+                on_bytes=lambda done, exp: self._update_job(
+                    done_bytes=done,
+                    total_bytes=exp if exp else pkg.total_bytes,
+                ),
+            )
+            self._log(f"LiDAR installed {rec.id} ({', '.join(rec.tiles)})")
+            if build_live:
+                self._build_tiles(rec.tiles, base_dem, curvature_tol, limit_tris, cancel)
+
+        if not self._start_worker(package_id, "downloading", work):
+            return "busy"
+        return None
+
+    def start_import(
+        self,
+        path: Path,
+        *,
+        build_live: bool = True,
+        base_dem: str = "COP30",
+        curvature_tol: float = 1.0,
+        limit_tris: float = 4.0,
+    ) -> str | None:
+        """Start importing a local MSFS 2024 LiDAR folder or ``.zip``. Returns error or None."""
+        src = Path(path).expanduser()
+        if not src.exists():
+            return f"path not found: {src}"
+        pid = src.name if src.is_dir() else src.stem
+
+        def work(cancel: threading.Event) -> None:
+            self._update_job(phase="importing", detail=f"Converting {pid}…")
+            rec = import_local_package(src, self._lroot())
+            self._log(f"LiDAR imported {rec.id} ({', '.join(rec.tiles)})")
+            if build_live:
+                self._build_tiles(rec.tiles, base_dem, curvature_tol, limit_tris, cancel)
+
+        if not self._start_worker(pid, "importing", work):
+            return "busy"
+        return None
+
+    def start_build(
+        self,
+        tile_name: str,
+        *,
+        base_dem: str = "COP30",
+        curvature_tol: float = 1.0,
+        limit_tris: float = 4.0,
+    ) -> str | None:
+        """Start building one Live LiDAR mesh square. Returns error string or ``None``."""
+        try:
+            tile = TileRef.parse(tile_name)
+        except ValueError:
+            return f"invalid tile {tile_name!r}"
+
+        def work(cancel: threading.Event) -> None:
+            self._build_tiles((tile.name,), base_dem, curvature_tol, limit_tris, cancel)
+
+        if not self._start_worker(tile.name, "building", work):
+            return "busy"
+        return None
+
+    def _build_tiles(
+        self,
+        tile_names: tuple[str, ...],
+        base_dem: str,
+        curvature_tol: float,
+        limit_tris: float,
+        cancel: threading.Event,
+    ) -> None:
+        xp_dir, gs_dir = self._xp_dirs()
+        live_dir = self._live_root()
+        for idx, sq in enumerate(tile_names, start=1):
+            if cancel.is_set():
+                raise OsxpError("SYS_CANCELLED", context={"stage": "mesh"})
+            self._update_job(
+                phase="building",
+                detail=f"Building Live mesh {sq} ({idx}/{len(tile_names)})…",
+            )
+            res = build_lidar_square(
+                TileRef.parse(sq),
+                live_dir,
+                lidar_root=self._lroot(),
+                base_dem=base_dem,
+                curvature_tol=curvature_tol,
+                limit_tris=limit_tris,
+                global_scenery_dir=gs_dir,
+                xplane_dir=xp_dir,
+                cancel=cancel,
+            )
+            self._log(
+                f"LiDAR built Live mesh {sq} ({res.triangles:,} tris in {res.elapsed_s:.1f}s)"
+            )
+
+    def remove(self, package_id: str) -> str | None:
+        """Remove an installed pack and prune unbacked Live squares. Returns error or ``None``."""
+        with self._lock:
+            if self._job.running:
+                return "busy"
+        if not remove_package(package_id, self._lroot()):
+            return f"LiDAR package {package_id!r} is not installed"
+        pruned = prune_unbacked_squares(self._live_root(), self._lroot())
+        self._log(
+            f"LiDAR removed {package_id}" + (f" (pruned {', '.join(pruned)})" if pruned else "")
+        )
+        return None

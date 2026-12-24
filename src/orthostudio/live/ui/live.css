@@ -285,3 +285,18 @@
 .subject > * { flex: 1 0 100%; }
 .subject > :is(#q-overlays, #q-own-tiles, #q-xplane, #q-folder, #q-disk, #q-plan) { flex: 1 1 300px; width: auto; }
 .subject #disk-now { margin-top: var(--gap); }
+
+/* LiDAR terrain meshes panel (q-lidar) */
+.lidar-toolbar { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.35rem; flex-wrap: wrap; }
+.lidar-toolbar input[type="search"] { flex: 1 1 12rem; }
+.lidar-toolbar select { padding: 0.35rem 0.5rem; border-radius: var(--radius, 6px); border: 1px solid var(--line, #444); background: transparent; color: inherit; font: inherit; }
+.lidar-list { margin-top: 0.5rem; }
+.lidar-catalog { max-height: 20rem; overflow-y: auto; }
+.lidar-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.45rem 0; border-bottom: 1px solid var(--line, rgba(128, 128, 128, 0.2)); }
+.lidar-row:last-child { border-bottom: 0; }
+.lidar-info { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.lidar-meta { font-size: 0.85em; opacity: 0.78; }
+.lidar-actions { display: flex; gap: 0.4rem; flex-shrink: 0; align-items: center; }
+.lidar-job { margin: 0.5rem 0; padding: 0.55rem 0.75rem; border: 1px solid var(--line, rgba(128, 128, 128, 0.3)); border-radius: var(--radius, 6px); }
+.lidar-job-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.lidar-job progress { width: 100%; margin-top: 0.4rem; }

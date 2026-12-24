@@ -128,6 +128,23 @@ class PrepareBody(BaseModel):
     departure: str = Field("", max_length=40)  # an airport's ICAO code, or lat,lon
 
 
+class LidarInstallBody(BaseModel):
+    package_id: str = Field(..., min_length=1, max_length=128)
+    build_live: bool = True
+    base_dem: str = "COP30"
+
+
+class LidarImportBody(BaseModel):
+    path: str = Field(..., min_length=1, max_length=1024)
+    build_live: bool = True
+    base_dem: str = "COP30"
+
+
+class LidarBuildBody(BaseModel):
+    tile: str = Field(..., min_length=7, max_length=16)
+    base_dem: str = "COP30"
+
+
 class JumpBody(BaseModel):
     kind: str = Field(max_length=10)  # orthostudio.live.jump.KINDS
     value: int | float | None = None  # a point's index in the plan, or minutes
@@ -610,5 +627,67 @@ def live_router(
             except (session.RefusedError, OSError, OsxpError) as e:
                 control.log(f"Live's line in X-Plane's list stays where it is: {e}")
         return settings.model_dump()
+
+    from orthostudio.live.lidarsquares import LidarManager
+
+    lidar_mgr = LidarManager(
+        live_root,
+        xplane_fn=session.xplane_or_none,
+        log=control.log,
+    )
+
+    @router.get("/lidar")
+    def get_lidar(
+        catalog: bool = False,
+        tier: Literal["lo", "hi"] = "lo",
+        query: str = "",
+        refresh: bool = False,
+    ) -> dict[str, Any]:
+        return lidar_mgr.status(include_catalog=catalog, tier=tier, query=query, refresh=refresh)
+
+    @router.post("/lidar/install", status_code=202)
+    def post_lidar_install(body: LidarInstallBody) -> dict[str, Any]:
+        err = lidar_mgr.start_install(
+            body.package_id, build_live=body.build_live, base_dem=body.base_dem
+        )
+        if err == "busy":
+            raise HTTPException(409, "a LiDAR task is already running")
+        if err is not None:
+            raise HTTPException(404 if "unknown" in err else 502, err)
+        return {"job": lidar_mgr.job_snapshot()}
+
+    @router.post("/lidar/import", status_code=202)
+    def post_lidar_import(body: LidarImportBody) -> dict[str, Any]:
+        err = lidar_mgr.start_import(
+            Path(body.path), build_live=body.build_live, base_dem=body.base_dem
+        )
+        if err == "busy":
+            raise HTTPException(409, "a LiDAR task is already running")
+        if err is not None:
+            raise HTTPException(400, err)
+        return {"job": lidar_mgr.job_snapshot()}
+
+    @router.post("/lidar/build", status_code=202)
+    def post_lidar_build(body: LidarBuildBody) -> dict[str, Any]:
+        err = lidar_mgr.start_build(body.tile, base_dem=body.base_dem)
+        if err == "busy":
+            raise HTTPException(409, "a LiDAR task is already running")
+        if err is not None:
+            raise HTTPException(400, err)
+        return {"job": lidar_mgr.job_snapshot()}
+
+    @router.post("/lidar/cancel")
+    def post_lidar_cancel() -> dict[str, Any]:
+        lidar_mgr.cancel()
+        return {"job": lidar_mgr.job_snapshot()}
+
+    @router.delete("/lidar/{package_id}")
+    def delete_lidar(package_id: str) -> dict[str, Any]:
+        err = lidar_mgr.remove(package_id)
+        if err == "busy":
+            raise HTTPException(409, "a LiDAR task is already running")
+        if err is not None:
+            raise HTTPException(404, err)
+        return lidar_mgr.status()
 
     return router

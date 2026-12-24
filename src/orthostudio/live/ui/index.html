@@ -392,6 +392,57 @@
         </div>
       </fieldset>
 
+      <fieldset class="question" id="q-lidar">
+        <legend class="question-title"><span class="fold-head" id="lidar-head">
+          <span data-i18n="lidar.title">LiDAR</span>
+          <span class="fold-badges" id="lidar-badges"></span>
+          <button type="button" class="legend-fold is-closed" id="lidar-fold" aria-expanded="false" aria-controls="lidar-body"
+                  data-i18n-title="lidar.fold_show" data-i18n-aria-label="lidar.fold_show" title="Show LiDAR meshes" aria-label="Show LiDAR meshes"></button>
+        </span></legend>
+        <div class="fold-body is-folded" id="lidar-body">
+          <p class="question-help" data-i18n="lidar.help"></p>
+          <div class="lidar-job" id="lidar-job" hidden>
+            <div class="lidar-job-row">
+              <span id="lidar-job-text"></span>
+              <button type="button" class="btn" id="lidar-cancel" data-i18n="lidar.cancel">Cancel</button>
+            </div>
+            <progress id="lidar-job-bar" max="100" value="0" hidden></progress>
+          </div>
+          <p class="question-help is-warn" id="lidar-error" role="alert" hidden></p>
+
+          <div class="sub-question">
+            <span class="sub-question-title" data-i18n="lidar.installed_title">Installed packs</span>
+            <p class="question-help" id="lidar-installed-empty" data-i18n="lidar.installed_empty">No LiDAR packs installed yet.</p>
+            <ul class="regions lidar-list" id="lidar-installed"></ul>
+          </div>
+
+          <div class="sub-question">
+            <label class="sub-question-title" for="lidar-import-path" data-i18n="lidar.import_title">Import a downloaded pack</label>
+            <div class="path-row">
+              <input type="text" id="lidar-import-path" class="question-path" spellcheck="false" autocomplete="off"
+                data-i18n-placeholder="lidar.import_placeholder">
+              <button type="button" class="btn" id="lidar-import-choose" data-i18n="folder.choose">Choose…</button>
+              <button type="button" class="btn" id="lidar-import-btn" data-i18n="lidar.import_btn">Import</button>
+            </div>
+          </div>
+
+          <div class="sub-question">
+            <span class="sub-question-title" data-i18n="lidar.catalog_title">Catalog (redzikowski.com/msfs-map)</span>
+            <div class="lidar-toolbar">
+              <input type="search" id="lidar-search" class="question-path" spellcheck="false" autocomplete="off"
+                data-i18n-placeholder="lidar.search_placeholder">
+              <select id="lidar-tier" aria-label="Tier">
+                <option value="lo" data-i18n="lidar.tier_lo">Lo-Res (5–10 m)</option>
+                <option value="hi" data-i18n="lidar.tier_hi">Hi-Res (1–2 m)</option>
+              </select>
+              <button type="button" class="btn" id="lidar-refresh" data-i18n="lidar.refresh">Refresh</button>
+            </div>
+            <p class="question-help" id="lidar-catalog-note" hidden></p>
+            <ul class="regions lidar-list lidar-catalog" id="lidar-available"></ul>
+          </div>
+        </div>
+      </fieldset>
+
       <fieldset class="question" id="q-disk">
         <legend class="question-title" data-i18n="disk.title">Disk space</legend>
         <p class="question-help" data-i18n="disk.help"></p>

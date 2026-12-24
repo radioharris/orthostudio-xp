@@ -116,3 +116,57 @@ def test_cli_lidar_import_list_remove(tmp_path: Path) -> None:
     # Ensure import_local_package is also usable directly
     rec = import_local_package(pkg, lidar_dir, posts_per_degree=1800)
     assert rec.tiles == ("+45+006",)
+
+
+def test_lidar_manager_status_import_and_remove(tmp_path: Path) -> None:
+    import time
+
+    from tests.test_dem_redzikowski import _sample_geojson, _sample_state
+
+    from orthostudio.dem.redzikowski import CATALOG_URL, STATE_URL
+    from orthostudio.dem.sources import Download
+
+    live_dir = tmp_path / "live"
+    lidar_dir = tmp_path / "lidar"
+    geo_bytes = json.dumps(_sample_geojson()).encode("utf-8")
+    state_bytes = json.dumps(_sample_state()).encode("utf-8")
+
+    def fake_download(url: str) -> Download:
+        if url == CATALOG_URL:
+            return Download(url, body=geo_bytes, status=200)
+        if url == STATE_URL:
+            return Download(url, body=state_bytes, status=200)
+        return Download(url, status=404)
+
+    mgr = lidarsquares.LidarManager(lambda: live_dir, lidar_root=lidar_dir, download=fake_download)
+
+    # Catalog listing & query filtering
+    st = mgr.status(include_catalog=True, tier="lo", query="vanoise")
+    assert [p["id"] for p in st["available"]] == ["vanoise_lo"]
+    assert st["installed"] == []
+
+    # Local import (build_live=False so Triangle4XP is not needed in unit test)
+    qmid = 0x0085ABF3
+    bgl = _build_synthetic_bgl(
+        qmid=qmid,
+        patches=[(100, 500.0, 6.85, 45.40, 6.85, 45.405, np.full((8, 8), 2500.0, np.float32), 23)],
+    )
+    pkg = tmp_path / "Vanoise-0.1.4"
+    (pkg / "scenery").mkdir(parents=True)
+    (pkg / "scenery" / "terrain_001.bgl").write_bytes(bgl)
+
+    assert mgr.start_import(pkg, build_live=False) is None
+    deadline = time.monotonic() + 5.0
+    while mgr.job_snapshot()["running"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    snap = mgr.job_snapshot()
+    assert not snap["running"]
+    assert snap["phase"] == "done"
+
+    st2 = mgr.status()
+    assert len(st2["installed"]) == 1
+    assert st2["installed"][0]["id"] == "Vanoise-0.1.4"
+
+    # Remove installed pack
+    assert mgr.remove("Vanoise-0.1.4") is None
+    assert mgr.status()["installed"] == []
