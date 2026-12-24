@@ -695,9 +695,8 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     /** A square of other tools' meshes put in front or back, their folders changed: asked anew. */
     otherChanged: readOther,
     /**
-     * A departure prepared: the map on it, as close as at a flight's start, unless the map has
-     * moved since it opened and is closer already; an aircraft followed no longer, as after a drag
-     * (the user, 2026-10-31).
+     * A departure prepared: centre the map on it, always at START_ZOOM regardless of the current
+     * zoom. Stops following the aircraft, as after a drag (the user, 2026-10-31).
      */
     showDeparture(at) {
       if (!at) return;
@@ -705,9 +704,8 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
         follow = false;
         el.dispatchEvent(new CustomEvent("live-map-follow", { detail: false }));
       }
-      const zoom = asOpened ? START_ZOOM : Math.max(map.getZoom(), START_ZOOM);
       asOpened = false; // a short move sends no "movestart"
-      map.setView(at, zoom, { animate: false });
+      map.setView(at, START_ZOOM, { animate: false });
     },
     /**
      * Centre the map on the SimBrief plan's departure when the page opens, always at the zoom used

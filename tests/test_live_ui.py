@@ -885,8 +885,8 @@ def test_the_map_opens_on_the_departure_in_the_box() -> None:
 
 
 def test_the_zoom_kept_from_last_time_is_not_taken_to_another_place() -> None:
-    """A flight starting or a departure prepared on a map not moved since it opened: at START_ZOOM.
-    Once the map has moved, a closer zoom stays."""
+    """A flight starting on a map not moved since it opened: at START_ZOOM; once the map has moved,
+    a closer zoom stays. A departure prepared: always at START_ZOOM."""
     js = (UI_DIR / "livemap.js").read_text(encoding="utf-8")
     flight = js[js.index("        if (!plane) {\n") :]
     flight = flight[: flight.index("        } else {\n")]
@@ -894,8 +894,8 @@ def test_the_zoom_kept_from_last_time_is_not_taken_to_another_place() -> None:
     assert flight.index(zoomed) < flight.index("asOpened = false;")  # read before it is cleared
     prepared = js[js.index("    showDeparture(at) {") :]
     prepared = prepared[: prepared.index("\n    },\n")]
-    zoom = "const zoom = asOpened ? START_ZOOM : Math.max(map.getZoom(), START_ZOOM);"
-    assert prepared.index(zoom) < prepared.index("asOpened = false;")
+    assert "map.setView(at, START_ZOOM, { animate: false });" in prepared
+    assert "getZoom()" not in prepared  # whatever the zoom was
 
 
 @pytest.mark.anyio
