@@ -136,18 +136,20 @@ def osxp_sources(root: Path) -> list[Path]:
 
 
 def own_sources(root: Path) -> list[Path]:
-    """Live's own meshes as a start streams onto them: where the setting ``LiveSettings.mesh``
-    is "xplane" (where a start reads it for Live's own meshes, :func:`chosen_mesh` for another
-    tool's; the window shows it, ``LiveControl.mesh``),
-    X-Plane's own made on this computer first, which holds every square X-Plane has a DSF of
+    """Live's own meshes as a start streams onto them: built LiDAR squares first
+    (:mod:`orthostudio.live.lidarsquares`) where any are installed; then, where the setting
+    ``LiveSettings.mesh`` is "xplane" (where a start reads it for Live's own meshes,
+    :func:`chosen_mesh` for another tool's; the window shows it, ``LiveControl.mesh``),
+    X-Plane's own made on this computer, which holds every square X-Plane has a DSF of
     (:mod:`orthostudio.live.xpsquares`), there or not yet; then Live's regions on the disk
     (:func:`osxp_sources`), which give the squares X-Plane has none of. The one rule of which of
     Live's own meshes a start takes, and in which order."""
-    from orthostudio.live import xpsquares
+    from orthostudio.live import lidarsquares, xpsquares
     from orthostudio.live.settings import load_settings
 
+    lidar = [lidarsquares.mesh_dir(root)] if lidarsquares.has_squares(root) else []
     xplane = [xpsquares.mesh_dir(root)] if load_settings().mesh == "xplane" else []
-    return xplane + osxp_sources(root)
+    return lidar + xplane + osxp_sources(root)
 
 
 @dataclass(frozen=True)

@@ -1169,6 +1169,278 @@ def serve(
         raise typer.Exit(code)
 
 
+# -- LiDAR terrain meshes (redzikowski.com/msfs-map -> X-Plane 12) --------------------------
+
+lidar_app = typer.Typer(
+    no_args_is_help=True,
+    help="LiDAR terrain meshes (from Adam Rędzikowski's redzikowski.com/msfs-map catalog).",
+)
+app.add_typer(lidar_app, name="lidar")
+
+
+@lidar_app.command("list")
+def lidar_list(
+    tile: Annotated[
+        str | None, typer.Option("--tile", help="Filter by 1-degree tile (+45+006)")
+    ] = None,
+    tier: Annotated[
+        str, typer.Option("--tier", help="Preferred tier: lo (5-10 m) or hi (1-2 m)")
+    ] = "lo",
+    installed: Annotated[
+        bool, typer.Option("--installed", help="Show installed packs only")
+    ] = False,
+    refresh: Annotated[
+        bool, typer.Option("--refresh", help="Refresh catalog from redzikowski.com")
+    ] = False,
+    lidar_dir: Annotated[
+        Path | None, typer.Option("--lidar-dir", help="LiDAR cache folder")
+    ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Machine-readable JSON output")
+    ] = False,
+) -> None:
+    """List available or installed LiDAR terrain packs (redzikowski.com/msfs-map)."""
+    from orthostudio.dem.redzikowski import Tier, list_installed, load_catalog
+    from orthostudio.model import TileRef
+
+    if installed:
+        pkgs = list_installed(lidar_dir)
+        if json_output:
+            typer.echo(json.dumps({k: v.to_dict() for k, v in pkgs.items()}, indent=1))
+            return
+        if not pkgs:
+            typer.echo("No LiDAR packs installed.")
+            return
+        for rec in pkgs.values():
+            typer.echo(
+                f"{rec.id:24s} v{rec.version or '-':8s} tiles={','.join(rec.tiles)}  {rec.title}"
+            )
+        return
+
+    chosen_tier: Tier = "hi" if tier == "hi" else "lo"
+    try:
+        catalog = load_catalog(lidar_dir, force_refresh=refresh)
+    except OsxpError as exc:
+        _err(exc)
+        raise typer.Exit(EXIT_ERROR) from None
+
+    if tile is not None:
+        lat, lon = parse_tile(tile)
+        items = catalog.packages_for_tile(TileRef(lat=lat, lon=lon), prefer_tier=chosen_tier)
+    else:
+        items = catalog.for_tier(chosen_tier)
+
+    if json_output:
+        typer.echo(json.dumps([p.to_dict() for p in items], indent=1))
+        return
+    for p in items:
+        mb = p.total_bytes / 1e6
+        typer.echo(
+            f"{p.id:24s} v{p.version or '-':7s} {mb:6.0f} MB  best={p.best_res_m:g}m  {p.title}"
+        )
+
+
+@lidar_app.command("install")
+def lidar_install(
+    package_id: Annotated[str, typer.Argument(help="Package ID from `orthostudio lidar list`")],
+    posts: Annotated[int, typer.Option("--posts", help="Output DEM posts per degree")] = 10_800,
+    build_live: Annotated[
+        bool,
+        typer.Option("--build-live/--no-build-live", help="Build Live mesh squares after install"),
+    ] = False,
+    base_dem: Annotated[str, typer.Option("--base-dem", help="Base DEM for Live build")] = "COP30",
+    curvature_tol: Annotated[
+        float, typer.Option("--curvature-tol", help="Mesh curvature tolerance (m)")
+    ] = 1.0,
+    limit_tris: Annotated[
+        float, typer.Option("--limit-tris", help="Triangle budget (millions)")
+    ] = 4.0,
+    lidar_dir: Annotated[
+        Path | None, typer.Option("--lidar-dir", help="LiDAR cache folder")
+    ] = None,
+    xplane: Annotated[Path | None, typer.Option("--xplane", help="X-Plane 12 folder")] = None,
+) -> None:
+    """Download and convert a LiDAR pack from redzikowski.com/msfs-map."""
+    from orthostudio.dem.redzikowski import install_package, load_catalog
+
+    try:
+        catalog = load_catalog(lidar_dir)
+    except OsxpError as exc:
+        _err(exc)
+        raise typer.Exit(EXIT_ERROR) from None
+
+    pkg = catalog.packages.get(package_id)
+    if pkg is None:
+        typer.echo(f"error: unknown LiDAR package {package_id!r}", err=True)
+        raise typer.Exit(EXIT_MISSING)
+
+    typer.echo(
+        f"Downloading {pkg.title} ({pkg.id} v{pkg.version}, {pkg.total_bytes / 1e6:.0f} MB)..."
+    )
+    try:
+        rec = install_package(pkg, lidar_dir, posts_per_degree=posts)
+    except OsxpError as exc:
+        _err(exc)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"Installed {rec.id} ({len(rec.tiles)} tile(s): {', '.join(rec.tiles)})")
+
+    if build_live:
+        _build_live_tiles(
+            rec.tiles,
+            lidar_dir=lidar_dir,
+            base_dem=base_dem,
+            curvature_tol=curvature_tol,
+            limit_tris=limit_tris,
+            xplane=xplane,
+        )
+
+
+@lidar_app.command("import")
+def lidar_import(
+    source: Annotated[Path, typer.Argument(help="Local MSFS 2024 LiDAR folder or .zip archive")],
+    package_id: Annotated[str | None, typer.Option("--id", help="Package ID override")] = None,
+    posts: Annotated[int, typer.Option("--posts", help="Output DEM posts per degree")] = 10_800,
+    build_live: Annotated[
+        bool,
+        typer.Option("--build-live/--no-build-live", help="Build Live mesh squares after import"),
+    ] = False,
+    base_dem: Annotated[str, typer.Option("--base-dem", help="Base DEM for Live build")] = "COP30",
+    curvature_tol: Annotated[
+        float, typer.Option("--curvature-tol", help="Mesh curvature tolerance (m)")
+    ] = 1.0,
+    limit_tris: Annotated[
+        float, typer.Option("--limit-tris", help="Triangle budget (millions)")
+    ] = 4.0,
+    lidar_dir: Annotated[
+        Path | None, typer.Option("--lidar-dir", help="LiDAR cache folder")
+    ] = None,
+    xplane: Annotated[Path | None, typer.Option("--xplane", help="X-Plane 12 folder")] = None,
+) -> None:
+    """Import an already-downloaded MSFS 2024 LiDAR folder or .zip archive."""
+    from orthostudio.dem.redzikowski import import_local_package
+
+    try:
+        rec = import_local_package(source, lidar_dir, package_id=package_id, posts_per_degree=posts)
+    except OsxpError as exc:
+        _err(exc)
+        raise typer.Exit(EXIT_ERROR) from None
+    typer.echo(f"Imported {rec.id} ({len(rec.tiles)} tile(s): {', '.join(rec.tiles)})")
+
+    if build_live:
+        _build_live_tiles(
+            rec.tiles,
+            lidar_dir=lidar_dir,
+            base_dem=base_dem,
+            curvature_tol=curvature_tol,
+            limit_tris=limit_tris,
+            xplane=xplane,
+        )
+
+
+@lidar_app.command("build")
+def lidar_build(
+    tile: Annotated[str, typer.Argument(help="1-degree tile to build for Live (+45+006)")],
+    base_dem: Annotated[
+        str, typer.Option("--base-dem", help="Base DEM (COP30, View, XP12)")
+    ] = "COP30",
+    curvature_tol: Annotated[
+        float, typer.Option("--curvature-tol", help="Mesh curvature tolerance (m)")
+    ] = 1.0,
+    limit_tris: Annotated[
+        float, typer.Option("--limit-tris", help="Triangle budget (millions)")
+    ] = 4.0,
+    lidar_dir: Annotated[
+        Path | None, typer.Option("--lidar-dir", help="LiDAR cache folder")
+    ] = None,
+    xplane: Annotated[Path | None, typer.Option("--xplane", help="X-Plane 12 folder")] = None,
+) -> None:
+    """Build a Live-compatible LiDAR mesh square into regions/z_lidar_mesh."""
+    lat, lon = parse_tile(tile)
+    from orthostudio.model import TileRef
+
+    _build_live_tiles(
+        (TileRef(lat=lat, lon=lon).name,),
+        lidar_dir=lidar_dir,
+        base_dem=base_dem,
+        curvature_tol=curvature_tol,
+        limit_tris=limit_tris,
+        xplane=xplane,
+    )
+
+
+@lidar_app.command("remove")
+def lidar_remove(
+    package_id: Annotated[str, typer.Argument(help="Installed package ID to remove")],
+    lidar_dir: Annotated[
+        Path | None, typer.Option("--lidar-dir", help="LiDAR cache folder")
+    ] = None,
+    live_dir: Annotated[Path | None, typer.Option("--live-dir", help="Live root folder")] = None,
+) -> None:
+    """Uninstall a LiDAR pack and prune any unbacked Live mesh squares."""
+    from orthostudio.dem.redzikowski import remove_package
+    from orthostudio.live.lidarsquares import prune_unbacked_squares
+
+    if not remove_package(package_id, lidar_dir):
+        typer.echo(f"error: LiDAR package {package_id!r} is not installed", err=True)
+        raise typer.Exit(EXIT_MISSING)
+    if live_dir is not None:
+        pruned = prune_unbacked_squares(live_dir, lidar_dir)
+    else:
+        from orthostudio.live.settings import live_root
+
+        pruned = prune_unbacked_squares(live_root(), lidar_dir)
+    typer.echo(
+        f"Removed {package_id}" + (f" (pruned Live squares: {', '.join(pruned)})" if pruned else "")
+    )
+
+
+def _build_live_tiles(
+    tile_names: tuple[str, ...],
+    *,
+    lidar_dir: Path | None,
+    base_dem: str,
+    curvature_tol: float,
+    limit_tris: float,
+    xplane: Path | None,
+) -> None:
+    from orthostudio.install.xplane import global_scenery_dir as xp_global_scenery
+    from orthostudio.live.lidarsquares import build_lidar_square
+    from orthostudio.live.scenery import find_xplane
+    from orthostudio.live.settings import live_root
+    from orthostudio.model import TileRef
+
+    xp_dir: Path | None = None
+    gs_dir: Path | None = None
+    try:
+        xp_dir = find_xplane(xplane)
+        gs_dir = xp_global_scenery(xp_dir)
+    except OsxpError:
+        pass
+
+    lroot = live_root()
+    for name in tile_names:
+        tref = TileRef.parse(name)
+        typer.echo(f"Building Live LiDAR mesh square {tref.name} (base={base_dem})...")
+        try:
+            res = build_lidar_square(
+                tref,
+                lroot,
+                lidar_root=lidar_dir,
+                base_dem=base_dem,
+                curvature_tol=curvature_tol,
+                limit_tris=limit_tris,
+                global_scenery_dir=gs_dir,
+                xplane_dir=xp_dir,
+            )
+        except OsxpError as exc:
+            _err(exc)
+            raise typer.Exit(EXIT_ERROR) from None
+        typer.echo(
+            f"  wrote {res.dsf} ({res.triangles:,} tris, {res.nodes:,} nodes"
+            f" in {res.elapsed_s:.1f}s)"
+        )
+
+
 def main() -> None:
     app()
 
