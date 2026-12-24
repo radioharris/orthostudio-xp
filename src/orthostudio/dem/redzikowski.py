@@ -741,11 +741,7 @@ def install_package(
     if not package.files:
         raise OsxpError(
             "DEM_TILE_UNAVAILABLE",
-            context={
-                "cell": package.id,
-                "source": "REDZIKOWSKI",
-                "reason": "no downloadable files",
-            },
+            context={"cell": package.id, "source": "LiDAR", "reason": "no downloadable files"},
         )
     lidar_root = default_lidar_root() if root is None else root
     lidar_root.mkdir(parents=True, exist_ok=True)

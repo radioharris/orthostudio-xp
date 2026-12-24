@@ -62,7 +62,18 @@ __all__ = [
     "view_urls",
 ]
 
-Source = Literal["View", "View3", "SRTM", "ALOS", "NED1", "NED1/3", "COP30", "HRDEM", "ANADEM"]
+Source = Literal[
+    "View",
+    "View3",
+    "SRTM",
+    "ALOS",
+    "NED1",
+    "NED1/3",
+    "COP30",
+    "HRDEM",
+    "ANADEM",
+    "LiDAR",
+]
 
 SOURCES: tuple[Source, ...] = (
     "View",
@@ -74,6 +85,7 @@ SOURCES: tuple[Source, ...] = (
     "COP30",
     "HRDEM",
     "ANADEM",
+    "LiDAR",
 )
 """The five elevation sources of Ortho4XP (``O4_DEM_Utils.py:20-31``, short names), plus the two
 OrthoStudio XP added for users who asked: ``COP30``, the Copernicus DEM GLO-30 (2026-09-17), and
@@ -186,6 +198,7 @@ _SUFFIX: dict[str, str] = {
     "NED1": "_NED1.tif",
     "HRDEM": "_HRDEM.hgt",
     "ANADEM": "_ANADEM.tif",
+    "LiDAR": "_LIDAR.tif",
 }
 
 
@@ -806,6 +819,15 @@ class EnsureOptions:
     global_scenery_dir: Path | None = None
     """Where to find a DSF ``xp12_dsfs`` does not name. Only for direct calls outside the
     store (a notebook, the CLI): the rule leaves it ``None`` so that it reads nothing unkeyed."""
+    lidar_root: Path | None = None
+    """Where ``LiDAR`` packs (``redzikowski.com/msfs-map``) and merged tiles live
+    (``dem/redzikowski.py``)."""
+    lidar_auto_download: bool = False
+    """When True, ``ensure_elevation('LiDAR', ...)`` downloads missing packs on demand."""
+    lidar_tier: Literal["lo", "hi"] = "lo"
+    """Preferred resolution tier (``'lo'`` 5-10 m or ``'hi'`` 1-2 m) for ``LiDAR``."""
+    lidar_stream_download: Callable[[str, Path], None] | None = None
+    """Optional streaming download hook for ``LiDAR`` (injected in tests)."""
 
     def xp12_dsf(self, lat: int, lon: int) -> Path | None:
         """The Global Scenery DSF of cell ``(lat, lon)``, or ``None`` when there is none."""
@@ -879,6 +901,8 @@ def ensure_elevation(source: str, lat: int, lon: int, opts: EnsureOptions) -> En
         return _ensure_hrdem(lat, lon, opts)
     if source == "ANADEM":
         return _ensure_anadem(lat, lon, opts)
+    if source == "LiDAR":
+        return _ensure_lidar(lat, lon, opts)
     raise ValueError(f"unknown elevation source {source!r}")
 
 
@@ -1095,6 +1119,57 @@ def _ensure_anadem(lat: int, lon: int, opts: EnsureOptions) -> EnsureResult:
         nodata=info.nodata,
     )
     return EnsureResult(lat, lon, CellState.DOWNLOADED, path, url)
+
+
+def _ensure_lidar(lat: int, lon: int, opts: EnsureOptions) -> EnsureResult:
+    """Regional LiDAR terrain from Adam Rędzikowski's catalog (``redzikowski.com/msfs-map``,
+    :mod:`orthostudio.dem.redzikowski`).
+
+    Reuses any already-installed (or locally imported) merged tile GeoTIFF immediately. Only
+    downloads packs on demand when ``opts.lidar_auto_download`` is enabled; outside covered areas
+    returns ``MISSING`` so the base relief answers cleanly.
+    """
+    from orthostudio.dem.redzikowski import (
+        CATALOG_URL,
+        default_lidar_root,
+        install_package,
+        list_installed,
+        load_catalog,
+        merged_tile_path,
+    )
+    from orthostudio.model import TileRef
+
+    lidar_root = opts.lidar_root if opts.lidar_root is not None else default_lidar_root()
+    tile = TileRef(lat=lat, lon=lon)
+    tile_path = merged_tile_path(lidar_root, tile)
+    if tile_path.is_file() and _is_tiff(tile_path):
+        return EnsureResult(lat, lon, CellState.LOCAL, tile_path)
+    if not opts.lidar_auto_download:
+        return EnsureResult(
+            lat, lon, CellState.MISSING, None, "", "no installed LiDAR pack covers this cell"
+        )
+    opts.check_cancelled()
+    try:
+        catalog = load_catalog(lidar_root, download=opts.download, cancel=opts.cancel)
+    except OsxpError as err:
+        return EnsureResult(lat, lon, CellState.MISSING, None, CATALOG_URL, str(err))
+    pkgs = catalog.packages_for_tile(tile, prefer_tier=opts.lidar_tier)
+    if not pkgs:
+        return EnsureResult(lat, lon, CellState.MISSING, None, "", "no LiDAR pack covers this cell")
+    installed = list_installed(lidar_root)
+    for pkg in pkgs:
+        if pkg.id in installed and installed[pkg.id].version == pkg.version:
+            continue
+        opts.check_cancelled()
+        install_package(
+            pkg,
+            lidar_root,
+            stream_download=opts.lidar_stream_download,
+            cancel=opts.cancel,
+        )
+    if tile_path.is_file() and _is_tiff(tile_path):
+        return EnsureResult(lat, lon, CellState.DOWNLOADED, tile_path, pkgs[0].download_url(0))
+    return EnsureResult(lat, lon, CellState.MISSING, None, "", "package produced no data for cell")
 
 
 def manual_download_error(source: str, lat: int, lon: int, elevation_dir: Path) -> OsxpError:

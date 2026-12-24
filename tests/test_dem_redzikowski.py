@@ -293,3 +293,75 @@ def test_import_local_package_dir(tmp_path: Path) -> None:
     assert rec.version == "0.1.4"
     assert rec.tiles == ("+45+006",)
     assert merged_tile_path(lidar_root, TileRef(lat=45, lon=6)).is_file()
+
+
+def test_ensure_elevation_and_composite_dem_overlay(tmp_path: Path) -> None:
+    from orthostudio.dem.cog import write_geotiff
+    from orthostudio.dem.dem import Dem
+    from orthostudio.dem.sources import CellState, EnsureOptions, ensure_elevation
+
+    # 1. Create a coarse 1-degree base GeoTIFF at 1000 m across +45+006 (360x360)
+    base_tif = tmp_path / "base_N45E006.tif"
+    write_geotiff(
+        base_tif,
+        np.full((360, 360), 1000.0, dtype=np.float32),
+        north=46.0,
+        west=6.0,
+        step_x=1.0 / 360,
+        step_y=1.0 / 360,
+        nodata=NODATA,
+    )
+
+    # 2. Without an installed pack and lidar_auto_download=False -> CellState.MISSING
+    lidar_root = tmp_path / "lidar"
+    opts_offline = EnsureOptions(elevation_dir=tmp_path, lidar_root=lidar_root)
+    miss = ensure_elevation("LiDAR", 45, 6, opts_offline)
+    assert miss.state is CellState.MISSING
+
+    # 3. With lidar_auto_download=True -> downloads & installs via injected stream_download
+    qmid = 0x0085ABF3
+    bgl = _build_synthetic_bgl(
+        qmid=qmid,
+        patches=[(100, 800.0, 6.85, 45.40, 6.85, 45.42, np.full((16, 16), 3100.0, np.float32), 23)],
+    )
+    src_zip = tmp_path / "vanoise.zip"
+    with zipfile.ZipFile(src_zip, "w") as zf:
+        zf.writestr("adam001d-vanoise/scenery/terrain_001.bgl", bgl)
+
+    geo_bytes = json.dumps(_sample_geojson()).encode("utf-8")
+    state_bytes = json.dumps(_sample_state()).encode("utf-8")
+
+    def fake_download(url: str) -> Download:
+        if url == CATALOG_URL:
+            return Download(url, body=geo_bytes, status=200)
+        if url == STATE_URL:
+            return Download(url, body=state_bytes, status=200)
+        return Download(url, status=404)
+
+    def fake_stream(_url: str, dest: Path) -> None:
+        shutil.copyfile(src_zip, dest)
+
+    opts_dl = EnsureOptions(
+        elevation_dir=tmp_path,
+        download=fake_download,
+        lidar_root=lidar_root,
+        lidar_auto_download=True,
+        lidar_tier="lo",
+        lidar_stream_download=fake_stream,
+    )
+    got = ensure_elevation("LiDAR", 45, 6, opts_dl)
+    assert got.state is CellState.DOWNLOADED
+    assert got.path is not None and got.path.is_file()
+
+    # Subsequent call hits LOCAL immediately without network
+    local = ensure_elevation("LiDAR", 45, 6, opts_offline)
+    assert local.state is CellState.LOCAL
+
+    # 4. Composite Dem.build("<base>;LiDAR") overlays LiDAR on base DEM
+    tile = TileRef(lat=45, lon=6)
+    dem = Dem.build(tile, opts_offline, custom_dem=f"{base_tif};LiDAR")
+    assert "LiDAR" in dem.laid_over
+    # Inside LiDAR patch (~3100 m ellipsoidal - ~51.7 m geoid ≈ 3048 m MSL)
+    assert dem.alt((0.85, 0.41)) == pytest.approx(3048.3, abs=3.0)
+    # Outside LiDAR patch -> untouched base DEM (1000 m)
+    assert dem.alt((0.10, 0.10)) == pytest.approx(1000.0, abs=0.5)

@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from orthostudio.dem.dem import Dem
 from orthostudio.dem.raster import FillNodata
@@ -100,6 +101,14 @@ class DemJob:
     ortho4xp_form: bool = True
     """Write Ortho4XP's ``Data<tile>.alt`` beside ``dem.npy``, the same raster, which versions
     before this one read; not in a compacted cache (``Store.compacted``)."""
+    lidar_root: Path | None = None
+    """Where ``LiDAR`` packs (``redzikowski.com/msfs-map``) live (``dem/redzikowski.py``)."""
+    lidar_auto_download: bool = False
+    """Allow ``LiDAR`` to download missing packs on demand."""
+    lidar_tier: Literal["lo", "hi"] = "lo"
+    """Preferred tier (``'lo'`` or ``'hi'``) for ``LiDAR``."""
+    lidar_stream_download: Callable[[str, Path], None] | None = None
+    """Optional streaming download hook for ``LiDAR`` (injected in tests)."""
 
     def options(self, *, dem1_local_fallback: bool = False) -> EnsureOptions:
         """The :class:`EnsureOptions` this job implies."""
@@ -114,6 +123,10 @@ class DemJob:
             memo=NegativeMemo(self.memo_path, ttl_s=self.memo_ttl_s),
             dem1_local_fallback=dem1_local_fallback,
             cancel=self.cancel,
+            lidar_root=self.lidar_root,
+            lidar_auto_download=self.lidar_auto_download,
+            lidar_tier=self.lidar_tier,
+            lidar_stream_download=self.lidar_stream_download,
         )
 
 
