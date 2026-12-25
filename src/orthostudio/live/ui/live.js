@@ -3249,7 +3249,6 @@ function drawLidarState(data) {
 
     const acts = document.createElement("div");
     acts.className = "lidar-actions";
-    const preset = $("lidar-detail")?.value || "high";
     if (missingTiles.length === 0 && (rec.tiles || []).length > 0) {
       const tag = document.createElement("span");
       tag.className = "lidar-meta";
@@ -3266,18 +3265,22 @@ function drawLidarState(data) {
         }),
       );
       acts.append(tag, rbBtn);
-    } else {
-      for (const sq of missingTiles) {
-        const bBtn = document.createElement("button");
-        bBtn.type = "button";
-        bBtn.className = "btn";
-        bBtn.disabled = job.running;
-        bBtn.textContent = `${t("lidar.build")} (${sq})`;
-        bBtn.addEventListener("click", () =>
-          lidarPost("/api/live/lidar/build", { tile: sq, preset }),
-        );
-        acts.append(bBtn);
-      }
+    } else if (missingTiles.length > 0) {
+      const bBtn = document.createElement("button");
+      bBtn.type = "button";
+      bBtn.className = "btn btn-primary";
+      bBtn.disabled = job.running;
+      bBtn.textContent =
+        missingTiles.length > 1
+          ? `${t("lidar.build")} (${missingTiles.length})`
+          : `${t("lidar.build")} (${missingTiles[0]})`;
+      bBtn.addEventListener("click", () =>
+        lidarPost("/api/live/lidar/rebuild", {
+          package_id: rec.id,
+          preset: $("lidar-detail")?.value || "high",
+        }),
+      );
+      acts.append(bBtn);
     }
     const rmBtn = document.createElement("button");
     rmBtn.type = "button";
