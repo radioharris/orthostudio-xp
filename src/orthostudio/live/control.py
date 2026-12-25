@@ -475,6 +475,8 @@ class LiveControl:
         self.auto_start_live = False
         self._thread: threading.Thread | None = None
         self._checked: tuple[float, dict[str, Any] | None] = (0.0, None)
+        self._checks_lock = threading.Lock()
+        self._checks_stale = False  # set by checks_changed, until the checks are made again
         # Live's own mesh: the host's entry and its regions' lists, read in the background; the
         # downloads' one place (_download_thread), held by one region at a time, the others waiting
         # in the queue
@@ -551,11 +553,16 @@ class LiveControl:
         return thread
 
     def checks(self, fresh: bool = False) -> dict[str, Any]:
-        at, got = self._checked
-        if fresh or got is None or time.monotonic() - at > CHECKS_S:
-            got = self._checks()
-            self._checked = (time.monotonic(), got)
-        return got
+        """Return the last checks, made again when they are old or ``fresh`` is asked. One thread
+        makes them at a time, so that requests arriving together share the same ones."""
+        with self._checks_lock:
+            at, got = self._checked
+            if fresh or self._checks_stale or got is None or time.monotonic() - at > CHECKS_S:
+                # clear it first, so that a change made during the checks sets it again
+                self._checks_stale = False
+                got = self._checks()
+                self._checked = (time.monotonic(), got)
+            return got
 
     def status(self) -> dict[str, Any]:
         from orthostudio.fsutil import platform_name
@@ -960,9 +967,10 @@ class LiveControl:
         ]
 
     def checks_changed(self) -> None:
-        """The checks looked at again at the next status: what they say changed (a setting, X-Plane
-        started, a region installed or deleted, the textures deleted, the pack taken out)."""
-        self._checked = (0.0, None)
+        """Have the checks made again at the next status, because what they say changed (a setting,
+        X-Plane started, a region installed or deleted, the textures deleted, the pack taken
+        out)."""
+        self._checks_stale = True
 
     def textures_at(self, lat: float, lon: float) -> list[dict]:
         """The textures built under a point of the map, with their facts (its tooltip)."""

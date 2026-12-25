@@ -11,6 +11,10 @@ import json
 import math
 import shutil
 import subprocess
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -178,6 +182,52 @@ async def test_the_map_s_api(home: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 def test_the_map_s_scripts_parse() -> None:
     for name in ("basemap.js", "livemap.js", "live.js"):
         subprocess.run([NODE or "node", "--check", str(UI_DIR / name)], check=True)
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_map_s_photos_come_before_the_first_status() -> None:
+    js = (UI_DIR / "livemap.js").read_text(encoding="utf-8")
+    source = js[js.index("  function showSource(") : js.index("  async function drawBuilt(")]
+    script = f"""
+const all = [{{ code: "BI" }}, {{ code: "Arc" }}];
+const run = async (settings, statusFirst) => {{
+  let providerCode = "";
+  const shown = [];
+  const base = {{ setProvider: (p) => shown.push(p.code) }};
+  const api = async (path) => {{
+    if (path === "providers") return all;
+    if (!settings) throw new Error("no answer");
+    return settings;
+  }};
+  {source}
+  const first = showFirstSource();
+  if (statusFirst) showSource(all, statusFirst);
+  await first;
+  showSource(all, "none of them");
+  if (!statusFirst) showSource(all, settings?.provider);
+  return shown;
+}};
+const main = async () => ({{
+  settings_first: await run({{ provider: "Arc" }}),
+  status_first: await run({{ provider: "Arc" }}, "BI"),
+  settings_failed: await run(null),
+  no_source_named: await run({{}}),
+}});
+main().then((got) => console.log(JSON.stringify(got)));
+"""
+    out = subprocess.run(
+        [NODE or "node", "-e", script], capture_output=True, encoding="utf-8", check=True
+    )
+    # the settings, read as the map opens, never replace the source a status gave
+    assert json.loads(out.stdout) == {
+        "settings_first": ["Arc"],
+        "status_first": ["BI"],
+        "settings_failed": ["BI"],
+        "no_source_named": ["BI"],
+    }
+    assert "  showFirstSource();\n" in js
+    update = js[js.index("    update(status) {") :]
+    assert "showSource(status.providers, status.settings?.provider);" in update
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
@@ -351,6 +401,43 @@ def test_the_map_reads_the_running_streamer(home: Path) -> None:
     assert got["version"] == 2 and [r[4] for r in got["textures"]] == [18, 17, 16, 16]
     control._attach(None)  # stopped: the record on the disk again
     assert "version" not in control.built_in(*view)
+
+
+def test_requests_arriving_together_share_the_same_checks(home: Path) -> None:
+    made, together = [], threading.Barrier(4)
+
+    def checks() -> dict:
+        made.append(1)
+        time.sleep(0.2)  # long enough for the other requests to arrive
+        return {"xplane": None}
+
+    control = LiveControl(echo=lambda _: None, lists=lambda root: (None, {}), checks=checks)
+
+    def ask(request: Callable[[], object]) -> object:
+        together.wait(10)
+        return request()
+
+    requests = [control.checks, control.own_tiles, control.other_squares, control.checks]
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(ask, requests))
+    assert len(made) == 1 and answers == [{"xplane": None}, [], [], {"xplane": None}]
+    control.checks(fresh=True)
+    assert len(made) == 2  # fresh always makes them again
+
+
+def test_a_change_during_the_checks_is_seen_by_the_next_status(home: Path) -> None:
+    made = []
+
+    def checks() -> dict:
+        made.append(1)
+        if len(made) < 3:
+            control.checks_changed()  # a change while they are made
+        return {"xplane": None, "made": len(made)}
+
+    control = LiveControl(echo=lambda _: None, lists=lambda root: (None, {}), checks=checks)
+    assert [control.checks()["made"] for _ in range(4)] == [1, 2, 3, 3]
+    control.checks_changed()
+    assert control.checks()["made"] == 4
 
 
 def test_the_streamer_counts_its_changes(tmp_path: Path) -> None:

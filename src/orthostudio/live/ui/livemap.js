@@ -184,6 +184,26 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   let shownTextures = []; // [s, w, n, e, level] drawn: what the pointer is over, without asking
   let shownSquares = []; // [lat, lon, count, sharpest] drawn when zoomed out
 
+  /** Show the photos of the source `code`, unless the map shows them already. */
+  function showSource(providers, code) {
+    const wanted = code || "BI";
+    if (wanted === providerCode) return;
+    const provider = providers.find((p) => p.code === wanted);
+    if (!provider) return;
+    providerCode = wanted;
+    base.setProvider(provider);
+  }
+
+  /** Show the photos as the page opens, without waiting for its first status. */
+  async function showFirstSource() {
+    try {
+      const [providers, settings] = await Promise.all([api("providers"), api("settings")]);
+      if (!providerCode) showSource(providers, settings.provider); // the status may have come first
+    } catch (_e) {
+      // the status shows them
+    }
+  }
+
   /** The textures built in the view: all again when the view moved (`fresh`), else only if the
    * engine has built or made coarser any since. */
   async function drawBuilt(fresh = true) {
@@ -590,6 +610,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
   });
   window.addEventListener("pagehide", keepView);
 
+  showFirstSource();
   showRegions();
   drawBuilt();
   readOwn();
@@ -600,15 +621,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     map,
     /** The page's status, every second: the aircraft, the camera, the route, the source. */
     update(status) {
-      const providers = status.providers || [];
-      const code = status.settings?.provider || "BI";
-      if (code !== providerCode) {
-        const p = providers.find((x) => x.code === code);
-        if (p) {
-          providerCode = code;
-          base.setProvider(p);
-        }
-      }
+      showSource(status.providers, status.settings?.provider);
       if (Date.now() - ownAt > OWN_EVERY_MS) { // a tile built or removed, a folder plugged in
         readOwn();
         readOther();

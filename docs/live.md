@@ -280,11 +280,11 @@ the map, as on the Plan: how sharp the textures are, then under "Show" a box for
 regions installed, your tiles, other tools' meshes behind or in front of Live, the route, the
 borders, the airports) to hide it or show it again. The chevron of each group folds its lines
 away; the chevron in its corner folds the whole legend, and its "Legend" button brings it back;
-the page remembers each choice. The map opens on your last SimBrief plan's departure, or else
-where you left it. It follows the aircraft, and comes to it when a flight starts (about 60 km
-across); drag it away in flight
-to look elsewhere, and "Follow the aircraft" brings it back. The next flight is followed again by
-itself. Prepare brings the map to the departure, as close as a flight's start.
+the page remembers each choice. The map opens where you left it, then goes to the departure of your
+last SimBrief plan, if you have one. It follows the aircraft, and comes to it when a flight starts
+(about 60 km across); drag it away in flight to look elsewhere, and "Follow the aircraft" brings it
+back. The next flight is followed again by itself. Prepare brings the map to the departure, as close
+as a flight's start.
 
 **The Settings tab** goes by subject. The list on the left shows each subject and what it is set
 to. The subjects:
