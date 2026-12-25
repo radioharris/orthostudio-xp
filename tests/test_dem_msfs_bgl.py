@@ -18,6 +18,8 @@ from orthostudio.dem.msfs_bgl import (
     GUID_HEIGHTMAP,
     GUID_PRIORITY,
     GUID_WIDTH,
+    HI_RES_POSTS_PER_DEGREE,
+    LO_RES_POSTS_PER_DEGREE,
     SECTION_TERRAIN_VECTOR_DB,
     decode_qmid_bounds,
     parse_bgl_bytes,
@@ -25,6 +27,7 @@ from orthostudio.dem.msfs_bgl import (
     parse_package_zip,
     rasterize_tile,
     rasterize_tiles,
+    recommended_posts_per_degree,
     write_package_geotiffs,
 )
 from orthostudio.dem.raster import NODATA, read_elevation_from_file
@@ -233,3 +236,10 @@ def test_parse_package_dir_and_zip(tmp_path: Path) -> None:
     assert len(from_zip) == 1
     tiles = rasterize_tiles(from_zip, posts_per_degree=1800, to_msl=True)
     assert TileRef(lat=45, lon=6) in tiles
+
+
+def test_recommended_posts_per_degree() -> None:
+    assert recommended_posts_per_degree("lo") == LO_RES_POSTS_PER_DEGREE
+    assert recommended_posts_per_degree("hi") == HI_RES_POSTS_PER_DEGREE
+    assert recommended_posts_per_degree(None, best_res_m=1.0) == HI_RES_POSTS_PER_DEGREE
+    assert recommended_posts_per_degree(None, best_res_m=5.0) == LO_RES_POSTS_PER_DEGREE

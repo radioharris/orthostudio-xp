@@ -1243,7 +1243,10 @@ def lidar_list(
 @lidar_app.command("install")
 def lidar_install(
     package_id: Annotated[str, typer.Argument(help="Package ID from `orthostudio lidar list`")],
-    posts: Annotated[int, typer.Option("--posts", help="Output DEM posts per degree")] = 10_800,
+    posts: Annotated[
+        int | None,
+        typer.Option("--posts", help="Output DEM posts per degree (default: auto by tier)"),
+    ] = None,
     build_live: Annotated[
         bool,
         typer.Option("--build-live/--no-build-live", help="Build Live mesh squares after install"),
@@ -1299,7 +1302,7 @@ def lidar_install(
 def lidar_import(
     source: Annotated[Path, typer.Argument(help="Local MSFS 2024 LiDAR folder or .zip archive")],
     package_id: Annotated[str | None, typer.Option("--id", help="Package ID override")] = None,
-    posts: Annotated[int, typer.Option("--posts", help="Output DEM posts per degree")] = 10_800,
+    posts: Annotated[int, typer.Option("--posts", help="Output DEM posts per degree")] = 21_600,
     build_live: Annotated[
         bool,
         typer.Option("--build-live/--no-build-live", help="Build Live mesh squares after import"),

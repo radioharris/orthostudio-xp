@@ -41,6 +41,7 @@ from orthostudio.dem.msfs_bgl import (
     HeightmapPatch,
     parse_package_dir,
     parse_package_zip,
+    recommended_posts_per_degree,
     write_package_geotiffs,
 )
 from orthostudio.dem.raster import NODATA, read_elevation_from_file
@@ -730,19 +731,26 @@ def install_package(
     root: Path | None = None,
     *,
     stream_download: StreamDownloadFn | None = None,
-    posts_per_degree: int = DEFAULT_POSTS_PER_DEGREE,
+    posts_per_degree: int | None = None,
     cancel: threading.Event | None = None,
     on_bytes: BytesFn | None = None,
 ) -> InstalledPackage:
     """Download ``package`` from ``redzikowski.com/msfs-map``, decode its BGLs, and install it.
 
     Raw ``.zip`` files are written into a temporary folder and deleted immediately after decoding.
+    When ``posts_per_degree`` is ``None``, it is chosen from the package's tier/resolution
+    (:func:`orthostudio.dem.msfs_bgl.recommended_posts_per_degree`).
     """
     if not package.files:
         raise OsxpError(
             "DEM_TILE_UNAVAILABLE",
             context={"cell": package.id, "source": "LiDAR", "reason": "no downloadable files"},
         )
+    posts = (
+        posts_per_degree
+        if posts_per_degree is not None
+        else recommended_posts_per_degree(package.tier, best_res_m=package.best_res_m)
+    )
     lidar_root = default_lidar_root() if root is None else root
     lidar_root.mkdir(parents=True, exist_ok=True)
     fetcher = (
@@ -765,7 +773,7 @@ def install_package(
         title=package.title,
         version=package.version,
         patches=all_patches,
-        posts_per_degree=posts_per_degree,
+        posts_per_degree=posts,
         source="redzikowski",
     )
 

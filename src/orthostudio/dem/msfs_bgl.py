@@ -52,6 +52,8 @@ __all__ = [
     "GUID_HEIGHTMAP",
     "GUID_PRIORITY",
     "GUID_WIDTH",
+    "HI_RES_POSTS_PER_DEGREE",
+    "LO_RES_POSTS_PER_DEGREE",
     "SECTION_TERRAIN_VECTOR_DB",
     "HeightmapPatch",
     "RasterizedTile",
@@ -62,6 +64,7 @@ __all__ = [
     "parse_package_zip",
     "rasterize_tile",
     "rasterize_tiles",
+    "recommended_posts_per_degree",
     "write_package_geotiffs",
 ]
 
@@ -81,9 +84,23 @@ _HEIGHTMAP_MAX_SAMPLE = np.float32(32767.0)
 
 _METRES_PER_DEGREE_LAT = 111_320.0
 
-DEFAULT_POSTS_PER_DEGREE = 10_800
-"""1/3 arc-second (~10 m N-S, ~7 m E-W at 45 deg lat): matches USGS NED1/3 and stays comfortably
-below :data:`orthostudio.dem.dem.MAX_COMPOSITE_SIDE` (12 000)."""
+LO_RES_POSTS_PER_DEGREE = 21_600
+"""1/6 arc-second (~5.1 m N-S, ~3.6 m E-W at 45 deg lat): preserves 5 m Lo-Res LiDAR ridges."""
+
+HI_RES_POSTS_PER_DEGREE = 36_000
+"""1/10 arc-second (~3.1 m N-S, ~2.2 m E-W at 45 deg lat): preserves 1-2 m Hi-Res LiDAR peaks."""
+
+DEFAULT_POSTS_PER_DEGREE = LO_RES_POSTS_PER_DEGREE
+"""Default raster posting (~5 m) when no tier-specific posting is selected."""
+
+
+def recommended_posts_per_degree(
+    tier: str | None = None, *, best_res_m: float | None = None
+) -> int:
+    """Choose an output DEM posting matching a LiDAR pack's native resolution tier."""
+    if tier == "hi" or (tier is None and best_res_m is not None and 0.0 < best_res_m <= 2.5):
+        return HI_RES_POSTS_PER_DEGREE
+    return LO_RES_POSTS_PER_DEGREE
 
 
 @dataclass(frozen=True, slots=True)
