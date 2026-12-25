@@ -175,3 +175,11 @@ def test_lidar_manager_status_import_and_remove(tmp_path: Path) -> None:
     # Remove installed pack
     assert mgr.remove("Vanoise-0.1.4") is None
     assert mgr.status()["installed"] == []
+
+
+def test_detail_presets_and_overrides() -> None:
+    assert lidarsquares.resolve_detail("balanced") == (1.0, 4.0)
+    assert lidarsquares.resolve_detail("high") == (0.5, 8.0)
+    assert lidarsquares.resolve_detail("ultra") == (0.3, 12.0)
+    assert lidarsquares.resolve_detail("high", curvature_tol=0.25) == (0.25, 8.0)
+    assert lidarsquares.resolve_detail(None, limit_tris=6.0) == (1.0, 6.0)

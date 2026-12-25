@@ -3249,11 +3249,23 @@ function drawLidarState(data) {
 
     const acts = document.createElement("div");
     acts.className = "lidar-actions";
+    const preset = $("lidar-detail")?.value || "high";
     if (missingTiles.length === 0 && (rec.tiles || []).length > 0) {
       const tag = document.createElement("span");
       tag.className = "lidar-meta";
       tag.textContent = t("lidar.built_badge");
-      acts.append(tag);
+      const rbBtn = document.createElement("button");
+      rbBtn.type = "button";
+      rbBtn.className = "btn";
+      rbBtn.disabled = job.running;
+      rbBtn.textContent = t("lidar.rebuild");
+      rbBtn.addEventListener("click", () =>
+        lidarPost("/api/live/lidar/rebuild", {
+          package_id: rec.id,
+          preset: $("lidar-detail")?.value || "high",
+        }),
+      );
+      acts.append(tag, rbBtn);
     } else {
       for (const sq of missingTiles) {
         const bBtn = document.createElement("button");
@@ -3261,7 +3273,9 @@ function drawLidarState(data) {
         bBtn.className = "btn";
         bBtn.disabled = job.running;
         bBtn.textContent = `${t("lidar.build")} (${sq})`;
-        bBtn.addEventListener("click", () => lidarPost("/api/live/lidar/build", { tile: sq }));
+        bBtn.addEventListener("click", () =>
+          lidarPost("/api/live/lidar/build", { tile: sq, preset }),
+        );
         acts.append(bBtn);
       }
     }
@@ -3322,7 +3336,11 @@ function drawLidarState(data) {
         btn.disabled = job.running;
         btn.textContent = t("lidar.install");
         btn.addEventListener("click", () =>
-          lidarPost("/api/live/lidar/install", { package_id: pkg.id, build_live: true }),
+          lidarPost("/api/live/lidar/install", {
+            package_id: pkg.id,
+            build_live: true,
+            preset: $("lidar-detail")?.value || "high",
+          }),
         );
         acts.append(btn);
       }
@@ -3408,7 +3426,13 @@ function bindLidar() {
   });
   $("lidar-import-btn")?.addEventListener("click", () => {
     const p = $("lidar-import-path").value.trim();
-    if (p) lidarPost("/api/live/lidar/import", { path: p, build_live: true });
+    if (p) {
+      lidarPost("/api/live/lidar/import", {
+        path: p,
+        build_live: true,
+        preset: $("lidar-detail")?.value || "high",
+      });
+    }
   });
   refreshLidar(false, false);
 }

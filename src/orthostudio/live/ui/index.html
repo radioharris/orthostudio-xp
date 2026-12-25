@@ -411,6 +411,17 @@
           <p class="question-help is-warn" id="lidar-error" role="alert" hidden></p>
 
           <div class="sub-question">
+            <label class="sub-question-title" for="lidar-detail" data-i18n="lidar.detail_title">Mesh detail</label>
+            <div class="lidar-toolbar">
+              <select id="lidar-detail" aria-label="Mesh detail">
+                <option value="balanced" data-i18n="lidar.detail_balanced">Balanced (4M tris · 1.0 m)</option>
+                <option value="high" selected data-i18n="lidar.detail_high">High (8M tris · 0.5 m)</option>
+                <option value="ultra" data-i18n="lidar.detail_ultra">Ultra (12M tris · 0.3 m)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="sub-question">
             <span class="sub-question-title" data-i18n="lidar.installed_title">Installed packs</span>
             <p class="question-help" id="lidar-installed-empty" data-i18n="lidar.installed_empty">No LiDAR packs installed yet.</p>
             <ul class="regions lidar-list" id="lidar-installed"></ul>

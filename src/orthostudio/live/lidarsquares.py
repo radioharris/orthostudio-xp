@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
@@ -54,7 +54,9 @@ from .rings import MESH_ZOOM
 from .xpmesh import live_params, write_square
 
 __all__ = [
+    "DETAIL_PRESETS",
     "MESH",
+    "DetailPreset",
     "LidarJobSnapshot",
     "LidarManager",
     "LidarSquareBuilt",
@@ -65,11 +67,35 @@ __all__ = [
     "mesh_dir",
     "prune_unbacked_squares",
     "remove_lidar_square",
+    "resolve_detail",
     "write_lidar_square",
 ]
 
 MESH = "z_lidar_mesh"
 """Folder name inside Live's ``regions/`` directory, beside ``z_xplane_mesh`` and ``z_osxp_*``."""
+
+DetailPreset = Literal["balanced", "high", "ultra"]
+DETAIL_PRESETS: dict[DetailPreset, tuple[float, float]] = {
+    "balanced": (1.0, 4.0),
+    "high": (0.5, 8.0),
+    "ultra": (0.3, 12.0),
+}
+"""``(curvature_tol_m, limit_tris_millions)`` presets for LiDAR triangulation."""
+
+
+def resolve_detail(
+    preset: DetailPreset | None = None,
+    curvature_tol: float | None = None,
+    limit_tris: float | None = None,
+) -> tuple[float, float]:
+    """Resolve ``(curvature_tol, limit_tris)`` from an optional preset and explicit overrides."""
+    base_tol, base_tris = (
+        DETAIL_PRESETS.get(preset, (1.0, 4.0)) if preset is not None else (1.0, 4.0)
+    )
+    return (
+        base_tol if curvature_tol is None else float(curvature_tol),
+        base_tris if limit_tris is None else float(limit_tris),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,8 +476,9 @@ class LidarManager:
         *,
         build_live: bool = True,
         base_dem: str = "COP30",
-        curvature_tol: float = 1.0,
-        limit_tris: float = 4.0,
+        preset: DetailPreset | None = None,
+        curvature_tol: float | None = None,
+        limit_tris: float | None = None,
     ) -> str | None:
         """Start downloading/converting ``package_id``. Returns error string or ``None``."""
         try:
@@ -461,6 +488,7 @@ class LidarManager:
         pkg = cat.packages.get(package_id)
         if pkg is None:
             return f"unknown LiDAR package {package_id!r}"
+        tol, tris = resolve_detail(preset, curvature_tol, limit_tris)
 
         def work(cancel: threading.Event) -> None:
             self._update_job(
@@ -480,7 +508,7 @@ class LidarManager:
             )
             self._log(f"LiDAR installed {rec.id} ({', '.join(rec.tiles)})")
             if build_live:
-                self._build_tiles(rec.tiles, base_dem, curvature_tol, limit_tris, cancel)
+                self._build_tiles(rec.tiles, base_dem, tol, tris, cancel)
 
         if not self._start_worker(package_id, "downloading", work):
             return "busy"
@@ -492,21 +520,23 @@ class LidarManager:
         *,
         build_live: bool = True,
         base_dem: str = "COP30",
-        curvature_tol: float = 1.0,
-        limit_tris: float = 4.0,
+        preset: DetailPreset | None = None,
+        curvature_tol: float | None = None,
+        limit_tris: float | None = None,
     ) -> str | None:
         """Start importing a local MSFS 2024 LiDAR folder or ``.zip``. Returns error or None."""
         src = Path(path).expanduser()
         if not src.exists():
             return f"path not found: {src}"
         pid = src.name if src.is_dir() else src.stem
+        tol, tris = resolve_detail(preset, curvature_tol, limit_tris)
 
         def work(cancel: threading.Event) -> None:
             self._update_job(phase="importing", detail=f"Converting {pid}…")
             rec = import_local_package(src, self._lroot())
             self._log(f"LiDAR imported {rec.id} ({', '.join(rec.tiles)})")
             if build_live:
-                self._build_tiles(rec.tiles, base_dem, curvature_tol, limit_tris, cancel)
+                self._build_tiles(rec.tiles, base_dem, tol, tris, cancel)
 
         if not self._start_worker(pid, "importing", work):
             return "busy"
@@ -517,19 +547,44 @@ class LidarManager:
         tile_name: str,
         *,
         base_dem: str = "COP30",
-        curvature_tol: float = 1.0,
-        limit_tris: float = 4.0,
+        preset: DetailPreset | None = None,
+        curvature_tol: float | None = None,
+        limit_tris: float | None = None,
     ) -> str | None:
         """Start building one Live LiDAR mesh square. Returns error string or ``None``."""
         try:
             tile = TileRef.parse(tile_name)
         except ValueError:
             return f"invalid tile {tile_name!r}"
+        tol, tris = resolve_detail(preset, curvature_tol, limit_tris)
 
         def work(cancel: threading.Event) -> None:
-            self._build_tiles((tile.name,), base_dem, curvature_tol, limit_tris, cancel)
+            self._build_tiles((tile.name,), base_dem, tol, tris, cancel)
 
         if not self._start_worker(tile.name, "building", work):
+            return "busy"
+        return None
+
+    def start_rebuild_package(
+        self,
+        package_id: str,
+        *,
+        base_dem: str = "COP30",
+        preset: DetailPreset | None = None,
+        curvature_tol: float | None = None,
+        limit_tris: float | None = None,
+    ) -> str | None:
+        """Rebuild all Live mesh squares of an installed pack with the requested detail."""
+        installed = list_installed(self._lroot())
+        rec = installed.get(package_id)
+        if rec is None:
+            return f"LiDAR package {package_id!r} is not installed"
+        tol, tris = resolve_detail(preset, curvature_tol, limit_tris)
+
+        def work(cancel: threading.Event) -> None:
+            self._build_tiles(rec.tiles, base_dem, tol, tris, cancel)
+
+        if not self._start_worker(package_id, "building", work):
             return "busy"
         return None
 
