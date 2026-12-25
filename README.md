@@ -264,6 +264,10 @@ Its guide, with the steps of a flight, the window and the measurements:
 - **A question**: ask it in
   [Q&A](https://github.com/radioharris/orthostudio-xp/discussions/categories/q-a); its form asks
   whether it is about Build or Live.
+- **A pull request**: small fixes are welcome as they are. For anything larger, and always for the
+  mesh, start a discussion in
+  [Ideas](https://github.com/radioharris/orthostudio-xp/discussions/categories/ideas) first. The
+  mesh is tied to the sea, lakes, rivers, airports and the squares around it.
 
 Without a GitHub account, the comments on OrthoStudio XP's page on X-Plane.Org are read too.
 
