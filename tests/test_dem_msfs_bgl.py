@@ -243,3 +243,34 @@ def test_recommended_posts_per_degree() -> None:
     assert recommended_posts_per_degree("hi") == HI_RES_POSTS_PER_DEGREE
     assert recommended_posts_per_degree(None, best_res_m=1.0) == HI_RES_POSTS_PER_DEGREE
     assert recommended_posts_per_degree(None, best_res_m=5.0) == LO_RES_POSTS_PER_DEGREE
+
+
+def test_clamp_sea_level_flattens_coastal_noise_only() -> None:
+    qmid = 0x0085ABF3
+    # Three patches: coastal jitter (-2 m), inland depression (-20 m), mountain (+500 m)
+    bgl = _build_synthetic_bgl(
+        qmid=qmid,
+        patches=[
+            (100, 400.0, 6.84, 45.38, 6.84, 45.385, np.full((8, 8), -2.0, np.float32), 23),
+            (100, 400.0, 6.88, 45.40, 6.88, 45.405, np.full((8, 8), -20.0, np.float32), 23),
+            (100, 400.0, 6.92, 45.42, 6.92, 45.425, np.full((8, 8), 500.0, np.float32), 23),
+        ],
+    )
+    patches = parse_bgl_bytes(bgl)
+    tile = TileRef(lat=45, lon=6)
+
+    clamped = rasterize_tile(
+        tile, patches, posts_per_degree=1800, to_msl=False, clamp_sea_level=True
+    )
+    assert clamped is not None
+    valid = clamped.values[clamped.values != np.float32(NODATA)]
+    # -2.0 m clamped to 0.0 m; -20.0 m depression and +500.0 m land preserved
+    assert not np.any((valid < 0.0) & (valid >= -5.0))
+    assert np.any(np.isclose(valid, 0.0, atol=0.05))
+    assert np.any(np.isclose(valid, -20.0, atol=0.1))
+    assert np.any(np.isclose(valid, 500.0, atol=0.1))
+
+    raw = rasterize_tile(tile, patches, posts_per_degree=1800, to_msl=False, clamp_sea_level=False)
+    assert raw is not None
+    raw_valid = raw.values[raw.values != np.float32(NODATA)]
+    assert np.any(np.isclose(raw_valid, -2.0, atol=0.1))

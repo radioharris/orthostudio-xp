@@ -84,6 +84,11 @@ _HEIGHTMAP_MAX_SAMPLE = np.float32(32767.0)
 
 _METRES_PER_DEGREE_LAT = 111_320.0
 
+SEA_CLAMP_FLOOR_M = -5.0
+"""Coastal MSL jitter in ``[SEA_CLAMP_FLOOR_M, 0.0)`` is clamped to ``0.0`` m when
+``clamp_sea_level=True`` so ``Triangle4XP`` does not waste triangles on noisy sea edges, while
+genuine inland depressions below -5 m remain untouched."""
+
 LO_RES_POSTS_PER_DEGREE = 21_600
 """1/6 arc-second (~5.1 m N-S, ~3.6 m E-W at 45 deg lat): preserves 5 m Lo-Res LiDAR ridges."""
 
@@ -440,6 +445,7 @@ def rasterize_tile(
     *,
     posts_per_degree: int = DEFAULT_POSTS_PER_DEGREE,
     to_msl: bool = True,
+    clamp_sea_level: bool = True,
 ) -> RasterizedTile | None:
     """Composite all ``patches`` intersecting ``tile`` onto a cropped north-up float32 raster.
 
@@ -496,6 +502,16 @@ def rasterize_tile(
         lons = west + (np.arange(cols, dtype=np.float64) + 0.5) * step
         out = ellipsoidal_to_msl(out, lats[:, None], lons[None, :], nodata=NODATA)
 
+    if clamp_sea_level:
+        coastal_noise = (
+            (out != np.float32(NODATA))
+            & (out < np.float32(0.0))
+            & (out >= np.float32(SEA_CLAMP_FLOOR_M))
+        )
+        if np.any(coastal_noise):
+            out = out.copy()
+            out[coastal_noise] = np.float32(0.0)
+
     return RasterizedTile(
         tile=tile,
         values=out,
@@ -513,6 +529,7 @@ def rasterize_tiles(
     *,
     posts_per_degree: int = DEFAULT_POSTS_PER_DEGREE,
     to_msl: bool = True,
+    clamp_sea_level: bool = True,
 ) -> dict[TileRef, RasterizedTile]:
     """Group ``patches`` by 1-degree :class:`TileRef` and rasterize every covered tile."""
     by_tile: dict[TileRef, list[HeightmapPatch]] = {}
@@ -527,6 +544,7 @@ def rasterize_tiles(
             by_tile[tile],
             posts_per_degree=posts_per_degree,
             to_msl=to_msl,
+            clamp_sea_level=clamp_sea_level,
         )
         if raster is not None:
             result[tile] = raster
@@ -540,6 +558,7 @@ def write_package_geotiffs(
     suffix: str = ".tif",
     posts_per_degree: int = DEFAULT_POSTS_PER_DEGREE,
     to_msl: bool = True,
+    clamp_sea_level: bool = True,
 ) -> dict[TileRef, Path]:
     """Rasterize ``patches`` and write one GeoTIFF per covered 1-degree tile into ``output_dir``.
 
@@ -550,7 +569,10 @@ def write_package_geotiffs(
 
     written_files: dict[TileRef, Path] = {}
     for tile, raster in rasterize_tiles(
-        patches, posts_per_degree=posts_per_degree, to_msl=to_msl
+        patches,
+        posts_per_degree=posts_per_degree,
+        to_msl=to_msl,
+        clamp_sea_level=clamp_sea_level,
     ).items():
         dest = output_dir / f"{hem_latlon(tile.lat, tile.lon)}{suffix}"
         raster.write_geotiff(dest)
