@@ -636,3 +636,39 @@ async def test_an_error_of_live_s_server_is_written_in_its_log(
     assert "Traceback (most recent call last)" in text and "in status" in text
     assert "could not answer GET /api/live/test-refusals/500: refused with 500" in text
     assert "409" not in text
+
+
+def test_a_second_start_leaves_the_open_live_s_log_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    from orthostudio.live import logfile, web
+
+    monkeypatch.setenv("OSXP_HOME", str(tmp_path))
+    monkeypatch.setattr(web, "LEAVES_WITHIN_S", 0.0)
+    log = logfile.LogFile(logfile.log_path(), archive=logfile.archive_folder())
+    with socket.create_server(("127.0.0.1", 0)) as live:
+        with pytest.raises(OSError, match="open already"):
+            web._set_up(live.getsockname()[1], front=None)
+        log.write("still here")
+    log.close()
+    assert "still here" in logfile.log_path().read_text(encoding="utf-8")
+    assert not logfile.archive_folder().exists()
+
+
+def test_a_start_waits_for_the_live_that_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+    import threading
+
+    from orthostudio.live import pools, web
+
+    def began() -> None:
+        raise RuntimeError("the start went on")
+
+    monkeypatch.setattr(pools, "start_server", began)
+    leaving = socket.create_server(("127.0.0.1", 0))
+    port = leaving.getsockname()[1]
+    threading.Timer(0.3, leaving.close).start()
+    with pytest.raises(RuntimeError, match="went on"):
+        web._set_up(port, front=None)

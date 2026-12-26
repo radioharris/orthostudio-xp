@@ -45,6 +45,7 @@ IDLE = "idle"  # orthostudio.live.control.IDLE, read here without loading Live b
 TITLE = "OrthoStudio XP Live"
 SIZE = (1180, 860)
 STARTS_WITHIN_S = 10.0
+LEAVES_WITHIN_S = 5.0  # wait for a Live just closed to free its port
 QUIT_WHILE_STREAMING = {
     "en": (
         "OrthoStudio XP Live is streaming. Stop it and quit?\n\n"
@@ -221,7 +222,7 @@ def _serve(app: Any, port: int) -> tuple[Any, threading.Thread]:
     deadline = time.monotonic() + STARTS_WITHIN_S
     while not server.started:
         if not thread.is_alive() or time.monotonic() > deadline:
-            raise OSError(f"nothing could listen on 127.0.0.1:{port} (a Live window open already?)")
+            raise OSError(f"nothing could listen on 127.0.0.1:{port}")
         time.sleep(0.05)
     return server, thread
 
@@ -284,6 +285,14 @@ def _set_up(port: int, *, front: Callable[[], object] | None) -> tuple[Any, ...]
     says (:func:`open_window`)."""
     began = time.time()
     from orthostudio.live import pools
+    from orthostudio.live.app_start import live_listening, take_auto_start_live
+
+    # check this before opening the log, because a Live already open still writes to it
+    leaves_by = time.monotonic() + LEAVES_WITHIN_S
+    while live_listening(port):
+        if time.monotonic() > leaves_by:
+            raise OSError(f"something listens on 127.0.0.1:{port} (a Live window open already?)")
+        time.sleep(0.1)
 
     pools.start_server()  # before the engine's API loads PROJ (orthostudio.live.pools)
     from orthostudio.api.presence import Presence
@@ -297,8 +306,6 @@ def _set_up(port: int, *, front: Callable[[], object] | None) -> tuple[Any, ...]
     sync_at_start()  # Build does this too, but only once it is shown
     log = LogFile(log_path(), archive=archive_folder())  # LogLive.txt, beside X-Plane's Log.txt
     control = LiveControl(echo=log.echo, log_file=log.path if log.open else None)
-    from orthostudio.live.app_start import take_auto_start_live
-
     control.auto_start_live = take_auto_start_live()  # the page starts it (live.js)
     control.keep_region_lists_aside()  # a region not read yet, read before any start asks for it
     seen = Presence()
