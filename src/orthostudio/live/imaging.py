@@ -6,10 +6,13 @@ Pillow decodes the pieces, a small library of Live's own (``native/levels``) mak
 level as the average of four texels in linear light (averaging the stored, gamma-encoded values
 darkens the distance), and Intel's ISPC texture compressor (``ispc_texcomp``) encodes BC1. Every
 block leaves in BC1's four-colour mode: a block whose first endpoint is not the larger is in
-three-colour mode, where index 3 is black.
+three-colour mode, where index 3 is black. The library also makes the RGBA pixels the compressor
+reads and puts its blocks in that mode.
 
 The library computes the very values numpy did before it, to the bit, nine times faster: 16 ms
 instead of 148 for a 4096 px texture's levels, on one core of an Apple Silicon Mac (2026-12-10).
+Around the compressor too: BC1 of a 4096 px level takes 48 ms instead of 95, 46 of them the
+compressor's own (Apple M4 Max, 2026-12-26).
 """
 
 from __future__ import annotations
@@ -59,8 +62,9 @@ BUILD_LEVELS = (
 @functools.cache
 def _levels() -> ctypes.CDLL:
     """Live's levels library (``native/levels``), loaded once in a process; RuntimeError saying
-    what to do where it is missing or cannot be loaded, as a build for another machine cannot
-    (Windows on ARM runs the installer's Python and library alike as x64)."""
+    what to do where it is missing, cannot be loaded, as a build for another machine cannot
+    (Windows on ARM runs the installer's Python and library alike as x64), or is older than this
+    code, as a checkout's is after a pull until it is built again."""
     path = native_library("osxp_levels", "levels")
     if path is None:
         raise RuntimeError(
@@ -75,11 +79,24 @@ def _levels() -> ctypes.CDLL:
             f"again, or from a checkout build it again on this computer ({BUILD_LEVELS})"
         ) from exc
     p, i, n = ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t
-    lib.osxp_levels_first.argtypes = [p, i, i, p, p]
-    lib.osxp_levels_next.argtypes = [p, i, i, p]
-    lib.osxp_levels_stored.argtypes = [p, n, p, p, i, p]
-    for f in (lib.osxp_levels_first, lib.osxp_levels_next, lib.osxp_levels_stored):
-        f.restype = None
+    functions = {
+        "osxp_levels_first": [p, i, i, p, p],
+        "osxp_levels_next": [p, i, i, p],
+        "osxp_levels_stored": [p, n, p, p, i, p],
+        "osxp_levels_rgba": [p, n, n, n, n, p],
+        "osxp_levels_four_colour": [p, n, p],
+    }
+    for name, argtypes in functions.items():
+        try:
+            f = getattr(lib, name)
+        except AttributeError as exc:
+            # quit first: a process that loaded the old file keeps it, and Windows locks it
+            raise RuntimeError(
+                f"Live's levels library {path} is older than this OrthoStudio XP (no {name}): "
+                "quit OrthoStudio XP, then install it again, or from a checkout build the library "
+                f"again ({BUILD_LEVELS})"
+            ) from exc
+        f.argtypes, f.restype = argtypes, None
     return lib
 
 
@@ -158,31 +175,18 @@ def expand_565(c: np.ndarray) -> np.ndarray:
     return rgb.astype(np.uint8)
 
 
-def four_colour(blocks: bytes) -> bytes:
+def four_colour(blocks: bytes | np.ndarray) -> bytes:
     """Put every BC1 block in four-colour mode (first endpoint larger), keeping its colours.
 
     Equal endpoints: all texels are that colour, index 0 everywhere. First endpoint smaller: swap
     them; indices 0 and 1 swap too, and 2 (their midpoint in three-colour mode) and 3 (black, never
-    meant for an opaque texture) become 2, the colour nearest the midpoint.
+    meant for an opaque texture) become 2, the colour nearest the midpoint. By the library
+    (``native/levels``).
     """
-    a = np.frombuffer(blocks, dtype=np.uint8).reshape(-1, 8).copy()
-    c0 = a[:, 0].astype(np.uint16) | (a[:, 1].astype(np.uint16) << 8)
-    c1 = a[:, 2].astype(np.uint16) | (a[:, 3].astype(np.uint16) << 8)
-    idx = a[:, 4:8].copy().view("<u4").ravel()
-    flat = c0 == c1
-    idx[flat] = 0
-    three = c0 < c1
-    if three.any():
-        a[three, 0:2], a[three, 2:4] = a[three, 2:4].copy(), a[three, 0:2].copy()
-        old = idx[three]
-        new = np.zeros_like(old)
-        remap = np.array([1, 0, 2, 2], dtype=np.uint32)
-        for texel in range(16):
-            shift = np.uint32(2 * texel)
-            new |= remap[(old >> shift) & np.uint32(3)] << shift
-        idx[three] = new
-    a[:, 4:8] = idx.view(np.uint8).reshape(-1, 4)
-    return a.tobytes()
+    a = np.frombuffer(blocks, dtype=np.uint8).reshape(-1, 8)  # ValueError: not whole blocks
+    out = np.empty(a.shape, dtype=np.uint8)
+    _levels().osxp_levels_four_colour(a.ctypes.data, len(a), out.ctypes.data)
+    return out.tobytes()
 
 
 def encode_bc1(rgb: np.ndarray) -> bytes:
@@ -197,13 +201,13 @@ def _encode_band(rgb: np.ndarray) -> bytes:
     import ispc_texcomp
 
     h, w = rgb.shape[:2]
-    ph, pw = max(4, (h + 3) // 4 * 4), max(4, (w + 3) // 4 * 4)
+    if not h or not w:
+        raise ValueError(f"no texel to encode: {w}x{h}")
+    # the library reads h x w x 3 bytes in a row: any other shape is refused here
+    texels = np.ascontiguousarray(np.broadcast_to(rgb, (h, w, 3)), dtype=np.uint8)
+    ph, pw = (h + 3) // 4 * 4, (w + 3) // 4 * 4
     rgba = np.empty((ph, pw, 4), dtype=np.uint8)
-    rgba[:h, :w, :3] = rgb
-    rgba[:h, :w, 3] = 255
-    if (ph, pw) != (h, w):  # edge-replicate into the padding
-        rgba[h:, :w] = rgba[h - 1 : h, :w]
-        rgba[:, w:] = rgba[:, w - 1 : w]
+    _levels().osxp_levels_rgba(texels.ctypes.data, w, h, pw, ph, rgba.ctypes.data)
     size = (ph // 4) * (pw // 4) * 8
     # ispc_texcomp 1.0.1 returns width x height bytes for BC1: the blocks, then as much again unused
     blocks = ispc_texcomp.compress_blocks_bc1(ispc_texcomp.RGBASurface(rgba, pw, ph))[:size]

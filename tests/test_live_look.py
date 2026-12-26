@@ -103,6 +103,28 @@ def test_the_blocks_stay_in_four_colour_mode() -> None:
     assert (a[flat, 4:8] == 0).all()
 
 
+def test_the_look_changes_the_two_colours_and_nothing_else() -> None:
+    """On any blocks, their colours in either order: each colour the table's, the indices as they
+    were but for the four-colour mode, and the blocks given left untouched."""
+    from orthostudio.live.imaging import four_colour
+    from orthostudio.live.look import _table_565
+
+    look = Look(temperature=0.5, vegetation=0.4, saturation=-0.3)
+    table = _table_565(look.values())
+    blocks = np.random.default_rng(6).bytes(8 * 5000)
+    want = b"".join(
+        int(table[int.from_bytes(blocks[i : i + 2], "little")]).to_bytes(2, "little")
+        + int(table[int.from_bytes(blocks[i + 2 : i + 4], "little")]).to_bytes(2, "little")
+        + blocks[i + 4 : i + 8]
+        for i in range(0, len(blocks), 8)
+    )
+    given = bytearray(blocks)
+    assert look_blocks(given, look) == four_colour(want)
+    assert given == blocks
+    with pytest.raises(ValueError):
+        look_blocks(blocks[:-2], look)
+
+
 # --- the season of a date -----------------------------------------------------------------------
 
 

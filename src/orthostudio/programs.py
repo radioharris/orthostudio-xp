@@ -2,7 +2,8 @@
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 """Where OrthoStudio XP finds the two programs it ships, Triangle4XP, which builds its meshes, and
 DSFTool, which the 8K test kit runs (``tools/8k-test``), and the library that makes Live's smaller
-levels of a texture (``osxp_levels``, ``orthostudio.live.imaging``).
+levels of a texture and finishes its BC1 blocks, those of Build's night textures too
+(``osxp_levels``, ``orthostudio.live.imaging``).
 
 An installer puts them in ``orthostudio/bin``, next to this module.
 A checkout of the repository builds Triangle4XP into ``native/triangle4xp/build`` and the library

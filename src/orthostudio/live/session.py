@@ -398,7 +398,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
     from orthostudio.live.imaging import check_levels
 
-    try:  # every texture's smaller levels come from it: no texture built without it
+    try:  # every texture's levels and blocks go through it: no texture built without it
         check_levels()
     except RuntimeError as exc:
         raise RefusedError(str(exc)) from exc

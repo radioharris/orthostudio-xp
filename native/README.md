@@ -7,6 +7,10 @@ modifications required by Triangle's licence.
 `dsftool/`: DSFTool 2.3.0-b2 by Laminar Research (X-Plane Scenery Tools, MIT/X11), the macOS,
 Windows and Linux binaries, shipped for the 8K test kit. See `dsftool/README.md`.
 
-`levels/`: Live's smaller levels of a texture (`orthostudio.live.imaging`), a small library of
-OrthoStudio XP's own: the mean of four texels in linear light, numpy's very values, nine times
-faster. Built with CMake, as Triangle4XP is.
+`levels/`: a small library of OrthoStudio XP's own for Live's textures and Build's night textures
+(`orthostudio.live.imaging`). It gives numpy's very values, faster:
+
+- a texture's smaller levels: the mean of four texels in linear light;
+- the RGBA pixels the BC1 compressor reads: an opaque alpha added, the sides padded to a multiple
+  of 4;
+- the compressed blocks put in BC1's four-colour mode.
