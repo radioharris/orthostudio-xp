@@ -102,43 +102,31 @@
         </div>
         <p class="error-inline" id="state-error" role="alert" hidden></p>
         <p class="question-help is-warn" id="tint-note" hidden></p>
-        <!-- the photos' season: the stream's, else what the next start takes (Settings, Season) -->
-        <p class="question-help" id="season-note"></p>
-        <!-- the photos and their two zooms on one line (the user, 2026-10-09), chosen first, before
-             Start: saved as soon as chosen; the photos' credit and licence at the foot of the map
-             (basemap.js), what each zoom does in its hover (live.js drawZooms) -->
+        <!-- while Live runs, a source refusing this computer or answering nothing, or the backup
+             giving the photos meanwhile, a note (live.js sourceView) -->
+        <p class="error-inline" id="source-trouble" role="alert" hidden></p>
+        <!-- the four dropdowns: saved as soon as chosen, locked while Live runs (live.js drawChoices).
+             The photos' credit and licence are at the foot of the map (basemap.js) -->
         <div class="sub-question">
-          <div class="live-source-row">
-            <div class="field live-source-field">
-              <label for="set-provider" data-i18n="source.title">Photo source</label>
-              <select id="set-provider" name="provider" class="question-select"></select>
-            </div>
-            <!-- one list of combinations (live.js ZOOM_CHOICES); the two
-                 zooms chosen apart before, kept here in case they come back (live.js, the same):
-            <div class="field">
-              <label for="set-max-zoom" data-i18n="zoom.max">Zoom</label>
-              <select id="set-max-zoom" name="max_zoom" class="question-select"></select>
-            </div>
-            <div class="field">
-              <label for="set-max-zoom-airports" data-i18n="zoom.airports">Airports</label>
-              <select id="set-max-zoom-airports" name="max_zoom_airports" class="question-select"></select>
-            </div>
-            -->
-            <div class="field">
-              <label for="set-zooms" data-i18n="zoom.max">Zoom</label>
-              <select id="set-zooms" name="zooms" class="question-select"></select>
-            </div>
+          <div class="live-choices">
+            <label for="set-provider" data-i18n="source.title">Photo source</label>
+            <select id="set-provider" name="provider" class="question-select"></select>
+            <p class="question-help is-warn" id="provider-note" hidden></p>
+            <label for="set-max-zoom" data-i18n="zoom.max">Ground</label>
+            <select id="set-max-zoom" name="max_zoom" class="question-select"></select>
+            <!-- shown when X-Plane's texture quality is below Maximum -->
+            <p class="question-help is-warn" id="zoom-quality" hidden></p>
+            <label for="set-max-zoom-airports" data-i18n="zoom.airports">Airports</label>
+            <select id="set-max-zoom-airports" name="max_zoom_airports" class="question-select"></select>
+            <!-- shown when the computer has too little memory for ZL17 or ZL19 -->
+            <p class="question-help is-warn" id="zoom-memory" hidden></p>
+            <!-- shown when the choice raised Live's disk space (settings.disk_floor) -->
+            <p class="question-help is-warn" id="zoom-disk" hidden></p>
+            <!-- hidden when airports use the ground's zoom -->
+            <label for="set-airports" id="set-airports-label" data-i18n="airports.which" hidden>Which airports</label>
+            <select id="set-airports" name="airports" class="question-select" hidden></select>
+            <p class="question-help" id="airports-note" hidden></p>
           </div>
-          <p class="question-help is-warn" id="provider-note" hidden></p>
-          <!-- ZL17 or ZL19 on a computer with less memory than they need -->
-          <p class="question-help is-warn" id="zoom-memory" hidden></p>
-          <!-- X-Plane's texture quality below Maximum: X-Plane shows one zoom less, or more -->
-          <p class="question-help is-warn" id="zoom-quality" hidden></p>
-          <!-- ZL17 or ZL19 chosen with less disk space than they need: raised (settings.disk_floor) -->
-          <p class="question-help is-warn" id="zoom-disk" hidden></p>
-          <!-- while Live runs, a source refusing this computer or answering nothing, or the backup
-               giving the photos meanwhile, a note (live.js sourceView) -->
-          <p class="error-inline" id="source-trouble" role="alert" hidden></p>
           <p class="error-inline" id="source-error" role="alert" hidden></p>
         </div>
         <!-- a departure built before X-Plane loads it: X-Plane then passes its loading screen at once -->
@@ -266,7 +254,7 @@
   <form id="settings-form" class="settings-form" novalidate>
     <div class="settings-search">
       <input type="search" id="settings-search" class="settings-search-input" spellcheck="false" autocomplete="off"
-             data-i18n-placeholder="settings.search_ph" data-i18n-aria-label="settings.search" placeholder="Search: zoom, disk, SimBrief…" aria-label="Search the settings">
+             data-i18n-placeholder="settings.search_ph" data-i18n-aria-label="settings.search" placeholder="Search: mesh, disk, SimBrief…" aria-label="Search the settings">
       <p class="help settings-search-note" id="settings-search-note" aria-live="polite" hidden></p>
     </div>
     <!-- the settings by subject. live.js showSettingsLayout moves the cards below into these
@@ -303,9 +291,8 @@
     </div>
     <div class="settings-questions">
       <!-- most needed first: where X-Plane is, the mesh, the room it takes; then what the
-           flight shows; then comforts. No Zoom card: the zooms, their hover and their warnings
-           are on Live's screen, and the pink test of the 8192 px is live.toml's tint_8192 alone
-           (the user, 2026-10-31) -->
+           flight shows; then comforts. The photo source, zooms and airport choice are on
+           Live's tab, and the pink test of the 8192 px is live.toml's tint_8192 alone -->
       <fieldset class="question" id="q-xplane">
         <legend class="question-title" data-i18n="xplane.title">Where is X-Plane 12 installed?</legend>
         <p class="question-help" data-i18n="xplane.help"></p>
@@ -340,7 +327,7 @@
           <legend class="sub-question-title" data-i18n="mesh.choice">Mesh</legend>
           <div class="choices choices-side choices-boxed">
             <label class="choice"><input type="radio" name="mesh" value="xplane">
-              <span class="choice-text"><span class="choice-label" data-i18n="mesh.xplane">X-Plane</span>
+              <span class="choice-text"><span class="choice-label"><span data-i18n="mesh.xplane">X-Plane</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
                 <span class="choice-note" data-i18n="mesh.xplane_note"></span></span></label>
             <label class="choice"><input type="radio" name="mesh" value="live">
               <span class="choice-text"><span class="choice-label" data-i18n="mesh.live">Live</span>
@@ -428,7 +415,7 @@
         <p class="question-help" data-i18n="overlays.help"></p>
         <div class="choices">
           <label class="choice"><input type="radio" name="overlays" value="auto">
-            <span class="choice-text"><span class="choice-label" data-i18n="overlays.auto">Yes (recommended)</span>
+            <span class="choice-text"><span class="choice-label"><span data-i18n="overlays.auto">Yes</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
               <span class="choice-note" data-i18n="overlays.auto_note"></span></span></label>
           <label class="choice"><input type="radio" name="overlays" value="off">
             <span class="choice-text"><span class="choice-label" data-i18n="overlays.off">No</span>
@@ -441,7 +428,7 @@
         <p class="question-help" data-i18n="own_tiles.help"></p>
         <div class="choices">
           <label class="choice"><input type="radio" name="own_tiles" value="first">
-            <span class="choice-text"><span class="choice-label" data-i18n="own_tiles.first">Yours first (recommended)</span>
+            <span class="choice-text"><span class="choice-label"><span data-i18n="own_tiles.first">Yours first</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
               <span class="choice-note" data-i18n="own_tiles.first_note"></span></span></label>
           <label class="choice"><input type="radio" name="own_tiles" value="under">
             <span class="choice-text"><span class="choice-label" data-i18n="own_tiles.under">Live everywhere</span>
@@ -498,7 +485,7 @@
             <span class="choice-text"><span class="choice-label" data-i18n="night.soft">Soft</span>
               <span class="choice-note" data-i18n="night.soft_note"></span></span></label>
           <label class="choice"><input type="radio" name="night" value="normal">
-            <span class="choice-text"><span class="choice-label" data-i18n="night.normal">Normal (recommended)</span>
+            <span class="choice-text"><span class="choice-label"><span data-i18n="night.normal">Normal</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
               <span class="choice-note" data-i18n="night.normal_note"></span></span></label>
           <label class="choice"><input type="radio" name="night" value="strong">
             <span class="choice-text"><span class="choice-label" data-i18n="night.strong">Strong</span>
@@ -515,7 +502,7 @@
         <p class="question-help" id="rivers-help" data-i18n="rivers.help"></p>
         <div class="choices choices-side">
           <label class="choice"><input type="radio" name="rivers_fade" value="even">
-            <span class="choice-text"><span class="choice-label" data-i18n="rivers.even">Default (recommended)</span>
+            <span class="choice-text"><span class="choice-label"><span data-i18n="rivers.even">Default</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
               <span class="choice-note" data-i18n="rivers.even_note"></span>
               <img class="choice-shot" src="live/images/rivers-even.jpg" alt="" width="240" height="152"></span></label>
           <label class="choice"><input type="radio" name="rivers_fade" value="soft">

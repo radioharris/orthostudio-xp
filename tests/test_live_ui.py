@@ -640,11 +640,11 @@ async def test_the_page_and_its_api(home: Path, monkeypatch: pytest.MonkeyPatch)
         for name in ("find.js", "zoom.js", "i18n.js", "settings.js"):
             assert (await client.get(f"/static/{name}")).status_code == 200, name
         assert 'id="settings-search"' in page.text and 'id="find-bar"' in page.text
-        # two screens, as OrthoStudio XP's; the imagery source on Live's, before Start
+        # two screens, as OrthoStudio XP's; the photo source on Live's, before Start
         html = page.text
         assert 'id="screen-live"' in html and 'id="screen-settings"' in html
         assert html.index('id="set-provider"') < html.index('id="start-btn"')
-        assert html.index('id="set-provider"') < html.index('id="screen-settings"')
+        assert html.index('id="start-btn"') < html.index('id="screen-settings"')
         status = (await client.get("/api/live/status")).json()
         assert status["state"] == IDLE and status["checks"]["plugin"] == "ready"
         assert (await client.post("/api/live/start")).status_code == 202
@@ -853,6 +853,27 @@ def test_a_new_simbrief_plan_is_another_briefing(home: Path) -> None:
     assert c.departure_suggestion(fresh=True) == {
         "icao": "LFBO", "plan": "LFBO-LFMN", "briefing": "102", "coordinates": [43.6, 1.4],
     }  # fmt: skip
+
+
+def test_a_new_simbrief_plan_reaches_the_stream(home: Path) -> None:
+    """Each time SimBrief gives the window a plan, the stream gets its airports."""
+    c = control_for(FakeStream())
+    c._settings = lambda: LiveSettings(simbrief_user="pilot")
+    given: list[str] = []
+
+    class Streaming:
+        def take_airports(self, plan) -> None:
+            given.append(plan.name)
+
+    assert c.departure_suggestion()["plan"] == "LFMN-LFPG"  # nothing streams
+    c.streamer = Streaming()
+    c.departure_suggestion()  # asked a moment ago
+    assert given == []
+    c._suggested = (-1e9, "", {})
+    c.departure_suggestion()
+    assert given == ["LFMN-LFPG"]
+    c._simbrief, c._suggested = lambda user: (None, "no answer"), (-1e9, "", {})
+    assert c.departure_suggestion() == {} and given == ["LFMN-LFPG"]
 
 
 @pytest.mark.anyio
@@ -1114,6 +1135,35 @@ def test_every_subject_has_its_name_in_the_list_and_above_its_cards() -> None:
     for name in SUBJECTS:
         assert html.count(f'data-i18n="subject.{name}"') == 2
     assert sorted(card for cards in SUBJECTS.values() for card in cards) == sorted(_cards())
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_what_is_recommended_has_build_s_tag() -> None:
+    """As in Build: the blue tag (static/styles.css .choice-tag) beside a choice, and
+    « · recommended » in a dropdown, which cannot show a tag."""
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    tag = '<span class="choice-tag" data-i18n="settings.recommended">recommended</span>'
+    tagged = [
+        re.search(r'name="(\w+)" value="(\w+)"', choice).groups()
+        for choice in re.findall(r'<label class="choice".*?</label>', html, flags=re.S)
+        if tag in choice
+    ]
+    assert tagged == [
+        ("mesh", "xplane"),
+        ("overlays", "auto"),
+        ("own_tiles", "first"),
+        ("night", "normal"),
+        ("rivers_fade", "even"),
+    ]
+    assert len(tagged) == html.count(tag) and "(recommended)" not in html
+    assert ".choice-tag {" in (UI_DIR.parents[1] / "ui" / "styles.css").read_text(encoding="utf-8")
+    words = _strings()
+    assert [words[lang]["settings.recommended"] for lang in ("en", "fr")] == [
+        "recommended",
+        "conseillé",
+    ]
+    said = [text for lang in ("en", "fr") for text in words[lang].values()]
+    assert not [text for text in said if "(recommended)" in text or "(recommandé)" in text]
 
 
 def _subject_words(lang: str, answers: dict[str, Any], given: dict[str, Any]) -> dict[str, str]:
@@ -1472,7 +1522,7 @@ def test_the_list_has_a_word_for_every_answer() -> None:
 def test_the_ground_s_grain_and_shine_say_their_choices_short() -> None:
     """Short enough for half a column, in both languages."""
     words = _strings()
-    for lang, xplane in (("en", "0.5 (recommended)"), ("fr", "0.5 (recommandé)")):
+    for lang, xplane in (("en", "0.5 · recommended"), ("fr", "0.5 · conseillé")):
         assert words[lang]["roughness.xplane"].replace("{value}", "0.5") == xplane
         assert words[lang]["decal.default"] == "{name} (Live)"
 
@@ -1485,7 +1535,8 @@ def test_the_settings_form_follows_the_settings_saved_outside_it() -> None:
     follow = js[js.index("function follow(") : js.index("async function putSettings(")]
     assert "const edits = changedAnswers();" in follow
     assert "fillSettings({ ...settings, ...edits });" in follow
-    assert js.count("follow(await putSettings(") == 2  # Live's screen: the source, the zooms
+    choose = js[js.index("async function saveChoices(") :]  # Live's screen
+    assert "follow(got);" in choose[: choose.index("\n}")]
     assert js.count('api("settings", { method: "PUT"') == 1  # putSettings, the one save
     poll = js[js.index("async function poll(") : js.index("function ask(")]
     assert poll.index("const sent = settingsSent;") < poll.index('await api("status")')
@@ -1521,8 +1572,8 @@ def test_the_mesh_x_plane_s_recommended_live_s_or_another_tool_s() -> None:
     kinds = ("xplane", "live", "folder")
     notes = [words[lang][f"mesh.{key}_note"] for key in kinds for lang in ("en", "fr")]
     assert notes == [
-        "Recommended.\nNo download.",  # a line each (pre-line)
-        "Recommandé.\nRien à télécharger.",
+        "No download.",
+        "Rien à télécharger.",
         "Finer: 30\u00a0m.\nDownload by region.",  # the number and its unit never cut apart
         "Plus fin : 30\u00a0m.\nPar région.",
         "A mesh already on your computer.",
@@ -2013,8 +2064,8 @@ def test_the_window_says_what_goes_wrong_with_the_source() -> None:
         ],
         [
             "Bing Maps refuses your connection (access denied): stop Live and choose another "
-            "source meanwhile. Esri World Imagery does not answer: if your internet connection "
-            "works, stop Live and choose another source.",
+            "source meanwhile. Esri World Imagery does not answer: if your "
+            "internet connection works, stop Live and choose another source.",
             ["Downloads refused", "fail"],
         ],
         ["", ["Building", "running"]],
@@ -2043,8 +2094,8 @@ def test_the_window_says_what_goes_wrong_with_the_source() -> None:
         ],
     ]
     html = (UI_DIR / "index.html").read_text()
-    source = html[html.index('id="set-provider"') : html.index('id="source-error"')]
-    assert 'class="error-inline" id="source-trouble" role="alert" hidden' in source
+    live = html[: html.index('id="screen-settings"')]  # on Live's screen, where one flies
+    assert 'class="error-inline" id="source-trouble" role="alert" hidden' in live
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
@@ -3344,6 +3395,307 @@ def test_the_disk_space_is_raised_to_the_floor_of_its_zooms(home: Path) -> None:
         LiveSettings(disk_gb=0)
 
 
+def test_the_window_keeps_the_choices_live_was_started_with(home: Path, monkeypatch) -> None:
+    """A source or zoom saved while Live runs waits for the next start. Until then, the map and the
+    dropdowns show what Live was started with."""
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    c = control_for(FakeStream())
+    chosen = LiveSettings(provider="BI")
+    monkeypatch.setattr(c, "_settings", lambda: chosen)
+    assert c.status()["choices"] == {
+        "provider": "BI", "max_zoom": 16, "max_zoom_airports": 18, "airports": "icao",
+    }  # fmt: skip
+    assert c.start()
+    wait_for(lambda: c.state == STREAMING)
+    chosen = LiveSettings(provider="EOX", max_zoom=15, airports="all")
+    status = c.status()
+    assert (status["choices"]["provider"], status["settings"]["provider"]) == ("BI", "EOX")
+    assert (status["choices"]["max_zoom"], status["choices"]["airports"]) == (16, "icao")
+    c.stop()
+    assert c.wait_idle(5)
+    choices = c.status()["choices"]
+    assert (choices["provider"], choices["max_zoom"], choices["airports"]) == ("EOX", 15, "all")
+    c._state = control_module.DELETING  # after a flight, the saved choices are shown
+    assert c.status()["choices"] == choices
+    c._state = IDLE
+    js = (UI_DIR / "livemap.js").read_text(encoding="utf-8")
+    assert "status.choices?.provider" in js and "settings?.provider" not in js
+
+
+CHOICES = {"provider": "BI", "max_zoom": 16, "max_zoom_airports": 18, "airports": "icao"}
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_lists_of_live_s_screen() -> None:
+    """The Airports dropdown offers the zooms above the ground's, or the same. Which airports is
+    hidden when they are the same, and asks for the SimBrief name when the flight's airports
+    need it. On a mesh other than X-Plane's, it says when the flight plan is read."""
+
+    def given(mesh: str = "xplane", simbrief: str = "me", **changed: Any):
+        return {"choices": CHOICES | changed, "mesh": mesh, "simbrief": simbrief}
+
+    cases = [
+        given(),
+        given(max_zoom=17, max_zoom_airports=17, airports="flight"),
+        given(max_zoom=14, max_zoom_airports=15),
+        given("live"),
+        given("live", airports="flight"),
+        given("live", airports="flight", simbrief=""),
+        given(airports="flight"),
+        given(airports="flight", simbrief=""),
+    ]
+    got = _in_node(
+        f"import {{ choicesView }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
+        f"console.log(JSON.stringify({json.dumps(cases)}.map(choicesView)));"
+    )
+    assert [(v["ground"], v["grounds"], v["level"], v["levels"]) for v in got[:3]] == [
+        ("16", ["15", "16", "17"], "18", ["same", "17", "18", "19"]),
+        ("17", ["15", "16", "17"], "same", ["same", "18", "19"]),
+        ("14", ["14", "15", "16", "17"], "same", ["same", "16", "17", "18", "19"]),
+    ]
+    words = _strings()["en"]
+    assert [(v["shown"], v["which"], v["note"], v["ask"]) for v in got] == [
+        (True, "icao", "", False),
+        (False, "flight", "", False),
+        (False, "icao", "", False),
+        (True, "icao", "", False),
+        (True, "flight", words["airports.at_start"], False),
+        (True, "flight", words["airports.no_name"], True),
+        (True, "flight", "", False),
+        (True, "flight", words["airports.no_name"], True),
+    ]
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_airports_level_follows_the_ground_s() -> None:
+    """The airports' zoom is kept if still sharper than the ground's, else made the same."""
+    cases = [(17, "18"), (17, "17"), (17, "same"), (15, "19"), (16, "same"), (14, "same")]
+    got = _in_node(
+        f"import {{ groundChosen }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
+        f"console.log(JSON.stringify({json.dumps(cases)}.map((one) => groundChosen(...one))));"
+    )
+    saved = [(one["max_zoom"], one["max_zoom_airports"]) for one in got]
+    # ZL15 at least at airports
+    assert saved == [(17, 18), (17, 17), (17, 17), (15, 19), (16, 16), (14, 15)]
+
+
+WHOLE_PAGE = """
+// Runs the real live.js without a browser, on fake elements that remember what is written to them
+const made = new Map();
+function element() {
+  const heard = {}, classes = new Set();
+  const own = {
+    value: "", textContent: "", title: "", hidden: false, disabled: false, children: [],
+    dataset: {}, style: { setProperty() {}, getPropertyValue: () => "" },
+    classList: {
+      add: (c) => classes.add(c), remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+      toggle: (c, on = !classes.has(c)) => { classes[on ? "add" : "delete"](c); return on; },
+    },
+    addEventListener: (kind, act) => { (heard[kind] ??= []).push(act); },
+    fire: (kind) => (heard[kind] || []).forEach((act) => act({ target: own })),
+    replaceChildren: (...kids) => { own.children = kids; },
+    append: (...kids) => { own.children.push(...kids); },
+    querySelectorAll: () => [], querySelector: () => element(), closest: () => element(),
+    getBoundingClientRect: () => ({ top: 0, height: 0, width: 0 }),
+  };
+  const read = (o, key) => (key in o || typeof key === "symbol" ? o[key] : () => null);
+  return new Proxy(own, { get: read });
+}
+const get = (id) => made.get(id) || made.set(id, element()).get(id);
+for (const id of HIDDEN) get(id).hidden = true;
+globalThis.document = {
+  documentElement: element(), body: element(), visibilityState: "visible", getElementById: get,
+  createElement: () => element(), createElementNS: () => element(),
+  createTextNode: (text) => ({ textContent: text }), addEventListener() {},
+  querySelectorAll: () => [], querySelector: () => element(),
+};
+globalThis.window = globalThis;
+globalThis.addEventListener = globalThis.scrollTo = () => {};
+globalThis.Image = function () { return element(); };
+globalThis.history = { replaceState() {} };
+globalThis.location = { hash: "", search: "", pathname: "/", href: "http://live/" };
+let later = [];
+globalThis.setInterval = () => 0;
+globalThis.setTimeout = (act) => later.push(act);
+const sent = []; // what the page saves; `answers` can change what Live replies
+let answers = (asked) => asked;
+globalThis.fetch = async (url, init) => {
+  let got = {};
+  if (init?.method === "PUT") {
+    sent.push(JSON.parse(init.body));
+    got = answers(sent.at(-1));
+    if (got.detail) return { ok: false, status: 422, json: async () => got };
+    Object.assign(status.settings, got);
+    got = status.settings;
+  } else if (url.endsWith("live/status")) got = status;
+  else if (url.endsWith("live/providers")) got = providers;
+  got = structuredClone(got);
+  return { ok: true, json: async () => got };
+};
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+};
+const poll = async () => {
+  const due = later;
+  later = [];
+  due.forEach((act) => act());
+  await settle();
+  if (get("state-error").textContent) throw new Error(get("state-error").textContent);
+};
+const choose = async (id, value) => {
+  get(id).value = value;
+  get(id).fire("change");
+  await settle();
+};
+const LISTS = ["set-provider", "set-max-zoom", "set-max-zoom-airports", "set-airports"];
+const look = () => ({
+  lists: LISTS.map((id) => get(id).value),
+  locked: LISTS.map((id) => get(id).disabled),
+  which: !get("set-airports").hidden && !get("set-airports-label").hidden,
+  notes: Object.fromEntries(
+    ["provider-note", "zoom-quality", "zoom-memory", "zoom-disk", "airports-note",
+      "source-error"]
+      .filter((id) => !get(id).hidden).map((id) => [id, get(id).textContent])),
+  asks: get("airports-note").classList.contains("is-warn"),
+});
+"""
+
+
+def _on_live_s_page(c: LiveControl, script: str, **status: Any) -> Any:
+    """Run ``script`` on the whole page (:data:`WHOLE_PAGE`) and return what it prints. ``status``
+    replaces parts of ``c``'s status."""
+    given = json.loads(json.dumps({**c.status(), **status}, default=str))
+    sources = [
+        {"code": code, "name": code, "extent": None, "custom": False, "max_zl": top}
+        for code, top in (("BI", 19), ("EOX", 14))
+    ]
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    hidden = re.findall(r'<[^>]*\bid="([\w-]+)"[^>]*\bhidden\b', html)
+    return _in_node(
+        f"const status = {json.dumps(given)}, providers = {json.dumps(sources)};"
+        f"const HIDDEN = {json.dumps(hidden)};{WHOLE_PAGE}"
+        f"await import({json.dumps((UI_DIR / 'live.js').as_uri())}); await poll();{script}"
+    )
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_a_choice_on_live_s_screen_is_saved_at_once(home: Path) -> None:
+    """Each dropdown saves its choice, the two zooms together. Notes appear when the disk space is
+    raised, a save fails, a source has no sharp photos or the SimBrief name is missing."""
+    c = control_for(FakeStream())
+    c._settings = lambda: LiveSettings(mesh="xplane", disk_gb=12)
+    got = _on_live_s_page(
+        c,
+        """
+        const seen = [look()];
+        await choose("set-max-zoom", "17"); seen.push(look());
+        await choose("set-max-zoom-airports", "same"); seen.push(look());
+        await choose("set-max-zoom", "15"); seen.push(look());
+        answers = (asked) => ({ ...asked, disk_gb: 20 });
+        await choose("set-max-zoom-airports", "19"); seen.push(look());
+        answers = (asked) => asked;
+        await choose("set-airports", "flight"); seen.push(look());
+        await choose("set-provider", "EOX"); seen.push(look());
+        answers = () => ({ detail: "live.toml cannot be written" });
+        await choose("set-provider", "BI"); seen.push(look());
+        console.log(JSON.stringify({ seen, sent }));
+        """,
+    )
+    assert got["sent"] == [
+        {"max_zoom": 17, "max_zoom_airports": 18},
+        {"max_zoom": 17, "max_zoom_airports": 17},
+        {"max_zoom": 15, "max_zoom_airports": 15},
+        {"max_zoom": 15, "max_zoom_airports": 19},
+        {"airports": "flight"},
+        {"provider": "EOX"},
+        {"provider": "BI"},
+    ]
+    seen = got["seen"]
+    assert [one["lists"] for one in seen] == [
+        ["BI", "16", "18", "icao"],
+        ["BI", "17", "18", "icao"],
+        ["BI", "17", "same", "icao"],  # Which airports is hidden
+        ["BI", "15", "same", "icao"],
+        ["BI", "15", "19", "icao"],
+        ["BI", "15", "19", "flight"],
+        ["EOX", "15", "19", "flight"],
+        ["EOX", "15", "19", "flight"],  # the save failed: back to the saved one
+    ]
+    assert [one["which"] for one in seen] == [True, True, False, False, True, True, True, True]
+    words = _strings()["en"]
+    assert seen[0]["notes"] == {} and not any(seen[0]["locked"])
+    assert seen[4]["notes"] == {"zoom-disk": words["zoom.disk"].replace("{gb}", "20")}
+    assert seen[5]["notes"] == {"airports-note": words["airports.no_name"]} and seen[5]["asks"]
+    assert "zoom 14" in seen[6]["notes"]["provider-note"]
+    assert seen[7]["notes"]["source-error"] == "live.toml cannot be written"
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_lists_while_live_runs_and_while_it_deletes(home: Path) -> None:
+    """While Live runs, the dropdowns are locked and, like the checks, show what it was started
+    with. While it deletes, they are locked and show the saved choices."""
+    c = control_for(FakeStream())
+    c._settings = lambda: LiveSettings(mesh="xplane", provider="EOX", max_zoom=17)
+    script = """
+        console.log(JSON.stringify([look(), get("checks").children.map((li) =>
+          li.children.map((one) => one.textContent).join(" ")).join("\\n")]));
+        """
+    checks = {**c.status()["checks"], "xplane_quality": 3}
+    taken = {**CHOICES, "airports": "all"}
+    running, said = _on_live_s_page(
+        c, script, state=STREAMING, choices=taken, mesh="xplane", checks=checks
+    )
+    assert running["lists"] == ["BI", "16", "18", "all"] and all(running["locked"])
+    assert "ZL15 instead of ZL16" in running["notes"]["zoom-quality"]
+    assert "ZL15 instead of ZL16" in said and "ZL17" not in said
+    deleting, _said = _on_live_s_page(c, script, state=control_module.DELETING)
+    assert deleting["lists"] == ["EOX", "17", "18", "icao"] and all(deleting["locked"])
+    other, _said = _on_live_s_page(c, script, mesh="live", settings=LiveSettings().model_dump())
+    assert other["lists"][3] == "icao" and not any(other["locked"])  # chosen on every mesh
+    assert other["notes"] == {}
+
+
+def test_the_source_and_zooms_are_chosen_on_live_s_screen() -> None:
+    """The four dropdowns are above Start and no longer in the settings. The defaults are the
+    recommended choices."""
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    live, settings = html.split('id="screen-settings"')
+    lists = ["set-provider", "set-max-zoom", "set-max-zoom-airports", "set-airports"]
+    at = [live.index(f'<select id="{name}"') for name in lists]
+    assert at == sorted(at) and at[-1] < live.index('id="start-btn"')
+    assert not [name for name in lists if f'id="{name}"' in settings]
+    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
+    form = js[js.index("function formSettings(") : js.index("function changedAnswers(")]
+    assert "provider" not in form and "zoom" not in form and "airports" not in form
+    draw = js[js.index("function drawChoices(") : js.index("async function saveChoices(")]
+    assert '["flight", "icao", "all"]' in draw and "$(id).disabled = !idle;" in draw
+    defaults = LiveSettings()
+    assert f'view.ground, "{defaults.max_zoom}");' in draw
+    assert f'view.level, "{defaults.max_zoom_airports}");' in draw
+    assert f'view.which, "{defaults.airports}");' in draw
+    keys = [f"zoom.level_{zl}" for zl in range(14, 20)] + ["airports.icao", "airports.all"]
+    words = _strings()
+    assert all(words[lang].get(key) for lang in ("en", "fr") for key in keys)
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_x_plane_s_texture_quality_below_maximum_is_said_twice() -> None:
+    """Under the zoom and among the checks. High names the zoom X-Plane shows, lower settings give
+    no number, and Maximum or unknown gives no warning."""
+    got = _in_node(
+        f"import {{ qualityText }} from {json.dumps((UI_DIR / 'live.js').as_uri())};"
+        "console.log(JSON.stringify([4, null, undefined, 3, 2, 0].map((q) => qualityText(q, 17))));"
+    )
+    assert got[:3] == ["", "", ""]
+    assert "is High" in got[3] and "(ZL16 instead of ZL17)" in got[3]
+    assert got[4] == got[5] and "is below High" in got[4]
+    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
+    checks = js[js.index("function drawChecks(") : js.index("/** What Live takes on the disk now")]
+    assert "qualityText(c.xplane_quality, choices.max_zoom)" in checks
+    assert 'drawNote("zoom-quality", qualityText(last?.checks?.xplane_quality,' in js
+
+
 def test_the_buttons_draw_osxp_s_own_icons() -> None:
     """OrthoStudio XP's sheet sizes its icons (.icon) and no longer a button's svg: in the Mac
     app's WebKit the bin and Quit's sign, left as svg, came out 0 px wide (2026-11-09)."""
@@ -3373,29 +3725,6 @@ def test_a_start_ends_the_line_of_an_install_over(home: Path, monkeypatch) -> No
     wait_for(lambda: c.state == STREAMING)
     c.stop()
     assert c.wait_idle(5)
-
-
-@pytest.mark.skipif(NODE is None, reason="needs node")
-def test_the_zooms_offer_16_16_airports_as_the_rest() -> None:
-    """16/16 among the zooms, between the lighter 15/17 and the package's 16/18, said in both
-    languages."""
-    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
-    choices = js[
-        js.index("const ZOOM_CHOICES = [") : js.index("];", js.index("const ZOOM_CHOICES"))
-    ]
-    assert re.findall(r"\[(\d+), (\d+), ", choices) == [
-        ("15", "17"),
-        ("16", "16"),
-        ("16", "18"),
-        ("16", "19"),
-        ("17", "19"),
-    ]
-    words = _strings()
-    assert words["en"]["zoom.choice_even"] == "16/16 · airports as the rest"
-    assert words["fr"]["zoom.choice_even"] == "16/16 · aéroports comme le reste"
-    assert (
-        "16/16" in words["en"]["zoom.choices_help"] and "16/16" in words["fr"]["zoom.choices_help"]
-    )
 
 
 def _jump_page(statuses: list[dict]) -> dict:

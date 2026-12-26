@@ -72,7 +72,7 @@ def test_asking_simbrief(monkeypatch: pytest.MonkeyPatch) -> None:
 
     asked = []
 
-    def fetch(url: str):
+    def fetch(url: str, timeout_s: float):
         asked.append(url)
         if "nobody" in url:
             return None, "unknown user"

@@ -11,9 +11,9 @@ a pixel inside it, where Ortho4XP read the cell at its centre (:func:`cells_touc
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from math import cos, pi
+from math import cos, floor, pi
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -26,7 +26,7 @@ from orthostudio.imagery.grid import EARTH_RADIUS, TextureId, texture_at, tile_t
 from orthostudio.model import TileRef
 
 if TYPE_CHECKING:
-    from orthostudio.airports import AirportIndex
+    from orthostudio.airports import Airport, AirportIndex
 
 log = logging.getLogger("orthostudio.dsf.zones")
 
@@ -35,6 +35,8 @@ __all__ = [
     "TextureMap",
     "airport_covers",
     "listed_airport_covers",
+    "listed_airports",
+    "listed_airports_by_square",
     "texture_map",
 ]
 
@@ -97,17 +99,13 @@ AIRPORT_SEARCH_PAD_DEG = 0.1
 """How far outside the tile an airport's reference point may lie and its runways still reach it."""
 
 
-def listed_airport_covers(
+def listed_airports(
     index: AirportIndex, tile: TileRef, *, icao_only: bool = False
-) -> list[AirportCover]:
-    """The airports of X-Plane's list (``orthostudio.airports``) that may reach ``tile``, as the
-    boundaries a tile's map data gives (:func:`airport_covers`): the box of each one's land
-    runways, its reference point without one, widened by :data:`RUNWAY_MARGIN_M`. What the Plan
-    counts before a tile's map data is read (``orthostudio.estimate``) and what Live's X-Plane
-    mesh, which reads no map data, makes sharper (``orthostudio.live.xpmesh``). Raises
-    ``OSError`` or ``sqlite3.Error`` where the list cannot be read."""
+) -> list[Airport]:
+    """The land airports of X-Plane's list that may reach ``tile``. Raises ``OSError`` or
+    ``sqlite3.Error`` where the list cannot be read."""
     pad = AIRPORT_SEARCH_PAD_DEG
-    found = index.in_bounds(
+    return index.in_bounds(
         tile.lon - pad,
         tile.lat - pad,
         tile.lon + 1 + pad,
@@ -116,6 +114,39 @@ def listed_airport_covers(
         kinds=["land"],
         icao_only=icao_only,
     )
+
+
+def listed_airports_by_square(index: AirportIndex) -> dict[tuple[int, int], list[Airport]]:
+    """:func:`listed_airports` of every square that has some, by (lat, lon), from one reading of
+    the list: each square asked alone reads it whole, 1.5 ms, so 0.9 s for 600 squares."""
+    pad = AIRPORT_SEARCH_PAD_DEG
+    out: dict[tuple[int, int], list[Airport]] = {}
+    for a in index.in_bounds(-180, -90, 180, 90, limit=1_000_000, kinds=["land"]):
+        row, col = floor(a.lat), floor(a.lon)
+        for lat in (row - 1, row, row + 1):
+            if not lat - pad <= a.lat <= lat + 1 + pad:
+                continue
+            for lon in (col - 1, col, col + 1):
+                if lon - pad <= a.lon <= lon + 1 + pad:
+                    out.setdefault((lat, lon), []).append(a)
+    return out
+
+
+def listed_airport_covers(
+    index: AirportIndex,
+    tile: TileRef,
+    *,
+    icao_only: bool = False,
+    picks: Callable[[Airport], bool] = lambda airport: True,
+) -> list[AirportCover]:
+    """The airports of X-Plane's list (``orthostudio.airports``) that may reach ``tile``, as the
+    boundaries a tile's map data gives (:func:`airport_covers`): the box of each one's land
+    runways, its reference point without one, widened by :data:`RUNWAY_MARGIN_M`. What the Plan
+    counts before a tile's map data is read (``orthostudio.estimate``) and what Live's X-Plane
+    mesh, which reads no map data, makes sharper (``orthostudio.live.xpmesh``). Only the
+    airports ``picks`` accepts. Raises ``OSError`` or ``sqlite3.Error`` where the list cannot be
+    read."""
+    found = [a for a in listed_airports(index, tile, icao_only=icao_only) if picks(a)]
     dx, dy = RUNWAY_MARGIN_M * m_to_lon(tile.lat), RUNWAY_MARGIN_M * M_TO_LAT
     out = []
     for a in found:

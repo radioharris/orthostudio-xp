@@ -621,7 +621,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     map,
     /** The page's status, every second: the aircraft, the camera, the route, the source. */
     update(status) {
-      showSource(status.providers, status.settings?.provider);
+      showSource(status.providers, status.choices?.provider); // the source Live was started with
       if (Date.now() - ownAt > OWN_EVERY_MS) { // a tile built or removed, a folder plugged in
         readOwn();
         readOther();

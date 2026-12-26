@@ -227,7 +227,7 @@ main().then((got) => console.log(JSON.stringify(got)));
     }
     assert "  showFirstSource();\n" in js
     update = js[js.index("    update(status) {") :]
-    assert "showSource(status.providers, status.settings?.provider);" in update
+    assert "showSource(status.providers, status.choices?.provider);" in update
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")

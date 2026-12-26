@@ -35,6 +35,7 @@ import math
 LOAD_LEVEL = 4  # the level X-Plane reads when it loads a tile
 MIN_LEVEL = -1  # 8192 px: one zoom above the mesh's, the most AutoOrtho builds
 AIRPORT_ZOOM = 18  # the mesh's textures round its airports (AutoOrtho's ZL18 within 0.5 km)
+AIRPORTS_MIN_ZOOM = 15  # lowest zoom for airports
 MESH_ZOOM = 16  # the mesh's other textures (AutoOrtho's ZL16)
 AIRPORT_EXTENT_KM = 0.5  # how far round an airport its textures are at AIRPORT_ZOOM
 RINGS_ZL16_KM = {3: 81.4, 2: 42.9, 1: 23.7, 0: 13.6}  # probe flight 1 x 1.13 (2026-10-22)

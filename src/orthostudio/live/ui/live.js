@@ -358,11 +358,6 @@ function drawState(status) {
   const tint = running ? Boolean(running.tint_8192) : Boolean(status.settings?.tint_8192);
   $("tint-note").hidden = !tint;
   $("tint-note").textContent = tint ? t(running ? "state.tint_on" : "state.tint_next") : "";
-  $("season-note").textContent = seasonText(running, status.settings);
-  // the photos and their zooms: chosen before Start, and kept until Live stops
-  $("set-provider").disabled = !idle;
-  $("set-provider").title = idle ? "" : t("source.running");
-  drawZooms();
   $("start-btn").hidden = !idle;
   $("start-btn").disabled = Boolean(blocking(checks));
   $("delete-here").hidden = !idle;
@@ -694,15 +689,17 @@ function drawChecks(status) {
   const items = [];
   const add = (kind, text, go = false) => items.push([kind, text, go]);
   if (!c.supported) add("failed", t("checks.unsupported"));
+  const choices = status.choices || {}; // the choices Live was started with
   const m = c.machine;
   if (m) {
-    const s = status.settings || {};
-    if (shortOfMemory(m, s.max_zoom, s.max_zoom_airports)) {
+    if (shortOfMemory(m, choices.max_zoom, choices.max_zoom_airports)) {
       add("warn", t("zoom.memory", { ram: m.ram_gb, need: m.sharp_ram_gb }));
     } else {
       add("done", t("checks.machine", { cores: m.cores, ram: m.ram_gb }));
     }
   }
+  const quality = qualityText(c.xplane_quality, choices.max_zoom);
+  if (quality) add("warn", quality);
   if (c.folder_problem) add("failed", t("checks.folder_problem", { problem: c.folder_problem }));
   else add("done", t("checks.folder", { path: c.folder }));
   if (c.xplane) add("done", t("checks.xplane", { path: c.xplane }));
@@ -1613,11 +1610,11 @@ function draw(status) {
   tellFrame?.(); // its state, which the app's frame says beside Live's name (embed.js)
   drawSimbrief();
   drawState(status);
+  drawChoices();
   drawFlight(status);
   drawJump(status);
   drawBuild(status);
   drawChecks(status);
-  drawMemory();
   drawDisk(status);
   drawFolder(status);
   drawXplane(status);
@@ -1680,21 +1677,13 @@ function renderProviders(current) {
     }
     select.append(group);
   }
-  if (providers.some((p) => p.code === current)) select.value = current;
-  drawSource();
-}
-
-/** The source chosen on Live's screen, before Start: saved at once, the next start takes it. */
-async function chooseProvider() {
-  drawSource();
-  $("source-error").hidden = true;
-  try {
-    follow(await putSettings({ provider: $("set-provider").value }));
-  } catch (error) {
-    $("source-error").textContent = error.message;
-    $("source-error").hidden = false;
-    renderProviders(saved?.provider || "BI");
+  if (!providers.some((p) => p.code === current)) { // still show the chosen source if it is not in the list
+    const option = document.createElement("option");
+    option.value = option.textContent = current;
+    select.append(option);
   }
+  select.value = current;
+  drawSource();
 }
 
 /** Under the list: what the source does not cover (its credit and licence: at the map's foot). */
@@ -1707,111 +1696,122 @@ function drawSource() {
   $("provider-note").hidden = !notes.length;
 }
 
-// --- the settings ------------------------------------------------------------------------------
+// --- the Ground, Airports and Which airports dropdowns -------------------------------------------
 
-/** The zooms offered, as AutoOrtho's: below the package's, the same, one above (8192 px). */
-const ZOOMS = { max_zoom: [16, [14, 15, 16, 17]], max_zoom_airports: [18, [16, 17, 18, 19]] };
+/** The highest zooms that use 4096 px textures. Above them, textures are 8192 px and need more memory. */
+const MESH_ZOOMS = { max_zoom: 16, max_zoom_airports: 18 };
+const SAME = "same"; // airports use the same zoom as the ground
 
-/** The combinations offered, in one list: lighter, airports as the rest, the package's, sharper
- * airports, sharper everywhere; none with 14, nor 18 away from airports (16,384 px textures). */
-const ZOOM_CHOICES = [
-  [15, 17, "zoom.choice_light"],
-  [16, 16, "zoom.choice_even"],
-  [16, 18, "zoom.choice_standard"],
-  [16, 19, "zoom.choice_airports"],
-  [17, 19, "zoom.choice_sharpest"],
-];
+/** The airport zoom that matches the ground's, but never below ZL15 (rings.py AIRPORTS_MIN_ZOOM). */
+const evenZoom = (ground) => Math.max(15, ground);
 
-/** The zooms chosen in the list: [away from airports, around them]. */
-function zoomsChosen() {
-  const [zoom, airports] = ($("set-zooms").value || "16/18").split("/").map(Number);
-  return [zoom, airports];
+/** Works out how to draw the Ground, Airports and Which airports dropdowns from the current settings:
+ * their choices, what is selected, whether Which airports is shown (`shown`), and the note under it
+ * (`note`, `ask` when it asks for the SimBrief name). */
+export function choicesView({ choices, mesh, simbrief }) {
+  const { max_zoom: ground, max_zoom_airports: airports, airports: which } = choices;
+  const shown = airports > evenZoom(ground);
+  const flight = shown && which === "flight";
+  const ask = flight && !simbrief;
+  let note = "";
+  if (ask) note = t("airports.no_name");
+  else if (flight && mesh !== "xplane") note = t("airports.at_start");
+  return {
+    ground: String(ground),
+    grounds: (ground === 14 ? [14, 15, 16, 17] : [15, 16, 17]).map(String), // ZL14 only if live.toml already uses it
+    level: shown ? String(airports) : SAME,
+    levels: [SAME, ...[16, 17, 18, 19].filter((zl) => zl > evenZoom(ground)).map(String)],
+    shown,
+    which,
+    note,
+    ask,
+  };
 }
 
-/** The list of combinations, ``current`` chosen. */
-function renderZooms(current) {
-  const select = $("set-zooms");
-  const value = current || select.value || "16/18";
-  select.replaceChildren(...ZOOM_CHOICES.map(([zoom, airports, key]) => {
+/** Both zooms to save for a ground ``zoom`` and an airports ``level``: airports are raised to the
+ * ground's zoom if they would be less sharp. */
+export function groundChosen(zoom, level) {
+  const even = evenZoom(zoom);
+  return { max_zoom: zoom, max_zoom_airports: level === SAME ? even : Math.max(even, Number(level)) };
+}
+
+/** Fills a dropdown with ``choices`` ([value, words]) and selects ``chosen``. The ``recommended`` one
+ * is marked in its words, since a dropdown cannot show the blue tag. */
+function fillChoices(select, choices, chosen, recommended) {
+  select.replaceChildren(...choices.map(([value, words]) => {
     const option = document.createElement("option");
-    option.value = `${zoom}/${airports}`;
-    option.textContent = t(key);
+    option.value = value;
+    option.textContent = value === recommended ? `${words} · ${t("settings.recommended")}` : words;
     return option;
   }));
-  select.value = value;
-  drawZooms();
+  select.value = chosen;
 }
 
-/** The list locked while Live runs, as the photos; in its hover, what each combination does and
- * when a new one takes effect. */
-function drawZooms() {
+/** Shows a note, or hides it when ``text`` is empty. */
+function drawNote(id, text) {
+  $(id).hidden = !text;
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+
+let choicesDrawn = ""; // what the dropdowns show now
+let diskRaised = 0; // the new disk space (GB) if the last choice raised it, else 0
+
+/** Draws the four dropdowns and their notes: the saved choices, or while Live runs, the ones it was
+ * started with, locked. */
+function drawChoices() {
+  if (!saved) return;
   const idle = !last || last.state === "idle";
-  const select = $("set-zooms");
-  select.disabled = !idle;
-  select.title = [t("zoom.choices_help"), idle ? t("zoom.change") : t("zoom.running")].join("\n");
-}
-
-/* The two zooms chosen apart, before the one list (2026-10-12), kept in case they come back:
-const zoomSelect = (name) => $(name === "max_zoom" ? "set-max-zoom" : "set-max-zoom-airports");
-
-/** The zooms beside the photos, on Live's screen: their choices short (ZL16), on one line with the
- * photos (the user, 2026-10-09), what each does in their hover (drawZooms). * /
-function renderZooms() {
-  for (const [name, [, zooms]] of Object.entries(ZOOMS)) {
-    const select = zoomSelect(name);
-    const current = select.value;
-    select.replaceChildren(...zooms.map((zl) => {
-      const option = document.createElement("option");
-      option.value = String(zl);
-      option.textContent = `ZL${zl}`;
-      return option;
-    }));
-    if (current) select.value = current;
+  const choices = idle ? saved : last.choices;
+  const view = choicesView({
+    choices,
+    mesh: idle ? saved.mesh : last.mesh,
+    simbrief: saved.simbrief_user,
+  });
+  const m = last?.checks?.machine;
+  const short = shortOfMemory(m, choices.max_zoom, choices.max_zoom_airports);
+  drawNote("zoom-memory", short ? t("zoom.memory", { ram: m.ram_gb, need: m.sharp_ram_gb }) : "");
+  drawNote("zoom-quality", qualityText(last?.checks?.xplane_quality, choices.max_zoom));
+  drawNote("zoom-disk", diskRaised ? t("zoom.disk", { gb: number(diskRaised) }) : "");
+  drawNote("airports-note", view.note);
+  $("airports-note").classList.toggle("is-warn", view.ask);
+  // redraw only when something changed, so an open dropdown stays open
+  const key = JSON.stringify([language(), idle, choices.provider, providers.map((p) => p.code), view]);
+  if (key === choicesDrawn) return;
+  choicesDrawn = key;
+  renderProviders(choices.provider);
+  fillChoices($("set-max-zoom"), view.grounds.map((zl) => [zl, t(`zoom.level_${zl}`)]), view.ground, "16");
+  fillChoices($("set-max-zoom-airports"),
+    view.levels.map((zl) => [zl, t(zl === SAME ? "airports.same" : `zoom.level_${zl}`)]), view.level, "18");
+  fillChoices($("set-airports"), ["flight", "icao", "all"].map((which) => [which, t(`airports.${which}`)]),
+    view.which, "icao");
+  const notes = { 15: "zoom.less", 17: "zoom.more" };
+  const hovers = {
+    "set-provider": ["source.help"],
+    "set-max-zoom": ["zoom.help", "zoom.pixel", notes[view.ground]],
+    "set-max-zoom-airports": ["airports.help", "zoom.pixel", view.level === "19" && "airports.max_note"],
+    "set-airports": [view.which === "flight" && "airports.flight_note"],
+  };
+  for (const [id, said] of Object.entries(hovers)) {
+    $(id).title = said.filter(Boolean).map((one) => t(one)).join("\n");
+    $(id).disabled = !idle;
   }
-  drawZooms();
+  $("set-airports").hidden = $("set-airports-label").hidden = !view.shown;
 }
 
-/** The zooms locked while Live runs, as the photos; in their hover, where each applies, what the
- * chosen one does, and when a new one takes effect. * /
-function drawZooms() {
-  const idle = !last || last.state === "idle";
-  for (const [name, [mesh]] of Object.entries(ZOOMS)) {
-    const select = zoomSelect(name);
-    const zl = Number(select.value);
-    let choice = t("zoom.same", { zl });
-    if (zl < mesh) choice = t("zoom.lower", { zl, times: 4 ** (mesh - zl) });
-    else if (zl > mesh) choice = t("zoom.higher", { zl });
-    select.disabled = !idle;
-    select.title = [
-      name === "max_zoom" ? t("zoom.max_help") : t("zoom.airports_help"),
-      choice,
-      idle ? t("zoom.change") : t("zoom.running"),
-    ].join("\n");
-  }
-}
-*/
-
-/** A zoom chosen on Live's screen, before Start, as the photos: saved at once, the next start lays
- * the textures out for it. */
-async function chooseZoom() {
-  drawMemory();
-  drawZooms();
-  $("source-error").hidden = true;
-  $("zoom-disk").hidden = true;
+/** Saves a choice made in these dropdowns right away, for the next start. */
+async function saveChoices(answers) {
   const disk = saved?.disk_gb;
+  $("source-error").hidden = true;
+  diskRaised = 0;
   try {
-    follow(await putSettings({ max_zoom: zoomsChosen()[0], max_zoom_airports: zoomsChosen()[1] }));
-    // a space under the floor of these zooms, raised by Live as it saved them: said here
-    if (disk !== undefined && saved.disk_gb > disk) {
-      $("zoom-disk").textContent = t("zoom.disk", { gb: number(saved.disk_gb) });
-      $("zoom-disk").hidden = false;
-    }
+    const got = await putSettings(answers);
+    if (got.disk_gb > disk) diskRaised = got.disk_gb; // raised to what these zooms need
+    follow(got);
   } catch (error) {
     $("source-error").textContent = error.message;
     $("source-error").hidden = false;
-    if (saved) renderZooms(`${saved.max_zoom}/${saved.max_zoom_airports}`);
-    drawMemory();
-    drawZooms();
+    choicesDrawn = ""; // show the saved choices again
+    drawChoices();
   }
 }
 
@@ -1819,43 +1819,19 @@ async function chooseZoom() {
  * than they need (the checks' `machine`): the checks and the zoom settings say so. */
 export function shortOfMemory(machine, maxZoom, maxZoomAirports) {
   if (!machine) return false;
-  const sharp = maxZoom > ZOOMS.max_zoom[0] || maxZoomAirports > ZOOMS.max_zoom_airports[0];
+  const sharp = maxZoom > MESH_ZOOMS.max_zoom || maxZoomAirports > MESH_ZOOMS.max_zoom_airports;
   return sharp && machine.ram_gb < machine.sharp_ram_gb;
 }
 
-/** Under the zooms, as they are chosen: ZL17 or ZL19 on a computer short of memory for them. */
-function drawMemory() {
-  const m = last?.checks?.machine;
-  const note = $("zoom-memory");
-  const short = shortOfMemory(m, ...zoomsChosen());
-  note.hidden = !short;
-  if (short) note.textContent = t("zoom.memory", { ram: m.ram_gb, need: m.sharp_ram_gb });
-  drawQuality();
+/** The warning when X-Plane's texture quality ``q`` is below Maximum, which makes the ``zoom`` chosen
+ * look less sharp. Empty at Maximum or when not known. High shows one zoom less (measured
+ * 2026-11-13), so the text names it; lower settings were not measured, so it gives no number. */
+export function qualityText(q, zoom) {
+  if (!Number.isInteger(q) || q >= 4) return "";
+  return t(q === 3 ? "zoom.quality_high" : "zoom.quality_low", { zl: zoom - 1, zoom });
 }
 
-/** Under the zooms too: X-Plane's texture quality below Maximum (Live builds the zoom chosen
- *  whatever it is). At High X-Plane shows each texture one size smaller, measured 2026-11-13: the
- *  note says which ZL; below High it was not measured, so the note gives no number. */
-function drawQuality() {
-  const q = last?.checks?.xplane_quality;
-  const note = $("zoom-quality");
-  const below = Number.isInteger(q) && q < 4;
-  note.hidden = !below;
-  if (!below) return;
-  const zoom = zoomsChosen()[0];
-  note.textContent = t(q === 3 ? "zoom.quality_high" : "zoom.quality_low", { zl: zoom - 1, zoom });
-}
-
-// ---------------------------------------------------------------- the season
-
-/** The line of Live's screen: the season the stream builds in, else what the next start takes. */
-function seasonText(running, settings) {
-  if (running?.season) return t("state.season", { season: t(`season.${running.season}`).toLocaleLowerCase() });
-  const chosen = settings?.season || "auto";
-  return chosen === "auto"
-    ? t("state.season_auto")
-    : t("state.season", { season: t(`season.${chosen}`).toLocaleLowerCase() });
-}
+// --- the settings, starting with the season ----------------------------------------------------
 
 let seasonLooks = null; // each season's colours as the sliders hold them, saved with the form
 let seasonEdited = "autumn"; // the season whose sliders are shown
@@ -2058,7 +2034,6 @@ function fillRoughness(steps, chosen) {
 }
 
 function fillSettings(settings) {
-  renderZooms(`${settings.max_zoom}/${settings.max_zoom_airports}`);
   fillDecal(decalList, settings.decal);
   fillRoughness(roughnessSteps, settings.ground_roughness);
   $("set-disk").value = String(settings.disk_gb);
@@ -2088,10 +2063,8 @@ function fillSettings(settings) {
     input.checked = input.value === (settings.rivers_fade ? "soft" : "even");
   }
   drawSimbrief();
-  drawMemory();
-  drawZooms();
+  drawChoices();
   fillSeason(settings);
-  if (providers.length) renderProviders(settings.provider);
   drawSubjects();
 }
 
@@ -2994,7 +2967,7 @@ async function loadProviders() {
   } catch (_e) {
     providers = [{ code: "BI", name: "Bing Maps", attribution: "", licence: "", max_zl: 19 }];
   }
-  renderProviders(saved?.provider || "BI");
+  drawChoices();
 }
 
 let tellFrame = null; // gives the app's frame these screens again, in it (embed.js)
@@ -3010,8 +2983,7 @@ function languageChanged() {
   measureMapTop(); // the bar above may wrap otherwise in the new language
   zoomRefresh?.();
   textSizeRefresh?.();
-  renderZooms();
-  renderProviders($("set-provider").value);
+  drawChoices();
   if ($("set-decal").options.length) fillDecal(decalList, $("set-decal").value); // its none, Live's
   if ($("set-roughness").options.length) fillRoughness(roughnessSteps, Number($("set-roughness").value));
   if (seasonLooks) drawSeason();
@@ -3055,8 +3027,6 @@ function boot() {
   }
   $("set-mesh-folder").addEventListener("input", drawMeshFolder);
   loadShared().then(showFolds); // as the viewer left them
-  renderZooms();
-  drawMemory();
   trackStatusbarHeight();
   measureMapTop();
   window.addEventListener("resize", measureMapTop); // the frame sends one when it shows the page
@@ -3094,10 +3064,16 @@ function boot() {
   $("standby-btn").addEventListener("click", () => act("standby", { on: !standbyView(last)?.on }));
   $("xplane-btn").addEventListener("click", () => act("launch-xplane"));
   $("osxp-btn").addEventListener("click", () => act("osxp"));
-  $("set-zooms").addEventListener("change", chooseZoom);
   $("leave-btn").addEventListener("click", () => act("leave"));
   $("uninstall-btn").addEventListener("click", () => act("uninstall"));
-  $("set-provider").addEventListener("change", chooseProvider);
+  $("set-provider").addEventListener("change", (event) => saveChoices({ provider: event.target.value }));
+  $("set-max-zoom").addEventListener("change", (event) => {
+    saveChoices(groundChosen(Number(event.target.value), $("set-max-zoom-airports").value));
+  });
+  $("set-max-zoom-airports").addEventListener("change", (event) => {
+    saveChoices(groundChosen(Number($("set-max-zoom").value), event.target.value));
+  });
+  $("set-airports").addEventListener("change", (event) => saveChoices({ airports: event.target.value }));
   $("set-simbrief").addEventListener("input", drawSimbrief);
   $("simbrief-osxp").addEventListener("click", () => {
     $("set-simbrief").value = last?.checks?.osxp_simbrief || "";

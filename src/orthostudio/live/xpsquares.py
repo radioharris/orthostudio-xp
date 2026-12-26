@@ -30,6 +30,10 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   (:data:`ENGINE`, :data:`MASKED_ENGINE`), with soft banks the other way, or whose masks came, or
   newer ones, since it was made (:func:`settle`), is taken away: made again as X-Plane comes. Never
   because its masks are missing: a host that does not answer changes nothing.
+- *Airports.* Only the chosen ones get ZL18 textures (:mod:`orthostudio.live.sharpairports`). Each
+  square's record keeps which (``"airports"``, absent for all). When the choice changes, the squares
+  it affects are made again: at a start with X-Plane not running, or in flight if neither the pack
+  nor X-Plane holds them (:meth:`Maker.choose`). The pack is not set up again for it.
 - *Soft banks.* Its water fades into the photo by the shores of each texture it has a mask of
   (``xpmesh.masks_in``), the mask linked beside it (``xpmesh.write_masks``), or made there from
   the mask around it for an airport's texture. Its masks are the host's file of the square,
@@ -62,6 +66,7 @@ from .aoregions import regions_dir
 from .geo import dsf_rel_path, tile_name
 from .meshstore import TERRAIN_LISTS, read_marker, recorded, write_marker
 from .names import SquareError, SquareWaitError, square_list
+from .sharpairports import AS_MADE, EVERY, AirportChoice, token, tokens
 
 if TYPE_CHECKING:
     from .pools import RenewingPool
@@ -243,7 +248,14 @@ def source_of(scenery: Path, square: Square) -> Path:
 
 
 def settle(
-    root: Path, xplane: Path, log: Log, running: bool, soft_banks: bool, *, pack: Path
+    root: Path,
+    xplane: Path,
+    log: Log,
+    running: bool,
+    soft_banks: bool,
+    *,
+    pack: Path,
+    airports: AirportChoice = AS_MADE,
 ) -> None:
     """X-Plane's mesh ready for a start on ``xplane`` (``scenery.start_meshes``) where it is
     chosen (``scenery.own_sources``): its folder there, naming X-Plane's Global Scenery; with
@@ -253,23 +265,30 @@ def settle(
     copy in the ``pack`` first (one whose copy cannot go kept, said, found again at the next start),
     then its record: made again as X-Plane comes and placed again. One made with masks is noted
     among the pack's fingerprints before it goes (``region.note_squares``): the pack set up again,
-    no copy of a mask or water photo of before left there. The masks folders of squares with no
-    record, a download cut short, and all of them without soft banks, taken away; the masks no
-    square names any more too (``meshstore.prune``). A folder that cannot be written is said, the
-    start going on with it as it is."""
+    no copy of a mask or water photo of before left there. A square made with other
+    ``airports`` is taken away too, but keeps its record (:func:`_other_airports`). The masks
+    folders of squares with no record, a download cut short, and all of them without soft banks,
+    taken away; the masks no square names any more too (``meshstore.prune``). A folder that cannot
+    be written is said, the start going on with it as it is."""
     from .scenery import own_sources
 
     mesh = mesh_dir(root)
     if mesh not in own_sources(root):
         return
     try:
-        _settle(mesh, xplane, log, running, soft_banks, pack)
+        _settle(mesh, xplane, log, running, soft_banks, pack, airports)
     except OSError as e:
         log(f"X-Plane's mesh could not be checked: {e}")
 
 
 def _settle(
-    mesh: Path, xplane: Path, log: Log, running: bool, soft_banks: bool, pack: Path
+    mesh: Path,
+    xplane: Path,
+    log: Log,
+    running: bool,
+    soft_banks: bool,
+    pack: Path,
+    airports: AirportChoice = AS_MADE,
 ) -> None:
     import shutil
 
@@ -315,6 +334,8 @@ def _settle(
     note_squares(pack, mesh, {n: squares[n] for n in stale if record_stamp(squares[n])})
     for name in stale:
         del squares[name]
+    if not running:
+        _other_airports(mesh, squares, pack, airports, log)
     doc = {**marker, "global_scenery": str(scenery), "squares": squares}
     if doc != marker:
         write_marker(mesh, doc)
@@ -336,6 +357,56 @@ def _settle(
             f"X-Plane's mesh: {len(stale)} square{'' if len(stale) == 1 else 's'} made again as "
             "X-Plane comes, X-Plane's scenery, the engine, soft banks or its masks changed since "
             f"({', '.join(stale[:3])}" + (f" and {len(stale) - 3} more)" if len(stale) > 3 else ")")
+        )
+
+
+def with_airports(kinds: dict, chosen: str) -> dict:
+    """A square's record ``kinds`` with its airports set to ``chosen`` (``sharpairports.token``).
+    The key is left out when empty, as in older records."""
+    kept = {k: v for k, v in kinds.items() if k != "airports"}
+    return {**kept, "airports": chosen} if chosen else kept
+
+
+def _other_airports(
+    mesh: Path, squares: dict[str, dict], pack: Path, airports: AirportChoice, log: Log
+) -> None:
+    """Delete the ``squares`` made with another choice of airports, so they are made again. Each
+    one's copy in the ``pack`` goes first; if it cannot, the square is left as it is. Their records
+    stay, updated to the new airports: a missing record would set the whole pack up again
+    (``region.changed_regions``)."""
+    from orthostudio.install.library import tile_from_name
+
+    if not airports.remake:
+        return
+    listed: Path | None = None
+    if airports != EVERY:  # for every airport, tokens are empty: no list needed
+        listed = airport_list(log)
+        if listed is None:
+            return
+    token_of = tokens(listed, airports)
+    gone = 0
+    for name, kinds in squares.items():
+        tile = tile_from_name(name)
+        if tile is None:
+            continue
+        now = token_of(tile)
+        if now is None or kinds.get("airports", "") == now:
+            continue
+        square = (tile.lat, tile.lon)
+        there = square_list(mesh, square).is_file()
+        if there:
+            if not _out_of(pack, tile):
+                continue
+            try:
+                drop_files(mesh, square, masks=False)
+            except OSError:
+                continue
+        gone += there
+        squares[name] = with_airports(kinds, now)
+    if gone:
+        log(
+            f"X-Plane's mesh: {gone} square{'' if gone == 1 else 's'} made again as X-Plane comes, "
+            "the airports to make sharper changed"
         )
 
 
@@ -482,13 +553,14 @@ def make(
     airports: Path | None,
     *,
     masks: Path | None = None,
+    choice: AirportChoice = EVERY,
 ) -> SquareMade:
     """A square of X-Plane's mesh made from X-Plane's DSF ``source``: its ground into ``mesh`` and
     its roads, forests and buildings into ``overlays`` (none without; ``xpmesh.make_square``: an
     overlay that fails leaves the ground as made, said), the airports' textures from X-Plane's
-    list ``airports`` (:func:`airport_list`) where given; with soft banks, its water faded through
-    the masks of its folder ``masks`` (:func:`masks_of`). What :class:`Maker` and the command
-    line's ``xplane-mesh`` make."""
+    list ``airports`` (:func:`airport_list`) where given, those of ``choice``; with soft banks,
+    its water faded through the masks of its folder ``masks`` (:func:`masks_of`). What
+    :class:`Maker` and the command line's ``xplane-mesh`` make."""
     import sqlite3
 
     from orthostudio.airports import AirportIndex
@@ -499,7 +571,7 @@ def make(
     covers = []
     if airports is not None:
         with contextlib.suppress(OSError, sqlite3.Error):
-            covers = listed_airport_covers(AirportIndex(airports), tile)
+            covers = listed_airport_covers(AirportIndex(airports), tile, picks=choice.picks)
     find = None if masks is None else masks_in(masks, mesh)
     return make_square(tile, source, mesh, overlays, airports=covers, masks=find)
 
@@ -512,12 +584,15 @@ def _make(
     airports: Path | None,
     masks: Path | None,
     stamp: str | None,
-) -> tuple[str, SquareMade]:
-    """A square made in a process of the maker's pool (:func:`make`), with what it was made from
-    (:func:`made_from`, read first; ``stamp``: its masks folder's, :func:`meshstore.folder_state`,
-    None where it takes none, ``masks`` then None too)."""
-    fingerprint = made_from(source, stamp)
-    return fingerprint, make(TileRef(*square), source, mesh, overlays, airports, masks=masks)
+    choice: AirportChoice = EVERY,
+) -> tuple[dict[str, str], SquareMade]:
+    """A square made in a process of the maker's pool (:func:`make`), with its record: what it was
+    made from (:func:`made_from`, read first; ``stamp``: its masks folder's,
+    :func:`meshstore.folder_state`, None where it takes none, ``masks`` then None too) and the
+    airports of ``choice`` it has (:func:`with_airports`)."""
+    tile = TileRef(*square)
+    record = with_airports({"mesh": made_from(source, stamp)}, token(airports, tile, choice) or "")
+    return record, make(tile, source, mesh, overlays, airports, masks=masks, choice=choice)
 
 
 class Maker:
@@ -534,7 +609,9 @@ class Maker:
     ``wait_until()``: when the squares stop waiting for their masks (:data:`MASKS_WAIT_S`);
     ``early(square)``: whether a square is made ahead of time, so it can wait longer for its masks;
     ``at_once(square)``: how many squares may be in progress for this one to be started too
-    (``Streamer.squares_at_once``). Used from that one thread, and by the disk budget, under
+    (``Streamer.squares_at_once``); ``choice``: the airports to make sharper, until :meth:`choose`
+    changes them; ``undecided()``: whether the flight plan is still being read, the squares waiting.
+    Used from that one thread, and by the disk budget and a new flight's airports, under
     :attr:`lock`."""
 
     def __init__(
@@ -552,8 +629,14 @@ class Maker:
         wait_until: Callable[[], float] = lambda: 0.0,
         early: Callable[[Square], bool] = lambda square: False,
         at_once: Callable[[Square], float] = lambda square: MAKERS,
+        choice: AirportChoice = EVERY,
+        undecided: Callable[[], bool] = lambda: False,
     ):
         self.mesh = mesh
+        self.choice = choice
+        self.compared = False  # whether the squares on disk were checked against it: a start
+        # with X-Plane running skips that (:func:`settle`), so the first :meth:`choose` does it
+        self.undecided = undecided
         self.masks = masks
         self.wait_until = wait_until
         self.early = early
@@ -601,12 +684,15 @@ class Maker:
         wait_until: Callable[[], float] = lambda: 0.0,
         early: Callable[[Square], bool] = lambda square: False,
         at_once: Callable[[Square], float] = lambda square: MAKERS,
+        choice: AirportChoice = EVERY,
+        undecided: Callable[[], bool] = lambda: False,
     ) -> Maker:
         """The maker of X-Plane's mesh in Live's folder ``root``, making its squares where it is
         one of the pack's ``sources``; ``added_to(square, index)``: a square's terrain list into
         the regions' textures; with ``soft_banks``, their water faded through their masks
-        downloaded ahead (:class:`Masks`), waited for until ``wait_until()``. ``at_once`` is
-        :class:`Maker`'s. X-Plane's airport list where it is, its absence said once."""
+        downloaded ahead (:class:`Masks`), waited for until ``wait_until()``. ``at_once``,
+        ``choice`` and ``undecided`` are :class:`Maker`'s. X-Plane's airport list where it is, its
+        absence said once."""
         index = next((i for i, source in enumerate(sources) if is_mesh(source)), None)
         if index is None:
             return cls(mesh_dir(root), None, owner, lambda square: None, log, plans=plans)
@@ -622,6 +708,8 @@ class Maker:
             wait_until=wait_until,
             early=early,
             at_once=at_once,
+            choice=choice,
+            undecided=undecided,
         )
 
     def grounds_left(self, squares: Iterable[Square]) -> int:
@@ -677,6 +765,8 @@ class Maker:
             if why is not None:
                 raise SquareError([(str(self.mesh / dsf_rel_path(*square)), why)])
             if square not in self.making:
+                if self.undecided():
+                    raise SquareWaitError(why="its airports being read from your flight plan")
                 if len(self.making) >= self.at_once(square):
                     raise SquareWaitError(why="its ground waiting for its turn")
                 masks, early = self.masks, self.early(square)
@@ -707,19 +797,50 @@ class Maker:
         into the pack: never one being made, nor one X-Plane holds open (:func:`drop_files`). Its
         record kept, it is made again as X-Plane comes. The bytes freed, 0 when it stays."""
         with self.lock:
-            if square in self.making or square not in self._kept or not may_go(square):
-                return 0
-            try:
-                freed = drop_files(self.mesh, square)
-            except OSError:
-                return 0
-            del self._kept[square]
-            if self.masks is not None:  # its masks gone with it: asked again as it comes back
-                self.masks.forget(square)
-            self.made.discard(square)
-            self.just_made.pop(square, None)
-            self.unjoined.discard(square)
-            return freed
+            return self._drop(square, may_go)
+
+    def _drop(self, square: Square, may_go: Callable[[Square], bool], masks: bool = True) -> int:
+        """:meth:`drop`, for a caller holding :attr:`lock`. ``masks``: whether its masks go too."""
+        if square in self.making or square not in self._kept or not may_go(square):
+            return 0
+        try:
+            freed = drop_files(self.mesh, square, masks=masks)
+        except OSError:
+            return 0
+        del self._kept[square]
+        if masks and self.masks is not None:  # its masks gone too: asked again as it comes back
+            self.masks.forget(square)
+        self.made.discard(square)
+        self.just_made.pop(square, None)
+        self.unjoined.discard(square)
+        return freed
+
+    def choose(self, choice: AirportChoice, may_go: Callable[[Square], bool]) -> None:
+        """Change the airports to make sharper, for a new SimBrief flight. Squares on disk made with
+        others are deleted, and made again as X-Plane comes. One that X-Plane or the pack holds
+        (``may_go`` False) stays until a start with X-Plane not running (:func:`settle`)."""
+        if self.index is None:
+            return
+        with self.lock:
+            if choice == self.choice and self.compared:
+                return
+            self.choice, self.compared = choice, True
+            if not choice.remake:
+                return
+            record = meshstore.squares_of(self.mesh)
+            token_of = tokens(self.airports, choice)
+            gone = 0
+            for square in list(self._kept):
+                kinds = record.get(tile_name(*square))
+                was = kinds.get("airports", "") if isinstance(kinds, dict) else ""
+                now = token_of(TileRef(*square))
+                if now is not None and now != was:
+                    gone += self._drop(square, may_go, masks=False) > 0
+            if gone:
+                self.log(
+                    f"  X-Plane's mesh: {gone} square{'' if gone == 1 else 's'} made again as "
+                    "X-Plane comes, for your flight's airports"
+                )
 
     def _submit(self, square: Square) -> Future:
         pool = self._pool
@@ -753,6 +874,7 @@ class Maker:
             overlays_of(self.mesh),
             self.airports,
             *self._masks(square),
+            self.choice,
         )
 
     def _masks(self, square: Square) -> tuple[Path | None, str | None]:
@@ -770,18 +892,33 @@ class Maker:
             except Exception as e:  # its process's error, or the process lost
                 self.failed[square] = f"{type(e).__name__}: {e}"
                 continue
-            self._record(square, result)
+            if not self._outdated(square, result[0]):
+                self._record(square, result)
         if not self.making and self._own is not None:
             self._own.shutdown(wait=False)
             self._own = None
 
-    def _record(self, square: Square, result: tuple[str, SquareMade]) -> None:
+    def _outdated(self, square: Square, record: dict[str, str]) -> bool:
+        """Whether :meth:`choose` changed the airports while this square was being made. Its files
+        are then deleted, to be made again; if they cannot be, the square is kept."""
+        if not self.choice.remake:
+            return False
+        now = token(self.airports, TileRef(*square), self.choice)
+        if now is None or now == record.get("airports", ""):
+            return False
+        try:
+            drop_files(self.mesh, square, masks=False)
+        except OSError:
+            return False
+        return True
+
+    def _record(self, square: Square, result: tuple[dict[str, str], SquareMade]) -> None:
         """A square made: in the folder's marker, what it was made from, then its terrain list into
         the regions' textures (:meth:`_join`)."""
-        fingerprint, made = result
+        record, made = result
         name = tile_name(*square)
         marker = read_marker(self.mesh)
-        squares = {**recorded(marker), name: {"mesh": fingerprint}}
+        squares = {**recorded(marker), name: record}
         write_marker(self.mesh, {**marker, "squares": squares})
         self.made.add(square)
         self._kept[square] = (_size(self.mesh, square), time.time())

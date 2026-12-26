@@ -9,12 +9,10 @@
 .live-state-head h1 { margin: 0; }
 .live-hold .progress { margin-top: var(--gap); }
 
-/* the photos and their two zooms on one line, each with its name above (OrthoStudio XP's .field):
-   the photos' list takes what the zooms leave, on a line of its own only where it would be too
-   narrow (the user, 2026-10-09) */
-.live-source-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--gap); }
-.live-source-row > .field { flex: none; }
-.live-source-row > .live-source-field { flex: 1 1 12em; }
+/* the four dropdowns (live.js drawChoices): each beside its label, with its notes under it */
+.live-choices { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 12px; }
+.live-choices > label { font-size: var(--fs-2); font-weight: 600; color: var(--fg-2); }
+.live-choices > p { grid-column: 2; margin: 0; }
 
 .live-departure-input { text-transform: uppercase; }
 /* the departure's box as wide as what it takes, an ICAO code or "lat,lon", its button beside it
@@ -260,7 +258,7 @@
    in a very narrow window */
 #mesh-choice .choices-side { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 /* its note under the radio button too, the box's whole width */
-#mesh-choice .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; }
+#mesh-choice .choice { display: grid; grid-template-columns: auto 1fr; align-content: start; column-gap: 8px; row-gap: 2px; }
 #mesh-choice .choice-text { display: contents; }
 #mesh-choice .choice-note { grid-column: 1 / -1; white-space: pre-line; }  /* a line each */
 #mesh-folder-row { margin-top: 10px; }

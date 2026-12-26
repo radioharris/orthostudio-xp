@@ -143,6 +143,7 @@ def options_for(settings: LiveSettings) -> session.Options:
         cache_budget_gb=settings.imagery_gb,
         max_zoom=settings.max_zoom,
         max_zoom_airports=settings.max_zoom_airports,
+        airports=settings.airports,
         simbrief_user=settings.simbrief_user,
         overlays=settings.overlays,
         language=settings.language,
@@ -585,10 +586,24 @@ class LiveControl:
             # what keeps Start back, a download of a region too (:meth:`start`)
             "checks": {**self.checks(), "downloading": self.downloading()},
             "settings": self._settings().model_dump(),
+            "choices": self.choices(),
             "mesh": self.mesh(),
             "decals": list(DECALS),
             "roughness_steps": list(ROUGHNESS_STEPS),
             "regions": self.regions(),
+        }
+
+    def choices(self) -> dict[str, Any]:
+        """The photo source, zooms and airport choice, named as in ``LiveSettings``: the ones Live
+        was started with while it runs, else the saved ones."""
+        options = self._starting_with  # still set after Live stops: ignored then
+        if self._state in (IDLE, DELETING) or options is None:
+            options = self._settings()
+        return {
+            "provider": options.provider,
+            "max_zoom": options.max_zoom,
+            "max_zoom_airports": options.max_zoom_airports,
+            "airports": options.airports,
         }
 
     def mesh(self) -> str:
@@ -752,6 +767,9 @@ class LiveControl:
             from orthostudio.live.flightplan import last_plan
 
             plan, _why = last_plan(user)
+        streamer = self.streamer
+        if plan is not None and streamer is not None:  # a plan made since Live started
+            streamer.take_airports(plan)
         got = (
             {}
             if plan is None

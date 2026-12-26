@@ -27,11 +27,12 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import struct
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from orthostudio.install.library import tile_from_name
@@ -44,8 +45,9 @@ from .filesystem import (
     remove_folder_link,
 )
 from .filesystem import replace as replace_file
-from .geo import dsf_rel_path, parse_texture_name, tile_name
-from .rings import file_top, zoom_for
+from .geo import Texture, dsf_rel_path, parse_texture_name, tile_name
+from .rings import AIRPORT_ZOOM, AIRPORTS_MIN_ZOOM, file_top, zoom_for
+from .sharpairports import EVERY, AirportChoice, list_stamp, sharp_textures
 from .startwork import MESHES, REGION, SETUP, UNSEEN, StartWork
 from .texture import write_sparse
 
@@ -72,30 +74,78 @@ class Zooms:
 
     max_zoom: int | None = None
     max_zoom_airports: int | None = None
+    airports: AirportChoice = EVERY
+    """The airports that get :attr:`max_zoom_airports` on the squares of a ready-made mesh; the
+    others get the ground's zoom. Those of X-Plane's own mesh (:func:`squares_cut_here`) only have
+    ZL18 textures at the chosen airports."""
 
-    def top(self, zoom: int) -> int:
+    def top(self, zoom: int, sharp: bool = True) -> int:
         """The sharpest level a texture of ``zoom`` gets, its file's size: -1 (8192 px) one zoom
-        above the mesh's."""
+        above the mesh's. ``sharp`` False: one of an airport not chosen."""
         cap = zoom_for(zoom, self.max_zoom, self.max_zoom_airports)  # type: ignore[arg-type]
-        return 0 if cap is None else file_top(zoom, cap)
+        if cap is None:
+            return 0
+        if not sharp and zoom == AIRPORT_ZOOM:
+            cap = min(cap, max(AIRPORTS_MIN_ZOOM, self.max_zoom or cap))
+        return file_top(zoom, cap)
+
+    def tops(self, zooms: Collection[int]) -> set[int]:
+        """Every file size the textures of ``zooms`` may take."""
+        every = {self.top(zoom) for zoom in zooms}
+        return every if self.airports == EVERY else every | {self.top(z, False) for z in zooms}
 
 
-def _laid_out_top(zooms: Zooms, layout: int, zoom: int) -> int:
-    """The size of a texture's file (its sharpest level) in a pack of ``layout``: at most 4096 px
-    in one whose textures grew, but for those grown (recorded apart)."""
-    top = zooms.top(zoom)
-    return max(0, top) if layout == LAYOUT_GROWING else top
+def airports_list(pack_dir: Path) -> Path:
+    """The pack's own copy of X-Plane's airport list, the one its textures were sized with: a list
+    updated since changes no size before a start with X-Plane not running."""
+    return pack_dir / "_live" / "airports.sqlite"
+
+
+def squares_cut_here(
+    sources: Sequence[Path], held: Held, front: Mapping[tuple[int, int], Path] | None = None
+) -> tuple[int, frozenset[tuple[int, int]]]:
+    """How many squares the ``sources`` give (:func:`owners`), and those X-Plane's own mesh gives,
+    cut on this computer (``orthostudio.live.xpsquares``)."""
+    from .xpsquares import is_mesh
+
+    of = owners(sources, held, front)
+    return len(of), frozenset(square for square, i in of.items() if is_mesh(sources[i]))
+
+
+def texture_tops(
+    zooms: Zooms, pack_dir: Path, airports: Path | None = None, layout: int = LAYOUT_FIXED
+) -> Callable[[str], int]:
+    """Each texture's file size (its sharpest level) from its name, in the pack laid out for
+    ``zooms`` with the airport list ``airports`` (the pack's own without): at most 4096 px in one
+    of ``layout`` :data:`LAYOUT_GROWING`, but for those grown (recorded apart)."""
+    from .evict import tiles_of
+
+    chosen = sharp_textures(airports or airports_list(pack_dir), zooms.airports)
+    cut_here: frozenset[tuple[int, int]] = frozenset()
+    if zooms.airports != EVERY:
+        _, cut_here = squares_cut_here(
+            sources_of_pack(pack_dir), pack_held(pack_dir), front_of_pack(pack_dir)
+        )
+
+    def is_sharp(tex: Texture) -> bool:
+        if tex.zoom != AIRPORT_ZOOM or zooms.airports == EVERY:
+            return True
+        return not cut_here.isdisjoint(tiles_of(tex)) or chosen(tex)
+
+    def top_of(name: str) -> int:
+        tex = parse_texture_name(name)
+        if tex is None:
+            return 0
+        top = zooms.top(tex.zoom, is_sharp(tex))
+        return max(0, top) if layout == LAYOUT_GROWING else top
+
+    return top_of
 
 
 def file_tops(pack_dir: Path) -> Callable[[str], int]:
     """Each texture's file size in the pack (its sharpest level), from its name."""
     zooms, layout = region_layout(pack_dir)
-
-    def top_of(name: str) -> int:
-        tex = parse_texture_name(name)
-        return 0 if tex is None else _laid_out_top(zooms, layout, tex.zoom)
-
-    return top_of
+    return texture_tops(zooms, pack_dir, layout=layout)
 
 
 def neutral_file(top: int = 0) -> Path:
@@ -224,6 +274,24 @@ def compress_nights(pack_dir: Path, log: Callable[[str], None] = print) -> None:
     log(f"night textures left uncompressed, Windows refused {refused}: tried at the next start")
 
 
+def _zooms_in(meta: dict) -> Zooms:
+    """The zooms a pack's marker records, and its airports: every one in a pack of before."""
+    said = meta.get("airports")
+    airports = AirportChoice(said["which"], frozenset(said["flight"])) if said else EVERY
+    return Zooms(**meta.get("zooms", {}), airports=airports)
+
+
+def _record_zooms(meta: dict, zooms: Zooms) -> None:
+    """Write ``zooms`` into a pack's marker, its airports apart: a version before them reads the
+    rest as it was."""
+    airports = zooms.airports
+    meta["zooms"] = {"max_zoom": zooms.max_zoom, "max_zoom_airports": zooms.max_zoom_airports}
+    meta["layout"] = LAYOUT_FIXED
+    meta.pop("airports", None)
+    if airports != EVERY:
+        meta["airports"] = {"which": airports.which, "flight": sorted(airports.flight)}
+
+
 def region_layout(pack_dir: Path) -> tuple[Zooms, int]:
     """The zoom the pack's textures are laid out for, and how: :data:`LAYOUT_FIXED`, or one of the
     layouts before it (the constants' comment)."""
@@ -231,7 +299,7 @@ def region_layout(pack_dir: Path) -> tuple[Zooms, int]:
         meta = json.loads((pack_dir / REGION_MARKER).read_text())
     except (OSError, ValueError):
         return Zooms(), LAYOUT_FIXED
-    return Zooms(**meta.get("zooms", {})), meta.get("layout", 1)
+    return _zooms_in(meta), meta.get("layout", 1)
 
 
 def region_zooms(pack_dir: Path) -> Zooms:
@@ -286,9 +354,12 @@ def _textures_by_zoom(pack_dir: Path) -> dict[int, list[str]]:
     return out
 
 
-def _layout_plan(pack_dir: Path, zooms: Zooms) -> dict[int, list[tuple[str, int]]]:
+def _layout_plan(
+    pack_dir: Path, zooms: Zooms, airports: Path | None = None
+) -> dict[int, list[tuple[str, int]]]:
     """What laying the pack out for ``zooms`` changes: by zoom, the textures whose file gets another
-    size, with the size it gets (its sharpest level). From a layout before :data:`LAYOUT_FIXED`,
+    size, with the size it gets (its sharpest level). ``airports``: the airport list to size them
+    with, the pack's own without. From a layout before :data:`LAYOUT_FIXED`,
     an 8192 px file built from a far level is written again too, for the copy above it
     (orthostudio.live.texture.needs_copy)."""
     from .pack import load_built
@@ -298,12 +369,13 @@ def _layout_plan(pack_dir: Path, zooms: Zooms) -> dict[int, list[tuple[str, int]
     meta = load_built(pack_dir)
     built = meta.get("textures", {})
     grown = set(meta.get("grown", []))  # a pack whose textures grew: those at 8192 px
+    was_of = texture_tops(old, pack_dir, layout=layout)
+    now_of = texture_tops(zooms, pack_dir, airports)
     changes: dict[int, list[tuple[str, int]]] = {}
     for zoom, names in _textures_by_zoom(pack_dir).items():
-        was, now = _laid_out_top(old, layout, zoom), zooms.top(zoom)
         change = []
         for name in names:
-            size = -1 if name in grown else was
+            size, now = -1 if name in grown else was_of(name), now_of(name)
             level = built.get(name)
             uncopied = layout < LAYOUT_FIXED and level is not None and needs_copy(level, now)
             if size != now or uncopied:
@@ -313,10 +385,24 @@ def _layout_plan(pack_dir: Path, zooms: Zooms) -> dict[int, list[tuple[str, int]
     return changes
 
 
-def needs_relayout(pack_dir: Path, zooms: Zooms) -> bool:
+def needs_relayout(pack_dir: Path, zooms: Zooms, airports: Path | None = None) -> bool:
     """Whether some textures of the pack are laid out for another zoom than ``zooms``: X-Plane must
-    not be running while they change size."""
-    return bool(_layout_plan(pack_dir, zooms))
+    not be running while they change size. ``airports``: as :func:`_layout_plan`'s."""
+    return bool(_layout_plan(pack_dir, zooms, airports))
+
+
+def new_airports_list(pack_dir: Path, zooms: Zooms, airports: Path) -> bool:
+    """Whether ``zooms`` needs the airport list ``airports`` and the pack's copy is another."""
+    return zooms.airports != EVERY and list_stamp(airports) != list_stamp(airports_list(pack_dir))
+
+
+def _keep_airports_list(pack_dir: Path, zooms: Zooms, airports: Path | None) -> None:
+    """Copy the list ``airports`` into the pack (:func:`airports_list`) where ``zooms`` needs it."""
+    if airports is not None and new_airports_list(pack_dir, zooms, airports):
+        kept = airports_list(pack_dir)
+        tmp = kept.with_name(TEMP_PREFIX + kept.name)
+        shutil.copy2(airports, tmp)
+        replace_file(tmp, kept)
 
 
 RELAYOUT_CHUNK = 500  # textures a process lays out at a time: the processes kept busy to the end
@@ -343,7 +429,11 @@ def _relayout_chunk(pack_dir: str, items: list[tuple[str, int, int | None]]) -> 
 
 
 def relayout(
-    pack_dir: Path, zooms: Zooms, log: Callable[[str], None] = print, workers: int = 1
+    pack_dir: Path,
+    zooms: Zooms,
+    log: Callable[[str], None] = print,
+    workers: int = 1,
+    airports: Path | None = None,
 ) -> int:
     """Lay the pack out for ``zooms``: every texture whose file changes size, in a file of the new
     size. A neutral one becomes a name of the neutral texture of that size; a built one keeps its
@@ -358,7 +448,7 @@ def relayout(
 
     marker = pack_dir / REGION_MARKER
     meta = json.loads(marker.read_text())
-    changes = _layout_plan(pack_dir, zooms)
+    changes = _layout_plan(pack_dir, zooms, airports)
     built_meta = load_built(pack_dir)
     built = built_meta.get("textures", {})
     t0 = time.monotonic()
@@ -393,8 +483,8 @@ def relayout(
     if built_meta:
         built_meta.pop("grown", None)  # every file at its size now: nothing grows any more
         save_built(pack_dir, built_meta)
-    meta["zooms"] = asdict(zooms)
-    meta["layout"] = LAYOUT_FIXED
+    _keep_airports_list(pack_dir, zooms, airports)
+    _record_zooms(meta, zooms)
     marker.write_text(json.dumps(meta))
     if items:
         how = f" by {n} processes" if n > 1 else ""
@@ -405,23 +495,37 @@ def relayout(
 ASIDE_PREFIX = ".terrain-old-"  # terrain files set aside (_terrain_out), removed behind
 
 
-def set_zooms(pack_dir: Path, zooms: Zooms, log: Callable[[str], None] = print) -> None:
-    """A new zoom, in an instant: no texture touched. Each one is set to its new size when its
-    square's files are made (``orthostudio.live.names``), round a start or ahead of the aircraft,
-    before X-Plane can read it; one never flown near again is never touched.
+def set_zooms(
+    pack_dir: Path,
+    zooms: Zooms,
+    log: Callable[[str], None] = print,
+    airports: Path | None = None,
+) -> None:
+    """A new zoom, or other airports made sharper (``zooms.airports``, from the list ``airports``),
+    in an instant: no texture touched. Each one is set to its new size when its square's files are
+    made (``orthostudio.live.names``), round a start or ahead of the aircraft, before X-Plane can
+    read it; one never flown near again is never touched.
 
     So that X-Plane reads none at its old size, the squares made before lose their terrain files at
-    once, their DSFs first (:func:`_terrain_out`): they are made again as X-Plane comes. The levels
+    once, their DSFs first (:func:`_terrain_out`): they are made again as X-Plane comes. With other
+    airports alone, only the squares whose textures change size lose their DSF. The levels
     recorded as built stay those the files hold: a texture's are lowered only when its file is set
     to the new size (``resize``, as its square is made), so that a zoom set back keeps the levels
     built. A zoom that resizes no texture takes nothing away, X-Plane running or not; one that
     resizes some is refused while X-Plane runs (``session.prepare``), as :func:`relayout`."""
     marker = pack_dir / REGION_MARKER
     meta = json.loads(marker.read_text())
-    if needs_relayout(pack_dir, zooms):  # else every terrain file names its texture's size still
+    changes = _layout_plan(pack_dir, zooms, airports)
+    if changes and replace(zooms, airports=EVERY) == replace(_zooms_in(meta), airports=EVERY):
+        from .evict import tiles_of
+
+        names = [parse_texture_name(name) for change in changes.values() for name, _ in change]
+        for square in {square for tex in names if tex is not None for square in tiles_of(tex)}:
+            (pack_dir / dsf_rel_path(*square)).unlink(missing_ok=True)
+    elif changes:
         _terrain_out(pack_dir, log)
-    meta["zooms"] = asdict(zooms)
-    meta["layout"] = LAYOUT_FIXED
+    _keep_airports_list(pack_dir, zooms, airports)
+    _record_zooms(meta, zooms)
     marker.write_text(json.dumps(meta))
     log(
         f"zoom {zooms.max_zoom}/{zooms.max_zoom_airports}: each texture set to it as its square's "
@@ -859,13 +963,14 @@ def _changed(was, now) -> bool:
     """Whether a region changed since its fingerprint ``was`` (:func:`_fingerprints`): a region of
     squares where a square of before has a file of another world now, a file it lacked (its river
     masks, which come with an Install after soft banks are chosen), or none (squares downloaded
-    since only add), its overlay left out (Live's overlay pack apart, placed at each start); any
-    other where its folders' times differ."""
+    since only add), its overlay left out (Live's overlay pack apart, placed at each start) and its
+    airports too (they only change which textures it names, and ``xpsquares.settle`` handles that);
+    any other where its folders' times differ."""
     if isinstance(was, dict) and isinstance(now, dict):
 
         def named(kinds) -> dict:  # the files the pack's DSFs and terrain files name: not the
             # overlay, which goes into Live's overlay pack apart
-            return {k: v for k, v in kinds.items() if k != "overlay"}
+            return {k: v for k, v in kinds.items() if k not in ("overlay", "airports")}
 
         return any(
             not isinstance(kinds, dict) or named(now.get(square, {})) != named(kinds)
@@ -1375,10 +1480,8 @@ def setup_region(
 
     # a pack that is there keeps its layout, the textures added included: a new zoom lays them all
     # out again together (relayout)
-    if old:
-        zooms, layout = Zooms(**old.get("zooms", {})), old.get("layout", 1)
-    else:
-        zooms, layout = zooms or Zooms(), LAYOUT_FIXED
+    if not old:  # its airports are set with their list, once it is made (set_zooms)
+        _record_zooms(old, replace(zooms or Zooms(), airports=EVERY))
     write_neutral(pack_dir)
     meta = {
         **old,
@@ -1386,8 +1489,7 @@ def setup_region(
         "sources": keys,
         "created": old.get("created") or time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "version": REGION_VERSION,
-        "zooms": asdict(zooms),
-        "layout": layout,
+        "layout": old.get("layout", 1),
         "fingerprints": now,
         "front": _front_record(front),
         "held": held_record,
@@ -1415,7 +1517,7 @@ def reset_built(pack_dir: Path, log: Callable[[str], None] = print) -> int:
 
     meta = load_built(pack_dir)
     built = {**meta.get("stale", {}), **meta.get("textures", {})}
-    zooms, layout = region_layout(pack_dir)
+    top_of = file_tops(pack_dir)
     pool = NeutralPool(pack_dir)
     nights: NightPool | None = None
     lit_too = meta.get("lit") if isinstance(meta.get("lit"), dict) else {}
@@ -1423,8 +1525,7 @@ def reset_built(pack_dir: Path, log: Callable[[str], None] = print) -> int:
     waters = WaterPool(pack_dir)
     for name in {**built, **lit_too, **water_too}:  # a night lit over a neutral texture too
         path = pack_dir / "textures" / name
-        tex = parse_texture_name(name)
-        top = 0 if tex is None else _laid_out_top(zooms, layout, tex.zoom)
+        top = top_of(name)
         if name in built and path.exists():
             pool.replace(top, path)
         water = path.with_name(water_name(name))

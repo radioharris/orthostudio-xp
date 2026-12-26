@@ -197,13 +197,13 @@ def route_of(doc: Any) -> dict[str, Any]:
     }
 
 
-def _fetch(url: str) -> tuple[bytes | None, str]:
+def _fetch(url: str, timeout_s: float = DEADLINE_S) -> tuple[bytes | None, str]:
     """One request through the fetcher the rest of the engine uses; never raises."""
     from orthostudio.net.fetch import FetchRequest, fetch_all
 
     results = fetch_all(
         [FetchRequest(key=url, url=url, host_group="simbrief")],
-        timeout_s=DEADLINE_S,
+        timeout_s=timeout_s,
         max_attempts=1,
         # a 429 answered at once, not the imagery servers' patience: twelve more tries over up to
         # two minutes kept the button waiting 95 s (review of 2026-09-26)

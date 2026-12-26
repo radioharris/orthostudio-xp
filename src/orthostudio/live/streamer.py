@@ -60,7 +60,7 @@ from . import dds, evict, machine, pools, profiler, writes, xpsquares
 from .cache import IMAGE, NO_IMAGERY, ChunkCache, Key
 from .downloader import BACKUP, FAILED
 from .evict import EVICT_SAFE_KM, TARGET, XPlaneWindow, pick, tiles_of, usage, xplane_tiles
-from .flightplan import MOVING_MS, FlightPlan, last_plan
+from .flightplan import MOVING_MS, PLAN_WAIT_S, FlightPlan, last_plan
 from .gate import jump_state
 from .geo import bearing_deg, dsf_rel_path, haversine_m, parse_texture_name, tile_name
 from .ground import Ground
@@ -108,9 +108,11 @@ from .region import (
     night_block,
     night_on,
     pack_held,
+    region_zooms,
     soft_banks,
     sources_of_pack,
     ter_lines_on,
+    texture_tops,
     water_record,
 )
 from .rings import (
@@ -124,6 +126,7 @@ from .rings import (
     top_level_for,
 )
 from .route import KM_PER_DEG, Route, ahead_km
+from .sharpairports import EVERY, AirportChoice, of_flight
 from .texture import (
     MIN_PHOTO_ZL,
     parent_keys,
@@ -499,6 +502,8 @@ class Streamer:
         log: Callable[[str], None] = print,
         covered: Collection[tuple[int, int]] = (),
         simbrief_user: str = "",
+        airports: AirportChoice = EVERY,
+        airports_follow: bool = False,
         overlay_of: Callable[[tuple[int, int]], tuple[Path, Path] | None] | None = None,
         lights_of: Callable[[tuple[int, int]], tuple[Path | None, Path] | None] | None = None,
         installed_here: Callable[[str, tuple[int, int]], bool] = lambda region, square: False,
@@ -517,6 +522,8 @@ class Streamer:
         (``orthostudio.live.downloader.Downloader``) the
         builder feeds: ``submit(key, priority)``, ``close()``, and its counters. ``region_lists``:
         where each region's textures are kept from one start to the next (``names.one_region``).
+        ``airports``: the airports to make sharper on X-Plane's mesh; ``airports_follow``: whether
+        they change with each new SimBrief plan.
         ``looks``: each season's colours (``orthostudio.live.look``); ``season``: the one the
         textures are built in, until :meth:`choose_season` changes it. ``overlay_of``: where a
         square of Live's own mesh has its overlay put, (its source, its place), by a start's rule
@@ -720,9 +727,10 @@ class Streamer:
         others = region.others if region is not None else None  # the rest of it freed
         # the zoom set: each texture's file is laid out for it (region.relayout), smaller below the
         # mesh's zoom, 8192 px one zoom above
-        self.zooms = Zooms(max_zoom, max_zoom_airports)
+        self.zooms = Zooms(max_zoom, max_zoom_airports, region_zooms(pack_dir).airports)
+        self._top = texture_tops(self.zooms, pack_dir)
         self._tops: dict[str, int] = {}  # each texture's file size, once known (top_of)
-        for top in {self.zooms.top(z) for z in self.index.zooms}:  # the neutral of every size
+        for top in self.zooms.tops(self.index.zooms):  # the neutral of every size
             ensure_neutral(pack_dir, top)  # a file may take (one of a region come later: names)
         # the pilot's last SimBrief plan, the path ahead while the aircraft is on it
         self.simbrief_user = simbrief_user.strip()
@@ -739,6 +747,8 @@ class Streamer:
         self._xplane_has: frozenset[tuple[int, int]] = frozenset()  # none known until read
         self.on_route = False
         self._plan_asked = -math.inf
+        self.airports_follow = airports_follow
+        self._airports_until = 0.0  # squares wait for the plan's airports until then (monotonic)
         # X-Plane's image, the last it said, from one run to the next: every ring scales with it
         self.screen: dict | None = None
         self.scale = 1.0
@@ -790,6 +800,8 @@ class Streamer:
             wait_until=lambda: self.masks_until,
             early=lambda square: square in self.early,
             at_once=self.squares_at_once,
+            choice=airports,
+            undecided=lambda: time.monotonic() < self._airports_until,
         )
         # the files of the squares round the aircraft, a start and the camera (_want_squares)
         self.names: Names | None = None
@@ -1094,9 +1106,16 @@ class Streamer:
         if not self.simbrief_user or time.monotonic() - self._plan_asked < PLAN_ASK_EVERY_S:
             return
         self._plan_asked = time.monotonic()
+        if self.airports_follow:
+            self._airports_until = self._plan_asked + PLAN_WAIT_S
 
         def fetch() -> None:
-            plan, why = last_plan(self.simbrief_user)
+            try:
+                plan, why = last_plan(self.simbrief_user)
+                if plan is not None:
+                    self.take_airports(plan)
+            finally:
+                self._airports_until = 0.0
             if plan is None:
                 self.log(f"  SimBrief: {why}; Live looks {LOOKAHEAD_MIN * 60:.0f} s straight ahead")
                 return
@@ -1109,6 +1128,22 @@ class Streamer:
                 )
 
         threading.Thread(target=fetch, name="live-simbrief", daemon=True).start()
+
+    def take_airports(self, plan: FlightPlan) -> None:
+        """Make a new SimBrief plan's airports the sharper ones, if the setting follows the flight.
+        Called at a flight's start and by the window (``LiveControl.departure_suggestion``). A plan
+        that names no airport changes nothing. Any thread."""
+        if not self.airports_follow or not plan.airports:
+            return
+        held = self.x_plane_holds()
+        names = self.names
+
+        def may_go(square: tuple[int, int]) -> bool:
+            return square not in held and (
+                names is None or not holds_square(names.pack_dir, square, names.held())
+            )
+
+        self.xplane_mesh.choose(of_flight(plan), may_go)
 
     def set_screen(self, width: float | None, fov: float | None, quiet: bool = False) -> None:
         """X-Plane's image, as it says it (``window_width``, ``field_of_view_deg``): the rings grow
@@ -1411,8 +1446,7 @@ class Streamer:
         1: 2048, -1: 8192)."""
         top = self._tops.get(name)
         if top is None:
-            tex = parse_texture_name(name)
-            top = self._tops[name] = self.zooms.top(tex.zoom) if tex is not None else 0
+            top = self._tops[name] = self._top(name)
         return top
 
     def neutral_for(self, top: int) -> str | None:
@@ -1646,7 +1680,7 @@ class Streamer:
             urgency = far_now - ring
             if name in block and level > max(finest, 0):  # the airport's, all at 4096 px
                 level, urgency = max(finest, 0), min(urgency, 0.0)
-            if level == 0 and self.zooms.top(zoom) == MIN_LEVEL:  # built in an 8192 px file
+            if level == 0 and top == MIN_LEVEL:  # built in an 8192 px file
                 s, s_now = far, far_now
                 if above is None:  # the others', and an airport's while its ground is not known:
                     # that level alone in three dimensions, from the path at that height, from the
@@ -2981,7 +3015,7 @@ class Streamer:
                 1 for name, level in built.items() if shown(level, self.top_of(name)) < 0
             ),
             "tint_8192": self.tint_8192,
-            "season": self.season,  # the textures' colours (choose_season): the window says it
+            "season": self.season,  # the textures' colours (choose_season)
             "stale": len(self.stale),
             "flight_plan": None
             if self.flight_plan is None
@@ -3568,9 +3602,10 @@ def run(
         start_season(how, lat, day)
         if streamer.night is not None:  # night at the start's time: its lights made first
             streamer.night.start(lat, lon, streamer.built_copy)
-        streamer.plan(Fix(lat, lon), x_plane_there=False, starting=True)
         if how != "jump":
-            streamer.refresh_flight_plan()  # a new flight may have a new plan
+            # before planning the squares: a new flight plan may change the airports
+            streamer.refresh_flight_plan()
+        streamer.plan(Fix(lat, lon), x_plane_there=False, starting=True)
         if streamer.covers(lat, lon):
             said = "click_running" if how == "click" and not arrival.loading else how
             log(_EXPECTED[said].format(name))

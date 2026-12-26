@@ -70,25 +70,19 @@ def live_names(
     nothing made yet; ``more``: its other arguments (``water``, ``level_of``...)."""
     import threading
 
-    from orthostudio.live.geo import parse_texture_name
     from orthostudio.live.names import Names, RegionTextures
-    from orthostudio.live.region import front_of_pack, pack_held, region_zooms, sources_of_pack
+    from orthostudio.live.region import file_tops, front_of_pack, pack_held, sources_of_pack
     from orthostudio.live.streamer import TextureIndex
 
     sources = sources_of_pack(pack)
     region = RegionTextures(sources, front=front_of_pack(pack), held=pack_held(pack))
     index = TextureIndex(region.entries())
-    zooms = region_zooms(pack)
-
-    def top_of(name: str) -> int:
-        return zooms.top(parse_texture_name(name).zoom)
-
     more.setdefault("ground", region.dsf_of)  # each DSF put in after its files, as in a flight
     return Names(
         pack,
         index.by_tile,
         sources,
-        top_of,
+        file_tops(pack),
         threading.Lock(),
         busy=busy,
         forget=forget,
