@@ -4999,6 +4999,8 @@ def test_a_check_that_failed_is_said_at_the_top_of_the_page() -> None:
     assert "window-note" not in banner
     # and it gives the way to what failed, rather than leaving the user to find the foot
     assert "app.checks_failed_show" in banner and "showChecks" in banner
+    # the list stays open when the status bar is drawn again
+    assert "{ open: opened }" in _function_body(js, "renderStatus")
     # it yields to what is more urgent: an engine that cannot answer says so first
     assert banner.index("app.engine_error") < banner.index("failed.map(checkSentence)")
 

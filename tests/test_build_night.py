@@ -449,6 +449,18 @@ def test_a_tile_is_drawn_from_its_square_s_night_file(tmp_path: Path) -> None:
     assert read_top(made) == NIGHT_TOP
 
 
+def test_no_night_is_drawn_without_the_textures_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tile stops with what to do, not with an internal error."""
+    from orthostudio.live import imaging
+
+    monkeypatch.setattr(imaging, "check_levels", mock.Mock(side_effect=RuntimeError("build it")))
+    with pytest.raises(OsxpError, match="cannot be drawn: build it") as stopped:
+        night.draw_night(T, [_photo(TOWN_TEX)], {}, tmp_path, tmp_path, 1)
+    assert stopped.value.code == "SYS_TOOL_MISSING"
+
+
 def test_a_square_s_night_file_comes_as_live_s_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

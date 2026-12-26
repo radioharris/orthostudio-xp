@@ -101,8 +101,8 @@ def _levels() -> ctypes.CDLL:
 
 
 def check_levels() -> None:
-    """The levels library there and loaded, else RuntimeError (:func:`_levels`): checked at a
-    start (``orthostudio.live.session.prepare``), which refuses rather than build no texture."""
+    """Raise RuntimeError if the levels library is missing or too old. Called at Live's start, by
+    the doctor and before night textures are drawn."""
     _levels()
 
 

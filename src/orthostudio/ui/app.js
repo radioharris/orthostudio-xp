@@ -2743,6 +2743,8 @@ function checkSentence(check) {
       return t("check.store");
     case "triangle4xp":
       return t("check.triangle4xp");
+    case "levels":
+      return t("check.levels");
     case "encoder":
       return t("check.encoder");
     case "http_client":
@@ -2829,6 +2831,7 @@ function renderStatus() {
   } else xp.append(pill(t("status.xplane_missing"), "fail"));
   renderPlanXplane();
 
+  const opened = $("status-doctor").querySelector("details")?.open; // keep the list open when the page refreshes
   const doc = clear($("status-doctor"));
   const checks = Array.isArray(s.doctor) ? s.doctor : s.doctor?.checks || [];
   const n = { ok: 0, warn: 0, fail: 0 };
@@ -2837,7 +2840,7 @@ function renderStatus() {
   if (n.warn) summary.append(" ", pill(t("status.doctor_warn", { warn: n.warn }), "warn"));
   if (n.fail) summary.append(" ", pill(t("status.doctor_fail", { fail: n.fail }), "fail"));
   const list = h("ul", null, checks.map((c) => h("li", null, pill(c.status, c.status === "ok" ? "ok" : c.status === "fail" ? "fail" : c.status === "warn" ? "warn" : "cancelled"), h("span", { class: "name" }, c.name), h("span", null, c.summary || ""))));
-  doc.append(h("details", null, summary, h("div", { class: "popover" }, list)));
+  doc.append(h("details", { open: opened }, summary, h("div", { class: "popover" }, list)));
 
   $("quit-btn").hidden = !s.can_quit;
   renderDiskSizes();

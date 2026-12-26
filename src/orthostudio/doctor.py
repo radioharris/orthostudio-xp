@@ -4,8 +4,8 @@
 
 Checks: Python, the DDS encoder, the
 HTTP client (curl_cffi, libcurl, HTTP/2), free disk at the store root, the X-Plane 12 folder
-(found as every command finds it), the Triangle4XP binary, one Bing tile (skipped offline), the
-store and chunk roots.
+(found as every command finds it), the Triangle4XP binary, the textures library, one Bing tile
+(skipped offline), the store and chunk roots.
 Every check is data (``Check``) so the CLI can print it or emit JSON.
 """
 
@@ -285,6 +285,17 @@ def _triangle() -> Check:
     )
 
 
+def _levels() -> Check:
+    """Check the library that makes Live's textures and the night textures."""
+    from orthostudio.live.imaging import check_levels
+
+    try:
+        check_levels()
+    except RuntimeError as exc:
+        return Check("levels", "fail", str(exc))
+    return Check("levels", "ok", "the textures library is ready")
+
+
 def _map_data(offline: bool) -> Check:
     """Which map data servers answer, and what they say.
 
@@ -561,6 +572,7 @@ def run_doctor(
         lambda: _disk(store_root, {"chunks": chunks_root}, missing),
         lambda: _xplane(xplane),
         _triangle,
+        _levels,
         _architecture,
         _junctions,
         _window,

@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from typer.testing import CliRunner
@@ -41,6 +42,7 @@ def test_doctor_json_offline(tmp_path: Path) -> None:
         "disk",
         "xplane",
         "triangle4xp",
+        "levels",
         "architecture",
         "junctions",
         "window",
@@ -56,6 +58,7 @@ def test_doctor_json_offline(tmp_path: Path) -> None:
         by_name["encoder"]["status"] == "ok"
         and "ispc" in by_name["encoder"]["details"]["available"]
     )
+    assert by_name["levels"]["status"] == "ok"
     assert by_name["bing"]["status"] == "skip"
     assert by_name["map_data"]["status"] == "skip"  # offline asks no server anything
     assert by_name["disk"]["status"] in ("ok", "warn")
@@ -237,3 +240,13 @@ def test_the_doctor_fails_when_no_tile_could_be_built(
     check = next(c for c in report["checks"] if c["name"] == "triangle4xp")
     assert check["status"] == "fail" and "no tile can be built" in check["summary"]
     assert report["ok"] is False and result.exit_code != 0
+
+
+def test_the_doctor_fails_without_the_textures_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The doctor fails and says how to get the library back."""
+    from orthostudio import doctor as doctor_mod
+    from orthostudio.live import imaging
+
+    monkeypatch.setattr(imaging, "check_levels", mock.Mock(side_effect=RuntimeError("build it")))
+    check = doctor_mod._levels()
+    assert (check.status, check.summary) == ("fail", "build it")

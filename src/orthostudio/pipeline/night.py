@@ -187,8 +187,17 @@ def draw_night(
     (:func:`add_night`)."""
     from orthostudio.live.evict import tiles_of
     from orthostudio.live.geo import parse_texture_name
+    from orthostudio.live.imaging import check_levels
     from orthostudio.live.nightwork import file_grid
 
+    try:
+        check_levels()
+    except RuntimeError as exc:
+        raise OsxpError(
+            "SYS_TOOL_MISSING",
+            context={"tool": "osxp_levels"},
+            message=f"The night textures cannot be drawn: {exc}.",
+        ) from exc
     has, grid = file_grid(folder, (tile.lat, tile.lon))
     files = folder if has else None
     if not has:
