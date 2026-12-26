@@ -21,12 +21,13 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from orthostudio.errors import OsxpError
 from orthostudio.live.filesystem import is_folder_link
+from orthostudio.live.flightplan import PLAN_WAIT_S, last_plan
 from orthostudio.live.gate import read_flight_time
 from orthostudio.live.pack import (
     LIGHTS_LINK_NAME,
@@ -63,7 +64,11 @@ from orthostudio.live.scenery import (
     xplane_screen,
     xplane_texture_quality,
 )
+from orthostudio.live.sharpairports import EVERY, AirportChoice, Which, choose
 from orthostudio.live.startwork import StartWork
+
+if TYPE_CHECKING:
+    from orthostudio.live.region import Zooms
 
 Log = Callable[[str], None]
 
@@ -125,6 +130,7 @@ class Options:
     provider: str = "BI"
     max_zoom: int = 16
     max_zoom_airports: int = 18
+    airports: Which = "icao"  # which airports get it
     simbrief_user: str = ""  # whose last SimBrief plan the path ahead follows; empty: none
     overlays: str = "auto"  # AutoOrtho's roads, forests and buildings where none are: "off"
     language: str = "en"  # the Live window's: the plugin's words in X-Plane
@@ -196,6 +202,7 @@ class Prepared:
     # the squares whose roads another pack draws, and those lit by the pilot's own tiles
     drawn: set = field(default_factory=set)
     tiles_lit: set = field(default_factory=set)
+    airports: AirportChoice = EVERY  # airports to make sharper
 
 
 def xplane_dir(explicit: Path | None) -> Path:
@@ -222,6 +229,36 @@ def _recorded_sources(pack: Path) -> list[str]:
         return []
 
 
+def airport_choice(options: Options, log: Log) -> AirportChoice:
+    """The airports this start makes sharper (:func:`orthostudio.live.sharpairports.choose`). A
+    test flight's own region has them all."""
+    if options.source is not None:
+        return EVERY
+    return choose(
+        options.max_zoom,
+        options.max_zoom_airports,
+        options.airports,
+        options.simbrief_user,
+        lambda user: last_plan(user, PLAN_WAIT_S),
+        log,
+    )
+
+
+def pack_zooms(options: Options, airports: AirportChoice, ready_made: bool, log: Log) -> Zooms:
+    """The zooms this start lays the pack out for. The choice of ``airports`` is part of them where
+    some squares are ``ready_made`` (:mod:`orthostudio.live.sharpairports`)."""
+    from orthostudio.airports import default_index_path
+    from orthostudio.live.region import Zooms
+
+    zooms = Zooms(options.max_zoom, options.max_zoom_airports)
+    if airports == EVERY or not airports.remake or not ready_made:
+        return zooms
+    if not default_index_path().is_file():
+        log(f"airports: no airport list ({default_index_path()}), every airport made sharper")
+        return zooms
+    return replace(zooms, airports=airports)
+
+
 def region_ready(pack: Path, meshes: Meshes) -> bool:
     """Whether ``pack`` holds the meshes a start sets it up from already (``meshes``: the regions
     in their order, the squares in front of Live): set up from them, nothing to set up again
@@ -246,13 +283,15 @@ def relayout_due(options: Options) -> bool:
     else (:func:`orthostudio.live.region.relayout`): the window says so while it does, some
     seconds after a zoom changed (the user, 2026-10-10: it said it put the pack in X-Plane). A
     pack not set up yet: no."""
-    from orthostudio.live.region import LAYOUT_FIXED, REGION_MARKER, Zooms, region_layout
+    from orthostudio.live.region import LAYOUT_FIXED, REGION_MARKER, region_layout
 
     pack_dir = options.pack or default_pack_dir()
     if not (pack_dir / REGION_MARKER).is_file():
         return False
-    return region_layout(pack_dir) != (
-        Zooms(options.max_zoom, options.max_zoom_airports),
+    laid_out, layout = region_layout(pack_dir)
+    return (laid_out.max_zoom, laid_out.max_zoom_airports, layout) != (
+        options.max_zoom,
+        options.max_zoom_airports,
         LAYOUT_FIXED,
     )
 
@@ -349,14 +388,15 @@ def prepare(options: Options, log: Log) -> Prepared:
     Raises :class:`RefusedError` when streaming cannot start: before installing anything, or, past
     Live's line, with the line it checked unchecked again. Without the plugin (``no_plugin``, or
     one that cannot be installed), an earlier one is taken out of an X-Plane not running."""
+    from orthostudio.airports import default_index_path
     from orthostudio.live import plugin
     from orthostudio.live.gate import GATE_PORT, Gate
     from orthostudio.live.region import (
         LAYOUT_FIXED,
         TerLines,
-        Zooms,
         compress_nights,
         needs_relayout,
+        new_airports_list,
         night_smaller,
         region_layout,
         relayout,
@@ -368,6 +408,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         set_zooms,
         setup_region,
         soft_banks,
+        squares_cut_here,
     )
     from orthostudio.live.route import AirportIndex, Route, airport_files, apt_dat
     from orthostudio.live.streamer import Fix
@@ -420,11 +461,12 @@ def prepare(options: Options, log: Log) -> Prepared:
             meshstore.settle(live_root(), log, options.work)
     except OSError as e:  # the regions as they are: the checks below say what is missing
         log(f"Live's regions could not be checked: {e}")
+    airports = airport_choice(options, log)
     # what Live's own regions hold, the other tools' meshes as they are now (their meshes and
     # their roads go together) and the meshes in their order, once for the start: its flight reads
     # what the pack was set up with (scenery.start_meshes, region.start_held)
     held, other, (sources, front) = start_meshes(
-        xp_dir, pack_dir, options.source, log, options.rivers_fade
+        xp_dir, pack_dir, options.source, log, options.rivers_fade, airports
     )
     from orthostudio.live.names import terrain_folder
 
@@ -468,7 +510,9 @@ def prepare(options: Options, log: Log) -> Prepared:
             raise RefusedError(str(e)) from e
         fix = Fix(lat, lon)
         clock.done("departure")
-    zooms = Zooms(options.max_zoom, options.max_zoom_airports)
+    every, cut_here = squares_cut_here(sources, held, front)
+    zooms = pack_zooms(options, airports, len(cut_here) < every, log)
+    listed = default_index_path()
     try:  # the pack laid out for this start
         refuse_redo(sources, pack_dir, front, held)
         setup_region(
@@ -499,7 +543,12 @@ def prepare(options: Options, log: Log) -> Prepared:
             log(f"{left} unfinished files a stopped Live left among the textures removed")
         compress_nights(pack_dir, log)
         laid_out, layout = region_layout(pack_dir)
-        if (laid_out, layout) != (zooms, LAYOUT_FIXED):  # each texture at its new size
+        if xplane_running() and laid_out.airports != zooms.airports:
+            # X-Plane keeps a texture at the size it first read
+            log("airports: the ones made sharper stay as they were until a start without X-Plane")
+            zooms = replace(zooms, airports=laid_out.airports)
+        fresh_list = not xplane_running() and new_airports_list(pack_dir, zooms, listed)
+        if (laid_out, layout) != (zooms, LAYOUT_FIXED) or fresh_list:  # each at its new size
             if xplane_running() and needs_relayout(pack_dir, zooms):
                 raise RefusedError(
                     "the zoom changed and X-Plane is running: it keeps a texture at the size it "
@@ -508,9 +557,9 @@ def prepare(options: Options, log: Log) -> Prepared:
             if layout < LAYOUT_FIXED:  # a pack of before: laid out once, every texture
                 from orthostudio.live import machine
 
-                relayout(pack_dir, zooms, log, workers=machine.share().encoders)
+                relayout(pack_dir, zooms, log, machine.share().encoders, listed)
             else:  # each texture as its square is made (region.set_zooms)
-                set_zooms(pack_dir, zooms, log)
+                set_zooms(pack_dir, zooms, log, listed)
     except PermissionError as e:  # a file the system refuses to move, in a sentence
         raise RefusedError(held_open(e)) from e
     finally:  # what this start, or one that stopped, set aside (region._terrain_out)
@@ -593,6 +642,7 @@ def prepare(options: Options, log: Log) -> Prepared:
             list(other.chosen_overlays),
             drawn,
             tiles_lit,
+            airports,
         )
     except BaseException:
         # a start that ends here unchecks the line it checked, as a stop does: left checked, it
@@ -976,6 +1026,9 @@ def follow(
                     log=log,
                     covered=prepared.covered,
                     simbrief_user=options.simbrief_user,
+                    airports=prepared.airports,
+                    # no need when airports use the ground's zoom
+                    airports_follow=options.airports == "flight" and prepared.airports.remake,
                     tint_8192=options.tint_8192,
                     looks=options.looks,
                     season=season,

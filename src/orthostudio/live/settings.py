@@ -27,6 +27,8 @@ from orthostudio.install.library import tile_from_name
 from orthostudio.live import settings_file
 from orthostudio.live.filesystem import folder_identity
 from orthostudio.live.geo import tile_name
+from orthostudio.live.rings import AIRPORTS_MIN_ZOOM
+from orthostudio.live.sharpairports import Which
 from orthostudio.textures.ter import GROUND_ROUGHNESS, ROUGHNESS_STEPS
 
 TABLE = "stream"
@@ -103,14 +105,20 @@ class LiveSettings(BaseModel):
     """Disk Live may take, one space as AutoOrtho's and XPME's cache: half for the textures built
     (beyond it, the farthest are made coarser), half for the downloaded imagery (beyond it, the
     oldest goes). Two spaces, set apart, confused a user (2026-09-27): which one to raise? Never
-    less than :func:`disk_floor` for the zooms: a smaller one is raised to it (``_disk_floor``).
+    less than :func:`disk_floor` for the zooms: a smaller one is raised to it (``_floors``).
     20 GB by default, both zooms' floor, 40 GB until 2026-10-12."""
     max_zoom: int = Field(16, ge=14, le=17)
     """AutoOrtho's max_zoom: the zoom of the textures away from airports. Below the mesh's (16), a
     smaller texture; 17, an 8192 px one."""
-    max_zoom_airports: int = Field(18, ge=16, le=19)
+    max_zoom_airports: int = Field(18, ge=AIRPORTS_MIN_ZOOM, le=19)
     """AutoOrtho's max_zoom_near_airports: the zoom of the mesh's ZL18 textures, around airports;
-    19, an 8192 px one."""
+    19, an 8192 px one. Never below :attr:`max_zoom` (``_floors``). When equal, airports have the
+    same detail as the ground and :attr:`airports` has no effect."""
+    airports: Which = "icao"
+    """Which airports get :attr:`max_zoom_airports` (:mod:`orthostudio.live.sharpairports`).
+    "flight": the departure, arrival and alternates of the last SimBrief plan
+    (:attr:`simbrief_user`), or none without a plan. "icao": those with an ICAO code. "all": every
+    airport."""
     provider: str = "BI"
     """The imagery source: a code of OrthoStudio XP's sources
     (:func:`orthostudio.live.providers.registry`)."""
@@ -216,18 +224,21 @@ class LiveSettings(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _disk_floor(cls, data: Any) -> Any:
-        """The disk space raised to its floor for the zooms, rather than refused: a pilot set at
-        12 GB who chooses ZL17 gets 20, and the window says so."""
+    def _floors(cls, data: Any) -> Any:
+        """Raise values below their floor instead of refusing them. The airports' zoom is raised to
+        the ground's, so airports are never less sharp than the ground around them. The disk space
+        is raised to what the zooms need (:func:`disk_floor`): a pilot with 12 GB who chooses ZL17
+        gets 20, and the window says so."""
         if not isinstance(data, dict):
             return data
         try:
-            floor = disk_floor(
-                int(data.get("max_zoom", 16)), int(data.get("max_zoom_airports", 18))
-            )
+            zoom, airports = int(data.get("max_zoom", 16)), int(data.get("max_zoom_airports", 18))
+            floor = disk_floor(zoom, airports)
             disk = float(data["disk_gb"]) if "disk_gb" in data else None
         except (TypeError, ValueError):
             return data  # the fields' own checks say what is wrong
+        if AIRPORTS_MIN_ZOOM <= airports < zoom:
+            data = {**data, "max_zoom_airports": zoom}
         if disk is not None and 0 < disk < floor:  # nought or less: wrong, refused as it was
             data = {**data, "disk_gb": floor}
         return data

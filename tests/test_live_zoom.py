@@ -202,6 +202,22 @@ def test_the_pack_laid_out_for_the_zoom(tmp_path: Path) -> None:
     assert needs_relayout(pack, Zooms(16, 19))
 
 
+def test_every_pair_of_zooms_the_window_offers(tmp_path: Path) -> None:
+    """Each zoom sizes its own textures, whatever the other is, both in a new pack and when an
+    existing one changes."""
+    side = {(16, 15): 2048, (16, 16): 4096, (16, 17): 8192}
+    side |= {(18, 15): 512, (18, 16): 1024, (18, 17): 2048, (18, 18): 4096, (18, 19): 8192}
+    changed = region(tmp_path / "changed", Zooms(16, 18))
+    for ground in (15, 16, 17):
+        for airports in range(ground, 20):
+            zooms = Zooms(ground, airports)
+            relayout(changed, zooms, log=quiet)
+            for pack in (region(tmp_path / f"{ground}-{airports}", zooms), changed):
+                assert region_zooms(pack) == zooms and not needs_relayout(pack, zooms)
+                sides = [side_of(pack / "textures" / f"{name}.dds") for name in (NAMES[0], AIRPORT)]
+                assert sides == [side[16, ground], side[18, airports]], zooms
+
+
 def test_the_mesh_zooms_are_the_pack_as_it_was(tmp_path: Path) -> None:
     """A pack set up before zooms could be set: 4096 px everywhere, the same as ZL16 and ZL18."""
     pack = region(tmp_path)
@@ -1447,24 +1463,31 @@ def test_an_8192_px_texture_made_coarser_keeps_its_size(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(Image is None, reason="needs numpy, Pillow and ispc_texcomp")
 @pytest.mark.parametrize(
-    ("max_zoom", "level", "side"), [(17, -1, 8192), (16, 0, 4096), (14, 2, 1024)]
+    ("texture", "max_zoom", "max_zoom_airports", "level", "side"),
+    [
+        (NAMES[0], 17, 18, -1, 8192),
+        (NAMES[0], 16, 18, 0, 4096),
+        (NAMES[0], 14, 18, 2, 1024),
+        (AIRPORT, 16, 17, 1, 2048),
+        (AIRPORT, 17, 17, 1, 2048),
+    ],
 )
 def test_the_streamer_builds_to_the_file_size(
-    tmp_path: Path, max_zoom: int, level: int, side: int
+    tmp_path: Path, texture: str, max_zoom: int, max_zoom_airports: int, level: int, side: int
 ) -> None:
-    pack = region(tmp_path, Zooms(max_zoom, 18))
+    pack = region(tmp_path, Zooms(max_zoom, max_zoom_airports))
     cache = ChunkCache(tmp_path / "c.sqlite")
     s = Streamer(
         pack,
         cache,
         FakeDownloader,
         max_zoom=max_zoom,
-        max_zoom_airports=18,
+        max_zoom_airports=max_zoom_airports,
         workers=2,
         reach_km=0.0,
         log=quiet,
     )
-    name = f"{NAMES[0]}.dds"
+    name = f"{texture}.dds"
     lat, lon = parse_texture_name(name).center
     jobs = s.plan(Fix(lat, lon), x_plane_there=False, starting=True)
     assert jobs[name][1] == level  # the sharpest level X-Plane reads there

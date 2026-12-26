@@ -27,6 +27,7 @@ from functools import cached_property
 
 from .route import KM_PER_DEG, lon_diff, wrap_lon
 
+PLAN_WAIT_S = 5.0  # a start, or a flight's squares, wait at most this long for the plan
 ROUTE_KM = 15.0  # the aircraft this near the route follows it
 WRONG_WAY_DEG = 100.0  # an aircraft flying this far from the route's way is not following it
 MOVING_MS = 25.0  # slower, taxiing or turning on the ground: its track says nothing of the route
@@ -58,6 +59,8 @@ class FlightPlan:
     points: list[LatLon]
     briefing: str = ""
     idents: list[str] = field(default_factory=list)
+    airports: tuple[str, ...] = ()
+    """ICAO codes of the departure, arrival and alternates (:func:`airports_of`)."""
 
     def nearest(self, lat: float, lon: float) -> tuple[float, int, float]:
         """The route's point nearest (lat, lon): how far it is (km), its leg (from point ``leg``
@@ -167,6 +170,18 @@ class FlightPlan:
         return _between(a, b, f), math.degrees(math.atan2(east, north)) % 360.0
 
 
+def airports_of(doc: dict) -> tuple[str, ...]:
+    """The ICAO codes of a SimBrief briefing's departure, arrival and alternates, without repeats.
+    SimBrief gives one alternate as an object and several as a list; either is empty for none."""
+    alternates = doc.get("alternate")
+    ends = [doc.get("origin"), doc.get("destination")]
+    ends += alternates if isinstance(alternates, list) else [alternates]
+    codes = [end.get("icao_code") for end in ends if isinstance(end, dict)]
+    return tuple(
+        dict.fromkeys(c.strip().upper() for c in codes if isinstance(c, str) and c.strip())
+    )
+
+
 def plan_of(doc: dict) -> FlightPlan | None:
     """A SimBrief briefing (its JSON) as a route, or None when it holds none."""
     from orthostudio.api.simbrief import route_of
@@ -178,16 +193,18 @@ def plan_of(doc: dict) -> FlightPlan | None:
     params = doc.get("params") if isinstance(doc.get("params"), dict) else {}
     briefing = str(params.get("request_id") or params.get("time_generated") or "")
     idents = [p["ident"] for p in route["points"]]
-    return FlightPlan(f"{route['from']}-{route['to']}", points, briefing, idents)
+    name = f"{route['from']}-{route['to']}"
+    return FlightPlan(name, points, briefing, idents, airports_of(doc))
 
 
-def last_plan(user: str) -> tuple[FlightPlan | None, str]:
-    """The pilot's last SimBrief plan, or None and why (the network, an unknown name...)."""
+def last_plan(user: str, wait_s: float | None = None) -> tuple[FlightPlan | None, str]:
+    """The pilot's last SimBrief plan, or None and why (the network, an unknown name...). Gives up
+    after ``wait_s`` seconds, 20 by default."""
     try:
-        from orthostudio.api.simbrief import _fetch, simbrief_url
+        from orthostudio.api.simbrief import DEADLINE_S, _fetch, simbrief_url
     except ImportError as e:  # the engine's server part is not installed
         return None, str(e)
-    body, error = _fetch(simbrief_url(user.strip()))
+    body, error = _fetch(simbrief_url(user.strip()), wait_s or DEADLINE_S)
     if body is None:
         return None, error
     try:

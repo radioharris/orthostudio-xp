@@ -142,8 +142,8 @@ def stream(
     max_zoom_airports: Annotated[
         int | None,
         typer.Option(
-            help="AutoOrtho's max_zoom_near_airports, 16 to 19: the zoom around airports "
-            "(default 18)"
+            help="AutoOrtho's max_zoom_near_airports, 15 to 19: the zoom around airports, "
+            "at least the one away from them (default 18)"
         ),
     ] = None,
     simbrief: Annotated[
@@ -229,15 +229,17 @@ def stream(
             space = LiveSettings.model_validate({**saved.model_dump(), "disk_gb": disk_gb})
         except ValueError as e:
             raise typer.Exit(_fail(f"--disk-gb: {e}")) from e
+    ground = saved.max_zoom if max_zoom is None else max_zoom
     options = session.Options(
         xplane=xplane,
         pack=pack,
         start=start,
         provider=provider or saved.provider,
-        max_zoom=saved.max_zoom if max_zoom is None else max_zoom,
-        max_zoom_airports=(
-            saved.max_zoom_airports if max_zoom_airports is None else max_zoom_airports
+        max_zoom=ground,
+        max_zoom_airports=max(
+            ground, saved.max_zoom_airports if max_zoom_airports is None else max_zoom_airports
         ),
+        airports=saved.airports,
         simbrief_user=saved.simbrief_user if simbrief is None else simbrief,
         margin=margin,
         camera_reach_km=camera_reach_km,

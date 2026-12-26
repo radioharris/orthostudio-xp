@@ -46,6 +46,7 @@ from orthostudio.launch import NO_CONSOLE_WINDOW
 from orthostudio.live.filesystem import folder_link, is_folder_link, remove_folder_link
 from orthostudio.live.geo import tile_name
 from orthostudio.live.pack import LINK_NAME, LINK_NAMES
+from orthostudio.live.sharpairports import AS_MADE, AirportChoice
 
 if TYPE_CHECKING:
     from orthostudio.live.settings import LiveSettings
@@ -701,20 +702,22 @@ def start_meshes(
     source: Path | None,
     log: Callable[[str], None],
     soft_banks: bool,
+    airports: AirportChoice = AS_MADE,
 ) -> StartMeshes:
     """What a start on Live's pack ``pack`` sets it up from, decided once, by a start
     (``session.prepare``) and the command line's set-up alike: X-Plane's own mesh readied where it
     is chosen (``xpsquares.settle``), what Live's own meshes hold for it (:func:`live_held`), the
     folders of other tools' meshes read now with that (:func:`other_mesh_found`), and the meshes
     in their order (:func:`default_meshes`); a test flight's own region (``source``) alone, no
-    folder read. ``soft_banks``: X-Plane's squares made with their water faded."""
+    folder read. ``soft_banks``: X-Plane's squares made with their water faded; ``airports``: the
+    airports to make sharper; by default, squares already made are kept."""
     from orthostudio.live import xpsquares
     from orthostudio.live.pack import live_root
 
     root = live_root()
     if source is not None:
         return StartMeshes(live_held(root, pack), NO_OTHER_MESHES, Meshes([source], {}))
-    xpsquares.settle(root, xplane, log, xplane_running(), soft_banks, pack=pack)
+    xpsquares.settle(root, xplane, log, xplane_running(), soft_banks, pack=pack, airports=airports)
     held = live_held(root, pack)
     other = other_mesh_found(xplane, root, pack=pack, held=held)
     return StartMeshes(held, other, default_meshes(xplane, other=other))

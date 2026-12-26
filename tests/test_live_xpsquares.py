@@ -111,15 +111,16 @@ def live_region_named(root: Path, region: str, *squares) -> Path:
     return eur
 
 
-def stream(pack: Path, tmp: Path, said: list[str]) -> Streamer:
+def stream(pack: Path, tmp: Path, said: list[str], **options) -> Streamer:
     """A stream on the pack as a start leaves it, its squares made by the test one at a time,
-    X-Plane's in a thread of the test's process."""
+    X-Plane's in a thread of the test's process; ``options``: the streamer's."""
     st = Streamer(
         pack,
         ChunkCache(tmp / "cache.sqlite"),
         FakeDownloader,
         log=said.append,
         region_lists=lists_dir(live_root()),
+        **options,
     )
     assert st.xplane_mesh is not None
     st.xplane_mesh._pool = ThreadPoolExecutor(1)
@@ -493,13 +494,13 @@ def made(st: Streamer, square: tuple[int, int] = SQ) -> None:
     assert square in st.names.done
 
 
-def made_in(mesh: Path, square: tuple[int, int]) -> tuple[str, SquareMade]:
+def made_in(mesh: Path, square: tuple[int, int]) -> tuple[dict, SquareMade]:
     """``square`` made in X-Plane's mesh's folder ``mesh`` as a maker's process returns it: its
     DSF and its terrain list there."""
     put(mesh, square)
     square_list(mesh, square).parent.mkdir(parents=True, exist_ok=True)
     square_list(mesh, square).write_text("", encoding="ascii")
-    return "1 2 3", SquareMade(mesh, mesh, None, {"total_s": 0.0, "textures": 0})
+    return {"mesh": "1 2 3"}, SquareMade(mesh, mesh, None, {"total_s": 0.0, "textures": 0})
 
 
 class MadeAtOnce:
