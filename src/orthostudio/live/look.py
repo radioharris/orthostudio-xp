@@ -185,10 +185,9 @@ def look_blocks(blocks: bytes, look: Look | tuple | None) -> bytes:
     from .imaging import four_colour
 
     table = _table_565(look.values())
-    a = np.frombuffer(blocks, dtype=np.uint8).reshape(-1, 8).copy()
-    ends = a[:, 0:4].copy().view("<u2")
-    a[:, 0:4] = table[ends].astype("<u2").view(np.uint8).reshape(-1, 4)
-    return four_colour(a.tobytes())
+    a = np.frombuffer(blocks, dtype="<u2").reshape(-1, 4).copy()
+    a[:, :2] = table[a[:, :2]]
+    return four_colour(a)
 
 
 def _astronomical(day: int, year: int) -> str:

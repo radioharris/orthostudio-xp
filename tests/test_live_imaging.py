@@ -22,7 +22,7 @@ from orthostudio.live.providers import (
 )
 
 try:
-    import ispc_texcomp  # noqa: F401
+    import ispc_texcomp
     import numpy as np
     from PIL import Image
 except ImportError:  # pragma: no cover - outside the project's environment
@@ -113,8 +113,60 @@ def _tile(lat: float, lon: float, zoom: int) -> tuple[int, int]:
     return int((lon + 180) / 360 * n), int(y)
 
 
+def numpy_four_colour(blocks):
+    """``imaging.four_colour`` as numpy did it before the library: the bytes it must give."""
+    a = np.frombuffer(blocks, dtype=np.uint8).reshape(-1, 8).copy()
+    c0 = a[:, 0].astype(np.uint16) | (a[:, 1].astype(np.uint16) << 8)
+    c1 = a[:, 2].astype(np.uint16) | (a[:, 3].astype(np.uint16) << 8)
+    idx = a[:, 4:8].copy().view("<u4").ravel()
+    idx[c0 == c1] = 0
+    three = c0 < c1
+    a[three, 0:2], a[three, 2:4] = a[three, 2:4].copy(), a[three, 0:2].copy()
+    old, new = idx[three], np.zeros(int(three.sum()), dtype=np.uint32)
+    remap = np.array([1, 0, 2, 2], dtype=np.uint32)
+    for texel in range(16):
+        shift = np.uint32(2 * texel)
+        new |= remap[(old >> shift) & np.uint32(3)] << shift
+    idx[three] = new
+    a[:, 4:8] = idx.view(np.uint8).reshape(-1, 4)
+    return a.tobytes()
+
+
+def numpy_rgba(rgb):
+    """The compressor's pixels as numpy made them before the library: opaque, the sides padded to
+    a multiple of 4 with their last texels."""
+    h, w = rgb.shape[:2]
+    ph, pw = max(4, (h + 3) // 4 * 4), max(4, (w + 3) // 4 * 4)
+    rgba = np.empty((ph, pw, 4), dtype=np.uint8)
+    rgba[:h, :w, :3] = rgb
+    rgba[:h, :w, 3] = 255
+    rgba[h:, :w] = rgba[h - 1 : h, :w]
+    rgba[:, w:] = rgba[:, w - 1 : w]
+    return rgba
+
+
+def numpy_bc1(rgb):
+    """``imaging.encode_bc1`` around the same compressor, all else numpy's."""
+    rgba = numpy_rgba(rgb)
+    h, w = rgba.shape[:2]
+    blocks = ispc_texcomp.compress_blocks_bc1(ispc_texcomp.RGBASurface(rgba, w, h))
+    return numpy_four_colour(blocks[: h * w // 2])
+
+
+GUARD = 64
+
+
+def guarded(size):
+    """``size`` bytes to write to, with :data:`GUARD` bytes on each side, all 0xA5."""
+    return np.full(size + 2 * GUARD, 0xA5, dtype=np.uint8)
+
+
 @unittest.skipIf(np is None, "needs numpy, Pillow and ispc_texcomp")
 class ImagingTest(unittest.TestCase):
+    def assert_guards_kept(self, buffer, said):
+        kept = (buffer[:GUARD] == 0xA5).all() and (buffer[-GUARD:] == 0xA5).all()
+        self.assertTrue(kept, f"written outside the buffer: {said}")
+
     def test_a_see_through_piece_is_no_imagery(self):
         """A see-through PNG, wholly or partly empty (USGS's where it has no photo), is "no
         imagery"; a photo is not."""
@@ -338,6 +390,185 @@ class ImagingTest(unittest.TestCase):
             finally:
                 imaging._levels.cache_clear()
         imaging.check_levels()  # this checkout's own build loads
+
+    def test_a_library_older_than_the_code_says_so(self):
+        """A checkout pulled and not built again: its library loads but lacks a function. Said
+        with what to do, at Live's start and by each function that needs it, never ctypes'
+        AttributeError."""
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from orthostudio.live import imaging
+
+        def function():
+            return SimpleNamespace(argtypes=None, restype=None)
+
+        names = ["first", "next", "stored", "rgba", "four_colour"]
+        rgb = np.zeros((4, 4, 3), dtype=np.uint8)
+        calls = (
+            imaging.check_levels,
+            lambda: imaging.mip_chain(rgb),
+            lambda: imaging.encode_bc1(rgb),
+            lambda: imaging.four_colour(bytes(8)),
+        )
+        self.addCleanup(imaging._levels.cache_clear)
+        for missing in ("rgba", "four_colour"):
+            old = SimpleNamespace(
+                **{f"osxp_levels_{name}": function() for name in names if name != missing}
+            )
+            for call in calls:
+                imaging._levels.cache_clear()
+                with (
+                    mock.patch.object(imaging.ctypes, "CDLL", return_value=old),
+                    self.assertRaisesRegex(
+                        RuntimeError,
+                        f"older.*osxp_levels_{missing}.*quit OrthoStudio XP.*cmake -S native",
+                    ),
+                ):
+                    call()
+
+    def test_blocks_need_the_library(self):
+        """No library: the encoding of a level says how to build it, as its smaller levels do."""
+        from unittest import mock
+
+        from orthostudio.live import imaging
+
+        self.addCleanup(imaging._levels.cache_clear)
+        for call in (
+            lambda: imaging.encode_bc1(np.zeros((4, 4, 3), dtype=np.uint8)),
+            lambda: imaging.four_colour(bytes(8)),
+        ):
+            imaging._levels.cache_clear()
+            with (
+                mock.patch.object(imaging, "native_library", return_value=None),
+                self.assertRaisesRegex(RuntimeError, "missing.*cmake -S native/levels"),
+            ):
+                call()
+
+    def test_four_colour_is_numpy_s_for_every_index_byte(self):
+        """Each of the 256 index bytes, at each of a block's four places, the others taking other
+        values, with the first colour smaller, equal and larger, by its low or its high byte."""
+        from orthostudio.live.imaging import four_colour
+
+        pairs = [
+            (0x0000, 0x0000), (0xFFFF, 0xFFFF), (0x1234, 0x1234),
+            (0x0000, 0xFFFF), (0xFFFF, 0x0000), (0x7FFF, 0x8000), (0x8000, 0x7FFF),
+            (0x1234, 0x1235), (0x1235, 0x1234), (0x12FF, 0x1300), (0x1300, 0x12FF),
+        ]  # fmt: skip
+        blocks = b"".join(
+            struct.pack("<HH", *pair)
+            + bytes((byte + (k != place) * 85 * k) % 256 for k in range(4))
+            for pair in pairs
+            for place in range(4)
+            for byte in range(256)
+        )
+        idx = np.frombuffer(blocks, dtype=np.uint8).reshape(len(pairs), 4, 256, 8)[..., 4:]
+        for place in range(4):
+            self.assertEqual(len(np.unique(idx[0, place, :, place])), 256)
+        out = four_colour(blocks)
+        self.assertIsInstance(out, bytes)
+        self.assertEqual(out, numpy_four_colour(blocks))
+        self.assertEqual(four_colour(out), out)  # already in the mode: left as they are
+
+    def test_four_colour_is_numpy_s_on_any_blocks(self):
+        """Random blocks, one to more than a texture's band has, in any buffer of bytes."""
+        from orthostudio.live.imaging import four_colour
+
+        rng = np.random.default_rng(7)
+        for count in (0, 1, 2, 3, 5, 15, 16, 17, 33, 200_001):
+            blocks = rng.bytes(8 * count)
+            want = numpy_four_colour(blocks)
+            self.assertEqual(four_colour(blocks), want, f"{count} blocks")
+            self.assertEqual(four_colour(memoryview(blocks)), want)
+            self.assertEqual(four_colour(np.frombuffer(blocks, dtype="<u2").reshape(-1, 4)), want)
+
+    def test_four_colour_refuses_what_is_not_whole_blocks(self):
+        from orthostudio.live.imaging import four_colour
+
+        for size in (1, 7, 9, 12):
+            with self.assertRaises(ValueError, msg=f"{size} bytes"):
+                four_colour(bytes(size))
+        with self.assertRaises(ValueError):  # not in a row in memory
+            four_colour(np.zeros((6, 8), dtype=np.uint8)[::2])
+        with self.assertRaises(TypeError):
+            four_colour("a" * 8)
+
+    def test_the_library_writes_only_its_blocks(self):
+        """Nothing written before or after the blocks, nor in the ones read; the blocks may be
+        read at any address."""
+        from orthostudio.live import imaging
+
+        rng = np.random.default_rng(8)
+        for count in (0, 1, 2, 7, 16, 33):
+            for shift in (0, 1, 3):
+                room = np.frombuffer(rng.bytes(8 * count + shift + 1), dtype=np.uint8).copy()
+                blocks, before = room[shift : shift + 8 * count], room.copy()
+                out = guarded(8 * count + shift)
+                imaging._levels().osxp_levels_four_colour(
+                    room.ctypes.data + shift, count, out.ctypes.data + GUARD + shift
+                )
+                said = f"{count} blocks, {shift} bytes off"
+                got = out[GUARD + shift : GUARD + shift + 8 * count].tobytes()
+                self.assertEqual(got, numpy_four_colour(blocks.tobytes()), said)
+                self.assertTrue((out[: GUARD + shift] == 0xA5).all(), said)
+                self.assert_guards_kept(out, said)
+                np.testing.assert_array_equal(room, before, err_msg=said)
+
+    def test_the_compressor_s_pixels_are_numpy_s_at_any_size(self):
+        """Every side from 1 to 9 and around the widths a processor takes at once: numpy's pixels
+        and padding, nothing written outside them nor in the texels read."""
+        from orthostudio.live import imaging
+
+        rng = np.random.default_rng(9)
+        sizes = [(h, w) for h in range(1, 10) for w in range(1, 10)]
+        sizes += [(h, w) for h in (1, 3, 4) for w in (15, 16, 17, 31, 32, 33, 47, 63, 65, 257)]
+        for h, w in sizes:
+            rgb = rng.integers(0, 256, (h, w, 3), dtype=np.uint8)
+            before, want = rgb.copy(), numpy_rgba(rgb)
+            out = guarded(want.size)
+            imaging._levels().osxp_levels_rgba(
+                rgb.ctypes.data, w, h, want.shape[1], want.shape[0], out.ctypes.data + GUARD
+            )
+            got = out[GUARD:-GUARD].reshape(want.shape)
+            np.testing.assert_array_equal(got, want, err_msg=f"{w}x{h}")
+            self.assert_guards_kept(out, f"{w}x{h}")
+            np.testing.assert_array_equal(rgb, before)
+
+    def test_bc1_is_numpy_s(self):
+        """A level's blocks, the compressor's pixels and the four-colour pass by the library, are
+        those numpy made around the same compressor: odd sizes, more than a band, and arrays
+        numpy took whose texels do not follow each other in memory or are not RGB bytes."""
+        from orthostudio.live import imaging
+
+        rng = np.random.default_rng(10)
+        rgb = rng.integers(0, 256, (70, 90, 3), dtype=np.uint8)
+        images = {f"{w}x{h}": rgb[:h, :w] for h in (1, 2, 3, 4, 5, 18) for w in (1, 2, 3, 4, 7, 90)}
+        images |= {
+            "more than a band": rng.integers(0, 256, (imaging.STRIP + 6, 9, 3), dtype=np.uint8),
+            "every other row and column": rgb[::2, ::2],
+            "upside down, BGR": rgb[::-1, :, ::-1],
+            "by columns": np.asfortranarray(rgb),
+            "one row repeated": np.broadcast_to(rgb[:1], (12, 90, 3)),
+            "grey": rgb[:, :, :1],
+            "float32": rgb.astype(np.float32) + np.float32(0.7),
+            "int64": rgb.astype(np.int64),
+        }
+        for said, image in images.items():
+            self.assertEqual(imaging.encode_bc1(image), numpy_bc1(image), said)
+
+    def test_bc1_refuses_what_is_no_image(self):
+        """The library reads and writes where it is told: a wrong shape stops before it."""
+        from unittest import mock
+
+        from orthostudio.live import imaging
+
+        library = mock.Mock()
+        with mock.patch.object(imaging, "_levels", return_value=library):
+            for shape in ((4,), (4, 4), (4, 0, 3), (4, 4, 0), (4, 4, 2), (4, 4, 4), (4, 4, 3, 1)):
+                with self.assertRaises(ValueError, msg=str(shape)):
+                    imaging.encode_bc1(np.zeros(shape, dtype=np.uint8))
+            self.assertEqual(imaging.encode_bc1(np.zeros((0, 4, 3), dtype=np.uint8)), b"")
+        self.assertEqual(library.mock_calls, [])
 
     def test_bc1_by_bands_is_the_same(self):
         """A level is encoded a band of rows at a time, to spare memory: the very blocks, in the

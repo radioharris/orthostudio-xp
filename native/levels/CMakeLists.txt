@@ -1,4 +1,4 @@
-# Live's levels (orthostudio.live.imaging): a library of its own, osxp_levels.
+# Live's levels and BC1 blocks (orthostudio.live.imaging): a library of its own, osxp_levels.
 #
 #   cmake -S native/levels -B native/levels/build && cmake --build native/levels/build --config Release
 #
