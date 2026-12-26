@@ -7,6 +7,7 @@ While X-Plane loads scenery in flight it works only on what X-Plane reads."""
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from pathlib import Path
 
@@ -265,4 +266,65 @@ def test_what_x_plane_reads_now_takes_every_encoder(tmp_path: Path) -> None:
         assert s.choose_encodes(now, busy(ahead_=1)) == []  # in all
         assert s.choose_encodes(sharp + now, busy(sharp_now=1)) == []  # an 8192 px one counts
     finally:
+        s.cache.close()
+
+
+def test_live_builds_on_while_another_program_reads_the_photo_cache(tmp_path: Path) -> None:
+    """The textures are built all the same, and their pieces are kept once the file is free."""
+    pack = tmp_path / "pack"
+    set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
+    path, logged = tmp_path / "c.sqlite", []
+    cache = ChunkCache(path)
+    cache.put_many("other", [((16, x, 0), 1, b"photo") for x in range(2)])
+    s = Streamer(pack, cache, FakeDownloader, workers=2, log=logged.append)
+    reader = sqlite3.connect(path, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT x FROM chunks").fetchone()  # the file is held until the commit
+
+    def kept() -> int:  # asked on this connection: the builder's thread uses the cache's own
+        return reader.execute(
+            "SELECT count(*) FROM chunks WHERE provider = ?", (s.provider,)
+        ).fetchone()[0]
+
+    names = {f"{n}.dds" for n in ROW[:2]}
+    with s.lock:
+        s.queue = {n: (-1.0, LEVEL) for n in names}
+    s.start()
+    try:
+        assert wait_for(lambda: any("locked" in line for line in logged))
+        assert wait_for(lambda: names <= set(s.built_copy()))
+        assert s.crashed is None and kept() == 0
+        reader.execute("COMMIT")
+        assert wait_for(lambda: kept() == len(set(s.downloader.asked)))
+        assert sum("locked" in line for line in logged) == 1  # said once, not at each try
+    finally:
+        reader.close()
+        s.close()
+        cache.close()
+
+
+def test_live_builds_on_when_the_photo_cache_cannot_be_read(tmp_path: Path) -> None:
+    class Unreadable(ChunkCache):
+        def _fail(self, *_):
+            raise sqlite3.DatabaseError("database disk image is malformed")
+
+        get_many = put_many = size_bytes = evict_oldest = _fail
+
+    pack = tmp_path / "pack"
+    set_up(make_source(tmp_path, tile=(46, 2), textures=ROW), pack, log=lambda _: None)
+    s = Streamer(
+        pack, Unreadable(tmp_path / "c.sqlite"), FakeDownloader, workers=2, log=lambda _: None
+    )
+    name = f"{ROW[0]}.dds"
+    with s.lock:
+        s.queue = {name: (-1.0, LEVEL)}
+    s.start()
+    try:
+        assert wait_for(lambda: name in s.built_copy())
+        s.close()
+        s._cache_size = s.cache_budget + 1  # the cleanup of the cache fails too
+        s.evict()
+        assert s.crashed is None
+    finally:
+        s.close()
         s.cache.close()

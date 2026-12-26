@@ -19,10 +19,19 @@ from pathlib import Path
 
 IMAGE = 1
 NO_IMAGERY = 2
+BUSY_MS = 100
+"""How long each statement waits while another connection uses the file. It is short, because no
+texture is built meanwhile."""
 KEYS_A_QUERY = 900  # 3 values a key, under SQLite's 32,766 values a statement
 ROWS_A_STATEMENT = 4000  # 7 values a row
 
 Key = tuple[int, int, int]  # zoom, x, y
+
+
+def damaged(error: sqlite3.Error) -> bool:
+    """Whether SQLite says that the file itself is damaged, not only busy or out of reach."""
+    code = getattr(error, "sqlite_errorcode", 0) & 0xFF  # the low byte is the main error code
+    return code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 
 class ChunkCache:
@@ -30,6 +39,13 @@ class ChunkCache:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Opened by the main thread, used by the builder's: one user at a time, never both.
         self.db = sqlite3.connect(str(path), check_same_thread=False)
+        try:
+            self._prepare()
+        except sqlite3.Error:
+            self.db.close()  # Windows cannot delete an open file
+            raise
+
+    def _prepare(self) -> None:
         self.db.execute("PRAGMA journal_mode=TRUNCATE")  # the module's docstring
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute(
@@ -38,6 +54,8 @@ class ChunkCache:
             "WITHOUT ROWID"
         )
         self.db.execute("CREATE INDEX IF NOT EXISTS chunks_fetched ON chunks (fetched)")
+        # set last, so that opening the file keeps SQLite's own longer wait
+        self.db.execute(f"PRAGMA busy_timeout={BUSY_MS}")
 
     def get_many(self, provider: str, keys: Iterable[Key]) -> dict[Key, tuple[int, bytes | None]]:
         """{key: (status, body)} of the keys the cache holds, read in one query for up to

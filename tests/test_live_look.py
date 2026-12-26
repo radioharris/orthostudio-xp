@@ -239,6 +239,54 @@ def test_the_preview_shows_a_place_live_keeps(tmp_path: Path) -> None:
     assert sample_photo(tmp_path / "missing.sqlite", "BI", 0) is None
 
 
+@pytest.mark.parametrize("status", [1, 2])  # photos in no whole square, then the sea alone
+def test_the_preview_asks_only_short_queries(tmp_path: Path, monkeypatch, status) -> None:
+    """Live cannot write to its cache during a query of the preview."""
+    path = tmp_path / "chunks.sqlite"
+    cache = ChunkCache(path)
+    cache.put_many("BI", [((16, 2 * i, 0), status, b"") for i in range(40_000)])
+    cache.close()
+    queries: list[int] = []
+
+    class Counted(sqlite3.Connection):
+        def execute(self, *args):
+            queries.append(0)
+            return super().execute(*args)
+
+    def step() -> int:
+        queries[-1] += 1
+        return 0
+
+    connect = sqlite3.connect
+
+    def counting(*args, **kwargs):
+        db = connect(*args, factory=Counted, **kwargs)
+        db.set_progress_handler(step, 1000)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", counting)
+    assert sample_photo(path, "BI", 3) is None
+    assert queries and max(queries) <= 10  # reading every row takes over 100
+
+
+def test_the_preview_finds_a_photo_past_the_sea(tmp_path: Path) -> None:
+    path = tmp_path / "chunks.sqlite"
+    cache = ChunkCache(path)
+    buf = io.BytesIO()
+    Image.new("RGB", (256, 256), (70, 95, 50)).save(buf, "JPEG")
+    land = {(2, 900), (2, 901), (3, 900), (3, 901)}
+    cache.put_many(
+        "BI",
+        [
+            ((16, x, y), 1, buf.getvalue()) if (x, y) in land else ((16, x, y), 2, None)
+            for x in range(6)
+            for y in range(1000)
+        ],
+    )
+    cache.close()
+    assert all(sample_photo(path, "BI", index) for index in range(5))
+
+
 # --- the streamer -------------------------------------------------------------------------------
 
 

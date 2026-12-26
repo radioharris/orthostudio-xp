@@ -48,6 +48,7 @@ import math
 import operator
 import os
 import queue
+import sqlite3
 import threading
 import time
 from collections import ChainMap, Counter, defaultdict, deque
@@ -184,6 +185,8 @@ WINDOW_PIECES = 1024  # pieces asked for that may come now (Streamer.holds), acr
 # (Norway flights: 49 and 103 late 8192 px levels given the copy of their 4096 px one)
 HELD_PIECES = 8 * BATCH_PIECES
 EVICT_EVERY_S = 10.0
+FLUSH_S = 1.0  # between two writes of new pieces to the imagery cache
+FLUSH_AT_MOST_S = 30.0  # the same while writes fail
 # textures encoded at once while X-Plane flies, all workers while it waits: by default the share of
 # a computer of 14 cores, each computer's own from its cores (orthostudio.live.machine)
 FLIGHT_ENCODES = 4
@@ -678,6 +681,7 @@ class Streamer:
         self._cache_size = 0  # the imagery cache's disk, as the last eviction round measured it
         self.evicted = 0
         self.cache_freed = 0
+        self._cache_faults: set[str] = set()  # errors already in the log
         # the region's textures, from its regions' terrain folders: the pack makes their files per
         # square round the aircraft (orthostudio.live.names)
         self.sources = sources_of_pack(pack_dir)
@@ -1164,10 +1168,22 @@ class Streamer:
             return 1
         return min(self.workers, self.flight_encodes)
 
+    @contextlib.contextmanager
+    def _cache_may_fail(self) -> Iterator[None]:
+        """Go on when the imagery cache cannot be used: its pieces can be downloaded again."""
+        try:
+            yield
+        except sqlite3.Error as e:
+            if str(e) not in self._cache_faults:
+                self._cache_faults.add(str(e))
+                self.log(f"  the photos kept on the disk cannot be used ({e}): Live goes on")
+
     def cached_pieces(self, keys: Iterable[Key]) -> dict[Key, tuple[int, bytes | None]]:
         """The pieces the cache holds, {key: (status, body)}; never a see-through one kept as a
         photo (``providers.see_through``): asked again, so that Bing completes it."""
-        got = self.cache.get_many(self.provider, keys)
+        got: dict[Key, tuple[int, bytes | None]] = {}
+        with self._cache_may_fail():
+            got = self.cache.get_many(self.provider, keys)
         return {k: v for k, v in got.items() if v[0] != IMAGE or not v[1] or not see_through(v[1])}
 
     def sharp_at_once(self) -> int:
@@ -2325,6 +2341,21 @@ class Streamer:
                 if crossed:
                     ask(job, job.missing | job.parents_missing)
 
+        def store() -> None:
+            """Write the pieces waiting to the cache. When it fails, keep them for the next try,
+            each one later than the last."""
+            nonlocal last_flush, flush_s
+            flush_s = min(flush_s * 2, FLUSH_AT_MOST_S)
+            with self._cache_may_fail():
+                self.cache.put_many(self.provider, to_cache)
+                writes.add(
+                    "photo cache (the file about 1.4 times)", cached(to_cache), len(to_cache)
+                )
+                to_cache.clear()
+                flush_s = FLUSH_S
+            last_flush = time.monotonic()
+            del to_cache[:-HELD_PIECES]  # the memory stays bounded
+
         def keep(job: _Job) -> None:
             """The job's good pieces not cached yet (``_Job.unkept``) put in the cache after all."""
             to_cache.extend((k, IMAGE, job.pieces[k]) for k in job.unkept)
@@ -2531,6 +2562,7 @@ class Streamer:
                         without(job, key, None, True, pool)
 
         last_flush = last_evict = last_stale = last_where = time.monotonic()
+        flush_s = FLUSH_S  # longer while the cache refuses writes (store)
         start_photo = last_flush  # the last photo a start's textures took (give_up_stuck)
         with (
             pools.RenewingPool(
@@ -2620,15 +2652,8 @@ class Streamer:
                         self.log(self._where_late(jobs, copying))
                         self.log(self._audit_late())
                         last_where = time.monotonic()
-                    if to_cache and (len(to_cache) >= 256 or time.monotonic() - last_flush > 1.0):
-                        self.cache.put_many(self.provider, to_cache)
-                        writes.add(
-                            "photo cache (the file about 1.4 times)",
-                            cached(to_cache),
-                            len(to_cache),
-                        )
-                        to_cache.clear()
-                        last_flush = time.monotonic()
+                    if to_cache and time.monotonic() - last_flush > flush_s:
+                        store()
                     self.maybe_say_built()
                     if (
                         time.monotonic() - last_evict > EVICT_EVERY_S
@@ -2651,10 +2676,7 @@ class Streamer:
                     if job.patched:  # stopped before it had every piece: the good ones kept too
                         keep(job)
                 if to_cache:
-                    self.cache.put_many(self.provider, to_cache)
-                    writes.add(
-                        "photo cache (the file about 1.4 times)", cached(to_cache), len(to_cache)
-                    )
+                    store()
                 self.downloader.close()
                 with (
                     self.lock
@@ -2742,7 +2764,8 @@ class Streamer:
             busy = set(self.in_flight) | set(self.queue)
             built = dict(self.built)
             copied = set(self.copied_up)
-        self._cache_size = self.cache.size_bytes()
+        with self._cache_may_fail():
+            self._cache_size = self.cache.size_bytes()
         made, sizes, used = self._made_squares()
         held = self.x_plane_holds() if made else set()
         names = self.names
@@ -2837,9 +2860,10 @@ class Streamer:
             )
         if self._cache_size > self.cache_budget:
             # the file's pages asked, the pieces' bytes counted: a little more goes
-            self.cache_freed += self.cache.evict_oldest(
-                self._cache_size - int(self.cache_budget * TARGET)
-            )
+            with self._cache_may_fail():
+                self.cache_freed += self.cache.evict_oldest(
+                    self._cache_size - int(self.cache_budget * TARGET)
+                )
         return len(picks)
 
     def start(self) -> None:

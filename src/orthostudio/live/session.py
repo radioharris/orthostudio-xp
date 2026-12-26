@@ -17,6 +17,7 @@ import contextlib
 import functools
 import json
 import os
+import sqlite3
 import threading
 import time
 from collections import Counter
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from orthostudio.errors import OsxpError
+from orthostudio.live.cache import ChunkCache, damaged
 from orthostudio.live.filesystem import is_folder_link
 from orthostudio.live.gate import read_flight_time
 from orthostudio.live.pack import (
@@ -266,11 +268,17 @@ def nights_due(options: Options) -> bool:
     return options.night and nights_to_compress(options.pack or default_pack_dir())
 
 
-def imagery_bytes() -> int:
-    """The disk the downloaded imagery takes: the database and its -wal and -shm."""
+def _imagery_files() -> list[Path]:
+    """The database of the downloaded imagery and the files SQLite keeps beside it."""
     cache = default_cache_path()
+    names = (cache.with_name(cache.name + end) for end in ("", "-journal", "-wal", "-shm"))
+    return [f for f in names if f.exists()]
+
+
+def imagery_bytes() -> int:
+    """The disk the downloaded imagery takes."""
     total = 0
-    for f in cache.parent.glob(cache.name + "*"):
+    for f in _imagery_files():
         with contextlib.suppress(OSError):
             total += f.stat().st_size
     return total
@@ -295,12 +303,25 @@ def forget_textures(pack: Path, log: Log) -> None:
 
 def forget_imagery(log: Log) -> None:
     """The downloaded imagery deleted: downloaded again when needed. Never while a stream runs."""
-    cache = default_cache_path()
     removed = 0
-    for f in cache.parent.glob(cache.name + "*"):  # the database and its -wal, -shm
+    for f in _imagery_files():
         removed += f.stat().st_size
         f.unlink()
     log(f"downloaded imagery deleted ({removed / 1e9:.1f} GB)")
+
+
+def open_imagery(log: Log) -> ChunkCache:
+    """The downloaded imagery, opened. A damaged file is deleted first, because its pieces can be
+    downloaded again."""
+    path = default_cache_path()
+    try:
+        return ChunkCache(path)
+    except sqlite3.Error as e:
+        if not damaged(e):
+            raise
+        log(f"the photos kept on the disk are damaged ({e}): Live downloads them again as needed")
+    forget_imagery(log)
+    return ChunkCache(path)
 
 
 def keep_region_lists(xplane: Path | None, log: Log) -> None:
@@ -918,7 +939,6 @@ def follow(
     (``orthostudio.live.jump``), taken once; ``standby``: its Pause or Resume, taken once
     (``Streamer.begin_standby``)."""
     from orthostudio.live import aoregions, machine
-    from orthostudio.live.cache import ChunkCache
     from orthostudio.live.downloader import DownloadProcess
     from orthostudio.live.providers import cache_key
     from orthostudio.live.region import night_on
@@ -954,9 +974,7 @@ def follow(
         log(f"X-Plane's UDP port: {port}")
         xp = XPlaneUDP([d for _, d in DATAREFS], port=port)
         try:
-            path = default_cache_path()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            cache = ChunkCache(path)
+            cache = open_imagery(log)
             clock.done("photos")
             try:
                 streamer = Streamer(

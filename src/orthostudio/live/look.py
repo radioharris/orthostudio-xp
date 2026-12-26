@@ -34,7 +34,9 @@ from __future__ import annotations
 import datetime
 import functools
 import math
+from collections.abc import Iterator
 from dataclasses import astuple, dataclass
+from itertools import chain
 
 import numpy as np
 from numpy.typing import NDArray
@@ -233,14 +235,15 @@ def today() -> int:
 SAMPLE_PIECES = 2  # a square of 2 x 2 pieces: 512 px, about 1.2 km at ZL16
 SAMPLE_ZOOMS = (16, 15, 17, 14, 18, 13)  # the zoom of the pieces shown, the first Live keeps
 GOLDEN = 0.6180339887  # each next place this far along the pieces kept: never twice the same
+SAMPLE_ROWS = 256  # read at a time, so that Live can write to the cache in between
 
 
 def sample_photo(cache_path, provider: str, index: int = 0) -> bytes | None:
     """A JPEG of the ground for the window's preview, from the imagery Live keeps: a square of
     whole pieces at ZL16 (else the zoom nearest kept), ``index`` going through places spread over
     what is kept. None when Live keeps none yet. Nothing is downloaded for it: what is shown is
-    ground this pilot flew over. Only the cache's own key is read (provider, zoom, x, y): asking
-    for the newest pieces scanned a 2.3 GB cache for 12 s (2026-10-13)."""
+    ground this pilot flew over. Each query reads only a few rows along the cache's own key,
+    because Live cannot write to the cache during one."""
     import io
     import sqlite3
 
@@ -259,21 +262,31 @@ def sample_photo(cache_path, provider: str, index: int = 0) -> bytes | None:
         ).fetchone()
         return row[0] if row else None
 
+    def rows(zoom: int, first: int, last: int) -> Iterator[tuple[int, int, int]]:
+        """(x, y, status) of the pieces from column ``first`` to ``last``."""
+        after = (first, -1)
+        while part := db.execute(
+            "SELECT x, y, status FROM chunks WHERE provider=? AND z=? AND (x, y) > (?, ?)"
+            " AND x <= ? ORDER BY x, y LIMIT ?",
+            (provider, zoom, *after, last, SAMPLE_ROWS),
+        ).fetchall():
+            yield from part
+            after = part[-1][:2]
+
     def square(zoom: int) -> bytes | None:
-        low, high = db.execute(
-            "SELECT min(x), max(x) FROM chunks WHERE provider=? AND z=?", (provider, zoom)
-        ).fetchone()
+        low, high = (  # one query each, because a query for both reads every row
+            db.execute(
+                f"SELECT {end}(x) FROM chunks WHERE provider=? AND z=?", (provider, zoom)
+            ).fetchone()[0]
+            for end in ("min", "max")
+        )
         if low is None:
             return None
         start = low + int(((index * GOLDEN) % 1.0) * (high - low + 1))
-        for x0 in (start, low):  # from that place on, else from the first
-            rows = db.execute(
-                "SELECT x, y FROM chunks WHERE provider=? AND z=? AND x>=? AND status=1 LIMIT 256",
-                (provider, zoom, x0),
-            ).fetchall()
-            for x, y in rows:
-                cx, cy = x - x % n, y - y % n
-                pieces = [body(zoom, cx + i, cy + j) for i in range(n) for j in range(n)]
+        # from that place on, else from the first
+        for x, y, status in chain(rows(zoom, start, high), rows(zoom, low, start - 1)):
+            if status == 1 and x % n == 0 and y % n == 0:  # the first piece of a square
+                pieces = [body(zoom, x + i, y + j) for i in range(n) for j in range(n)]
                 if all(pieces):
                     image = Image.new("RGB", (256 * n, 256 * n))
                     for k, data in enumerate(pieces):

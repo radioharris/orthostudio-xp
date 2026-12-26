@@ -548,8 +548,8 @@ def live_router(
 
     @router.get("/look/sample")
     def look_sample(index: int = 0, provider: str | None = None) -> Response:
-        """A photo of the ground Live keeps, for the season preview: the places downloaded last,
-        ``index`` going through them (404: none kept yet)."""
+        """A photo of the ground Live keeps, for the season preview, ``index`` going through
+        the places kept (404: none kept yet)."""
         from orthostudio.live.look import sample_photo
         from orthostudio.live.pack import default_cache_path
         from orthostudio.live.providers import cache_key
