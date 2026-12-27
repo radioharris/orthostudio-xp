@@ -1083,6 +1083,7 @@ def test_the_settings_read_the_most_needed_first() -> None:
         "q-roughness",
         "q-plan",
         "q-home",
+        "q-updates",
     ]
     pair = html[html.index('<div class="question-pair">') :]
     pair = pair[: pair.index("\n      </div>\n      </div>\n")]
@@ -1098,7 +1099,7 @@ SUBJECTS = {
     "mesh": ["regions", "overlays", "own-tiles"],
     "season": ["season", "night"],
     "ground": ["rivers", "decal", "roughness"],
-    "computer": ["xplane", "folder", "disk", "plan", "home"],
+    "computer": ["xplane", "folder", "disk", "plan", "home", "updates"],
 }
 
 
@@ -1368,6 +1369,7 @@ def test_only_notes_are_shortened_by_subject() -> None:
         "plan.privacy",
         "rivers.soft_note",
         "season.help",
+        "updates.help",
         "xplane.help",
     }
 

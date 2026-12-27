@@ -1023,6 +1023,39 @@ async function saveXplaneFolder() {
   fillXplaneFolder(await api("xplane-folder", { method: "PUT", body }), { typed: true });
 }
 
+let looksForUpdates = null; // the setting as saved, null until read
+
+/** Whether the app looks for new versions, one setting with Build's (orthostudio/live/scenery.py). */
+function fillCheckUpdates({ on }) {
+  const box = $("set-check-updates");
+  if (!checkUpdatesChanged()) box.checked = on;
+  looksForUpdates = on;
+  box.disabled = false;
+}
+
+async function readCheckUpdates() {
+  try {
+    fillCheckUpdates(await api("check-updates"));
+  } catch (_e) {
+    // read again the next time the Settings show
+  }
+}
+
+const checkUpdatesChanged = () => looksForUpdates !== null && $("set-check-updates").checked !== looksForUpdates;
+
+async function saveCheckUpdates() {
+  if (!checkUpdatesChanged()) return;
+  const body = { on: $("set-check-updates").checked };
+  fillCheckUpdates(await api("check-updates", { method: "PUT", body }));
+  updateBanner?.load(); // the version button follows the setting
+}
+
+/** Read the settings shared with Build again, since Build may have changed them. */
+function readShared() {
+  readXplaneFolder();
+  readCheckUpdates();
+}
+
 /** The log's file, LogLive.txt beside X-Plane's Log.txt (orthostudio/live/logfile.py). */
 function drawLogFile(status) {
   const line = $("log-file");
@@ -2205,7 +2238,7 @@ function changedAnswers() {
 /** Whether an answer was changed without Save. */
 function settingsChanged() {
   if (!saved) return false;
-  return $("set-xplane").value.trim() !== namedXplane || Object.keys(changedAnswers()).length > 0;
+  return $("set-xplane").value.trim() !== namedXplane || checkUpdatesChanged() || Object.keys(changedAnswers()).length > 0;
 }
 
 async function saveSettings(event) {
@@ -2216,6 +2249,7 @@ async function saveSettings(event) {
   try {
     const before = saved?.simbrief_user;
     await saveXplaneFolder();
+    await saveCheckUpdates();
     saved = await putSettings(body);
     fillSettings(saved);
     tellFrame?.(); // take the dot off the tab
@@ -2647,8 +2681,10 @@ async function bindPageTools() {
       place: $("main"),
       resized: measureMapTop,
       failed: (err) => toast(err.message),
+      changed: () => tellFrame?.(), // the app's frame shows the version
     });
     updateBanner.load(); // not awaited: a slow GitHub must never hold the page back
+    document.addEventListener("pointerdown", () => updateBanner.forget(), true); // the map keeps its clicks to itself
     textSizeRefresh = textSize.bindTextSize($("text-size"));
     import("../static/credits.js").then((credits) => credits.bindCredits($("status-credits")), () => {});
     find.bindFind();
@@ -2664,12 +2700,16 @@ async function bindPageTools() {
       current: () => shownScreen,
       show: (id) => showScreen(id),
       shown: () => {
-        if (shownScreen === "settings") readXplaneFolder();
+        if (shownScreen === "settings") readShared();
+        updateBanner.load(); // Not now may have been said on Build's page
       },
       prefs: framePrefs,
       ownPrefs: () => ({ language: language(), textSize: textSize.savedTextSize() }), // no theme, so that the window takes Build's at its first start
       busy: () => last?.state || "",
       unsaved: () => (settingsChanged() ? t("settings.left_unsaved") : ""),
+      update: () => updateBanner.version(),
+      checkUpdate: () => updateBanner.check(),
+      forgetUpdate: () => updateBanner.forget(),
     });
   } catch (_e) {
     // not there: the page works without them
@@ -2751,7 +2791,7 @@ const SUBJECTS = {
   mesh: ["regions", "overlays", "own-tiles"],
   season: ["season", "night"],
   ground: ["rivers", "decal", "roughness"],
-  computer: ["xplane", "folder", "disk", "plan", "home"],
+  computer: ["xplane", "folder", "disk", "plan", "home", "updates"],
 };
 
 /** Lay out the cards by subject, or in the old layout. Move them rather than copy them, so that they
@@ -2946,7 +2986,7 @@ function showScreen(name, question = null) {
   if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
   tellFrame?.(); // the app's frame shows these screens as its tabs (embed.js)
   findTools?.findForget(); // an open find bar looks in the screen now shown
-  if (name === "settings") readXplaneFolder();
+  if (name === "settings") readShared();
   if (name === "settings") replaceSeasonExample();
   if (name === "live") {
     measureMapTop(); // measured nothing while hidden
@@ -3144,6 +3184,7 @@ function boot() {
   $("settings-undo").addEventListener("click", () => {
     if (saved) fillSettings(saved);
     $("set-xplane").value = namedXplane;
+    if (looksForUpdates !== null) $("set-check-updates").checked = looksForUpdates;
     tellFrame?.();
     $("settings-status").textContent = "";
     $("settings-error").hidden = true;

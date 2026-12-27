@@ -54,6 +54,7 @@ PAGE_MODULES = (
     "textsize.js",
     "theme.js",
     "update.js",
+    "version.js",
     "zoom.js",
 )
 """The page's own modules: every visible string of theirs goes through a literal t() key."""
@@ -5722,6 +5723,12 @@ def test_the_page_says_when_a_newer_version_is_out() -> None:
             "app.update_install",
             "app.update_notes",
             "app.update_installing",
+            "app.version_check",
+            "app.version_asking",
+            "app.version_new",
+            "app.version_have",
+            "app.version_latest",
+            "app.version_silent",
             "settings.x.group_app",
             "settings.x.check_updates",
             "settings.x.check_updates_hint",
@@ -5734,6 +5741,102 @@ def test_the_page_says_when_a_newer_version_is_out() -> None:
     assert '"expert.check_updates": [() => t("settings.x.check_updates")' in code
     # the setting says that GitHub sees the address, rather than leaving it to be found out
     assert "GitHub" in tables["en"]["settings.x.check_updates_hint"]
+
+
+VERSION_SCRIPT = """
+class El {
+  constructor(tag) {
+    Object.assign(this, { tag, dataset: {}, attrs: {}, on: {}, kids: [], parent: null });
+    const names = new Set();
+    this.classList = { toggle: (name, on) => (on ? names.add(name) : names.delete(name)) };
+    this.names = names;
+  }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener(k, fn) { this.on[k] = fn; }
+  append(...kids) { this.kids.push(...kids); }
+  prepend(kid) { this.kids.unshift(kid); kid.parent = this; }
+  remove() { this.parent.kids.splice(this.parent.kids.indexOf(this), 1); }
+  replaceChildren(...kids) { this.kids = kids; }
+  querySelector() { return null; }
+  contains(el) { return el === this || this.kids.includes(el); }
+  scrollIntoView() {}
+  get text() { return this.words ?? this.kids.map((k) => k.text ?? k).join(""); }
+  set textContent(words) { this.words = words; }
+}
+globalThis.Node = El;
+const bar = { "brand-version": new El("button"), "brand-said": new El("span") };
+const about = new El("span"), outside = {};
+about.append(...Object.values(bar));
+bar["brand-version"].parentElement = about;
+globalThis.document = {
+  documentElement: new El("html"), createElement: (tag) => new El(tag),
+  createTextNode: (words) => Object.assign(new El("text"), { words }),
+  getElementById: (id) => bar[id], addEventListener: (k, fn) => { outside[k] = fn; },
+};
+const { setLanguage } = await import("./i18n.js");
+const { bindUpdate } = await import("./update.js");
+const { bindVersion, drawVersion } = await import("./version.js");
+setLanguage("en");
+const place = new El("main"), asked = [], out = {};
+const offer = { current: "3.3.1", latest: "3.3.1", url: null, available: false };
+Object.assign(offer, { later: false, ask: true });
+const newer = { latest: "3.4.0", url: "https://github.com/", available: true };
+let github = { answered: true }, found = {};
+const request = async (method, path) => {
+  asked.push(`${method} ${path}`);
+  if (path !== "/api/update/check") return { ...offer };
+  Object.assign(offer, found);
+  return github;
+};
+const changed = () => drawVersion("3.3.1", banner.version());
+const banner = bindUpdate({ request, place, changed });
+const see = (name) => {
+  const button = bar["brand-version"], answer = bar["brand-said"];
+  out[name] = [button.text, button.title, button.names.has("is-new"), place.kids.length];
+  out[name].push(answer.hidden ? "" : answer.words);
+};
+bindVersion(() => banner.check(), () => banner.forget());
+const { click } = bar["brand-version"].on, press = (target) => outside.pointerdown({ target });
+drawVersion("3.3.1", null);
+out.waiting = bar["brand-version"].disabled;
+await banner.load(); see("known");
+await click(); see("latest");
+press(bar["brand-said"]); see("on the answer"); press(place); see("elsewhere");
+await click(); see("clicked"); await click(); see("clicked again");
+github = null; await banner.check(); see("silent");
+github = { answered: true }; found = newer; await banner.check(); see("found");
+await place.kids[0].kids.at(-1).on.click(); offer.later = true; see("not now");
+const before = asked.length; await banner.check(); see("again"); out.asked = asked.length - before;
+await place.kids[0].kids.at(-1).on.click(); offer.ask = false; await banner.load(); see("off");
+await banner.check(); see("off, clicked");
+offer.later = false; await banner.load(); offer.later = true; await banner.load();
+see("not now, on the other page");
+process.stdout.write(JSON.stringify(out), () => process.exit(0));
+"""
+
+
+def test_the_version_beside_the_name_checks_and_says_a_new_one() -> None:
+    if NODE is None:
+        pytest.skip("node is not installed")
+    got = _run_node(VERSION_SCRIPT)
+    assert got["waiting"] is True  # no click before the page's server has answered
+    check, have, new = "Check for updates", "You have 3.3.1.", "Update to 3.4.0"
+    assert got["known"] == ["3.3.1", check, False, 0, ""]
+    said = "Up to date: 3.3.1 is the latest version."
+    assert got["latest"] == ["3.3.1", check, False, 0, said]
+    # the answer stays until a click elsewhere or a second one on the button
+    assert got["on the answer"] == got["clicked"] == got["latest"]
+    assert got["elsewhere"] == got["clicked again"] == ["3.3.1", check, False, 0, ""]
+    said = "GitHub did not answer. Try again in a moment."
+    assert got["silent"] == ["3.3.1", check, False, 0, said]
+    assert got["found"] == [new, have, True, 1, ""]
+    # Not now takes the line away and leaves the button, whose click brings it back
+    assert got["not now"] == [new, have, True, 0, ""]
+    assert got["again"] == [new, have, True, 1, ""] and got["asked"] == 0
+    # turned off in Settings: a new version is said to a click alone
+    assert got["off"] == ["3.3.1", check, False, 0, ""]
+    assert got["off, clicked"] == [new, have, True, 1, ""]
+    assert got["not now, on the other page"] == ["3.3.1", check, False, 0, ""]
 
 
 def test_a_setting_this_computer_cannot_follow_is_left_out() -> None:

@@ -521,9 +521,10 @@ version is still there. On Linux the new version takes the place of the folder y
 its name, and opens in your browser as before. Where the app cannot replace itself (an account of a
 Mac that is not an administrator's, the Windows zip, a Linux folder you cannot write), the line
 links to the release page instead, where you download the installer. *What's new* opens that page
-too. *Not now* hides the line until the next version: at once on the page where you clicked it, and
-on the other page the next time it is opened. The check asks GitHub once a day at most, and Settings
-can turn it off.
+too. *Not now* hides the line in Build and in Live until the next version. The app checks when it
+opens, then every hour while it stays open, and *Say when a new version is out*, in the Settings of
+Build and of Live, turns that off. The version number beside the app's name (on Linux, on Build's
+page) is a button: click it to check at once. When a new version is out it says so in blue, and a click brings the line back.
 
 **Messages.** On macOS and Windows, the bell in the window's top bar opens the author's messages to OrthoStudio XP's
 users, newest first, each with its date, its title, its text and a link where it has one, opened in
@@ -569,7 +570,7 @@ the link leads to, and lists it once whether it was built alone or added to X-Pl
   jobs/            build journals
   airports.sqlite  X-Plane's airports and the box of their runways, for the Plan's search, its map
                    and its count of the airports made sharper
-  update.json      the latest version GitHub named, and when it was asked (once a day at most)
+  update.json      the latest version GitHub named, when it was asked,
                    and the version *Not now* was said to
   update/          the installer of a new version while *Install and relaunch* installs it, and
                    pending.json, the last install that did not complete and why

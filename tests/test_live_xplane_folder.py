@@ -215,7 +215,22 @@ def test_the_same_answer_changes_nothing_even_while_streaming(flown: Path) -> No
 def test_a_save_in_build_never_writes_back_the_folder_it_read_earlier() -> None:
     script = (ui_dir() / "app.js").read_text(encoding="utf-8")
     save = script[script.index("async function saveSettings") :]
-    assert save.index("await followXplaneFolder()") < save.index('api("PUT", `/api/settings')
+    assert save.index("await followLive()") < save.index('api("PUT", `/api/settings')
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("found_first")
+async def test_the_search_for_new_versions_is_one_setting_with_build_s(flown: Path) -> None:
+    _name_in_the_settings(flown)
+    window, _ = _control()
+    async with client_for(create_live_app(window)) as client:
+        assert (await client.get("/api/live/check-updates")).json() == {"on": True}
+        answer = await client.put("/api/live/check-updates", json={"on": False})
+        assert answer.json() == {"on": False}
+        assert (await client.get("/api/update")).json()["ask"] is False
+    saved = load_settings()
+    assert saved.expert.check_updates is False
+    assert saved.essential.xplane_dir == str(flown)  # the rest of the settings, as they were
 
 
 def test_the_question_stands_before_live_s_folder() -> None:

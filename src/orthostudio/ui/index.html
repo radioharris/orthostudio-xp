@@ -19,7 +19,11 @@
   <div class="brand">
     <span class="icon icon-logo logo" aria-hidden="true"></span>
     <span class="brand-name">OrthoStudio XP</span>
-    <span class="brand-version num" id="brand-version"></span>
+    <!-- the version, a button that looks for a newer one, and its answer (version.js) -->
+    <span class="brand-about">
+      <button type="button" class="brand-version num" id="brand-version" disabled></button>
+      <span class="brand-said" id="brand-said" role="status" hidden></span>
+    </span>
     <span class="mock-badge" id="mock-badge" hidden data-i18n="app.mock">mock mode</span>
   </div>
   <nav class="nav" aria-label="Screens" id="nav">

@@ -1,8 +1,8 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""What Build's engine and Live's server share for the new version's banner: its bodies, *Not
-now* and the refusal of an install. Here apart, so that Live's server loads nothing of the tile
-engine for them."""
+"""What Build's engine and Live's server share for the new version's banner: its bodies, the check
+the pilot asks for, *Not now* and the refusal of an install. Here apart, so that Live's server
+loads nothing of the tile engine for them."""
 
 from __future__ import annotations
 
@@ -28,10 +28,15 @@ class UpdateLaterRequest(BaseModel):
     """The version the banner offered, which *Not now* hides until a newer one is out."""
 
 
-def later_router() -> APIRouter:
-    """``POST /api/update/later``: the banner's *Not now*, kept in the home for every page of the
-    app (:func:`orthostudio.update.say_later`)."""
+def banner_router() -> APIRouter:
+    """``POST /api/update/check``: ask GitHub now, whatever the setting says. ``POST
+    /api/update/later``: the banner's *Not now* (:func:`orthostudio.update.say_later`). Both are
+    kept in the home, so that every page of the app sees them."""
     router = APIRouter()
+
+    @router.post("/api/update/check")
+    def check() -> dict[str, Any]:
+        return {"answered": update.ask(osxp_home() / update.CACHE_NAME) is not None}
 
     @router.post("/api/update/later")
     def later(req: UpdateLaterRequest) -> dict[str, Any]:

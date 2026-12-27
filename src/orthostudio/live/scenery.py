@@ -65,6 +65,17 @@ def save_named_xplane(folder: str | None) -> None:
     save_settings(settings.model_copy(update={"essential": essential}))
 
 
+def check_updates() -> bool:
+    """Whether the app looks for new versions by itself, one setting for Build and Live."""
+    return load_settings().expert.check_updates
+
+
+def save_check_updates(on: bool) -> None:
+    settings = load_settings()
+    expert = settings.expert.model_copy(update={"check_updates": on})
+    save_settings(settings.model_copy(update={"expert": expert}))
+
+
 def find_xplane(explicit: Path | None = None) -> Path:
     """The X-Plane 12 folder: ``explicit``, else the one Build uses (``chosen_xplane``)."""
     if explicit is not None:

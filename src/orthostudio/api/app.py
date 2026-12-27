@@ -82,8 +82,8 @@ from orthostudio.api.specs import (
 )
 from orthostudio.api.update_banner import (
     UpdateInstallRequest,
+    banner_router,
     install_refused,
-    later_router,
 )
 from orthostudio.api.zones_api import zones_router
 from orthostudio.clean import GRACE_S, clean, disk_bytes, pack_disk_bytes
@@ -174,7 +174,7 @@ __all__ = [
     "sse_message",
 ]
 
-API_LEVEL = 60
+API_LEVEL = 61
 """What this engine's API offers, for the page: 1 = P2b, 2 = zones (``/api/zones``) and the base map
 (``/api/map``), 3 = deleting a tile (``POST /api/library/{name}/delete``) and the sizes of the
 library, 4 = the disk space of the Library (``GET /api/disk``, ``POST /api/clean``), 5 = clearing
@@ -242,7 +242,8 @@ Clouds cell), 56 = the app's own update (``/api/update/install``; ``installable`
 ``expert.clouds_half_processor`` (an older engine leaves it out of a settings document) and
 ``settings_not_here`` in the status, 59 = the Library's Night (``POST /api/library/{name}/night``)
 and the cloud mode's tile state ``night``, 60 = the setting ``expert.ground_roughness`` (an older
-engine leaves it out of a settings document). A page
+engine leaves it out of a settings document), 61 = the check for a new version asked by the pilot
+(``POST /api/update/check``, ``ask`` in ``GET /api/update``). A page
 served by an engine older than itself (a ``osxp serve`` started before an update: the page's files
 are read from disk at each load, the routes were imported at start) asks the user to restart
 OrthoStudio XP instead of showing "Not Found"."""
@@ -1275,7 +1276,7 @@ def create_app(
         """What the new version's banner says: :func:`orthostudio.self_update.offer`."""
         return await asyncio.to_thread(offered, update_installer())
 
-    app.include_router(later_router())
+    app.include_router(banner_router())
 
     @app.post("/api/update/install", status_code=202)
     async def update_install(req: UpdateInstallRequest) -> Any:

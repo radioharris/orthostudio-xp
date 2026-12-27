@@ -17,6 +17,11 @@ import pytest
 from orthostudio import update
 
 
+@pytest.fixture(autouse=True)
+def _opened_long_ago(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(update, "OPENED", 0.0)
+
+
 def test_versions_are_read_as_numbers_not_as_text() -> None:
     v = update.version_tuple
     assert v("0.1.9") == (0, 1, 9)
@@ -51,7 +56,7 @@ def test_the_link_is_built_here_and_never_taken_from_the_answer() -> None:
     )
 
 
-def test_github_is_asked_once_a_day(tmp_path: Path) -> None:
+def test_github_is_asked_once_an_hour(tmp_path: Path) -> None:
     cache = tmp_path / update.CACHE_NAME
     asked: list[int] = []
 
@@ -66,10 +71,10 @@ def test_github_is_asked_once_a_day(tmp_path: Path) -> None:
         "url": "https://github.com/radioharris/orthostudio-xp/releases/tag/v0.1.10",
         "available": True,
     }
-    # started again an hour later: the answer kept is used, GitHub is not asked
-    again = update.check("0.1.9", path=cache, now=1000.0 + 3600, fetch=fetch)
+    # half an hour later: the answer kept is used, GitHub is not asked
+    again = update.check("0.1.9", path=cache, now=1000.0 + 1800, fetch=fetch)
     assert again == first and len(asked) == 1
-    # the next day it is asked again
+    # after an hour it is asked again
     update.check("0.1.9", path=cache, now=1000.0 + update.CHECK_EVERY_S + 1, fetch=fetch)
     assert len(asked) == 2
     # and a clock set back, which would otherwise freeze the answer for ever, asks too
@@ -77,9 +82,34 @@ def test_github_is_asked_once_a_day(tmp_path: Path) -> None:
     assert len(asked) == 3
 
 
-def test_no_answer_says_nothing_and_does_not_ask_at_every_start(tmp_path: Path) -> None:
+def test_each_opening_of_the_app_asks_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = tmp_path / update.CACHE_NAME
+    update.check("0.1.9", path=cache, now=1000.0, fetch=lambda: "0.1.9")
+    monkeypatch.setattr(update, "OPENED", 1010.0)
+    got = update.check("0.1.9", path=cache, now=1011.0, fetch=lambda: "0.1.10")
+    assert got["latest"] == "0.1.10"
+    update.check("0.1.9", path=cache, now=1012.0, fetch=lambda: pytest.fail("asked twice"))
+
+
+def test_the_pilot_s_own_check_asks_at_once_and_is_kept(tmp_path: Path) -> None:
+    cache = tmp_path / update.CACHE_NAME
+    update.check("0.1.9", path=cache, now=1000.0, fetch=lambda: "0.1.9")
+    assert update.ask(cache, now=1001.0, fetch=lambda: "0.1.10") == "0.1.10"
+    # without may_ask, the version kept answers alone
+    got = update.check(
+        "0.1.9", path=cache, may_ask=False, now=9e9, fetch=lambda: pytest.fail("asked")
+    )
+    assert got["available"] and got["latest"] == "0.1.10"
+    # no answer: said to the pilot, and the version known stays
+    assert update.ask(cache, now=1002.0, fetch=lambda: None) is None
+    assert update._read(cache) == {"checked_at": 1002.0, "latest": "0.1.10"}
+
+
+def test_no_answer_says_nothing_and_does_not_ask_each_time(tmp_path: Path) -> None:
     """Offline, refused or rate-limited: no banner rather than an error, since not knowing about a
-    release is no fault of the user's; and the question is not asked again until tomorrow."""
+    release is no fault of the user's; and the question is not asked again for an hour."""
     cache = tmp_path / update.CACHE_NAME
     asked: list[int] = []
 
@@ -93,7 +123,7 @@ def test_no_answer_says_nothing_and_does_not_ask_at_every_start(tmp_path: Path) 
     assert len(asked) == 1
 
 
-def test_an_answer_kept_survives_a_day_without_one(tmp_path: Path) -> None:
+def test_an_answer_kept_survives_a_check_without_one(tmp_path: Path) -> None:
     cache = tmp_path / update.CACHE_NAME
     update.check("0.1.9", path=cache, now=1000.0, fetch=lambda: "0.1.10")
     later = update.check(
@@ -102,14 +132,14 @@ def test_an_answer_kept_survives_a_day_without_one(tmp_path: Path) -> None:
     assert later["available"] and later["latest"] == "0.1.10"
 
 
-def test_not_now_outlives_the_daily_question_until_a_newer_version(tmp_path: Path) -> None:
+def test_not_now_outlives_the_next_check_until_a_newer_version(tmp_path: Path) -> None:
     """*Not now* is kept by GitHub's next answer, even said on the other page while it was asked,
     and hides that version alone: a newer one is offered again."""
     from orthostudio import self_update
 
     cache = tmp_path / update.CACHE_NAME
-    yesterday = time.time() - update.CHECK_EVERY_S - 1
-    update.check("0.1.9", path=cache, now=yesterday, fetch=lambda: "0.1.10")
+    before = time.time() - update.CHECK_EVERY_S - 1
+    update.check("0.1.9", path=cache, now=before, fetch=lambda: "0.1.10")
 
     def asked_meanwhile() -> str:
         update.say_later(cache, "0.1.10")  # the other page's Not now, while GitHub answers
@@ -117,7 +147,7 @@ def test_not_now_outlives_the_daily_question_until_a_newer_version(tmp_path: Pat
 
     update.check("0.1.9", path=cache, now=time.time(), fetch=asked_meanwhile)
     assert update.later(cache) == "0.1.10"
-    # asked today: GitHub is not asked again here
+    # just asked: GitHub is not asked again here
     assert self_update.offer(tmp_path, "0.1.9", ask=True, installable=False)["later"] is True
     update._write(cache, {"checked_at": time.time(), "latest": "0.1.11"})  # a newer one is out
     got = self_update.offer(tmp_path, "0.1.9", ask=True, installable=False)
@@ -149,8 +179,8 @@ def test_github_is_asked_with_our_name_and_a_short_timeout(
         def __exit__(self, *_: object) -> None:
             return None
 
-        def read(self, _limit: int) -> bytes:
-            return json.dumps({"tag_name": "v0.1.10", "html_url": "https://elsewhere/"}).encode()
+        def geturl(self) -> str:
+            return str(seen["page"])
 
     def urlopen(request: object, timeout: float) -> Answer:
         seen["ua"] = request.get_header("User-agent")  # type: ignore[attr-defined]
@@ -158,6 +188,11 @@ def test_github_is_asked_with_our_name_and_a_short_timeout(
         return Answer()
 
     monkeypatch.setattr(update.urllib.request, "urlopen", urlopen)
+    releases = f"https://github.com/{update.REPOSITORY}/releases"
+    for page in (releases, f"{releases}/tag/v0.2.0-rc1", "https://github.com/login"):
+        seen["page"] = page
+        assert update.latest_release() is None  # no published version there
+    seen["page"] = f"{releases}/tag/v0.1.10"
     assert update.latest_release() == "0.1.10"
     assert str(seen["ua"]).startswith("OrthoStudio-XP/")
     assert float(seen["timeout"]) <= 10  # type: ignore[arg-type]

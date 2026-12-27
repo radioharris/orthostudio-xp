@@ -1,6 +1,7 @@
 # OrthoStudio XP, Copyright (C) 2026 radioharris. Free software under the GNU GPL: see LICENSE.
 # Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
-"""Whether a newer OrthoStudio XP has been published: GitHub is asked at most once a day.
+"""Whether a newer OrthoStudio XP has been published: GitHub is asked when the app opens, then
+once an hour while it stays open.
 
 Nothing is downloaded or installed here. The page says that a version exists and links to its
 release page, where the notes and the installers are; where the app can replace itself, the page's
@@ -9,10 +10,9 @@ now a user who did not read the forum stayed on the version he had, with bugs fi
 nothing told him: a settings save that changed the source of a build under him, fixed in 0.1.9,
 is one of them.
 
-The answer is kept in :data:`CACHE_NAME` in the OrthoStudio XP home, so that starting the app ten
-times a day asks GitHub once. Offline, refused or rate-limited, the answer is simply "nothing
-newer": the page shows no banner rather than an error, since not knowing about a release is no
-fault of the user's.
+The answer is kept in :data:`CACHE_NAME` in the OrthoStudio XP home, so that Build's page and
+Live's share it. Offline, refused or rate-limited, the answer is simply "nothing newer": the page
+shows no banner rather than an error, since not knowing about a release is no fault of the user's.
 """
 
 from __future__ import annotations
@@ -33,7 +33,8 @@ from orthostudio.net import USER_AGENT
 __all__ = [
     "CACHE_NAME",
     "CHECK_EVERY_S",
-    "RELEASES_API",
+    "LATEST_PAGE",
+    "ask",
     "check",
     "is_newer",
     "later",
@@ -46,11 +47,15 @@ __all__ = [
 
 REPOSITORY = "radioharris/orthostudio-xp"
 
-RELEASES_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
-"""The newest release that is neither a draft nor a pre-release, as GitHub decides it."""
+LATEST_PAGE = f"https://github.com/{REPOSITORY}/releases/latest"
+"""Leads to the page of the newest release that is neither a draft nor a pre-release. GitHub's API
+says the same, but limits how often an address asks."""
 
-CHECK_EVERY_S = 24 * 3600
-"""GitHub lets an address ask 60 times an hour without an account; once a day is plenty."""
+CHECK_EVERY_S = 3600
+"""How long an answer is kept while the app stays open."""
+
+OPENED = time.time()
+"""When this program started. An older answer is out of date."""
 
 TIMEOUT_S = 6.0
 
@@ -119,17 +124,13 @@ def release_page(version: str) -> str:
 
 def latest_release(timeout: float = TIMEOUT_S) -> str | None:
     """The version of the latest published release, ``"0.1.10"``; None without an answer."""
-    request = urllib.request.Request(
-        RELEASES_API,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
-    )
+    request = urllib.request.Request(LATEST_PAGE, headers={"User-Agent": USER_AGENT}, method="HEAD")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as answer:
-            doc = json.loads(answer.read(64 * 1024))
+            page = answer.geturl()
     except (urllib.error.URLError, OSError, ValueError):
         return None
-    tag = doc.get("tag_name") if isinstance(doc, dict) else None
-    numbers = version_tuple(tag)
+    numbers = version_tuple(page.rpartition("/releases/tag/")[2])
     return None if numbers is None else ".".join(str(n) for n in numbers)
 
 
@@ -149,28 +150,50 @@ def _write(path: Path, fields: dict[str, Any]) -> None:
         atomic_write_text(path, json.dumps({**_read(path), **fields}))
 
 
+def ask(
+    path: Path,
+    *,
+    now: float | None = None,
+    fetch: Callable[[], str | None] = latest_release,
+) -> str | None:
+    """Ask GitHub now for the latest version and keep it. Return None without an answer.
+
+    A question without an answer is kept too, so that a machine offline does not ask each time.
+    """
+    answer = fetch()
+    fields: dict[str, Any] = {"checked_at": time.time() if now is None else now}
+    if answer is not None:
+        fields["latest"] = answer
+    _write(path, fields)
+    return answer
+
+
+def _due(path: Path, now: float) -> bool:
+    """Whether the last question is older than this program or than :data:`CHECK_EVERY_S`."""
+    asked = _read(path).get("checked_at")
+    return not isinstance(asked, (int, float)) or not (
+        max(OPENED, now - CHECK_EVERY_S) <= asked <= now
+    )
+
+
 def check(
     current: str,
     *,
     path: Path,
+    may_ask: bool = True,
     now: float | None = None,
     fetch: Callable[[], str | None] = latest_release,
 ) -> dict[str, Any]:
     """What the page needs to say whether a newer version exists.
 
-    ``{"current", "latest", "url", "available"}``. GitHub is asked when the last question is more
-    than :data:`CHECK_EVERY_S` old; a question that got no answer is remembered all the same, so
-    that a machine offline or a GitHub that refuses is not asked again at every start.
+    ``{"current", "latest", "url", "available"}``. GitHub is asked only when due and with
+    ``may_ask``. Otherwise the last answer is used.
     """
     now = time.time() if now is None else now
-    kept = _read(path)
-    latest = kept.get("latest") if version_tuple(kept.get("latest")) else None
-    asked = kept.get("checked_at")
-    if not isinstance(asked, (int, float)) or not 0 <= now - asked < CHECK_EVERY_S:
-        answer = fetch()
-        if answer is not None:
-            latest = answer
-        _write(path, {"checked_at": now, "latest": latest})
+    latest = ask(path, now=now, fetch=fetch) if may_ask and _due(path, now) else None
+    if latest is None:
+        kept = _read(path).get("latest")
+        latest = kept if version_tuple(kept) else None
     available = is_newer(latest, current)
     return {
         "current": current,

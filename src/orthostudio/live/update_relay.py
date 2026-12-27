@@ -21,7 +21,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from orthostudio import __version__, desktop, self_update
-from orthostudio.api.update_banner import UpdateInstallRequest, install_refused, later_router
+from orthostudio.api.update_banner import UpdateInstallRequest, banner_router, install_refused
 from orthostudio.config.store import load_settings
 from orthostudio.home import osxp_home
 
@@ -62,7 +62,7 @@ def _refusal(document: Any) -> str:
 
 
 def update_router(*, log: Callable[[str], None]) -> Any:
-    """``/api/update``, ``/api/update/later`` and ``/api/update/install`` for Live's page,
+    """``/api/update`` and what follows it (``check``, ``later``, ``install``) for Live's page,
     OrthoStudio XP's engine (:mod:`orthostudio.desktop`) asked when it answers; ``log`` writes in
     Live's log why an install was not handed over."""
     lock = threading.Lock()
@@ -107,7 +107,7 @@ def update_router(*, log: Callable[[str], None]) -> Any:
                 handing.clear()  # the engine says the try's state from now on, or nothing runs
 
     router = APIRouter()
-    router.include_router(later_router())
+    router.include_router(banner_router())
 
     @router.get("/api/update")
     def offer() -> Any:

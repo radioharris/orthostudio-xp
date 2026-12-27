@@ -445,6 +445,8 @@ const page = {
   show: (id) => seen.push(["show", id]), prefs: (p) => seen.push(["prefs", p]),
   ownPrefs: () => ({ language: "fr" }), shown: () => seen.push(["shown"]),
   busy: () => "building", unsaved: () => "Not saved",
+  update: () => ({ state: "new" }), checkUpdate: () => seen.push(["update"]),
+  forgetUpdate: () => seen.push(["read"]),
 };
 const tell = bindFrame(page, f.win);
 let resized = 0;
@@ -457,6 +459,8 @@ send({ type: "frame:show", screen: "elsewhere" }, "http://127.0.0.1:8640", {});
 send({ type: "frame:prefs", prefs: { theme: "dark" } });
 send({ type: "frame:foot", width: 240.4 });
 send({ type: "frame:shown" });
+send({ type: "frame:update" });
+send({ type: "frame:update-read" });
 f.keys.forEach((fn) => fn({ metaKey: true, key: "=", preventDefault() {} }));
 tell();
 out.bound = {
@@ -491,7 +495,14 @@ def test_a_page_in_the_frame_leaves_it_its_bars_and_follows_it(tmp_path: Path) -
     tabs = bound["tabs"]  # its screens, the one shown, and what it is doing, said beside its name
     assert tabs["tabs"] == [{"id": "plan", "label": "Plan"}] and tabs["current"] == "plan"
     assert tabs["busy"] == "building" and tabs["unsaved"] == "Not saved"
-    assert bound["seen"] == [["show", "works"], ["prefs", {"theme": "dark"}], ["shown"]]
+    assert tabs["update"] == {"state": "new"}  # what the version beside the app's name shows
+    assert bound["seen"] == [
+        ["show", "works"],
+        ["prefs", {"theme": "dark"}],
+        ["shown"],
+        ["update"],
+        ["read"],
+    ]
     assert bound["style"] == {"--frame-foot-w": "241px"} and bound["resized"] == 1
     assert got["outside"] == ["function", 0, 0]  # outside the frame nothing changes
     assert got["ask"] == [True, False]
@@ -540,6 +551,7 @@ def test_the_dot_of_unsaved_settings_leaves_the_tabs_in_place(tmp_path: Path) ->
         "const PARTS = ['build'], LOOPBACK = /./, page = {};"
         "const frames = { build: { contentWindow: page } };"
         "const tabsOf = {}, currentOf = {}, busyOf = {}, unsavedOf = { build: '' };"
+        "const updateOf = {}, drawUpdate = () => {};"
         "const shownPart = 'build', out = []; let drawn = 0;"
         "const button = { title: '', classList: { toggle: (_name, on) => { button.dot = on; } } };"
         "const $ = () => ({ querySelector: () => button });"

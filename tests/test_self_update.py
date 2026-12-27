@@ -17,13 +17,16 @@ import json
 import os
 import plistlib
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 from collections.abc import Iterator
+from email.message import Message
 from pathlib import Path
 from typing import Any
 
@@ -206,7 +209,8 @@ def test_the_size_and_sha256_come_from_the_release(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(self_update.urllib.request, "urlopen", answer)
     assert self_update.asset_facts("2.3.0", ["f.dmg"]) == ("f.dmg", 1234, digest)
-    assert asked == ["https://api.github.com/repos/radioharris/orthostudio-xp/releases/tags/v2.3.0"]
+    own = "https://github.com/radioharris/orthostudio-xp/releases/download/v2.3.0/installers.json"
+    assert asked == [own]  # the release's own list, GitHub's API not asked
     # the first of the names the release has
     assert self_update.asset_facts("2.3.0", ["f.tar.gz", "f.dmg"]) == ("f.dmg", 1234, digest)
     # no such file, no SHA-256, another kind of digest: nothing to check against, nothing installed
@@ -221,6 +225,32 @@ def test_the_size_and_sha256_come_from_the_release(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(self_update.urllib.request, "urlopen", offline)
     assert self_update.asset_facts("2.3.0", ["f.dmg"]) is None
+
+
+def test_a_release_without_its_own_list_is_asked_of_github(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listed = {"assets": [{"name": "f.dmg", "size": 7, "digest": "sha256:" + "ab" * 32}]}
+    asked: list[str] = []
+
+    def answer(request: Any, timeout: float) -> _Answer:
+        asked.append(request.full_url)
+        if request.full_url.endswith(self_update.FILES_NAME):
+            raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
+        return _Answer(json.dumps(listed).encode())
+
+    monkeypatch.setattr(self_update.urllib.request, "urlopen", answer)
+    assert self_update.asset_facts("2.3.0", ["f.dmg"]) == ("f.dmg", 7, "ab" * 32)
+    api = "https://api.github.com/repos/radioharris/orthostudio-xp/releases/tags/v2.3.0"
+    assert len(asked) == 2 and asked[1] == api
+
+
+def test_the_release_makes_the_list_the_app_reads() -> None:
+    root = Path(__file__).resolve().parents[1]
+    publish = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    publish = publish[publish.index("\n  publish:") :]
+    assert f"> {self_update.FILES_NAME}" in publish
+    assert publish.index("gh release upload") < publish.index("--draft=false")
 
 
 # -- the download ---------------------------------------------------------------------------------
@@ -505,6 +535,62 @@ def test_the_script_waits_for_the_app_that_started_it(tmp_path: Path) -> None:
     assert reopened.exists() and _version_of(app) == "2.3.0"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="bash and pgrep")
+def test_the_script_goes_on_when_macos_stops_what_the_app_started(tmp_path: Path) -> None:
+    app = _mac_app(tmp_path / "Applications")
+    staged = _staged(app)
+    reopened = tmp_path / "reopened"
+    script = tmp_path / "swap.sh"
+    script.write_text(
+        self_update.swap_script(
+            app=app,
+            staged=staged,
+            version="2.3.0",
+            pending=tmp_path / "pending.json",
+            log=tmp_path / "serve.log",
+            reopen=("touch", str(reopened)),
+        )
+    )
+    running = subprocess.Popen([str(app / "sleeper"), "60"], executable="/bin/sleep")
+    swap = subprocess.Popen(["/bin/bash", str(script)], start_new_session=True)
+    try:
+        log = tmp_path / "serve.log"
+        for _ in range(200):
+            if log.exists() and "waiting" in log.read_text():
+                break
+            time.sleep(0.05)
+        os.killpg(swap.pid, signal.SIGTERM)
+        time.sleep(0.3)
+    finally:
+        running.kill()
+        running.wait()
+    assert swap.wait(timeout=20) == 0
+    assert _version_of(app) == "2.3.0" and reopened.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash and pgrep")
+def test_a_mac_app_that_does_not_stay_open_is_opened_again(tmp_path: Path) -> None:
+    app = _mac_app(tmp_path / "Applications")
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    asked = tmp_path / "asked"
+    # the first time the app stops at once, the second it runs on
+    (tools / "open").write_text(
+        f"""#!/bin/bash
+echo "$1" >> '{asked}'
+[ "$(wc -l < '{asked}')" -ge 2 ] && lasts=5 || lasts=0.4
+(exec -a "$1/sleeper" /bin/sleep $lasts) > /dev/null 2>&1 &
+"""
+    )
+    (tools / "sleep").write_text("#!/bin/sh\nexec /bin/sleep 0.4\n")
+    for tool in tools.iterdir():
+        os.chmod(tool, 0o755)
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
+    done = subprocess.run(self_update._reopen(app), check=False, env=env, timeout=30)
+    assert done.returncode == 0
+    assert asked.read_text().splitlines() == [str(app)] * 2
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="bash")
 def test_a_pgrep_that_fails_counts_as_an_app_that_does_not_quit(tmp_path: Path) -> None:
     """An error of pgrep (an option it does not know, none on the system) must not read as « no
@@ -560,7 +646,7 @@ def test_the_script_names_the_app_by_its_path_alone() -> None:
         log=Path("/l/serve.log"),
     )
     assert "mine='^/Applications/OrthoStudio XP\\.app/'" in script
-    assert "open '/Applications/OrthoStudio XP.app'" in script
+    assert "'/Applications/OrthoStudio XP.app' '^/Applications/OrthoStudio XP\\.app/'" in script
 
 
 # -- the new folder made ready, then swapped in, on Linux, for real --------------------------------
@@ -917,7 +1003,7 @@ def newer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         update,
         "check",
-        lambda current, *, path: real_check(current, path=path, fetch=lambda: "999.0.0"),
+        lambda current, *, path, may_ask: real_check(current, path=path, fetch=lambda: "999.0.0"),
     )
     monkeypatch.setattr(app_module, "_live_status", lambda: None)
 
@@ -1063,7 +1149,7 @@ async def test_nothing_newer_nothing_installed(home: Path, monkeypatch: pytest.M
     monkeypatch.setattr(
         update,
         "check",
-        lambda current, *, path: real_check(current, path=path, fetch=lambda: __version__),
+        lambda current, *, path, may_ask: real_check(current, path=path, fetch=lambda: __version__),
     )
     monkeypatch.setattr(app_module, "_live_status", lambda: None)
     recorder = _Recorder(Here("macos", "arm64", home / "OrthoStudio XP.app"))

@@ -1542,9 +1542,8 @@ async def test_the_page_is_told_when_a_newer_version_is_out(
     home: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """GET /api/update: a user who did not read the forum stayed on his version, with bugs fixed
-    since, and nothing told him (2026-09-21). GitHub is asked at most once a day, the answer is
-    kept in the home, and Settings can say no -- in which case GitHub is not asked at all."""
+    """GET /api/update: the answer is kept in the home. When Settings turn the check off, GitHub is
+    asked only when the pilot clicks the version."""
     from orthostudio import __version__, update
 
     asked: list[int] = []
@@ -1557,8 +1556,14 @@ async def test_the_page_is_told_when_a_newer_version_is_out(
     # check() takes latest_release as a default argument, bound when the module was read
     real_check = update.check
     monkeypatch.setattr(
-        update, "check", lambda current, *, path: real_check(current, path=path, fetch=fetch)
+        update,
+        "check",
+        lambda current, *, path, may_ask: real_check(
+            current, path=path, may_ask=may_ask, fetch=fetch
+        ),
     )
+    real_ask = update.ask
+    monkeypatch.setattr(update, "ask", lambda path, **_: real_ask(path, fetch=fetch))
     async with client_for(app) as c:
         r = await c.get("/api/update")
         assert r.status_code == 200, r.text
@@ -1571,6 +1576,7 @@ async def test_the_page_is_told_when_a_newer_version_is_out(
             "installable": False,
             "last_try": None,
             "later": False,
+            "ask": True,
         }
         assert (home / update.CACHE_NAME).is_file()
         # Not now, kept in the home for every page of the app: hidden until a newer one is out
@@ -1585,8 +1591,14 @@ async def test_the_page_is_told_when_a_newer_version_is_out(
         settings["expert"]["check_updates"] = False
         assert (await c.put("/api/settings", json=settings)).status_code == 200
         off = (await c.get("/api/update")).json()
-        assert off["available"] is False and off["url"] is None
+        assert off["available"] is False and off["url"] is None and off["ask"] is False
         assert asked == [] and not (home / update.CACHE_NAME).exists()
+
+        # a click on the version asks all the same
+        assert (await c.post("/api/update/check")).json() == {"answered": True}
+        assert len(asked) == 1
+        after = (await c.get("/api/update")).json()
+        assert after["latest"] == "999.0.0" and after["ask"] is False and len(asked) == 1
 
 
 @pytest.mark.anyio

@@ -23,6 +23,8 @@ body.frame { display: flex; flex-direction: column; margin: 0; overflow: hidden;
 .frame-part + .frame-part { border-left: 1px solid var(--line-2); }
 .frame-part:hover { color: var(--fg); background: var(--bg-3); }
 .frame-part[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
+/* a narrow window has no room for both the app's name and the button of a new version */
+@media (max-width: 1180px) { .brand:has(.is-new) .brand-name { display: none; } }
 .frame-state { font-size: var(--fs-3); font-weight: 400; color: var(--warn); }
 
 /* as tall as the shown page's foot (frame.js placeFoot), its items in the middle of it */

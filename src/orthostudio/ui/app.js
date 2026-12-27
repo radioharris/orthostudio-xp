@@ -41,6 +41,7 @@ import { applyTextSize, bindTextSize, savedTextSize } from "./textsize.js";
 import { bindFrame, inFrame } from "./embed.js";
 import { keepForThisVisit, keepPlace, pageKeep, pageKept, showPlace } from "./kept.js";
 import { bindUpdate } from "./update.js";
+import { bindVersion, drawVersion } from "./version.js";
 import { h } from "./dom.js";
 import { countryName, sourceAddressProblem, sourceGroups, sourceGroupTitle, sourceLabel, tilesNotCovered } from "./sources.js";
 
@@ -1282,8 +1283,10 @@ export async function mockApi(method, path, body, options = {}) {
       installable: available,
       last_try: available && failed && !mockUpdate.version ? { version: latest, reason: failed } : null,
       later: Boolean(latest) && mockUpdate.later === latest,
+      ask: true,
     };
   }
+  if (p === "/api/update/check") return { answered: true };
   if (p === "/api/update/later") {
     mockUpdate.later = body?.version || null;
     return { later: mockUpdate.later };
@@ -2573,7 +2576,7 @@ function showScreen(name, arg) {
   if (name === "disk") loadDisk();
   if (name === "settings") {
     renderSettings();
-    followXplaneFolder().catch(() => {}); // a save says what is wrong
+    followLive().catch(() => {}); // a save says what is wrong
   }
   if (name === "plan") {
     loadPatches();
@@ -2597,7 +2600,7 @@ function routeFromHash() {
 // ------------------------------------------------------------------ status bar
 
 /** The engine API this page needs (orthostudio.api.app.API_LEVEL); a test keeps the two equal. */
-const PAGE_API_LEVEL = 60;
+const PAGE_API_LEVEL = 61;
 
 async function loadStatus() {
   try {
@@ -2624,7 +2627,7 @@ async function loadStatus() {
  * the page, before the status comes (the status says it all again). */
 function renderEngine(e) {
   if (!e || state.status) return; // the status came first: it has said it
-  $("brand-version").textContent = e.version ? `v${e.version}` : "";
+  renderVersion(e.version);
   $("quit-btn").hidden = !e.can_quit;
   state.engineOutdated = (Number(e.api_level) || 1) < PAGE_API_LEVEL;
   renderEngineBanner();
@@ -2707,7 +2710,8 @@ let updateBanner = null; // the new version's banner (update.js)
 
 /**
  * A newer version, said once at the top of the page (update.js, the same on Live's page). The
- * engine asks GitHub at most once a day, and not at all when Settings say no (orthostudio/update.py).
+ * engine decides when to ask GitHub, and never asks by itself when Settings turn it off
+ * (orthostudio/update.py).
  */
 function loadUpdate() {
   updateBanner ??= bindUpdate({
@@ -2716,8 +2720,20 @@ function loadUpdate() {
     resized: measureMapTop, // it sits above the map and pushes it down
     failed: (err) => toast(errorMessage(err), "fail"),
     gone: () => !$("stopped").hidden,
+    changed: () => {
+      renderVersion();
+      tellFrame?.(); // the app's frame shows the version instead of this page's bar
+    },
   });
   return updateBanner.load();
+}
+
+let ownVersion = ""; // the running version, as the top bar shows it
+
+/** Draw the version beside the app's name (version.js). */
+function renderVersion(version) {
+  if (version !== undefined) ownVersion = version ? `v${version}` : "";
+  drawVersion(ownVersion, updateBanner?.version());
 }
 
 /** The checks the doctor failed, by name. Something OrthoStudio XP needs is not working, and a
@@ -2820,7 +2836,7 @@ function renderEngineBanner() {
 function renderStatus() {
   const s = state.status;
   if (!s) return;
-  $("brand-version").textContent = s.version ? `v${s.version}` : "";
+  renderVersion(s.version);
   const xp = clear($("status-xplane"));
   const x = s.xplane || {};
   xp.append(`${t("status.xplane")}: `);
@@ -7973,15 +7989,25 @@ function photoSliders(photo, onchange) {
   return box;
 }
 
-/** Live's Settings name the same X-Plane folder, and may have changed it since this page read its
- * settings: what the Settings show and what Save writes follow, unless it is being changed here. */
-async function followXplaneFolder() {
-  const named = (await api("GET", "/api/settings")).essential?.xplane_dir ?? null;
-  const known = state.settings?.essential;
-  if (!known || (known.xplane_dir ?? null) === named) return;
-  const draft = state.settingsDraft?.essential;
-  if (draft && (draft.xplane_dir ?? null) === (known.xplane_dir ?? null)) draft.xplane_dir = named;
-  known.xplane_dir = named;
+/** The settings shared with Live: the X-Plane folder and the check for new versions. */
+const LIVE_ASKS_TOO = [["essential", "xplane_dir"], ["expert", "check_updates"]];
+
+/** Take the values that Live saved since this page read its settings, so that Save does not write
+ * the old ones back. A value being changed here stays. */
+async function followLive() {
+  const saved = await api("GET", "/api/settings");
+  let moved = false;
+  for (const [group, name] of LIVE_ASKS_TOO) {
+    const now = saved[group]?.[name] ?? null;
+    const known = state.settings?.[group];
+    const before = known?.[name] ?? null;
+    if (!known || before === now) continue;
+    const draft = state.settingsDraft?.[group];
+    if (draft && (draft[name] ?? null) === before) draft[name] = now;
+    known[name] = now;
+    moved = true;
+  }
+  if (!moved) return;
   await loadStatus(); // the Settings' line and the status bar
   if (state.screen === "settings") renderSettings();
 }
@@ -7991,7 +8017,7 @@ async function saveSettings(ev) {
   const err = $("settings-error");
   err.hidden = true;
   try {
-    await followXplaneFolder();
+    await followLive();
     // Settings are where the *next* plan starts, and nothing more: the Plan on screen is this
     // build's and is never written over. Saving used to put the settings' source and detail
     // level back into it, so a user who chose Bing there, changed only the relief here and
@@ -8032,6 +8058,7 @@ async function settingsSaved(message) {
   }, 3000);
   renderPlanSettings();
   loadPatches(); // the folder of patches may be another one now
+  updateBanner?.load(); // the version button follows the setting
 }
 
 /** A save refused, in the bar of Save. */
@@ -8503,17 +8530,24 @@ async function boot() {
     tabs: () => SCREENS.map((id) => ({ id, label: $("nav").querySelector(`[data-screen="${id}"]`)?.textContent || id })),
     current: () => state.screen || "plan",
     show: (id) => showScreen(id),
-    shown: () => followXplaneFolder().catch(() => {}),
+    shown: () => {
+      followLive().catch(() => {});
+      updateBanner?.load(); // Not now may have been said on Live's page
+    },
     prefs: framePrefs,
     ownPrefs: () => ({ language: language(), theme: storedTheme(), textSize: savedTextSize() }),
     busy: () => (activeJobs().length ? "building" : ""),
     unsaved: () => (settingsUnsaved() ? t("settings.unsaved") : ""),
+    update: () => updateBanner?.version() || null,
+    checkUpdate: () => updateBanner?.check(),
+    forgetUpdate: () => updateBanner?.forget(),
   });
   if (inFrame()) {
     stoppedInAWindow();
     bindFindKeys();
   }
   $("mock-badge").hidden = !MOCK;
+  bindVersion(() => updateBanner?.check(), () => updateBanner?.forget());
 
   $("nav").addEventListener("click", (ev) => {
     const btn = ev.target.closest(".nav-btn");

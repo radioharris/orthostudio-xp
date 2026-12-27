@@ -283,5 +283,5 @@
 /* put the short cards side by side, or one under the other when narrow */
 .subject { display: flex; flex-wrap: wrap; column-gap: var(--block-gap); }
 .subject > * { flex: 1 0 100%; }
-.subject > :is(#q-overlays, #q-own-tiles, #q-xplane, #q-folder, #q-disk, #q-plan) { flex: 1 1 300px; width: auto; }
+.subject > :is(#q-overlays, #q-own-tiles, #q-xplane, #q-folder, #q-disk, #q-plan, #q-home, #q-updates) { flex: 1 1 300px; width: auto; }
 .subject #disk-now { margin-top: var(--gap); }

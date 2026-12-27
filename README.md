@@ -90,8 +90,9 @@ OrthoStudio XP quits, then opens again in its new version, your tiles and settin
 first while a build or Live runs.
 Where the app cannot replace itself (the Windows zip, a folder it cannot write), the line links to
 its release page instead.
-Nothing is downloaded or installed unless you ask, GitHub is asked once a day at most, and Settings
-can turn the line off.
+The version number beside the app's name is a button: click it to check for updates yourself.
+Nothing is downloaded or installed unless you ask. The app checks when it opens, then every hour,
+and Settings can turn that off.
 
 On macOS and Windows, the bell in the window's top bar holds the author's messages to OrthoStudio
 XP's users, newest first; a red dot counts those you have not read yet. The app only reads them, a

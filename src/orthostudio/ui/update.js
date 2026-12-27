@@ -4,8 +4,9 @@
 /**
  * The new version's banner, at the top of Build's page and of Live's: the version said, then
  * *Install and relaunch* where the app replaces itself (orthostudio/self_update.py), its notes,
- * and *Not now*, which hides it on both pages until a newer one is out. While it installs: its one
- * bar, then the words of the hand-over. Each page gives its own way to ask its server, which
+ * and *Not now*, which hides it on both pages until a newer one is out, or until the pilot clicks
+ * the version beside the app's name (version.js). While it installs: its one bar, then the words of
+ * the hand-over. Each page gives its own way to ask its server, which
  * answers the same paths (Build's engine; Live's server relays to it, orthostudio/live/update_relay.py).
  */
 
@@ -13,39 +14,93 @@ import { h } from "./dom.js";
 import { language, t, tOpt } from "./i18n.js";
 
 const POLL_MS = 500;
+/** How often an open page asks its server again, which decides when GitHub is asked. */
+const LOOK_MS = 10 * 60_000;
 /** The states of a try going on (orthostudio/self_update.py UNDER_WAY). */
 const UNDER_WAY = ["preparing", "starting", "installing"];
 
 /**
  * The banner of one page. `request(method, path, body)`: the page's server, its answer or a
  * thrown error; `place`: where the banner goes, first; `resized`: told when the banner comes or
- * goes; `failed(error)`: a refused request said; `gone()`: the page's server has stopped.
- * Returns `load` (ask again), `render` (in a new language) and `installing` (the app quits for it).
+ * goes; `failed(error)`: a refused request said; `gone()`: the page's server has stopped;
+ * `changed()`: told when what `version()` returns may have changed.
+ * Returns `load` (ask again), `render` (in a new language), `installing` (the app quits for it),
+ * `version` (what the version beside the app's name shows), `check` (a click on it) and `forget`
+ * (a click elsewhere, which closes its answer).
  */
-export function bindUpdate({ request, place, resized = () => {}, failed = () => {}, gone = () => false }) {
+export function bindUpdate({ request, place, resized = () => {}, failed = () => {}, gone = () => false, changed = () => {} }) {
   let offer = null; // GET /api/update
   let now = null; // the try's state, while one goes on
   let timer = 0;
   let note = null;
+  let looking = 0;
+  let wanted = false; // the pilot clicked the version, so show the banner even if it was hidden
+  let asking = false; // GitHub is being asked, after a click on the version
+  let told = ""; // the answer to that click: "latest", "silent" (no answer), or nothing
 
   const phase = () => (UNDER_WAY.includes(now?.state) ? now.state : "offer");
 
   async function load() {
+    looking ||= setInterval(() => gone() || load(), LOOK_MS);
+    const before = offer;
     try {
       offer = await request("GET", "/api/update");
     } catch (_err) {
-      return; // no answer, or a server older than the question: nothing to say
+      return false; // no answer, or a server older than the question: nothing to say
     }
+    if (offer?.later && before && !before.later) wanted = false; // Not now was clicked on the other page
     render();
+    changed();
     if (offer?.installable && !now) {
       // a try under way, started from the other page or before this one was loaded: followed here
       const state = await request("GET", "/api/update/install").catch(() => null);
       if (state && UNDER_WAY.includes(state.state)) await onState(state);
     }
+    return true;
   }
 
+  const isNew = () => Boolean(offer?.available && offer.url && (wanted || offer.ask));
+
   function hidden() {
-    return !offer?.available || !offer.url || offer.later;
+    return !isNew() || (offer.later && !wanted);
+  }
+
+  /** What the version beside the app's name shows (version.js drawVersion). */
+  function version() {
+    let state = offer ? "known" : "";
+    if (isNew()) state = "new";
+    if (asking) state = "asking";
+    return { state, current: offer?.current || "", latest: offer?.latest || "", said: told };
+  }
+
+  function say(answer) {
+    told = answer;
+    changed();
+  }
+
+  /** The pilot has read the answer. */
+  function forget() {
+    if (told) say("");
+  }
+
+  /** A click on the version: show the banner of a newer one, or ask GitHub now whether there is one. */
+  async function check() {
+    if (asking) return;
+    let answered = true;
+    if (!isNew()) {
+      asking = true;
+      say("");
+      answered = Boolean((await request("POST", "/api/update/check").catch(() => null))?.answered);
+      if (!(await load())) answered = false;
+      asking = false;
+    }
+    wanted = Boolean(offer?.available);
+    render();
+    if (note) {
+      say("");
+      note.scrollIntoView({ block: "center" });
+      if (phase() === "offer") note.querySelector("button, a")?.focus(); // during an install it would be Cancel
+    } else say(answered ? "latest" : "silent");
   }
 
   function render() {
@@ -116,7 +171,9 @@ export function bindUpdate({ request, place, resized = () => {}, failed = () => 
   async function later() {
     const version = offer.latest;
     offer = { ...offer, later: true };
+    wanted = false;
     render();
+    changed();
     await request("POST", "/api/update/later", { version }).catch(() => null);
   }
 
@@ -218,5 +275,5 @@ export function bindUpdate({ request, place, resized = () => {}, failed = () => 
     });
   }
 
-  return { load, render, installing: () => ["starting", "installing"].includes(now?.state) };
+  return { load, render, version, check, forget, installing: () => ["starting", "installing"].includes(now?.state) };
 }

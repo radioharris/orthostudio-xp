@@ -14,6 +14,7 @@ import { TEXT_SIZES, applyTextSize, bindTextSize, savedTextSize } from "../stati
 import { applyTheme, storedTheme, themeAsked } from "../static/theme.js";
 import { NORMAL, bindZoom, reapplyZoom, savedZoom } from "../static/zoom.js";
 import { bindCredits } from "../static/credits.js";
+import { bindVersion, drawVersion } from "../static/version.js";
 
 export const PARTS = ["build", "live"];
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d+$/;
@@ -83,6 +84,7 @@ const currentOf = { build: "", live: "" };
 const footOf = { build: null, live: null };
 const busyOf = { build: "", live: "" }; // what each page said it is doing (embed.js page:tabs)
 const unsavedOf = { build: "", live: "" }; // each page's text about unsaved settings (embed.js page:tabs)
+const updateOf = { build: null, live: null }; // what each page knows of a new version (embed.js page:tabs)
 const welcomeOnce = { live: Boolean(given.welcome) };
 // what nothing kept yet, taken once from the first page that has it (its own choices of before)
 const pending = new Set(given.kept ? [] : ["language", "theme", "textSize"]);
@@ -167,6 +169,7 @@ async function show(part) {
   }
   drawTabs();
   drawStates();
+  drawUpdate();
   placeFoot();
   if (!loaded[part]) {
     loaded[part] = true;
@@ -194,6 +197,7 @@ function forget(part) {
   footOf[part] = null;
   busyOf[part] = "";
   unsavedOf[part] = "";
+  updateOf[part] = null;
 }
 
 /** Take, once, what a page had kept of its own, where the app kept nothing yet. */
@@ -239,9 +243,11 @@ function heard(event) {
     currentOf[part] = current;
     busyOf[part] = busy;
     unsavedOf[part] = unsaved;
+    updateOf[part] = data.update && typeof data.update === "object" ? data.update : null;
     if (moved && part === shownPart) drawTabs();
     else if (part === shownPart) markUnsaved();
     if (changed) drawStates();
+    drawUpdate();
   } else if (data.type === "page:zoom") {
     // the zoom's keys typed in a page: the window's zoom, which is the frame's (zoom.js)
     const key = zoomKey(Number(data.step) || 0);
@@ -301,6 +307,13 @@ function drawStates() {
   }
 }
 
+/** Draw the version beside the app's name from what the shown page knows. Until that page has
+ * loaded, use what the other one knows and leave the button disabled. */
+function drawUpdate() {
+  const own = updateOf[shownPart];
+  drawVersion(given.version || "", own || updateOf.build || updateOf.live, Boolean(own));
+}
+
 /** The foot over the right end of the shown page's own, as tall as it and left of its scroll bar;
  * on its own where the page has none (the welcome). */
 function placeFoot() {
@@ -318,6 +331,7 @@ function languageChanged() {
   textSizeRefresh?.();
   drawParts();
   drawStates();
+  drawUpdate();
   drawBell(lastMessages);
   if ($("messages").open) drawMessages(lastMessages);
 }
@@ -444,11 +458,16 @@ function boot() {
     applyTextSize(savedTextSize());
   }
   keptAs = given.kept ? JSON.stringify(choices()) : null;
-  if (given.version) $("brand-version").textContent = given.version;
   applyStatic(document);
   $("lang-select").value = language();
   drawParts();
+  drawUpdate();
 
+  const check = () => {
+    frames[shownPart]?.focus(); // the banner's button takes the keyboard there
+    post(shownPart, { type: "frame:update" });
+  };
+  bindVersion(check, () => post(shownPart, { type: "frame:update-read" }));
   $("lang-select").addEventListener("change", (event) => {
     pending.delete("language");
     setLanguage(event.target.value, true);

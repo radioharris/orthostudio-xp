@@ -505,6 +505,11 @@ export const STRINGS = {
     "home.live": "Live",
     "home.build": "Build",
     "home.auto_start_live": "Auto-start Live",
+    "updates.title": "Say when a new version is out",
+    "updates.help":
+      "Asks GitHub when the app opens, then every hour, which version is the latest. GitHub then sees this computer's address, as the imagery servers do. Nothing is downloaded or installed unless you ask. The same setting as Build's.",
+    "updates.short_help": "Asks GitHub when the app opens, then every hour. GitHub then sees this computer's address. The same setting as Build's.",
+    "updates.on": "on",
     "welcome.title": "What would you like to do?",
     "welcome.lead": "Two ways to have ortho in X-Plane. You can go from one to the other at any time.",
     "welcome.live_title": "Fly now",
@@ -1162,6 +1167,11 @@ export const STRINGS = {
     "home.live": "Live",
     "home.build": "Construire",
     "home.auto_start_live": "Démarrer Live automatiquement",
+    "updates.title": "Signaler les nouvelles versions",
+    "updates.help":
+      "Demande à GitHub à l'ouverture, puis toutes les heures, quelle est la dernière version. GitHub voit alors l'adresse de cet ordinateur, comme les serveurs d'images. Rien n'est téléchargé ni installé sans que vous le demandiez. Le même réglage que dans Construire.",
+    "updates.short_help": "Demande à GitHub à l'ouverture, puis toutes les heures. GitHub voit alors l'adresse de cet ordinateur. Le même réglage que dans Construire.",
+    "updates.on": "activé",
     "welcome.title": "Que voulez-vous faire ?",
     "welcome.lead":
       "Deux façons d'avoir de l'ortho dans X-Plane. Vous pourrez passer de l'une à l'autre à tout moment.",

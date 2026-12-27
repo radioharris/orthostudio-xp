@@ -117,7 +117,11 @@ UNDER_WAY = ("preparing", "starting", "installing")
 CHUNK = 1024 * 1024
 TIMEOUT_S = 30.0
 HDIUTIL_TIMEOUT_S = 120.0
+FILES_NAME = "installers.json"
+"""The release's list of its own files, with their sizes and digests (``release.yml``)."""
 RELEASE_API = f"https://api.github.com/repos/{update.REPOSITORY}/releases/tags/v{{version}}"
+"""The same list from GitHub's API, which limits how often an address asks: read only when
+:data:`FILES_NAME` does not name the installer."""
 
 log = logging.getLogger(__name__)
 
@@ -272,14 +276,24 @@ def download_url(version: str, name: str) -> str:
 def asset_facts(
     version: str, names: Sequence[str], *, timeout: float = TIMEOUT_S
 ) -> tuple[str, int, str] | None:
-    """The first of ``names`` the release has, with the size and the SHA-256 GitHub gives for it;
-    ``None`` without an answer, or when the release has none of them, or GitHub gives no SHA-256.
+    """The first of ``names`` the release has, with its size and its SHA-256; ``None`` without an
+    answer, or when the release has none of them, or gives no SHA-256.
 
     Without the two nothing is installed: they are what tells the release's file from a download
     cut short or changed on its way."""
+    for address in (download_url(version, FILES_NAME), RELEASE_API.format(version=version)):
+        facts = _listed_facts(address, names, timeout)
+        if facts is not None:
+            return facts
+    return None
+
+
+def _listed_facts(
+    address: str, names: Sequence[str], timeout: float
+) -> tuple[str, int, str] | None:
+    """What the list at ``address`` says of the first of ``names`` it has."""
     request = urllib.request.Request(
-        RELEASE_API.format(version=version),
-        headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
+        address, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as answer:
@@ -576,14 +590,13 @@ def offer(
     """What the new version's banner says (``GET /api/update``), for Build's page and Live's
     alike: whether a newer version is out (:func:`orthostudio.update.check`, GitHub asked only
     with ``ask``), whether this app installs it (``installable``), the last try that did not
-    (none while one runs: ``busy``), and whether the pilot said *Not now* to it (``later``)."""
+    (none while one runs: ``busy``), and whether the pilot said *Not now* to it (``later``).
+    ``ask`` is in the answer: without it, the page says a new version only when asked."""
     path = home / update.CACHE_NAME
-    answer: dict[str, Any] = {"current": current, "latest": None, "url": None, "available": False}
-    if ask:
-        answer = update.check(current, path=path)
+    answer = update.check(current, path=path, may_ask=ask)
     tried = None if busy else last_try(home, current)
     later = answer["latest"] is not None and update.later(path) == answer["latest"]
-    return {**answer, "installable": installable, "last_try": tried, "later": later}
+    return {**answer, "installable": installable, "last_try": tried, "later": later, "ask": ask}
 
 
 def last_try(home: Path, current: str) -> dict[str, str] | None:
@@ -604,6 +617,11 @@ def last_try(home: Path, current: str) -> dict[str, str] | None:
 
 
 # -- handing over ---------------------------------------------------------------------------------
+
+
+def _running_from(app: Path) -> str:
+    """The pattern that makes ``pgrep -f`` find what runs from ``app``."""
+    return "^" + _ere(str(app)) + "/"
 
 
 def _ere(text: str) -> str:
@@ -645,7 +663,7 @@ staged={q(str(staged))}
 version={q(version)}
 pending={q(str(pending))}
 log={q(str(log))}
-mine={q("^" + _ere(str(app)) + "/")}
+mine={q(_running_from(app))}
 
 say() {{
   printf -- '--- %s {APP_NAME} update to %s: %s\\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$version" \\
@@ -658,6 +676,9 @@ failed() {{
 }}
 reopen() {{ {opens} >> "$log" 2>&1 || say "could not open $app"; }}
 
+# Ignore the TERM that macOS sends to what an app started, once the app has quit. Not on Linux,
+# where the new app would inherit this.
+case "$app" in *.app) trap '' TERM ;; esac
 say "waiting for {APP_NAME} to quit"
 tries=0
 while true; do
@@ -688,11 +709,16 @@ fi
 
 
 def _reopen(app: Path) -> tuple[str, ...]:
-    """What opens the app the script put in place: the Finder's ``open`` for a macOS app; for a
+    """What opens the app the script put in place: the Finder's ``open`` for a macOS app, again if
+    the app does not keep running (macOS may stop it with what the old one started); for a
     Linux folder its launcher, started apart and left to run (it serves the page until the app
     quits), the script ending at once."""
     if app.suffix == ".app":
-        return ("open", str(app))
+        tries = (
+            'app=$0 mine=$1; runs() { sleep 2; pgrep -a -f "$mine" > /dev/null; };'
+            ' for i in 1 2 3 4 5; do open "$app"; runs && runs && exit; done; exit 1'
+        )
+        return ("/bin/bash", "-c", tries, str(app), _running_from(app))
     launcher = shlex.quote(str(app / LINUX_LAUNCHER))
     return ("/bin/sh", "-c", f"{launcher} > /dev/null 2>&1 < /dev/null &")
 

@@ -45,7 +45,9 @@ export function zoomStep(e) {
  * when the frame shows the page again after the other part (a resize is sent first);
  * `busy()`, what the page is doing in a word the frame says beside its name while the other part
  * is shown ("" for nothing worth saying); and `unsaved()`, a text about unsaved settings ("" when
- * all are saved), which the frame shows as a dot on the Settings tab.
+ * all are saved), which the frame shows as a dot on the Settings tab; `update()`, what the
+ * version beside the app's name shows (update.js version), `checkUpdate()`, a click on it, and
+ * `forgetUpdate()`, a click elsewhere in the frame's bar.
  *
  * Returns `tell()`, which gives the frame the tabs again (a screen shown, the language changed)
  * and what the page is doing (each time it may have changed); nothing happens outside a frame.
@@ -56,11 +58,13 @@ export function bindFrame(page, win = typeof window !== "undefined" ? window : n
   win.document.documentElement.classList.add("in-frame");
   const post = (message) => win.parent.postMessage(message, origin);
   const tell = () =>
-    post({ type: "page:tabs", tabs: page.tabs(), current: page.current(), busy: page.busy ? page.busy() : "", unsaved: page.unsaved ? page.unsaved() : "" });
+    post({ type: "page:tabs", tabs: page.tabs(), current: page.current(), busy: page.busy ? page.busy() : "", unsaved: page.unsaved ? page.unsaved() : "", update: page.update?.() || null });
   win.addEventListener("message", (event) => {
     if (event.origin !== origin || event.source !== win.parent) return;
     const data = event.data || {};
     if (data.type === "frame:show") page.show(data.screen);
+    else if (data.type === "frame:update") page.checkUpdate?.();
+    else if (data.type === "frame:update-read") page.forgetUpdate?.();
     else if (data.type === "frame:prefs") page.prefs(data.prefs || {});
     else if (data.type === "frame:shown") {
       // shown again after the other part: what measured itself while hidden measured nothing

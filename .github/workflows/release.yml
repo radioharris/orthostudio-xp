@@ -120,6 +120,8 @@ jobs:
           shopt -s nullglob
           files=(dist/OrthoStudio-XP-*.dmg dist/OrthoStudio-XP-*-setup.exe dist/OrthoStudio-XP-*.zip dist/OrthoStudio-XP-*.tar.gz)
           if [ ${#files[@]} -eq 0 ]; then echo "no installer was built"; exit 1; fi
+          # remove the list of an earlier run, which the last job makes again
+          gh release delete-asset "$GITHUB_REF_NAME" installers.json --repo "$GITHUB_REPOSITORY" --yes || true
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
       # A run by hand in the private repository puts its installers in a pre-release of its own,
       # one for each run, for the betas' testers: artifacts count against the free plan's storage,
@@ -158,6 +160,16 @@ jobs:
     needs: package
     runs-on: ubuntu-latest
     steps:
+      # The app checks an installer it downloads against this list (orthostudio/self_update.py).
+      - name: List the installers with their sizes and digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq \
+            '{assets: [.assets[] | select(.name != "installers.json") | {name, size, digest}]}' \
+            > installers.json
+          jq -e '.assets | length > 0 and all(.digest // "" | startswith("sha256:"))' installers.json
+          gh release upload "$GITHUB_REF_NAME" installers.json --repo "$GITHUB_REPOSITORY" --clobber
       - name: Publish the release, every installer in it
         env:
           GH_TOKEN: ${{ github.token }}

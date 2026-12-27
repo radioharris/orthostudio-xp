@@ -43,6 +43,8 @@ can include as it is the day Live comes into its window (``app.include_router``)
   and the squares in front, as saved (:mod:`.settings`, one function each);
 - ``GET``/``PUT /api/live/xplane-folder`` ``{"path"}``: the X-Plane folder named in OrthoStudio
   XP's settings, the same for Build and Live, with the other X-Planes of the computer;
+- ``GET``/``PUT /api/live/check-updates`` ``{"on": bool}``: whether the app looks for new versions
+  by itself, the same setting for Build and Live;
 - ``GET /api/live/regions``: the regions of Live's own mesh (:meth:`LiveControl.regions`), each with
   its squares on the disk, what it downloads, its place in the queue (``queued``) and why its last
   download failed (``failed``); ``POST /api/live/regions/{id}/download``: a region's Install or
@@ -74,7 +76,12 @@ from orthostudio.live import session
 from orthostudio.live.control import LiveControl, Refusal
 from orthostudio.live.geo import tile_name
 from orthostudio.live.pack import folder_problem, live_root
-from orthostudio.live.scenery import OtherFolder, move_live
+from orthostudio.live.scenery import (
+    OtherFolder,
+    check_updates,
+    move_live,
+    save_check_updates,
+)
 from orthostudio.live.settings import (
     AlreadyListedError,
     LiveSettings,
@@ -114,6 +121,10 @@ class FolderBody(BaseModel):
 
 class XplaneFolderBody(BaseModel):
     path: str | None = Field(None, max_length=1024)  # None: the one detected
+
+
+class CheckUpdatesBody(BaseModel):
+    on: bool
 
 
 class RevealBody(BaseModel):
@@ -535,6 +546,15 @@ def live_router(
         except session.RefusedError as e:
             raise HTTPException(409, str(e)) from e
         return control.xplane_folders()
+
+    @router.get("/check-updates")
+    def get_check_updates() -> dict[str, bool]:
+        return {"on": check_updates()}
+
+    @router.put("/check-updates")
+    def put_check_updates(body: CheckUpdatesBody) -> dict[str, bool]:
+        save_check_updates(body.on)
+        return {"on": check_updates()}
 
     @router.post("/reveal")
     def reveal(body: RevealBody) -> dict[str, Any]:
