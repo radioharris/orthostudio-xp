@@ -112,6 +112,8 @@ STAGING_PREFIX = ".osxp-update."
 QUIT_WAIT_S = 120
 """How long the swap script waits for the app to quit before giving up, the old app untouched.
 The app stops a build or a stream on its way out, which takes seconds."""
+SAY_S = 1.0
+"""How long the app stays open once it says that it quits, so that its pages can read it."""
 UNDER_WAY = ("preparing", "starting", "installing")
 """The states of a try that is going on: one at a time, and the page follows it."""
 CHUNK = 1024 * 1024
@@ -981,8 +983,6 @@ class Installer:
                 here, dest, version, home=self.home, log=self.log, staged=staged
             )
             log.info("update to %s handed over (%s): the app quits", version, dest.name)
-            self._set(state="installing", version=version)
-            self._quit_app()
         except InstallCancelledError:
             _discard(staged)
             with contextlib.suppress(OSError):
@@ -998,6 +998,10 @@ class Installer:
             log.exception("update to %s not installed", version)
             _write_pending(self.home, version, "start")
             self._set(state="failed", version=version, reason="start", detail=repr(exc))
+        else:  # the new version is handed over, so an error must not discard it
+            self._set(state="installing", version=version)
+            time.sleep(SAY_S)  # without an engine, a page would say that the install stopped
+            self._quit_app()
 
 
 def _discard(staged: Path | None) -> None:

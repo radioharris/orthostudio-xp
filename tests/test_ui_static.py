@@ -5781,9 +5781,11 @@ const place = new El("main"), asked = [], out = {};
 const offer = { current: "3.3.1", latest: "3.3.1", url: null, available: false };
 Object.assign(offer, { later: false, ask: true });
 const newer = { latest: "3.4.0", url: "https://github.com/", available: true };
-let github = { answered: true }, found = {};
+let github = { answered: true }, found = {}, install = { state: "idle" }, poll = null, lost = "";
 const request = async (method, path) => {
   asked.push(`${method} ${path}`);
+  if (path === lost) throw new Error("lost");
+  if (path === "/api/update/install") return install;
   if (path !== "/api/update/check") return { ...offer };
   Object.assign(offer, found);
   return github;
@@ -5811,6 +5813,13 @@ await place.kids[0].kids.at(-1).on.click(); offer.ask = false; await banner.load
 await banner.check(); see("off, clicked");
 offer.later = false; await banner.load(); offer.later = true; await banner.load();
 see("not now, on the other page");
+globalThis.setTimeout = (fn) => { poll = fn; };
+Object.assign(offer, { later: false, ask: true, installable: true }); await banner.load();
+install = { state: "starting", version: "3.4.0" };
+await place.kids[0].kids[1].on.click(); see("installing"); out.grey = bar["brand-version"].disabled;
+lost = "/api/update/install"; await poll(); see("no answer");
+install = { state: "idle" }; lost = "/api/update"; await poll(); see("stopped");
+out.blue = !bar["brand-version"].disabled;
 process.stdout.write(JSON.stringify(out), () => process.exit(0));
 """
 
@@ -5837,6 +5846,11 @@ def test_the_version_beside_the_name_checks_and_says_a_new_one() -> None:
     assert got["off"] == ["3.3.1", check, False, 0, ""]
     assert got["off, clicked"] == [new, have, True, 1, ""]
     assert got["not now, on the other page"] == ["3.3.1", check, False, 0, ""]
+    # the button is disabled while it installs
+    assert got["installing"] == [new, have, False, 1, ""] and got["grey"] is True
+    # a lost request does not leave it waiting for good
+    assert got["no answer"] == got["installing"]
+    assert got["stopped"] == [new, have, True, 1, ""] and got["blue"] is True
 
 
 def test_a_setting_this_computer_cannot_follow_is_left_out() -> None:

@@ -266,6 +266,7 @@ a { color: var(--accent); }
 .brand-version.is-asking .icon { animation: spin 0.8s linear infinite; }
 .brand-version.is-new { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
 .brand-version.is-new:hover { filter: brightness(1.1); }
+.brand-version.is-updating { padding: 0 8px; background: var(--bg-3); border-color: var(--line-2); font-weight: 600; }
 .brand-said {
   position: absolute; top: calc(100% + 8px); left: 0; z-index: 1; padding: 6px 10px;
   font-size: var(--fs-2); white-space: nowrap; background: var(--bg-3); color: var(--fg);
@@ -1440,7 +1441,10 @@ html.in-frame .statusbar { padding-right: var(--frame-foot-w, 236px); min-height
 .window-note code { margin: 0 4px; overflow-wrap: anywhere; }
 /* the new version's words, then its buttons, spaced; the bar of Install and relaunch
    (update.js, Build's page and Live's) in the same line */
-.update-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.update-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  box-sizing: content-box; min-height: var(--control-h); /* the same height once its buttons are gone */
+}
 .update-note .update-bar { display: inline-block; width: 12em; max-width: 40%; vertical-align: middle; }
 
 .engine-outdated {

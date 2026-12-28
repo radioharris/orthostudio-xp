@@ -28,6 +28,7 @@ import urllib.error
 from collections.abc import Iterator
 from email.message import Message
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -740,6 +741,11 @@ def test_the_script_swaps_the_new_folder_in_and_starts_it(tmp_path: Path) -> Non
 # -- one try, as the page follows it --------------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def no_page_to_wait_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(self_update, "SAY_S", 0.0)
+
+
 class _Doubles:
     """What the installer reaches outside: GitHub, the download, the copy, the hand-over, what the
     app's quitting would stop, the app's quit."""
@@ -846,6 +852,37 @@ def test_what_installs_it_starting_is_said_apart(tmp_path: Path) -> None:
     installer.start("2.3.0", force=False)
     installer.join(10)
     assert during == ["starting"] and installer.status()["state"] == "installing"
+
+
+def test_the_pages_can_read_that_the_app_quits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page that asks too late finds no engine, and would say that the install stopped."""
+    d = _Doubles()
+    installer = d.installer(tmp_path)
+
+    def sleep(_seconds: float) -> None:
+        d.calls.append(installer.status()["state"])
+
+    monkeypatch.setattr(self_update, "time", SimpleNamespace(time=time.time, sleep=sleep))
+    installer.start("2.3.0", force=False)
+    installer.join(10)
+    assert d.calls[-2:] == ["installing", "quit"]
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_an_app_that_cannot_quit_leaves_the_new_version_to_the_script(tmp_path: Path) -> None:
+    d = _Doubles()
+    installer = d.installer(tmp_path)
+
+    def quit_app() -> None:
+        raise RuntimeError("Event loop is closed")
+
+    installer._quit_app = quit_app
+    installer.start("2.3.0", force=False)
+    installer.join(10)
+    assert (tmp_path / f"{self_update.STAGING_PREFIX}t").is_dir()
+    assert installer.status()["state"] == "installing" and "reason" not in _pending(tmp_path)
 
 
 def test_what_runs_is_asked_about_first_and_a_not_now_leaves_nothing(tmp_path: Path) -> None:

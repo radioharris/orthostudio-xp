@@ -3004,7 +3004,7 @@ function showEngineGone() {
   clearInterval(presenceTimer);
   const text = $("stopped").querySelector("p");
   // gone to install a new version, which comes back by itself (orthostudio/self_update.py): the
-  // state the page saw last may be the start, the quit lasting a fraction of its polling's period
+  // last state the page saw may be "starting", because Windows' installer closes the app itself
   const installing = Boolean(updateBanner?.installing());
   text.dataset.i18n = installing ? "app.update_reopens" : "quit.gone_text";
   text.textContent = installing ? t("app.update_reopens") : t("quit.gone_text");

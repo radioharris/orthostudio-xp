@@ -2,8 +2,9 @@
 // Additional terms (GPL v3 section 7) apply to radioharris's material in this file: see NOTICE.
 
 /**
- * The version beside the app's name (index.html .brand), a button that checks for a newer one and
- * turns blue when there is one. The app's frame draws it, and Build's page when it is on its own.
+ * The version beside the app's name (index.html .brand), a button that checks for a newer one, turns
+ * blue when there is one, and grey while it installs. The app's frame draws it, and Build's page
+ * when it is on its own.
  */
 
 import { h } from "./dom.js";
@@ -19,14 +20,17 @@ export function drawVersion(shown, update, ready = true) {
   if (button.dataset.drawn === drawn) return; // redrawing during a press would lose the click
   button.dataset.drawn = drawn;
   const isNew = state === "new";
+  const updating = state === "updating";
   const asking = state === "asking";
   button.classList.toggle("is-new", isNew);
+  button.classList.toggle("is-updating", updating);
   button.classList.toggle("is-asking", asking);
-  button.disabled = !state || !ready;
-  const icon = state && !isNew ? h("span", { class: "icon icon-refresh", "aria-hidden": "true" }) : null;
-  button.replaceChildren(isNew ? t("app.version_new", { version: latest }) : shown, ...(icon ? [icon] : []));
+  button.disabled = !state || !ready || updating;
+  const newer = isNew || updating;
+  const icon = state && !newer ? h("span", { class: "icon icon-refresh", "aria-hidden": "true" }) : null;
+  button.replaceChildren(newer ? t("app.version_new", { version: latest }) : shown, ...(icon ? [icon] : []));
   let title = state ? t("app.version_check") : "";
-  if (isNew) title = t("app.version_have", { version: current });
+  if (newer) title = t("app.version_have", { version: current });
   if (asking) title = t("app.version_asking");
   button.title = title;
   const answer = document.getElementById("brand-said");

@@ -70,6 +70,7 @@ export function bindUpdate({ request, place, resized = () => {}, failed = () => 
     let state = offer ? "known" : "";
     if (isNew()) state = "new";
     if (asking) state = "asking";
+    if (phase() !== "offer") state = "updating";
     return { state, current: offer?.current || "", latest: offer?.latest || "", said: told };
   }
 
@@ -133,7 +134,7 @@ export function bindUpdate({ request, place, resized = () => {}, failed = () => 
     const version = now?.version || offer?.latest || "";
     if (shown === "preparing") {
       return [
-        h("span", { class: "update-progress" }),
+        h("span", { class: "update-progress num" }),
         h("span", { class: "progress update-bar", "aria-hidden": "true" }, h("span", { class: "update-fill" })),
         h("button", { type: "button", class: "btn", onclick: cancel }, t("app.update_cancel")),
       ];
@@ -164,7 +165,8 @@ export function bindUpdate({ request, place, resized = () => {}, failed = () => 
   function progress() {
     const percent = now?.total > 0 ? Math.floor((100 * (now.done || 0)) / now.total) : 0;
     const version = now?.version || offer?.latest || "";
-    note.querySelector(".update-progress").textContent = t("app.update_preparing", { version, percent });
+    const room = "\u2007".repeat(3 - `${percent}`.length); // keep the width of 100%, so that Cancel does not move
+    note.querySelector(".update-progress").textContent = t("app.update_preparing", { version, percent }) + room;
     note.querySelector(".update-fill").style.width = `${percent}%`;
   }
 
@@ -195,16 +197,21 @@ export function bindUpdate({ request, place, resized = () => {}, failed = () => 
       // asked when the try starts, and again if a build or Live started while it prepared
       now = null;
       render();
+      changed();
       if (await confirm(state.running)) await install(true);
       return;
     }
     if (state.state === "failed" || state.state === "idle") {
       now = null;
-      await load(); // the banner again, saying why when it failed
+      if (!(await load())) { // the banner again, saying why when it failed
+        render();
+        changed();
+      }
       return;
     }
     now = state;
     render();
+    changed();
     if (state.state !== "installing") follow();
   }
 
@@ -215,9 +222,9 @@ export function bindUpdate({ request, place, resized = () => {}, failed = () => 
       try {
         state = await request("GET", "/api/update/install");
       } catch (_err) {
-        // a request lost while it prepares is asked again; once handed over, the server goes,
-        // and the page says so in the install's words
-        if (!gone() && now?.state === "preparing") follow();
+        // ask again after a lost request; once the install is handed over, the server stops and
+        // the page keeps the install's words
+        if (!gone() && now && now.state !== "installing") follow();
         return;
       }
       await onState(state);
