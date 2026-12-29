@@ -426,7 +426,7 @@ function optionText(path, value, i, count) {
   if (path === "expert.mask_zl") return tOpt(`settings.x.mask_${value}`);
   if (path === "expert.ground_roughness") {
     const shown = fmtNum(value, 1, 1);
-    if (i === 0) return t("settings.x.roughness_xplane", { value: shown });
+    if (i === 0) return `${t("settings.x.roughness_xplane", { value: shown })} · ${t("settings.recommended")}`;
     return i === count - 1 ? t("settings.x.roughness_matte", { value: shown }) : shown;
   }
   return String(value);

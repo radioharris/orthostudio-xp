@@ -572,7 +572,7 @@ const OPTION_TEXT = {
   // by its place in the list, as Live's window: X-Plane's own first, the most matte last
   "expert.ground_roughness": (v, i, all) => {
     const value = fmtNum(v, 1, 1);
-    if (i === 0) return t("settings.x.roughness_xplane", { value });
+    if (i === 0) return `${t("settings.x.roughness_xplane", { value })} · ${t("settings.recommended")}`;
     return i === all.length - 1 ? t("settings.x.roughness_matte", { value }) : value;
   },
   "advanced.road_level": {
