@@ -2082,7 +2082,7 @@ function fillRoughness(steps, chosen) {
       const option = document.createElement("option");
       option.value = String(step);
       const value = number(step, 1);
-      option.textContent = i === 0 ? t("roughness.xplane", { value })
+      option.textContent = i === 0 ? `${value} · ${t("settings.recommended")}`
         : i === steps.length - 1 ? t("roughness.matte", { value }) : value;
       return option;
     }));

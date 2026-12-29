@@ -1474,8 +1474,7 @@ def test_the_list_has_a_word_for_every_answer() -> None:
 def test_the_ground_s_grain_and_shine_say_their_choices_short() -> None:
     """Short enough for half a column, in both languages."""
     words = _strings()
-    for lang, xplane in (("en", "0.5 (recommended)"), ("fr", "0.5 (recommandé)")):
-        assert words[lang]["roughness.xplane"].replace("{value}", "0.5") == xplane
+    for lang in ("en", "fr"):
         assert words[lang]["decal.default"] == "{name} (Live)"
 
 
@@ -1523,9 +1522,9 @@ def test_the_mesh_x_plane_s_recommended_live_s_or_another_tool_s() -> None:
     kinds = ("xplane", "live", "folder")
     notes = [words[lang][f"mesh.{key}_note"] for key in kinds for lang in ("en", "fr")]
     assert notes == [
-        "Recommended.\nNo download.",  # a line each (pre-line)
-        "Recommandé.\nRien à télécharger.",
-        "Finer: 30\u00a0m.\nDownload by region.",  # the number and its unit never cut apart
+        "No download.",
+        "Rien à télécharger.",
+        "Finer: 30\u00a0m.\nDownload by region.",  # a line each, the number and its unit together
         "Plus fin : 30\u00a0m.\nPar région.",
         "A mesh already on your computer.",
         "Un mesh déjà sur votre ordinateur.",

@@ -260,8 +260,11 @@
    in a very narrow window */
 #mesh-choice .choices-side { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 /* its note under the radio button too, the box's whole width */
-#mesh-choice .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; }
+#mesh-choice .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; align-content: start; }
 #mesh-choice .choice-text { display: contents; }
+/* for the old layout, whose boxes are too narrow for both: its tag goes under the answer */
+#mesh-choice .choice-label { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+#mesh-choice .choice-tag { margin-left: 0; }
 #mesh-choice .choice-note { grid-column: 1 / -1; white-space: pre-line; }  /* a line each */
 #mesh-folder-row { margin-top: 10px; }
 /* each choice in a box of its own, a shade darker than its panel */
