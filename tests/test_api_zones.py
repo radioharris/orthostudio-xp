@@ -104,10 +104,6 @@ async def test_an_invalid_polygon_refuses_the_whole_document(home: Path) -> None
         assert "Self-intersection" in err["context"]["reason"] and err["remedy"]
         assert err["severity"] == "blocking" and err["action"] == "none"
         assert (home / "zones.json").read_bytes() == before  # nothing written
-        r = await c.put(
-            "/api/zones", json=_document(*[{**ZONE, "id": f"z{i}"} for i in range(501)])
-        )
-        assert r.status_code == 422 and r.json()["error"]["code"] == "ZONE_TOO_MANY"
         r = await c.put("/api/zones", json=[ZONE])
         assert r.status_code == 422 and r.json()["error"]["code"] == "ZONE_INVALID"
         assert (await c.get("/api/zones")).json() == _answer(home / "zones.json", ZONE)

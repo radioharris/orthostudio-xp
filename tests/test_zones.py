@@ -140,14 +140,12 @@ def test_a_zone_may_take_the_coarsest_level_for_its_cloud_free_photo() -> None:
     assert parsed.zl == 11 and parsed.provider == "Arc"
 
 
-def test_document_limits_ids_and_format() -> None:
+def test_document_ids_format_and_any_number_of_zones() -> None:
     zone = {"id": "a", "zl": 17, "polygon": _square(6.1, 46.1, 6.2, 46.2)}
     err = _refused("ZONE_INVALID", {"zones": [zone, zone]})
     assert err.context["zone"] == "a" and "used by another zone" in err.context["reason"]
-    many = [{**zone, "id": f"z{i}"} for i in range(501)]
-    err = _refused("ZONE_TOO_MANY", {"zones": many})
-    assert err.context["count"] == 501 and err.context["limit"] == 500
-    assert len(parse_zones_document({"zones": many[:500]}).zones) == 500
+    many = [{**zone, "id": f"z{i}"} for i in range(3000)]
+    assert len(parse_zones_document({"zones": many}).zones) == 3000, "a document has no limit"
     err = _refused("ZONE_INVALID", {"format": "osxp-zones-2", "zones": []})
     assert err.context["zone"] == "" and "format" in err.context["reason"]
     assert _refused("ZONE_INVALID", [zone]).context["zone"] == ""
@@ -314,12 +312,12 @@ def test_a_file_no_zone_can_be_read_from_is_one_problem_and_refuses_every_build(
     assert path.read_bytes() == before
 
 
-def test_no_file_repeated_ids_the_limit_and_unexpected_keys(tmp_path: Path) -> None:
+def test_no_file_repeated_ids_and_unexpected_keys(tmp_path: Path) -> None:
     assert read_saved_zones(tmp_path / "absent.json") == SavedZones(tmp_path / "absent.json", "")
     assert zones_file_revision(tmp_path / "absent.json") == ""
     zone = {"id": "a", "zl": 17, "polygon": _square(6.1, 46.1, 6.2, 46.2)}
     many = [{"id": f"z{i}", "zl": 17, "polygon": _square(18.4, -33.9, 18.6, -33.7)}
-            for i in range(498)]  # fmt: skip
+            for i in range(3)]  # fmt: skip
     last = {"id": "last", "zl": 17, "polygon": _square(8.1, 46.1, 8.2, 46.2)}
     lax = {**zone, "zl": "17"}  # valid (a zoom level may be a string) but not shown as stored
     document = {"format": "osxp-zones-1", "zones": [zone, lax, *many, last], "note": "by hand"}
@@ -327,25 +325,23 @@ def test_no_file_repeated_ids_the_limit_and_unexpected_keys(tmp_path: Path) -> N
     assert [(p.zone, p.index, p.error.code) for p in saved.problems] == [
         (None, None, "ZONE_INVALID"),
         ("a", 1, "ZONE_INVALID"),
-        ("last", 500, "ZONE_TOO_MANY"),
     ]
     assert "unexpected key(s) note" in saved.problems[0].to_dict()["reason"]
     assert "used by another zone" in saved.problems[1].to_dict()["reason"]
-    assert saved.problems[2].error.context["count"] == 501
-    assert len(saved.listed) == 501 and len(saved.zones) == 499
+    assert len(saved.listed) == 6 and len(saved.zones) == 5
     assert saved.listed[1] == {
         **zone,
         "name": "",
         "provider": None,
         "photo": {"look": None, "brightness": 0.0, "contrast": 0.0, "saturation": 0.0},
     }  # normalised
-    assert saved.listed[500] == last  # as stored
+    assert saved.listed[-1]["id"] == "last"
     # the unexpected key touches no tile; a zone with a problem refuses the tiles it touches
-    assert saved.readable and len(saved.zones_for([TileRef(-34, 18)])) == 498
-    for tile, code in ((GENEVA, "ZONE_INVALID"), (TileRef(46, 8), "ZONE_TOO_MANY")):
-        with pytest.raises(OsxpError) as info:
-            saved.zones_for([tile])
-        assert info.value.code == code
+    assert saved.readable and len(saved.zones_for([TileRef(-34, 18)])) == 3
+    assert [z.id for z in saved.zones_for([TileRef(46, 8)])] == ["last"]
+    with pytest.raises(OsxpError) as info:
+        saved.zones_for([GENEVA])
+    assert info.value.code == "ZONE_INVALID"
     _path, saved = _saved(tmp_path, {"zones": [zone, *many[:1], last]})
     assert saved.problems == () and len(saved.zones) == 3
 

@@ -10,7 +10,6 @@ export const ZONES_FORMAT = "osxp-zones-1";
  * over tropical forest, a user, 2026-11-14). */
 export const ZONE_ZL_MIN = 11;
 export const ZONE_ZL_MAX = 20;
-export const MAX_ZONES = 500;
 export const MAX_VERTICES = 2000;
 export const MAX_NAME = 80;
 /** Latitude limit of a zone vertex (web mercator stops at about 85.05°). */
@@ -404,6 +403,42 @@ export function movedInList(zones, listed, id, delta) {
   return out;
 }
 
+/** Rows of a page of the zone list: building every row of a long one freezes the page. */
+export const LIST_PAGE = 100;
+
+/** Return the rows that page `page` (from 0) shows of a list of `count`: from `from` to the one
+ * before `to`. A page past the end gives the last one. */
+export function pageRows(count, page) {
+  const last = Math.max(0, Math.ceil(count / LIST_PAGE) - 1);
+  const at = Math.min(Math.max(0, page), last);
+  return { page: at, last, from: at * LIST_PAGE, to: Math.min(count, (at + 1) * LIST_PAGE) };
+}
+
+/** Group the outlines of the same look, because thousands of paths slow the map down. Return
+ * `[{look, polygons}]` in painting order. Zones near each other keep the list's order, so that the
+ * first one is on top where they cross. */
+export function outlineGroups(zones, lookOf) {
+  const groups = [];
+  const highest = new Map(); // for each tenth of a degree, the last group drawn there
+  // a file written by hand may hold a zone off the Earth, which must not hang the page
+  const tenth = (degrees, most) => Math.floor(Math.max(-most, Math.min(most, degrees)) * 10);
+  for (const z of [...zones].reverse()) {
+    const { west, south, east, north } = polygonBounds(z.polygon);
+    const places = [];
+    for (let x = tenth(west, 180); x <= tenth(east, 180); x += 1) {
+      for (let y = tenth(south, 90); y <= tenth(north, 90); y += 1) places.push(x * 10000 + y);
+    }
+    const look = lookOf(z);
+    let at = 0;
+    for (const place of places) at = Math.max(at, highest.get(place) || 0);
+    while (at < groups.length && groups[at].look !== look) at += 1;
+    if (at === groups.length) groups.push({ look, polygons: [] });
+    groups[at].polygons.push(z.polygon);
+    for (const place of places) highest.set(place, at);
+  }
+  return groups;
+}
+
 /** Why one zone breaks the `osxp-zones-1` format, or null. `ids` holds the ids before it. */
 export function zoneProblem(zone, ids, providers) {
   if (!zone || typeof zone !== "object") return "a zone must be an object";
@@ -441,7 +476,6 @@ export function validateZonesDocument(doc, providers) {
     return { zone: "", reason: `format must be ${ZONES_FORMAT}` };
   }
   if (!Array.isArray(doc.zones)) return { zone: "", reason: "zones must be a list" };
-  if (doc.zones.length > MAX_ZONES) return { zone: "", reason: `at most ${MAX_ZONES} zones` };
   const ids = new Set();
   for (const [i, zone] of doc.zones.entries()) {
     const reason = zoneProblem(zone, ids, providers);

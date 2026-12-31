@@ -816,8 +816,11 @@ is chosen for you: a zone can cover several tiles, and each tile is a download.
 says how many others there are, with *Show them*: a helicopter pilot with a zone per landing site
 sees those of the square being built, not all of them. The others stay on the map and are kept. A
 zone you draw or click on the map is listed wherever it is. The order of the list still decides
-where two zones overlap, and the arrows move a zone among those shown. The trash above the list
-deletes the zones it shows, never those out of sight.
+where two zones overlap, and the ↑ and ↓ of a row move its zone among those listed. The trash above
+the list deletes every zone of the list, on all its pages. Those the list leaves out stay.
+
+Draw as many zones as you like, up to 254 on one tile. A long list comes a hundred zones at a time:
+the two arrows under it turn its pages.
 
 **Your own elevation files.** Many countries publish lidar surveys far finer than the worldwide
 data, and enthusiasts republish them square by square (Sonny's models of Europe, for instance).

@@ -196,15 +196,11 @@ def _zone_image(
     if len(zones) > _MAX_ZONES:
         raise ValueError(f"zone_list holds {len(zones)} zones, at most {_MAX_ZONES} are supported")
     lat, lon = tile.lat, tile.lon
-    base: tuple[list[float], int, str] = (
-        [lat, lon, lat, lon + 1, lat + 1, lon + 1, lat + 1, lon, lat, lon],
-        default_zl,
-        default_website,
-    )
-    im = Image.new("L", (IMAGE_SIDE, IMAGE_SIDE), "black")
+    im = Image.new("L", (IMAGE_SIDE, IMAGE_SIDE), 1)  # the tile's own level everywhere
     draw = ImageDraw.Draw(im)
-    values: list[tuple[int, str]] = [(0, "")]  # value 0 is never read (base covers the tile)
-    for i, (coords, zl, provider) in enumerate([base, *zones[::-1]], start=1):
+    # no pixel holds 0
+    values: list[tuple[int, str]] = [(0, ""), (int(default_zl), str(default_website))]
+    for i, (coords, zl, provider) in enumerate(zones[::-1], start=2):
         pol = [
             (round((float(x) - lon) * 4095), round((lat + 1 - float(y)) * 4095))
             for (x, y) in zip(coords[1::2], coords[::2], strict=False)  # type: ignore[index]
@@ -270,18 +266,16 @@ def cells_touched(zone_im: np.ndarray, rows: np.ndarray, cols: np.ndarray) -> np
     cell, else 1, the tile's own level (the image paints the first zone last, so it has the
     highest value).
 
-    Ortho4XP reads each cell at its centre: a zone holding no centre raised nothing, and the part
-    of a zone around a cell whose centre it missed stayed at the tile's level. A user drew eleven
-    ZL18 zones over helipads and a hospital, seven of them raised nothing, and the rest ended in
-    straight seams across what he had drawn (2026-09-29). A zone now takes every cell it covers
-    a pixel of, about 25 m: whatever is drawn is at least at the zone's level."""
+    Ortho4XP reads each cell at its centre only. Here a zone takes every cell it covers a pixel
+    of, so that whatever is drawn is at least at the zone's level."""
     ny, nx = len(rows) - 1, len(cols) - 1
-    by_column = np.empty((zone_im.shape[0], nx), dtype=zone_im.dtype)
-    for col in range(nx):
-        by_column[:, col] = zone_im[:, _inside(int(cols[col]), int(cols[col + 1]))].max(axis=1)
-    touched = np.empty((ny, nx), dtype=np.int32)
+    # rows first: they lie side by side in memory, which reads much faster than columns
+    by_row = np.empty((ny, zone_im.shape[1]), dtype=zone_im.dtype)
     for row in range(ny):
-        touched[row, :] = by_column[_inside(int(rows[row]), int(rows[row + 1])), :].max(axis=0)
+        by_row[row] = zone_im[_inside(int(rows[row]), int(rows[row + 1]))].max(axis=0)
+    touched = np.empty((ny, nx), dtype=np.int32)
+    for col in range(nx):
+        touched[:, col] = by_row[:, _inside(int(cols[col]), int(cols[col + 1]))].max(axis=1)
     return touched
 
 

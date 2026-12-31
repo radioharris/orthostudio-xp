@@ -50,6 +50,7 @@ PAGE_MODULES = (
     "geo.js",
     "legend.js",
     "map.js",
+    "polygons.js",
     "settings.js",
     "sources.js",
     "subjects.js",
@@ -425,7 +426,7 @@ def test_mock_zones_follow_the_document_format() -> None:
     assert doc["format"] == "osxp-zones-1"
     # GET /api/zones: the revision the page sends back in If-Match, and no problem in the fixture
     assert re.fullmatch(r"[0-9a-f]{64}", doc["revision"]) and doc["problems"] == []
-    assert 0 < len(doc["zones"]) <= 500
+    assert doc["zones"]
     ids = [z["id"] for z in doc["zones"]]
     assert len(set(ids)) == len(ids)
     for zone in doc["zones"]:
@@ -2834,9 +2835,8 @@ def test_a_zone_whose_level_changes_goes_to_its_place() -> None:
 
 def test_the_trash_deletes_the_zones_in_the_list_after_asking() -> None:
     """A user deleting a dozen zones row by row asked for a trash that deletes them all: shown above
-    the list when it has rows, it asks first, then deletes the zones the list shows, which the
-    usual debounced PUT saves. Those of other tiles, which the list
-    leaves out, stay: the trash never deletes what cannot be seen (2026-09-22)."""
+    the list when it has rows, it asks first, then deletes the zones of all its pages. Those of
+    other tiles, which the list leaves out, stay."""
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
     head_re = r'<div class="zone-list-head" id="zone-list-head" hidden>.*?\n {10}</div>'
     head = re.search(head_re, html, re.S)
@@ -2858,13 +2858,13 @@ def test_the_trash_deletes_the_zones_in_the_list_after_asking() -> None:
         "zs.marks.delete(id)",
         "if (gone.has(zs.selected)) zs.selected = null;",
         "changed();",
-        't("zones.cleared", { n: gone.size })',
+        't("zones.cleared", { n: fmtInt(gone.size) })',
     )
     for step in steps:
         assert step in code, step
     assert "zs.zones.splice(0);" not in code  # never every zone at once any more
     assert 'dialog.returnValue === "clear"' in map_js
-    assert 't("zones.clear_others", { n: others })' in map_js
+    assert 't("zones.clear_others", { n: fmtInt(others) })' in map_js
     assert '$("zone-list-head").hidden = !zs.loaded || shown === 0;' in map_js
     assert '$("zones-clear")?.addEventListener("click", removeAllZones);' in map_js
     for lang in ("en", "fr"):
@@ -2875,6 +2875,32 @@ def test_the_trash_deletes_the_zones_in_the_list_after_asking() -> None:
             ' "zones.clear_confirm"].map((k) => m.t(k, {n: 3})))',
         )
         assert all(texts) and not any("toutes" in s or " all" in s for s in texts), texts
+
+
+def test_a_long_zone_list_comes_a_page_at_a_time() -> None:
+    """Every row of a list of thousands would freeze the page: it shows a hundred, and two arrows
+    turn to the others."""
+    got = _node_json(
+        "geo.js",
+        "[[0, 0], [100, 0], [101, 0], [101, 1], [101, 7], [250, -1]]"
+        ".map(([count, page]) => m.pageRows(count, page))",
+    )
+    assert [(p["page"], p["last"], p["from"], p["to"]) for p in got] == [
+        (0, 0, 0, 0),
+        (0, 0, 0, 100),
+        (0, 1, 0, 100),
+        (1, 1, 100, 101),
+        (1, 1, 100, 101),  # the last page went with its zones
+        (0, 2, 0, 100),
+    ]
+    html = (UI / INDEX_FILE).read_text(encoding="utf-8")
+    pages = re.search(r'<p [^>]*id="zones-pages".*?</p>', html, re.S)
+    assert pages is not None and " hidden" in pages.group(0).split(">", 1)[0]
+    for name in ("prev", "next"):
+        assert f'id="zones-pages-{name}"' in pages.group(0)
+        assert f'data-i18n-aria-label="zones.pages_{name}"' in pages.group(0)
+    map_js = (UI / "map.js").read_text(encoding="utf-8")
+    assert '$("zones-pages").hidden = !zs.loaded || last === 0;' in map_js
 
 
 def test_the_zone_list_shows_the_zones_of_the_chosen_tiles() -> None:
@@ -2922,6 +2948,7 @@ def test_the_zone_list_shows_the_zones_of_the_chosen_tiles() -> None:
     map_js = (UI / "map.js").read_text(encoding="utf-8")
     render = re.search(r"\n  function renderList\(\) \{.*?\n  \}\n", map_js, re.S)
     assert render is not None and "const rows = listed();" in render.group(0)
+    assert "rows.slice(from, to).forEach(" in render.group(0), "one page of rows is built"
     assert "renderListHead();" in render.group(0)
     listed = re.search(r"\n  function listed\(.*?\n  \}\n", map_js, re.S)
     assert listed is not None
@@ -2930,8 +2957,9 @@ def test_the_zone_list_shows_the_zones_of_the_chosen_tiles() -> None:
     assert move is not None and "movedInList(zs.zones, listed(), id, delta)" in move.group(0)
     assert "index === count - 1" in map_js  # the last row shown, not the last zone
     # a zone of another tile clicked on the map joins the list, and leaves it once deselected
-    relist = "if (next ? !shown.includes(next) : shown.some((id) => !rows.has(id))) renderList();"
-    assert relist in map_js
+    relist = "if (away || (!next && [before, ...shown].some((id) => !rows.has(id)))) renderList();"
+    assert "const away = Boolean(next) && !shown.includes(next);" in map_js and relist in map_js
+    assert "if (away) turnTo(next);" in map_js, "the list turns to the page of that zone"
     toggle = map_js.index('$("zones-others-toggle")?.addEventListener("click"')
     assert map_js.index("zs.showAll = !zs.showAll;", toggle) < map_js.index("renderList();", toggle)
 
@@ -8956,6 +8984,149 @@ def test_only_the_pressed_flight_plan_button_says_it_reads() -> None:
     assert 'flightPlanLoading = "file";' in code and 'flightPlanLoading = "simbrief";' in code
 
 
+def test_the_outlines_share_paths_and_keep_their_order_where_they_cross() -> None:
+    """Thousands of paths slow the map down: zones of the same look share one, and where two zones
+    of different looks cross, the first of the list is still drawn last."""
+    got = _node_json(
+        "geo.js",
+        """(() => {
+          const sq = (lon, lat, side) =>
+            [[lon, lat], [lon + side, lat], [lon + side, lat + side], [lon, lat + side]];
+          const apart = [];
+          for (let i = 0; i < 3000; i += 1) {
+            const polygon = sq((i % 100) * 0.3, Math.floor(i / 100), 0.05);
+            apart.push({id: `z${i}`, zl: 17 + (i % 3), polygon});
+          }
+          const pile = [19, 17, 18, 17]
+            .map((zl, i) => ({id: `p${i}`, zl, polygon: sq(6, 46 + i / 100, 0.05)}));
+          const big = {id: "big", zl: 17, polygon: sq(-30, 0, 60)};
+          const metres = {id: "metres", zl: 17, polygon: sq(500000, 118000, 5000)};
+          const groups = (zones) => {
+            const ids = new Map(zones.map((z) => [z.polygon, z.id]));
+            return m.outlineGroups(zones, (z) => `zl-${z.zl}`)
+              .map(({look, polygons}) => [look, polygons.map((p) => ids.get(p))]);
+          };
+          return {apart: groups(apart).map(([look, ids]) => [look, ids.length]), pile: groups(pile),
+            big: groups([...pile, big]).length, metres: groups([metres]), none: groups([])};
+        })()""",
+    )
+    assert sorted(got["apart"]) == [["zl-17", 1000], ["zl-18", 1000], ["zl-19", 1000]]
+    assert [ids for _look, ids in got["pile"]] == [["p3"], ["p2"], ["p1"], ["p0"]]
+    assert got["big"] == 4 and got["none"] == []
+    assert got["metres"] == [["zl-17", ["metres"]]], "a zone off the Earth does not stop the page"
+
+
+def test_a_path_of_many_polygons_draws_what_leaflet_draws() -> None:
+    """The map's own path places only the polygons near the view: at each zoom and after each pan,
+    what it draws is what Leaflet draws of the same polygons."""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    got = _run_node(
+        """
+        const plain = () => ({ style: {}, getContext: () => null });
+        const browser = {
+          window: { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} },
+          navigator: { userAgent: "", platform: "" },
+          document: { documentElement: plain(), createElement: plain, createElementNS: plain },
+        };
+        for (const [name, value] of Object.entries(browser)) {
+          Object.defineProperty(globalThis, name, { value, configurable: true });
+        }
+        const { createRequire } = await import("node:module");
+        const { pathToFileURL } = await import("node:url");
+        const L = createRequire(pathToFileURL(process.cwd() + "/"))("./vendor/leaflet/leaflet.js");
+        window.L = L;
+        const { polygonsPath } = await import("./polygons.js");
+        const crs = L.CRS.EPSG3857;
+        const size = L.point(900, 700);
+        const view = { zoom: 0, origin: null, pan: null };
+        const map = {
+          getZoom: () => view.zoom,
+          getZoomScale: (to, from) => crs.scale(to) / crs.scale(from),
+          getPixelOrigin: () => view.origin,
+          latLngToLayerPoint: (at) =>
+            crs.latLngToPoint(L.latLng(at), view.zoom).round().subtract(view.origin),
+        };
+        const polygons = [];
+        for (let i = 0; i < 900; i += 1) {
+          const [lon, lat] = [5 + (i % 30) / 10, 45 + Math.floor(i / 30) / 10];
+          const side = i % 7 ? 0.04 : 0.3;
+          const shape = [[0, 0], [1, 0], [1.2, 1], [0, 1]];
+          const ring = shape.map(([x, y]) => [lon + x * side, lat + y * side]);
+          const inner = side / 4;
+          const hole = shape.map(([x, y]) => [lon + (x + 1.3) * inner, lat + (y + 1.3) * inner]);
+          polygons.push(i % 5 ? [ring] : [ring, hole]);
+        }
+        const flip = (ring) => ring.map(([lon, lat]) => [lat, lon]);
+        const options = { weight: 3, fill: false };
+        const ours = polygonsPath(polygons, options);
+        const theirs = L.polygon(polygons.map((p) => p.map(flip)), options);
+        const line = (part) => part.map(({ x, y }) => `${x} ${y}`)
+          .filter((at, i, all) => at !== all[i - 1]).join(","); // a point drawn twice is the same
+        const drawn = (layer) => layer._parts.map(line);
+        const out = [];
+        for (const layer of [ours, theirs]) {
+          layer._map = map;
+          layer._renderer = { options: { tolerance: 0 }, _updatePoly() {} };
+        }
+        const places = [[5, 46, 6], [8, 46.5, 6.5], [9.37, 46.5, 6.5], [12, 45.33, 5.62],
+          [10, 46.5, 6.5], [17, 45.31, 5.61], [10, 10, 80]];
+        for (const [zoom, lat, lon] of places) {
+          view.zoom = zoom;
+          const middle = crs.latLngToPoint(L.latLng(lat, lon), zoom);
+          view.origin = middle.subtract(size.divideBy(2)).round();
+          view.pan = L.point(0, 0);
+          for (const layer of [ours, theirs]) layer._project();
+          for (const pan of [[0, 0], [200, 0], [300, -200], [2500, 900], [0, 0]]) {
+            view.pan = L.point(pan);
+            const edge = size.multiplyBy(0.1);
+            const bounds = L.bounds([view.pan.subtract(edge), view.pan.add(size).add(edge)]);
+            for (const layer of [ours, theirs]) {
+              layer._renderer._bounds = bounds; // the view and a tenth of it around
+              layer._update();
+            }
+            out.push([zoom, drawn(ours).length, drawn(ours).join("|") === drawn(theirs).join("|")]);
+          }
+        }
+        process.stdout.write(JSON.stringify(out));
+        """
+    )
+    assert all(same for _zoom, _count, same in got), got
+    counts = [count for _zoom, count, _same in got]
+    assert max(counts) > 900 and min(counts) == 0, "all of them, then none"
+
+
+def test_the_zones_are_drawn_a_little_after_the_map_stops() -> None:
+    """They are drawn once, on the frame asked for, and not at all if the map moves again before."""
+    got = _node_json(
+        "polygons.js",
+        """(() => {
+          let drawn = 0;
+          let waiting = new Map();
+          globalThis.requestAnimationFrame = (f) => waiting.set(waiting.size + 1, f).size;
+          globalThis.cancelAnimationFrame = (id) => waiting.delete(id);
+          const frame = () => {
+            const now = [...waiting.values()];
+            waiting = new Map();
+            now.forEach((f) => f());
+            return drawn;
+          };
+          const svg = { getEvents: () => ({}), _update() { drawn += 1; } };
+          const extend = (own) => class { constructor() { Object.assign(this, svg, own); } };
+          globalThis.window = { L: { SVG: { prototype: svg, extend } } };
+          const late = m.lateRenderer("zones", 2);
+          const fire = (...names) => names.forEach((name) => late.getEvents()[name].call(late));
+          fire("moveend");
+          const stop = [drawn, frame(), frame(), frame()];
+          fire("moveend", "movestart");
+          const again = [frame(), frame()];
+          fire("moveend", "moveend");
+          return {stop, again, twice: [frame(), frame(), frame()]};
+        })()""",
+    )
+    assert got == {"stop": [0, 0, 1, 1], "again": [1, 1], "twice": [1, 2, 2]}
+
+
 def test_the_map_shows_the_squares_each_zone_takes() -> None:
     """Every square a zone touches takes its level, so the sharp area runs past the outline, and a
     zone under the zones above it may take none: seen only in X-Plane until the map drew them
@@ -8973,7 +9144,8 @@ def test_the_map_shows_the_squares_each_zone_takes() -> None:
     assert "if (mine !== zs.areasSeq) return;" in fetch, "only the last answer is drawn"
     assert "scheduleAreas();" in body("renderZones")
     areas = body("renderZoneAreas")
-    assert 'pane: "osxpZoneAreas"' in areas and "osxp-zone-area zl-${z.zl}" in areas
+    assert "polygonsPath(shapes" in areas and "polygonsPath(shapes" in body("renderZones")
+    assert "renderer: renderers.zoneAreas" in areas and "osxp-zone-area zl-${zl}" in areas
     # a zone that only recolours draws no area: its colours follow the outline (2026-10-11)
     assert "if (!a || !sharpens(z, selectedTiles)) continue;" in areas
     assert "return !Number.isInteger(level) || builtZl(z) > level;" in body("sharpens")
@@ -9359,7 +9531,7 @@ def test_a_zone_that_takes_no_square_adds_nothing_to_the_sizes() -> None:
     none = body("takesNone")
     assert "const area = sharpens(z, selectedTiles) ? zs.areas.get(z.id) : null;" in none
     assert "return Boolean(area) && area.count === 0;" in none
-    assert "if (takesNone(z, selectedTiles)) continue;" in body("selectionMB")
+    assert "|| takesNone(z, selectedTiles)) continue;" in body("selectionMB")
     assert "if (usableZl(z.zl) && !takesNone(z, selectedTiles)) {" in body("zoneItem")
     fetch = body("fetchAreas")
     assert fetch.index("renderList();") < fetch.index("renderSizes();")

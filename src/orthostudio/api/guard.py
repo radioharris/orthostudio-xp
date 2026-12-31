@@ -56,8 +56,8 @@ class _RevalidatedStaticFiles(StaticFiles):
         return response
 
 
-MAX_BODY_BYTES = 4 * 1024 * 1024
-"""Largest request body: a zones document of hundreds of detailed polygons."""
+MAX_BODY_BYTES = 32 * 1024 * 1024
+"""Largest request body: enough for a document of many thousands of zones."""
 DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost", "[::1]")
 ALLOWED_FETCH_SITES: frozenset[str] = frozenset({"same-origin", "none"})
 """``Sec-Fetch-Site`` values accepted under ``/api/``: the page itself, or a URL the user typed."""
@@ -152,7 +152,7 @@ class _GuardMiddleware(BaseHTTPMiddleware):
             return _plain_error(
                 "CFG_VALUE_INVALID",
                 f"Request body above {MAX_BODY_BYTES} bytes.",
-                "Send fewer tiles or overrides.",
+                "Send fewer tiles, zones or overrides.",
                 status=413,
             )
         return await call_next(request)

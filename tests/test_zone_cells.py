@@ -11,6 +11,7 @@ here against :func:`orthostudio.dsf.zones.texture_map`, what the DSF is written 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -79,6 +80,34 @@ def test_the_lowest_level_is_the_builds_own() -> None:
             assert lowest == int(texture_map(tile, params).zl.min()), (tile, zones)
             seen.add(lowest)
     assert seen == {14, 16, 17}, "a coarser zone, the tile's own level, a zone over it all"
+
+
+def _cells(zones: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    doc = parse_zones_document({"format": "osxp-zones-1", "zones": zones})
+    return zone_cells(doc.zones, "BI", mesh_zl=19)
+
+
+def test_an_edit_gives_the_cells_of_a_fresh_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tiles of the last call are kept: an edit, a new order or a zone less must not show
+    the cells of before."""
+    moved = {**ZONES[0], "polygon": _ring(6.16, 46.225, 6.18, 46.25)}
+    for zones in (ZONES, [moved, *ZONES[1:]], ZONES[::-1], ZONES[1:], ZONES):
+        after_the_last = _cells(zones)
+        monkeypatch.setattr("orthostudio.zone_cells._last", {})
+        assert after_the_last == _cells(zones)
+
+
+def test_a_tile_with_too_many_zones_leaves_the_others_their_cells() -> None:
+    full = [
+        {"id": f"f{i}", "zl": 17, "polygon": _ring(8.1, 46.1 + i / 400, 8.2, 46.101 + i / 400)}
+        for i in range(255)
+    ]
+    assert [z["id"] for z in _cells([*full, *ZONES])] == ["a", "b", "c", "d"]
+    assert len(_cells([*full[:254], *ZONES])) == 258
+    # one zone can be too many by itself: a comb whose teeth enter the tile
+    edge = [[8.1 + (i // 2) / 700, 46.1 if i % 4 in (1, 2) else 45.95] for i in range(1040)]
+    comb = {"id": "comb", "zl": 17, "polygon": [*edge, [edge[-1][0], 45.9], [8.1, 45.9]]}
+    assert [z["id"] for z in _cells([comb, *ZONES])] == ["a", "b", "c", "d"]
 
 
 @pytest.mark.anyio

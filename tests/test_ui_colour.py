@@ -42,7 +42,8 @@ def _js(pixels: list[tuple[int, int, int]], look: dict[str, float]) -> list[list
         pytest.skip("node is not installed")
     script = (
         "import('./colour.js').then(m => process.stdout.write(JSON.stringify("
-        f"{json.dumps(pixels)}.map(([r, g, b]) => m.adjustPixel(r, g, b, {json.dumps(look)})))))"
+        f"{json.dumps(pixels)}.map((rgb) => m.adjustImageData({{data: [...rgb, 0]}},"
+        f" {json.dumps(look)}).data.slice(0, 3)))))"
     )
     out = subprocess.run(
         [NODE, "--input-type=module"],

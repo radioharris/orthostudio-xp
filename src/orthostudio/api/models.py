@@ -10,9 +10,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from orthostudio.errors import OsxpError
-from orthostudio.zones import MAX_ZONES, check_zone_ids, too_many_zones
 from orthostudio.zones import TileChoice as TileChoiceModel
 from orthostudio.zones import Zone as ZoneModel
+from orthostudio.zones import check_zone_ids
 
 __all__ = [
     "MAX_OVERRIDES",
@@ -134,13 +134,6 @@ class PlanRequest(BaseModel):
     def _overrides(cls, v: dict[str, Any]) -> dict[str, Any]:
         if len(v) > MAX_OVERRIDES:
             raise ValueError(f"at most {MAX_OVERRIDES} overrides")
-        return v
-
-    @field_validator("zones", mode="before")
-    @classmethod
-    def _zones_count(cls, v: Any) -> Any:
-        if isinstance(v, list) and len(v) > MAX_ZONES:
-            raise too_many_zones(len(v))
         return v
 
     @field_validator("zones")

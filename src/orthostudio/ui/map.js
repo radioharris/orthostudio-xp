@@ -21,9 +21,9 @@ import { drawLegend, groupHead, legendList, legendOpen, legendRow, legendToggle 
 import { mockPhoto } from "./preview.js";
 import { sourceCovers, sourceGroups, sourceGroupTitle, sourceLabel } from "./sources.js";
 import {
+  LIST_PAGE,
   MAX_NAME,
   MAX_VERTICES,
-  MAX_ZONES,
   TEXTURE_MB,
   ZONE_ZL_MAX,
   ZONE_ZL_MIN,
@@ -39,6 +39,8 @@ import {
   newZoneId,
   normalizePhoto,
   normalizeZone,
+  outlineGroups,
+  pageRows,
   photoKey,
   parseTile,
   pointInPolygon,
@@ -59,6 +61,7 @@ import {
   zoneProblem,
   zoneTextureKeys,
 } from "./geo.js";
+import { lateRenderer, polygonsPath } from "./polygons.js";
 import { bindWheelZoom } from "./wheelzoom.js";
 
 export const GRID_MIN_ZOOM = 5;
@@ -68,6 +71,7 @@ export const DEFAULT_ZONE_ZL = 18;
 const SAVE_DELAY_MS = 500;
 /** How long the zones must stay as they are before the squares they take are asked again. */
 const AREAS_DELAY_MS = 400;
+const PAINT_MS = 3; // the most each frame spends painting the colours on the map
 const MAX_LABELS = 400;
 const EUROPE = [[36, -10], [60, 25]];
 const WORLD = [[-85.06, -180], [85.06, 180]];
@@ -305,6 +309,7 @@ export function createPlanMap(ctx) {
     notice: null, // () => text: a plain line after a conflict
     selected: null,
     showAll: false, // step 2 lists every zone, not only those of the chosen tiles
+    page: 0, // the page of the list shown (geo.js pageRows)
     draft: null, // {kind: "rect" | "shape", vertices: [[lon, lat], ...]}
     nextZl: DEFAULT_ZONE_ZL,
     nextProvider: "", // "" = the tiles' imagery source
@@ -354,6 +359,7 @@ export function createPlanMap(ctx) {
   let band = null;
   let bandFrame = 0;
   let lastShortcut = { time: 0, x: 0, y: 0, kind: "" };
+  const renderers = {}; // the zones' own, drawn a little after the rest
   const layers = {};
   // Polygons are never modified in place (an edit replaces the array): cache by identity.
   const touchedCache = new WeakMap();
@@ -485,19 +491,17 @@ export function createPlanMap(ctx) {
   function selectionMB() {
     const source = ctx.planProvider();
     let own = 0;
-    let extra = 0;
     const selectedTiles = new Set(ctx.tiles());
-    for (const tile of ctx.tiles()) {
-      own += tileTextureCount(tile, ctx.tileZl(tile));
-      const keys = new Set();
-      for (const z of zs.zones) {
-        if (!usableZl(z.zl) || addsNothingOn(z, tile) || !zoneTiles(z).includes(tile)) continue;
-        if (takesNone(z, selectedTiles)) continue;
-        for (const k of zoneKeys(z, tile)) keys.add(`${z.provider || source}|${builtZl(z)}|${k}`);
+    for (const tile of selectedTiles) own += tileTextureCount(tile, ctx.tileZl(tile));
+    const keys = new Set();
+    for (const z of zs.zones) {
+      const tiles = zoneTiles(z).filter((tile) => selectedTiles.has(tile) && !addsNothingOn(z, tile));
+      if (!tiles.length || !usableZl(z.zl) || takesNone(z, selectedTiles)) continue;
+      for (const tile of tiles) {
+        for (const k of zoneKeys(z, tile)) keys.add(`${tile}|${z.provider || source}|${builtZl(z)}|${k}`);
       }
-      extra += keys.size;
     }
-    return { own: own * TEXTURE_MB, extra: extra * TEXTURE_MB };
+    return { own: own * TEXTURE_MB, extra: keys.size * TEXTURE_MB };
   }
 
   // ---------------------------------------------------------------- load and save
@@ -745,7 +749,9 @@ export function createPlanMap(ctx) {
     }
     const id = context.zone == null ? null : String(context.zone);
     if (zoneError && id !== null && zoneById(id)) {
+      const known = zs.marks.has(id);
       zs.marks.set(id, { reason: String(context.reason || d.message || d.code), source: source === "save" ? "document" : "build" });
+      if (!known) turnTo(id); // only once, as each later save brings the same refusal again
     }
     if (source === "save" || zoneError) {
       renderList();
@@ -792,14 +798,11 @@ export function createPlanMap(ctx) {
   }
 
   function addZone(polygon) {
-    if (zs.zones.length >= MAX_ZONES) {
-      ctx.toast(t("zones.too_many", { max: MAX_ZONES }), "fail");
-      return;
-    }
     const zone = { id: newZoneId(zs.zones), name: defaultName(), zl: zs.nextZl,
       provider: zs.nextProvider || null, photo: normalizePhoto(null), polygon };  // fmt: skip
     zs.zones.splice(insertIndexForZl(zs.zones, zone.zl), 0, zone);
     zs.selected = zone.id;
+    turnTo(zone.id);
     changed();
     scrollItemIntoView(zone.id);
   }
@@ -824,13 +827,15 @@ export function createPlanMap(ctx) {
     if (from < 0) return;
     zs.zones.splice(from, 1);
     zs.zones.splice(insertIndexForZl(zs.zones, z.zl), 0, z);
+    turnTo(z.id);
   }
 
   /** One row up or down in the list as shown, over the zones it leaves out (geo.js movedInList). */
   function moveZone(id, delta) {
     const next = movedInList(zs.zones, listed(), id, delta);
     if (!next) return;
-    zs.zones.splice(0, zs.zones.length, ...next);
+    zs.zones = next;
+    turnTo(id);
     changed();
   }
 
@@ -845,33 +850,32 @@ export function createPlanMap(ctx) {
     changed();
     if (hadFocus) {
       const next = zs.zones[i] || zs.zones[i - 1];
-      const target = next ? list.querySelector(`[data-focus-key="${CSS.escape(`${next.id}:delete`)}"]`) : $("zones-panel");
-      if (target) target.focus();
+      const target = next ? list.querySelector(`[data-focus-key="${CSS.escape(`${next.id}:delete`)}"]`) : null;
+      (target || $("zones-panel")).focus();
     }
     ctx.toast(t("zones.deleted", { name: gone.name || t("zones.unnamed") }));
   }
 
-  /** The trash above the list: the zones it shows at once, after asking (a user deleting a dozen
-   * zones one × at a time asked for it). Those of other tiles, which the list leaves out, stay: it
-   * never deletes what cannot be seen (2026-09-22). The usual debounced PUT saves the list; tiles
-   * already built keep their sharper areas until they are built again. */
+  /** The trash above the list: delete the zones of all its pages, after asking. Those of other
+   * tiles, when the list leaves them out, stay. Tiles already built keep their sharper areas until they
+   * are built again. */
   async function removeAllZones() {
     const shown = listed().length;
     if (!zs.loaded || !shown || !(await confirmRemoveAll(shown, zs.zones.length - shown))) return;
     const gone = new Set(listed().map((z) => z.id));
     if (!zs.loaded || !gone.size) return; // reloaded or unreachable while the dialog was open
-    zs.zones.splice(0, zs.zones.length, ...zs.zones.filter((z) => !gone.has(z.id)));
+    zs.zones = zs.zones.filter((z) => !gone.has(z.id));
     for (const id of gone) zs.marks.delete(id);
     if (gone.has(zs.selected)) zs.selected = null;
     changed();
     $("zones-panel").focus({ preventScroll: true }); // the trash is hidden now
-    ctx.toast(t("zones.cleared", { n: gone.size }));
+    ctx.toast(t("zones.cleared", { n: fmtInt(gone.size) }));
   }
 
   function confirmRemoveAll(n, others) {
     const dialog = $("zones-clear-confirm");
     if (dialog.open) return Promise.resolve(false);
-    const lines = [t("zones.clear_count", { n }), ...(others ? [t("zones.clear_others", { n: others })] : []), t("zones.clear_kept")];
+    const lines = [t("zones.clear_count", { n: fmtInt(n) }), ...(others ? [t("zones.clear_others", { n: fmtInt(others) })] : []), t("zones.clear_kept")];
     clear($("zones-clear-text")).append(...lines.map((line) => h("p", null, line)));
     dialog.returnValue = "";
     dialog.onkeydown = (ev) => {
@@ -896,15 +900,19 @@ export function createPlanMap(ctx) {
 
   function select(id, source) {
     const next = id && zoneById(id) ? id : null;
-    const moved = next !== zs.selected;
+    const before = zs.selected;
+    const moved = next !== before;
     zs.selected = next;
     if (moved) {
       const list = $("zone-list");
-      // A zone of another tile, clicked on the map, joins the list; deselected (Esc, a click on the
-      // map), it leaves it. Not when another row is chosen: the rows would move under the pointer.
+      // A zone of another tile, clicked on the map, joins the list, which turns to its page;
+      // deselected (Esc, a click on the map), it leaves it. Not when another row is chosen: the
+      // rows would move under the pointer.
       const rows = new Set(listed().map((z) => z.id));
       const shown = [...list.querySelectorAll(".zone-item")].map((li) => li.dataset.zone);
-      if (next ? !shown.includes(next) : shown.some((id) => !rows.has(id))) renderList();
+      const away = Boolean(next) && !shown.includes(next);
+      if (away) turnTo(next);
+      if (away || (!next && [before, ...shown].some((id) => !rows.has(id)))) renderList();
       for (const li of list.querySelectorAll(".zone-item")) {
         li.setAttribute("aria-current", String(li.dataset.zone === next));
       }
@@ -1362,6 +1370,8 @@ export function createPlanMap(ctx) {
     layers.labels = L.layerGroup().addTo(m);
     layers.zoneAreas = L.layerGroup().addTo(m);
     layers.zones = L.layerGroup().addTo(m);
+    renderers.zoneAreas = lateRenderer("osxpZoneAreas", 1);
+    renderers.zones = lateRenderer("overlayPane", 2);
     layers.textureGrid = L.layerGroup().addTo(m);
     layers.draft = L.layerGroup().addTo(m);
     el.classList.toggle("is-mock", Boolean(ctx.mock));
@@ -1869,31 +1879,29 @@ export function createPlanMap(ctx) {
 
   // -- the colours, live on the map ----------------------------------------------------------
 
-  /** A layer that repaints the map with the colours a build would encode (a user asked to see
-   * the result on the whole square, not in a thumbnail, 2026-09-18).
+  /** A layer that repaints the map with the colours a build would encode.
    *
    * Each map tile is drawn again through ``colour.js`` -- the arithmetic a test holds equal to
    * the engine's -- and clipped to the region's polygon, so only what carries its own colours is
    * repainted and everything else stays the imagery underneath. */
-  function colourLayer(code) {
+  function colourLayer(code, regions) {
+    const bounded = regions.map((region) => ({ region, bounds: polygonBounds(region.ring) }));
     const Coloured = L.GridLayer.extend({
       createTile(coords, done) {
         const size = this.getTileSize();
         const canvas = document.createElement("canvas");
-        canvas.width = size.x;
-        canvas.height = size.y;
-        const regions = colouredRegions(zs.zones, zs.tiles);
-        const g = canvas.getContext("2d", { willReadFrequently: true });
-        if (!g || !regions.length) {
+        const here = regionsOn(bounded, coords, size);
+        const g = here.length ? canvas.getContext("2d", { willReadFrequently: true }) : null;
+        if (!g) {
           setTimeout(() => done(null, canvas), 0);
           return canvas;
         }
+        [canvas.width, canvas.height] = [size.x, size.y];
         const paint = (image) => {
           const origin = { x: coords.x * size.x, y: coords.y * size.y };
           const filtered = new Map();
-          for (const region of regions) {
+          for (const region of here) {
             const path = ringPath(region.ring, coords.z, origin);
-            if (!path) continue;
             const key = JSON.stringify(photoValues(region.photo.look, region.photo));
             let painted = filtered.get(key);
             if (!painted) {
@@ -1921,16 +1929,13 @@ export function createPlanMap(ctx) {
         };
         if (ctx.mock) {
           const image = new Image();
-          image.onload = () => paint(image);
+          image.onload = () => paintSoon(() => paint(image));
           image.src = mockPhoto(size.x, `${coords.z}/${coords.x}/${coords.y}`);
           return canvas;
         }
-        // No crossOrigin: the image comes from this engine, so it never taints the canvas, and
-        // asking for CORS made the browser refuse the copy the map layer had already cached
-        // without it -- the tile then failed to load and stayed unpainted (a user saw a map
-        // repainted in places after a hard reload, 2026-09-18).
+        // No crossOrigin: with it, the browser refuses the copy the map layer cached without it.
         const image = new Image();
-        image.onload = () => paint(image);
+        image.onload = () => paintSoon(() => paint(image));
         image.onerror = () => done(null, canvas);  // no imagery there: nothing to repaint
         image.src = `api/map/${encodeURIComponent(code)}/${coords.z}/${coords.x}/${coords.y}${tileVersion(code)}`;
         return canvas;
@@ -1939,23 +1944,42 @@ export function createPlanMap(ctx) {
     return new Coloured({ pane: "osxpColours", maxZoom: MAX_NATIVE_ZOOM, noWrap: true, bounds: WORLD });
   }
 
-  /** A ring of [lon, lat] in the pixels of one map tile, or null when it misses the tile. */
+  /** The coloured regions that reach one map tile, in painting order. */
+  function regionsOn(bounded, coords, size) {
+    const nw = map.unproject([coords.x * size.x, coords.y * size.y], coords.z);
+    const se = map.unproject([(coords.x + 1) * size.x, (coords.y + 1) * size.y], coords.z);
+    return bounded
+      .filter(({ bounds: b }) => b.west <= se.lng && b.east >= nw.lng && b.south <= nw.lat && b.north >= se.lat)
+      .map(({ region }) => region);
+  }
+
+  /** A ring of [lon, lat] in the pixels of one map tile. */
   function ringPath(ring, z, origin) {
-    const size = 256;
-    const points = ring.map((p) => {
+    return ring.map((p) => {
       const pt = map.project(L.latLng(p[1], p[0]), z);
       return [pt.x - origin.x, pt.y - origin.y];
     });
-    const xs = points.map((p) => p[0]);
-    const ys = points.map((p) => p[1]);
-    if (Math.max(...xs) < 0 || Math.min(...xs) > size) return null;
-    if (Math.max(...ys) < 0 || Math.min(...ys) > size) return null;
-    return points;
+  }
+
+  /** Paint a picture when its turn comes: a whole view of them at once would freeze the map. */
+  function paintSoon(paint) {
+    paints.push(paint);
+    paintFrame ||= requestAnimationFrame(paintSome);
+  }
+
+  function paintSome() {
+    const end = performance.now() + PAINT_MS;
+    try {
+      while (paints.length && performance.now() < end) paints.shift()();
+    } finally {
+      paintFrame = paints.length ? requestAnimationFrame(paintSome) : 0;
+    }
   }
 
   /** Draw the colours again: the regions or their looks changed. */
   function refreshColours() {
     if (!map) return;
+    paints.length = 0; // drop those of the old layer
     if (colours) {
       map.removeLayer(colours);
       colours = null;
@@ -1964,8 +1988,9 @@ export function createPlanMap(ctx) {
     // Over the street map there is no photo to recolour: the repaint would tint roads and
     // houses, which says nothing about a build.
     if (zs.street.wanted && !zs.street.failed) return;
-    if (!colouredRegions(zs.zones, zs.tiles).length) return;
-    colours = colourLayer(code || "BI");
+    const regions = colouredRegions(zs.zones, zs.tiles);
+    if (!regions.length) return;
+    colours = colourLayer(code || "BI", regions);
     colours.addTo(map);
   }
 
@@ -2003,6 +2028,8 @@ export function createPlanMap(ctx) {
   }
 
   let colours = null;  // the live colour layer, when something carries its own
+  const paints = []; // the pictures of that layer waiting to be painted
+  let paintFrame = 0; // the frame that paints the next ones, 0 when none waits
   let buildingKey = "";
 
   /** Tiles whose own pack is in X-Plane. A tile's overlay row says whether the shared
@@ -2216,20 +2243,21 @@ export function createPlanMap(ctx) {
   }
 
   /** The squares each zone takes, under its outline: the sharp area as it will be built, which
-   * runs in straight lines up to a square beyond what was drawn. Painted from the end of the
-   * list like the zones, so the first zone's area is on top. */
+   * runs in straight lines up to a square beyond what was drawn. One path a level, as thousands
+   * slow the map down, the sharpest last so that its edge shows where two areas touch. */
   function renderZoneAreas() {
     if (!map) return;
     layers.zoneAreas.clearLayers();
     const selectedTiles = new Set(ctx.tiles());
-    for (let i = zs.zones.length - 1; i >= 0; i -= 1) {
-      const z = zs.zones[i];
+    const byLevel = new Map();
+    for (const z of zs.zones) {
       const a = zs.areas.get(z.id);
       if (!a || !sharpens(z, selectedTiles)) continue;
-      for (const rings of a.area || []) {
-        const shape = rings.map((ring) => ring.map(([lon, lat]) => [lat, lon]));
-        layers.zoneAreas.addLayer(L.polygon(shape, { pane: "osxpZoneAreas", className: `osxp-zone-area zl-${z.zl}`, interactive: false, weight: 1.5 }));
-      }
+      if (!byLevel.has(z.zl)) byLevel.set(z.zl, []);
+      byLevel.get(z.zl).push(...(a.area || []));
+    }
+    for (const [zl, shapes] of [...byLevel].sort(([a], [b]) => a - b)) {
+      layers.zoneAreas.addLayer(polygonsPath(shapes, { renderer: renderers.zoneAreas, className: `osxp-zone-area zl-${zl}`, interactive: false, weight: 1.5 }));
     }
   }
 
@@ -2238,18 +2266,16 @@ export function createPlanMap(ctx) {
     scheduleAreas();
     renderZoneAreas(); // the tiles' level may have moved: which zones sharpen moves with it
     layers.zones.clearLayers();
-    // Painted from the end of the list, so the first zone (the one that wins) is on top.
-    for (let i = zs.zones.length - 1; i >= 0; i -= 1) {
-      const z = zs.zones[i];
-      if (z.polygon.length < 3) continue; // read from a broken file: listed, nothing to draw
-      const cls = ["osxp-zone", `zl-${z.zl}`];
-      if (z.id === zs.selected) cls.push("is-selected");
-      if (zs.marks.has(z.id)) cls.push("is-invalid");
-      layers.zones.addLayer(L.polygon(latLngs(z.polygon), { className: cls.join(" "), interactive: false, fill: false, weight: 3 }));
+    const drawn = zs.zones.filter((z) => z.polygon.length >= 3); // a broken file's are only listed
+    const lookOf = (z) => ["osxp-zone", `zl-${z.zl}`, z.id === zs.selected && "is-selected", zs.marks.has(z.id) && "is-invalid"]
+      .filter(Boolean).join(" ");
+    for (const { look, polygons } of outlineGroups(drawn, lookOf)) {
+      const shapes = polygons.map((polygon) => [polygon]);
+      layers.zones.addLayer(polygonsPath(shapes, { renderer: renderers.zones, className: look, interactive: false, fill: false, weight: 3 }));
     }
     const sel = zoneById(zs.selected);
     if (sel && sel.polygon.length >= 3) {
-      layers.zones.addLayer(L.polygon(latLngs(sel.polygon), { className: `osxp-zone-outline zl-${sel.zl}`, interactive: false, fill: false, weight: 2 }));
+      layers.zones.addLayer(L.polygon(latLngs(sel.polygon), { renderer: renderers.zones, className: `osxp-zone-outline zl-${sel.zl}`, interactive: false, fill: false, weight: 2 }));
     }
   }
 
@@ -2598,10 +2624,30 @@ export function createPlanMap(ctx) {
     });
   }
 
-  /** Around the list: the priority sentence and the trash when it has rows, and under it the
-   * zones of other tiles it leaves out, with the button that shows them or hides them again. */
+  /** Turn the list to the page that holds zone `id`, or else to the first; the caller draws it. */
+  function turnTo(id) {
+    const at = listed().findIndex((z) => z.id === id);
+    zs.page = Math.max(0, Math.floor(at / LIST_PAGE));
+  }
+
+  function turnPage(delta) {
+    zs.page += delta;
+    renderList();
+    $("zone-list").scrollTop = 0;
+    const [pressed, other] = delta < 0 ? ["prev", "next"] : ["next", "prev"];
+    if ($(`zones-pages-${pressed}`).disabled) $(`zones-pages-${other}`).focus(); // no page beyond
+  }
+
+  /** Around the list: the priority sentence and the trash when it has rows, and under it its pages
+   * when it has several, then the zones of other tiles it leaves out, with the button that shows
+   * them or hides them again. */
   function renderListHead() {
     const shown = listed().length;
+    const { page, last, from, to } = pageRows(shown, zs.page);
+    $("zones-pages").hidden = !zs.loaded || last === 0;
+    $("zones-pages-text").textContent = t("zones.pages", { from: fmtInt(from + 1), to: fmtInt(to), n: fmtInt(shown) });
+    $("zones-pages-prev").disabled = page === 0;
+    $("zones-pages-next").disabled = page === last;
     const outside = zs.zones.length - listed({ all: false }).length;
     $("zones-empty").hidden = !zs.loaded || zs.zones.length > 0;
     $("zones-priority").hidden = shown < 2;
@@ -2609,7 +2655,7 @@ export function createPlanMap(ctx) {
     $("zones-others").hidden = !zs.loaded || outside === 0;
     const text = $("zones-others-text");
     text.hidden = zs.showAll;
-    text.textContent = t("zones.others", { n: outside });
+    text.textContent = t("zones.others", { n: fmtInt(outside) });
     $("zones-others-toggle").textContent = zs.showAll ? t("zones.others_hide") : t("zones.others_show");
   }
 
@@ -2637,7 +2683,7 @@ export function createPlanMap(ctx) {
     if (zs.fileProblems.length) {
       box.append(h("p", null, t("zones.file_problems")), h("ul", null, zs.fileProblems.map((text) => h("li", null, text))));
     }
-    if (marked) box.append(h("p", null, t("zones.marked", { n: marked })));
+    if (marked) box.append(h("p", null, t("zones.marked", { n: fmtInt(marked) })));
   }
 
   /** Focus survives a re-render of the list: controls carry data-focus-key = "<zone id>:<part>". */
@@ -2687,7 +2733,9 @@ export function createPlanMap(ctx) {
       clear(list);
       const selectedTiles = new Set(ctx.tiles());
       const rows = listed();
-      rows.forEach((z, i) => list.append(zoneItem(z, i, rows.length, selectedTiles)));
+      const { page, from, to } = pageRows(rows.length, zs.page);
+      zs.page = page;
+      rows.slice(from, to).forEach((z, i) => list.append(zoneItem(z, from + i, rows.length, selectedTiles)));
       restoreFocus(list, saved);
     } finally {
       listRendering = false;
@@ -2839,8 +2887,11 @@ export function createPlanMap(ctx) {
     $("zones-clear")?.addEventListener("click", removeAllZones);
     $("zones-others-toggle")?.addEventListener("click", () => {
       zs.showAll = !zs.showAll;
+      turnTo(zs.selected);
       renderList();
     });
+    $("zones-pages-prev")?.addEventListener("click", () => turnPage(-1));
+    $("zones-pages-next")?.addEventListener("click", () => turnPage(1));
     $("map-hint-close")?.addEventListener("click", dismissHint);
     $("zones-retry")?.addEventListener("click", () => {
       if (!zs.loaded) {
@@ -3004,6 +3055,7 @@ export function createPlanMap(ctx) {
       if (ctx.tiles().length && !zs.hintDone) dismissHint();
       renderGrid();
       renderZoneAreas(); // a zone sharpens or not against the tiles it falls in
+      turnTo(zs.selected);
       renderList();
       renderSizes();
       renderHint();

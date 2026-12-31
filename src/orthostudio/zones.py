@@ -61,7 +61,6 @@ __all__ = [
     "MAX_TILE_ENTRIES",
     "MAX_VERTICES",
     "MAX_ZL",
-    "MAX_ZONES",
     "MIN_PART_AREA",
     "MIN_VERTICES",
     "MIN_ZL",
@@ -86,7 +85,6 @@ __all__ = [
     "read_zones_file",
     "save_zones",
     "tiles_touched",
-    "too_many_zones",
     "with_photo_zones",
     "with_tile_photo",
     "with_zone_list",
@@ -104,8 +102,6 @@ log = logging.getLogger("orthostudio.zones")
 
 ZONES_FORMAT = "osxp-zones-1"
 ZONES_FILE = "zones.json"
-MAX_ZONES = 500
-"""Zones in one document."""
 MIN_VERTICES, MAX_VERTICES = 3, 2000
 MIN_ZL, MAX_ZL = 11, 20
 """Levels a zone may hold. ZL11 for its photo, not its size: some sources show another one there,
@@ -142,13 +138,16 @@ def zone_invalid(zone: str, reason: str, **context: Any) -> OsxpError:
     )
 
 
-def too_many_zones(count: int, *, tile: TileRef | None = None) -> OsxpError:
-    """``ZONE_TOO_MANY``: ``count`` zones in the document, or entries for ``tile``."""
-    if tile is None:
-        context: dict[str, Any] = {"scope": "the zones document", "limit": MAX_ZONES}
-    else:
-        context = {"scope": f"tile {tile.name}", "limit": MAX_TILE_ENTRIES, "tile": tile.name}
-    return OsxpError("ZONE_TOO_MANY", context={"count": count, **context})
+def too_many_zones(count: int, tile: TileRef) -> OsxpError:
+    """``ZONE_TOO_MANY``: ``count`` entries for ``tile``."""
+    return OsxpError(
+        "ZONE_TOO_MANY",
+        context={
+            "count": count,
+            "limit": MAX_TILE_ENTRIES,
+            "tile": tile.name,
+        },
+    )
 
 
 def zone_conflict(path: Path) -> OsxpError:
@@ -337,7 +336,7 @@ def check_zone_ids(zones: Sequence[Zone]) -> None:
 
 
 class ZonesDocument(BaseModel):
-    """The ``osxp-zones-1`` document: at most 500 zones, ids unique, order = priority.
+    """The ``osxp-zones-1`` document: ids unique, order = priority.
 
     Unknown keys are **ignored**, here and in a zone: a file written by a newer OrthoStudio XP
     must stay readable by an older one, which keeps what it understands instead of refusing the
@@ -360,10 +359,6 @@ class ZonesDocument(BaseModel):
     ) -> ZonesDocument:
         if isinstance(data, ZonesDocument):
             return data
-        if isinstance(data, Mapping):
-            raw = data.get("zones")
-            if isinstance(raw, list) and len(raw) > MAX_ZONES:
-                raise too_many_zones(len(raw))
         try:
             doc = handler(data)
         except ValidationError as exc:
@@ -375,7 +370,7 @@ class ZonesDocument(BaseModel):
 def parse_zones_document(
     data: Any, *, registry: Mapping[str, Provider] | None = None
 ) -> ZonesDocument:
-    """Validate and normalise a document (a JSON object); ``ZONE_INVALID`` / ``ZONE_TOO_MANY``."""
+    """Validate and normalise a document (a JSON object); ``ZONE_INVALID``."""
     if not isinstance(data, Mapping):
         raise zone_invalid("", f"an {ZONES_FORMAT} document is a JSON object")
     return ZonesDocument.model_validate(data, context={REGISTRY_CONTEXT: registry})
@@ -468,8 +463,8 @@ def load_zones(path: Path, *, registry: Mapping[str, Provider] | None = None) ->
     """The document at ``path``; an empty one when the file does not exist.
 
     :func:`read_saved_zones` without its tolerance: an unreadable file, bad JSON or an invalid
-    zone raise ``ZONE_INVALID`` (or ``ZONE_TOO_MANY``) with ``path`` in the context, the first
-    problem found: saved zones are never ignored silently.
+    zone raise ``ZONE_INVALID`` with ``path`` in the context, the first problem found: saved zones
+    are never ignored silently.
     """
     saved = read_saved_zones(path, registry=registry)
     if saved.problems:
@@ -697,19 +692,6 @@ def _document_fault(value: Any) -> str | None:
     return None
 
 
-def _past_the_limit(zone: str, index: int, count: int, path: Path) -> OsxpError:
-    """``ZONE_TOO_MANY`` for a zone after the 500th of a saved document."""
-    exc = too_many_zones(count)
-    reason = f"zone {index + 1} of {count}, a document holds at most {MAX_ZONES}"
-    return OsxpError(
-        exc.code,
-        context={**exc.context, "zone": zone, "index": index, "path": str(path), "reason": reason},
-        message=f"Zone {zone} of {path} is past the limit: the document holds {count} zones, "
-        f"at most {MAX_ZONES}.",
-        remedy=exc.remedy,
-    )
-
-
 def _zone_by_zone(
     path: Path, value: Mapping[str, Any], registry: Mapping[str, Provider] | None
 ) -> tuple[list[dict[str, Any]], list[Zone], list[ZoneProblem]]:
@@ -741,8 +723,6 @@ def _zone_by_zone(
                 error = _in_file(
                     zone_invalid(zone.id, "the id is used by another zone"), path, index
                 )
-            elif index >= MAX_ZONES:
-                error = _past_the_limit(zone.id, index, len(entries), path)
         zone_id: str | None = None
         if zone is not None and error is None:
             zone_id = zone.id
@@ -766,11 +746,11 @@ def read_saved_zones(path: Path, *, registry: Mapping[str, Provider] | None = No
     """The saved document at ``path``, never refused whole.
 
     Each zone is checked on its own, in document order, and has at most one problem. A valid
-    zone is listed normalised and kept for the builds. A zone that fails validation, repeats the
-    id of a zone listed before it or comes after the 500th is reported in ``problems`` with its
-    index and listed as stored when the page can show it (see :func:`_listable`); otherwise it
-    is left out, unless it passed validation itself: then it is listed normalised. Keys other
-    than ``format`` and ``zones`` are one problem of the file, and the zones are still read.
+    zone is listed normalised and kept for the builds. A zone that fails validation or repeats
+    the id of a zone listed before it is reported in ``problems`` with its index and listed as
+    stored when the page can show it (see :func:`_listable`); otherwise it is left out, unless it
+    passed validation itself: then it is listed normalised. Keys other than ``format`` and
+    ``zones`` are one problem of the file, and the zones are still read.
 
     A file that is not JSON, or not an ``osxp-zones-1`` object, lists no zone and has one
     problem naming the file (``readable`` is false). No file: nothing, revision ``""``. Only a
@@ -1052,7 +1032,7 @@ def zones_for_tile(
         entries.extend(part_entries)
         holes += part_holes
     if len(entries) > MAX_TILE_ENTRIES:
-        raise too_many_zones(len(entries), tile=tile)
+        raise too_many_zones(len(entries), tile)
     if holes:
         log.warning(
             "%s: %d hole(s) of clipped zones dropped (zones fill their exterior ring only)",

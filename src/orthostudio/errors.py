@@ -1239,9 +1239,9 @@ _SPECS: tuple[ErrorSpec, ...] = (
         "ZONE_TOO_MANY",
         _B,
         _S,
-        "Too many zones for {scope}: {count}, at most {limit}.",
+        "Too many zones for tile {tile}: {count}, at most {limit}.",
         "Delete or merge zones: a tile takes at most 254 zone parts (a zone cut by the tile "
-        "edges counts once per part) and the document at most 500 zones.",
+        "edges counts once per part).",
     ),
     _spec(
         "ZONE_CONFLICT",

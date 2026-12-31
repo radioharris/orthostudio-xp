@@ -154,10 +154,9 @@ def zones_router(
 
     @router.post("/api/zones/cells")
     async def zone_cells_route(body: Annotated[Any, Body()]) -> Any:
-        """The squares the zones the page holds will take: drawn on the map once a zone is closed
-        or changed, so that what is seen there is what the build makes (idea 7)."""
+        """Return the squares the page's zones will take, for the map to draw."""
 
-        def run() -> dict[str, Any]:
+        def run() -> JSONResponse:
             raw = body if isinstance(body, dict) else {}
             doc = parse_zones_document(
                 {"format": "osxp-zones-1", "zones": raw.get("zones") or []},
@@ -166,7 +165,8 @@ def zones_router(
             mesh_zl = int(mesh_zl_of())
             provider = str(raw.get("provider") or "BI")
             cells = zone_cells(doc.zones, provider, mesh_zl=mesh_zl, registry=providers())
-            return {"mesh_zl": mesh_zl, "zones": cells}
+            # written here, off the server's loop, as thousands of zones make a long answer
+            return JSONResponse({"mesh_zl": mesh_zl, "zones": cells})
 
         try:
             return await asyncio.to_thread(run)

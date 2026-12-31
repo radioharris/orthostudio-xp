@@ -37,27 +37,35 @@ export function photoValues(look, own = {}) {
   return PHOTO_LOOKS[look] || PHOTO_LOOKS.as_delivered;
 }
 
-/** One pixel, 0-255 in and out (pure: this is what the fidelity test compares). */
-export function adjustPixel(r, g, b, { brightness = 0, contrast = 0, saturation = 0 } = {}) {
-  let out = [r, g, b];
-  if (brightness) out = out.map((v) => v * (1 + brightness));
-  if (contrast) out = out.map((v) => (v - 127.5) * (1 + contrast) + 127.5);
-  if (saturation) {
-    const grey = out[0] * LUMA[0] + out[1] * LUMA[1] + out[2] * LUMA[2];
-    out = out.map((v) => grey + (v - grey) * (1 + saturation));
-  }
-  return out.map((v) => Math.min(255, Math.max(0, Math.round(v))));
-}
-
 /** Apply the look to an ImageData in place (RGBA; alpha untouched) and give it back. */
 export function adjustImageData(image, look) {
   if (photoUnchanged(look)) return image;
+  const { brightness = 0, contrast = 0, saturation = 0 } = look;
+  const whole = (v) => Math.min(255, Math.max(0, Math.round(v)));
   const d = image.data;
   for (let i = 0; i < d.length; i += 4) {
-    const [r, g, b] = adjustPixel(d[i], d[i + 1], d[i + 2], look);
-    d[i] = r;
-    d[i + 1] = g;
-    d[i + 2] = b;
+    let r = d[i];
+    let g = d[i + 1];
+    let b = d[i + 2];
+    if (brightness) {
+      r *= 1 + brightness;
+      g *= 1 + brightness;
+      b *= 1 + brightness;
+    }
+    if (contrast) {
+      r = (r - 127.5) * (1 + contrast) + 127.5;
+      g = (g - 127.5) * (1 + contrast) + 127.5;
+      b = (b - 127.5) * (1 + contrast) + 127.5;
+    }
+    if (saturation) {
+      const grey = r * LUMA[0] + g * LUMA[1] + b * LUMA[2];
+      r = grey + (r - grey) * (1 + saturation);
+      g = grey + (g - grey) * (1 + saturation);
+      b = grey + (b - grey) * (1 + saturation);
+    }
+    d[i] = whole(r);
+    d[i + 1] = whole(g);
+    d[i + 2] = whole(b);
   }
   return image;
 }

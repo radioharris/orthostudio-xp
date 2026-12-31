@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import test_api_fakes as fakes
-from orthostudio.api.app import API_LEVEL, create_app
+from orthostudio.api.app import API_LEVEL, MAX_BODY_BYTES, create_app
 from orthostudio.api.jobs import JobManager
 from orthostudio.clouds import opencv
 from orthostudio.codemark import code_mark
@@ -308,7 +308,7 @@ async def test_security_guards(app) -> None:  # type: ignore[no-untyped-def]
         assert r.status_code == 400 and r.json()["error"]["code"] == "SYS_FORBIDDEN_HOST"
         r = await c.get("/api/providers", headers={"Host": "localhost:8641"})
         assert r.status_code == 200
-        big = b'{"tiles": ["' + b"x" * (4 * 1024 * 1024 + 1) + b'"]}'  # above MAX_BODY_BYTES
+        big = b'{"tiles": ["' + b"x" * (MAX_BODY_BYTES + 1) + b'"]}'
         r = await c.post("/api/plan", content=big, headers={"content-type": "application/json"})
         assert r.status_code == 413
         many = [f"+{lat:02d}+{lon:03d}" for lat in range(10, 80) for lon in range(5, 13)][:501]
