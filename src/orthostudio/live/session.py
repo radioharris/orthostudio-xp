@@ -951,20 +951,23 @@ def follow(
         log(line)
     clock.done("computer")
     season_for = None
+    north = None  # the northern hemisphere's season, when each texture follows its own latitude
     if options.season == "auto":
         from orthostudio.live.look import SEASONS
         from orthostudio.live.pack import load_built
 
         season_for = _season_for(prepared.xplane)
-        built_in = load_built(prepared.pack).get("season")
+        record = load_built(prepared.pack)
+        built_in = record.get("season")
         if prepared.fix is None and built_in in SEASONS:
             # no start yet: the textures built keep their season until a flight's date says
             # another (a guess from the date saved last threw them away, then built them again)
             season, why = built_in, "the textures built, until a flight's date"
+            north = record.get("north") if record.get("north") in SEASONS else None
         else:
             saved = read_flight_time(_freeflight(prepared.xplane))
             lat = prepared.fix.lat if prepared.fix is not None else (saved and saved[1])
-            season, why = season_for(lat if lat is not None else 45.0)
+            season, why, north = season_for(lat if lat is not None else 45.0)
     else:
         season, why = options.season, "chosen in Live's settings"
     log(f"season: {season} ({why})")
@@ -997,6 +1000,7 @@ def follow(
                     tint_8192=options.tint_8192,
                     looks=options.looks,
                     season=season,
+                    north=north,
                     flight_encodes=computer.flight_encodes,
                     sharp_builds=computer.sharp_builds,
                     overlay_of=_overlay_of(prepared, options),
@@ -1142,24 +1146,25 @@ def _freeflight(xplane: Path) -> Path:
     return xplane / "Output" / "preferences" / "Freeflight.prf"
 
 
-def _season_for(xplane: Path) -> Callable[..., tuple[str, str]]:
-    """The season of a start at a latitude, and why, for the log: from ``day``, the flight's date
-    the plugin gives as X-Plane loads it, else the date of the flight X-Plane saved last
-    (``gate.read_flight_time``: the one it starts, read at the click), today's when none is
-    saved."""
+def _season_for(xplane: Path) -> Callable[..., tuple[str, str, str]]:
+    """The season of a start at a latitude, why, for the log, and the northern hemisphere's: from
+    ``day``, the flight's date the plugin gives as X-Plane loads it, else the date of the flight
+    X-Plane saved last (``gate.read_flight_time``: the one it starts, read at the click), today's
+    when none is saved."""
     import datetime
 
     from orthostudio.live.look import season_on, today
 
     prefs = _freeflight(xplane)
 
-    def season_for(lat: float, day: int | None = None) -> tuple[str, str]:
+    def season_for(lat: float, day: int | None = None) -> tuple[str, str, str]:
         whose = "the flight's date in X-Plane"
         if day is None:
             saved = read_flight_time(prefs)
             day, whose = (today(), "today") if saved is None else (saved[0], "X-Plane's date")
         date = datetime.date(datetime.date.today().year, 1, 1) + datetime.timedelta(days=day - 1)
-        return season_on(day, lat), f"{whose}, {date.day} {date:%b}, at {lat:.1f}°"
+        why = f"{whose}, {date.day} {date:%b}, at {lat:.1f}°"
+        return season_on(day, lat), why, season_on(day, 90.0)
 
     return season_for
 

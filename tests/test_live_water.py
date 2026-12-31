@@ -760,12 +760,12 @@ def test_a_build_that_missed_its_water_photo_s_name_makes_it_as_it_leaves(tmp_pa
         cache.close()
 
 
-def test_the_disk_budget_and_a_season_s_change_take_a_texture_as_a_build_does(
+def test_the_disk_budget_and_the_stale_textures_removal_take_one_as_a_build_does(
     tmp_path: Path,
 ) -> None:
-    """Making a texture coarser or neutral, the disk budget and a season's change take it in
-    flight, so a square made meanwhile leaves its water photo to them; never one its square sets
-    meanwhile: one writer a land at a time."""
+    """Making a texture coarser or neutral, the disk budget and the stale textures' removal take
+    it in flight, so a square made meanwhile leaves its water photo to them; never one its square
+    sets meanwhile: one writer a land at a time."""
     from orthostudio.live.cache import ChunkCache
     from orthostudio.live.streamer import Streamer
 
