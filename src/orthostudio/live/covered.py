@@ -21,6 +21,7 @@ from orthostudio.install.dsf_head import dsf_properties
 from orthostudio.install.scenery_packs import SceneryPackEntry, SceneryPacks
 
 from .geo import dsf_tile_of
+from .pack import LINK_NAME
 from .scenery import _ini, _why_not_streamed, place_line
 
 
@@ -41,15 +42,18 @@ def _folder(xplane: Path, written: str) -> Path:
 
 
 def lines_above(
-    xplane: Path, below: str, own_tiles: str | None = None
+    xplane: Path, below: str | None, own_tiles: str | None = None
 ) -> Iterator[tuple[SceneryPackEntry, Path]]:
     """The lines of X-Plane's list (``scenery_packs.ini``) checked above ``below`` (Live's link),
     the top first, each with its folder: Live's line where it is listed, or with ``own_tiles``
     where Live's next start lists it (:func:`orthostudio.live.scenery.place_line`, in memory only:
     the list on the disk stays as it is). The one reading of the list for what X-Plane draws above
-    Live."""
+    Live. Without ``below``, return the lines above the first mesh, as if Live were not there."""
     listed = SceneryPacks.load(_ini(xplane))
-    if own_tiles is not None:
+    if below is None:
+        below = LINK_NAME
+        place_line(listed, "first", move=True)
+    elif own_tiles is not None:
         place_line(listed, own_tiles)
     for entry in listed.entries:
         if entry.name == below:
@@ -60,7 +64,7 @@ def lines_above(
 
 def covered_squares(
     xplane: Path,
-    below: str,
+    below: str | None,
     region: Collection[tuple[int, int]] | None = None,
     own_tiles: str | None = None,
 ) -> dict[tuple[int, int], str]:
@@ -92,7 +96,7 @@ def covered_squares(
 
 
 def without_photos(
-    xplane: Path, below: str, packs: Collection[str], own_tiles: str | None = None
+    xplane: Path, below: str | None, packs: Collection[str], own_tiles: str | None = None
 ) -> frozenset[str]:
     """Of ``packs`` (those :func:`covered_squares` found), the ones whose ground names photos they
     do not hold (``scenery._why_not_streamed``; OrthoStudio XP's and Ortho4XP's tiles hold theirs,
@@ -109,8 +113,10 @@ def without_photos(
     )
 
 
-def own_squares(xplane: Path, below: str, own_tiles: str = "first") -> dict[tuple[int, int], str]:
-    """The squares X-Plane takes from other scenery, as :func:`covered_squares` finds
-    them, with Live's line where it is listed, else where Live's next start lists it. The Live
-    window shows them while Live is stopped too: what its next flight shows."""
+def own_squares(
+    xplane: Path, below: str | None, own_tiles: str | None = "first"
+) -> dict[tuple[int, int], str]:
+    """Return the squares X-Plane takes from other scenery (:func:`covered_squares`). Live's line
+    counts where it is listed, else where Live's next start lists it, so that the Live window shows
+    the next flight even while Live is stopped. Without ``below``, ignore Live's line."""
     return covered_squares(xplane, below, own_tiles=own_tiles)

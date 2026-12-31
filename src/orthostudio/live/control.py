@@ -168,17 +168,15 @@ def _osxp_simbrief() -> str | None:
 
 
 OwnTiles = dict[tuple[int, int], tuple[str, str]]
-_own: tuple[float, tuple[str, float, str], OwnTiles] = (0.0, ("", -1.0, ""), {})
+_own: tuple[float, tuple[str, float, str | None], OwnTiles] = (0.0, ("", -1.0, ""), {})
 
 
-def own_tiles(xp: Path, choice: str = "first") -> OwnTiles:
-    """``{(lat, lon): (pack, kind)}``: the squares X-Plane takes from the user's own scenery (a
-    tile OrthoStudio XP built, one imported from Ortho4XP, another ortho, a mesh without its
-    photos), Live stopped or not (:func:`orthostudio.live.covered.own_squares`, ``choice`` the
-    setting own_tiles), each pack with its kind: "mesh" for a mesh without its photos
-    (``covered.without_photos``: X-Plane stops on it), else who made it (:func:`made_by`). Looked
-    for again when X-Plane's list of packs or the choice changes, else every OWN_S: about 0.1 s
-    each time, where the checks are every 3 s."""
+def own_tiles(xp: Path, choice: str | None = "first") -> OwnTiles:
+    """Return ``{(lat, lon): (pack, kind)}``, the squares X-Plane takes from the user's own scenery,
+    whether Live runs or not (:func:`orthostudio.live.covered.own_squares`). ``choice`` is the
+    setting own_tiles, or None to read the list as if Live were not there. The kind is "mesh" for a
+    mesh without its photos (``covered.without_photos``), else who made the pack (:func:`made_by`).
+    Keep the answer until X-Plane's list of packs or the choice changes, for OWN_S at most."""
     global _own
     from orthostudio.live.covered import own_squares, without_photos
     from orthostudio.live.scenery import _ini
@@ -191,8 +189,9 @@ def own_tiles(xp: Path, choice: str = "first") -> OwnTiles:
     if was == seen and time.monotonic() - at < OWN_S:
         return got
     try:
-        squares = own_squares(xp, LINK_NAME, choice)
-        meshes = without_photos(xp, LINK_NAME, set(squares.values()), choice)
+        below = LINK_NAME if choice else None
+        squares = own_squares(xp, below, choice)
+        meshes = without_photos(xp, below, set(squares.values()), choice)
     except OSError:
         squares, meshes = {}, frozenset()
     got = {

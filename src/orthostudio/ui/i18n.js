@@ -288,6 +288,9 @@ const STRINGS = {
     "map.installed_ortho4xp_hint": "Tuiles d'Ortho4XP dans X-Plane. Décocher les cache sur la carte, pas dans X-Plane.",
     "map.built_ortho4xp_hint": "Construites par Ortho4XP, dans la Bibliothèque, mais pas dans X-Plane.",
     "map.built_hint": "Construites, dans la Bibliothèque, mais pas dans X-Plane.",
+    "map.legend_other": "Autre scène",
+    "map.other_hint": "Tuiles où X-Plane affiche une autre scène. Décocher les cache sur la carte, pas dans X-Plane.",
+    "map.other_tip": "{pack} : X-Plane affiche cette scène ici.",
     "map.legend_hide": "Replier la légende",
     "map.legend_show": "Légende",
     "map.enlarge": "Agrandir la carte",
@@ -1806,6 +1809,9 @@ const STRINGS = {
     "map.installed_ortho4xp_hint": "Ortho4XP tiles in X-Plane. Unticking hides them on the map, not in X-Plane.",
     "map.built_ortho4xp_hint": "Built by Ortho4XP, in the Library, but not in X-Plane.",
     "map.built_hint": "Built, in the Library, but not in X-Plane.",
+    "map.legend_other": "Other scenery",
+    "map.other_hint": "Tiles where X-Plane shows another scenery. Unticking hides them on the map, not in X-Plane.",
+    "map.other_tip": "{pack}: X-Plane shows this scenery here.",
     "map.legend_hide": "Fold the legend away",
     "map.legend_show": "Legend",
     "map.enlarge": "Enlarge the map",
@@ -3082,8 +3088,8 @@ const RELIEF_WORDS = {
 const reliefWord = (lang, source) => RELIEF_WORDS[lang][String(source || "")] || String(source || "");
 
 // Messages and remedies for the warning / error codes the page knows.
-// Unknown codes fall back to the message and remedy carried by the engine, and so do the ZONE_*
-// codes when the engine sends a message (it names the zone): see codeWords() in app.js. An entry
+// Unknown codes fall back to the message and remedy carried by the engine, and so does ZONE_INVALID
+// when the engine sends a message (it names the zone): see codeWords() in app.js. An entry
 // may be a function of the error's context, and {name} is filled from it.
 const CODES = {
   fr: {
@@ -3168,7 +3174,7 @@ const CODES = {
     MESH_TRIANGLE_BUDGET_REACHED: ["Le maillage a atteint la limite de triangles.", "Augmentez limit_tris ou curvature_tol dans Avancé."],
     ZONE_INVALID: ["Une zone est inutilisable : rien n'est enregistré ni construit tant qu'elle n'est pas corrigée.", "Corrigez ou supprimez cette zone à l'étape 2 (ou dans le fichier des zones), puis recommencez."],
     ZONE_CONFLICT: ["Les zones ont été modifiées ailleurs (autre fenêtre ou fichier) : rien n'a été enregistré.", "La liste a été rechargée ; refaites votre dernière modification."],
-    ZONE_TOO_MANY: ["Trop de zones touchent une même tuile (254 au plus).", "Fusionnez ou supprimez des zones sur cette tuile."],
+    ZONE_TOO_MANY: ["Trop de zones touchent la tuile {tile} : {count}, pour {limit} au plus.", "Fusionnez ou supprimez des zones sur cette tuile."],
     CLOUD_TILE_NOT_READY: ["Les nuages de cette tuile ne peuvent pas être regardés maintenant.", "Construisez d'abord la tuile, ou attendez la fin de sa construction."],
     CLOUD_PUT_BACK: ["{tiles} : ce build refait les photos, donc les nuages que vous y avez remplacés peuvent réapparaître tels que photographiés, jusqu'à ce que leurs images soient récupérées de nouveau dans le mode nuages.", "Pour les garder, construisez avec la source, le niveau et les couleurs avec lesquels ils ont été remplacés."],
     CLOUD_XPLANE_RUNNING: ["X-Plane est ouvert et affiche la tuile {tile} : ses textures ne sont pas remplacées tant qu'il tourne. Rien n'a changé.", "Quittez X-Plane, puis appliquez à nouveau."],
@@ -3334,7 +3340,7 @@ const CODES = {
     MESH_TRIANGLE_BUDGET_REACHED: ["The mesh reached its triangle budget.", "Raise limit_tris or curvature_tol in Advanced."],
     ZONE_INVALID: ["A zone cannot be used: nothing is saved or built until it is fixed.", "Fix or delete that zone in step 2 (or in the zones file), then try again."],
     ZONE_CONFLICT: ["The zones were changed elsewhere (another window or the file): nothing was saved.", "The list was loaded again; make your last change again."],
-    ZONE_TOO_MANY: ["Too many zones touch one tile (254 at most).", "Merge or delete zones on that tile."],
+    ZONE_TOO_MANY: ["Too many zones touch tile {tile}: {count}, with {limit} at most.", "Merge or delete zones on that tile."],
     CLOUD_TILE_NOT_READY: ["This tile's clouds cannot be looked at now.", "Build the tile first, or wait for its build to end."],
     CLOUD_PUT_BACK: ["{tiles}: this build makes the photos again, so the clouds you replaced there may show as photographed until their images are got again in the clouds mode.", "To keep them, build with the source, level and colours they were replaced with."],
     CLOUD_XPLANE_RUNNING: ["X-Plane is running and shows tile {tile}: its textures are not replaced while it runs. Nothing was changed.", "Quit X-Plane, then apply again."],

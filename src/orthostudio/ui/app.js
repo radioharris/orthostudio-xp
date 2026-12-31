@@ -411,14 +411,14 @@ function errorDetail(err) {
 }
 
 /**
- * [message, remedy] of an engine error: the page's words for the codes it knows, except for the
- * ZONE_* errors, whose message names the zone and says what is wrong with it (the page's generic
+ * [message, remedy] of an engine error: the page's words for the codes it knows, except for
+ * ZONE_INVALID, whose message names the zone and says what is wrong with it (the page's generic
  * line would point at a zone the list may not show). Unknown codes keep the engine's words.
  */
 export function codeWords(err) {
   const e = err && typeof err === "object" ? err : {};
   const own = [e.message || "", e.remedy || ""];
-  if (String(e.code || "").startsWith("ZONE_") && e.message) return own;
+  if (e.code === "ZONE_INVALID" && e.message) return own;
   return codeText(e.code, e.context) || own;
 }
 
@@ -1591,6 +1591,9 @@ export async function mockApi(method, path, body, options = {}) {
   if (p === "/api/library" && method === "GET") {
     if (!mock.library) mock.library = await mockFile("library");
     return structuredClone(mock.library);
+  }
+  if (p === "/api/xplane/ground") {
+    return ["+44+004", "+45+004", "+45+005"].map((tile) => ({ tile, pack: "Photo Lyon", kind: "other" }));
   }
   if (p === "/api/disk" && method === "GET") {
     // a cache a newer version made, as the engine refuses it (fail=store_newer)
@@ -8076,6 +8079,7 @@ async function settingsSaved(message) {
   }, 3000);
   renderPlanSettings();
   loadPatches(); // the folder of patches may be another one now
+  loadLibrary(); // the map shows the tiles of the X-Plane folder, which may be another one now
   updateBanner?.load(); // the version button follows the setting
 }
 

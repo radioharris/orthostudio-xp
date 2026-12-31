@@ -733,10 +733,13 @@ def test_zone_errors_show_the_engine_message() -> None:
         '[m.codeWords({code: "ZONE_INVALID", message: "Zone lsgg is invalid: zl 19 is above 18.",'
         ' remedy: "Fix it."}), m.codeWords({code: "ZONE_TOO_MANY", message: "Too many zones for'
         ' +46+006: 300, at most 254."}), m.codeWords({code: "XP_RUNNING", message: "running"}),'
-        ' m.codeWords({code: "NEW_CODE", message: "m", remedy: "r"})]',
+        ' m.codeWords({code: "NEW_CODE", message: "m", remedy: "r"}),'
+        ' m.codeWords({code: "ZONE_TOO_MANY", message: "engine", context:'
+        ' {tile: "+46+006", count: 300, limit: 254}})]',
     )
     assert got[0] == ["Zone lsgg is invalid: zl 19 is above 18.", "Fix it."]
     assert got[1] == ["Too many zones for +46+006: 300, at most 254.", ""]
+    assert got[4][0] == "Too many zones touch tile +46+006: 300, with 254 at most."
     assert got[2][0] != "running"  # a code the page knows keeps the page's words
     assert got[3] == ["m", "r"]
 
@@ -1165,7 +1168,7 @@ def test_the_map_paints_a_tile_installed_by_its_own_pack_only() -> None:
     """A tile's overlay row reports the shared overlays pack, which stays in X-Plane while any
     OrthoStudio XP tile is: counted, it kept painting a tile removed from X-Plane as installed."""
     map_js = (UI / "map.js").read_text(encoding="utf-8")
-    body = re.search(r"\n  function installedTiles\(\) \{.*?\n  \}\n", map_js, re.S)
+    body = re.search(r"\n  function listedInstalled\(\) \{.*?\n  \}\n", map_js, re.S)
     assert body is not None
     assert '(e.kind == null || e.kind === "ortho")' in body.group(0)
 
@@ -2960,6 +2963,13 @@ def test_the_zone_list_shows_the_zones_of_the_chosen_tiles() -> None:
     relist = "if (away || (!next && [before, ...shown].some((id) => !rows.has(id)))) renderList();"
     assert "const away = Boolean(next) && !shown.includes(next);" in map_js and relist in map_js
     assert "if (away) turnTo(next);" in map_js, "the list turns to the page of that zone"
+    assert 'if (moved || (next && source === "map")) {' in map_js, "clicked again, it comes back"
+    assert "zs.scrollTo = id;" in _function_body(map_js, "turnTo")
+    drawn = render.group(0)
+    assert drawn.index("restoreFocus(list, saved);") < drawn.index("list.scrollTop = top;")
+    assert "scrollItemIntoView(zs.scrollTo);" in drawn, "the zone in hand stays in view"
+    add = map_js[map_js.index('        onclick: () => {\n          select(z.id, "list");') :]
+    assert "ctx.chooseTiles(touched);" in add[:200], "the row stays in the list and its page"
     toggle = map_js.index('$("zones-others-toggle")?.addEventListener("click"')
     assert map_js.index("zs.showAll = !zs.showAll;", toggle) < map_js.index("renderList();", toggle)
 
@@ -4567,12 +4577,14 @@ def test_a_chosen_installed_tile_shows_both_outlines() -> None:
     body = grid.group(0)
     assert "const kept = installed.has(name) || built.has(name);" in body
     assert "const frame = insetBox(box, FRAME_INSET) || box;" in body
-    assert "kept && selected.has(name) ? insetBox(box, FRAME_INSET + 4) : null;" in body
+    assert (
+        "(kept || other.has(name)) && selected.has(name) ? insetBox(box, FRAME_INSET + 4)" in body
+    )
     assert "for (const b of [frame, inner])" in body, "the casing under both lines"
     # the casings under both lines, then the green on the edge, then the blue inside it
     casing = body.index('className: "osxp-tile-casing"')
     green = body.index("className: `osxp-tile-${kind}${both}${by}`")
-    assert 'const kind = installed.has(name) ? "installed" : "built";' in body
+    assert 'installed.has(name) ? "installed" : built.has(name) ? "built" : "other";' in body
     # the blue after the green, the route's ends in their own colour (2026-09-22)
     assert casing < green < body.index("className: `osxp-tile-selected${both}${end}`")
     assert 'const both = inner ? " is-both" : "";' in body
@@ -4588,10 +4600,10 @@ def test_a_chosen_installed_tile_shows_both_outlines() -> None:
     assert "stroke: var(--map-casing);" in casing_rule and "stroke-width: 5;" in casing_rule
     both_rule = (
         ".plan-map .osxp-tile-installed.is-both, .plan-map .osxp-tile-built.is-both, "
-        ".plan-map .osxp-tile-selected.is-both"
+        ".plan-map .osxp-tile-other.is-both, .plan-map .osxp-tile-selected.is-both"
     )
     assert "stroke-width: 2.5;" in rules[both_rule]
-    marks = ("selected", "installed", "built", "casing")
+    marks = ("selected", "installed", "built", "other", "casing")
     crisp = ", ".join(f".plan-map .osxp-tile-{mark}" for mark in marks)
     assert "shape-rendering: crispEdges;" in rules[crisp]
     for theme in (":root", ':root:not([data-theme="light"])', ':root[data-theme="dark"]'):
@@ -4632,7 +4644,7 @@ def test_a_tile_built_and_not_in_x_plane_is_on_the_map() -> None:
     assert "const FRAME_INSET = 2.5;" in map_js, "half the 3 px line and a pixel: the grid between"
     hover = map_js[map_js.index("  function showTip(ev) {") :]
     assert (
-        "installedShown().includes(name) || builtShown().includes(name)"
+        "!byHand && (inXPlane || builtShown().includes(name)) ? ctx.builtSummary?.(name) : null"
         in hover[: hover.index("\n  }\n")]
     )
 
@@ -4672,8 +4684,10 @@ def test_a_tile_ortho4xp_built_is_violet_on_the_map() -> None:
     if NODE is None:
         pytest.skip("node is not installed")
     map_js = (UI / "map.js").read_text(encoding="utf-8")
-    rule = map_js[map_js.index("  function ortho4xpTiles() {") :]
-    rule = rule[: rule.index("\n  }\n") + 4]
+    rule = "".join(
+        _function_body(map_js, name)
+        for name in ("listedInstalled", "putByHand", "ortho4xpTiles", "installedTiles")
+    )
     rows = [
         {"tile": "+44+005", "built_by": "ortho4xp", "installed": True},
         {"tile": "+45+005", "built_by": "osxp", "installed": True},
@@ -4690,13 +4704,22 @@ def test_a_tile_ortho4xp_built_is_violet_on_the_map() -> None:
         [
             'import { parseTile } from "./geo.js";',
             f"const ctx = {{ library: () => {json.dumps(rows)} }};",
+            "const zs = { ground: new Map() };",
             rule,
-            "process.stdout.write(JSON.stringify([...ortho4xpTiles()].sort()));",
+            "const got = [[...ortho4xpTiles()].sort()];",
+            'const theirs = { pack: "zOrtho4XP", kind: "ortho4xp" };',
+            'zs.ground = new Map(["+45+005", "+48+005", "+51+005"].map((tile) => [tile, theirs]));',
+            "got.push([...ortho4xpTiles()].sort(), installedTiles().sort());",
+            "process.stdout.write(JSON.stringify(got));",
         ]
     )
     # in X-Plane (+44), in X-Plane over OrthoStudio XP's kept one (+46), on the disk only (+47);
     # not +45 (OrthoStudio XP's in X-Plane), +48 (both kept), +49 (gone), +50 (an overlay)
-    assert _run_node(script) == ["+44+005", "+46+005", "+47+005"]
+    listed, by_hand, installed = _run_node(script)
+    assert listed == ["+44+005", "+46+005", "+47+005"]
+    # put in X-Plane by hand, the Library not listing them there: +48 and +51, still not +45
+    assert by_hand == ["+44+005", "+46+005", "+47+005", "+48+005", "+51+005"]
+    assert installed == ["+44+005", "+45+005", "+46+005", "+48+005", "+51+005"]
 
     grid = map_js[map_js.index("  function renderGrid() {") :]
     grid = grid[: grid.index("    if (zoom < LABEL_MIN_ZOOM")]
@@ -4751,6 +4774,47 @@ def test_a_tile_ortho4xp_built_is_violet_on_the_map() -> None:
     ]
     for key in ("map.installed_hint", "map.installed_ortho4xp_hint", "map.built_ortho4xp_hint"):
         assert key in tables["fr"] and key in tables["en"], key
+
+
+def test_the_plan_frames_the_tiles_of_another_scenery() -> None:
+    """The tiles X-Plane takes from a scenery made elsewhere are framed in grey, as on Live's map,
+    with their own line in the legend."""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    map_js = (UI / "map.js").read_text(encoding="utf-8")
+    ground = {
+        "+44+005": {"pack": "Photo Lyon", "kind": "other"},
+        "+45+005": {"pack": "zOrtho4XP_+45+005", "kind": "ortho4xp"},
+        "+46+005": {"pack": "zOrthoStudio_+46+005", "kind": "osxp"},
+        "+47+005": {"pack": "z_ao_alps", "kind": "mesh"},
+        "+48+005": {"pack": "My Alps", "kind": "other"},
+    }
+    # an imported tile whose folder was renamed
+    library = [{"tile": "+48+005", "name": "My Alps", "built_by": "ortho4xp", "installed": True}]
+    script = "\n".join(
+        [
+            f"const ctx = {{ library: () => {json.dumps(library)} }};",
+            f"const ground = new Map(Object.entries({json.dumps(ground)}));",
+            "const zs = { otherWanted: true, ground };",
+            _function_body(map_js, "otherTiles"),
+            _function_body(map_js, "otherShown"),
+            "const got = [[...otherShown()]];",
+            "zs.otherWanted = false;",
+            "got.push([...otherShown()], [...otherTiles()].length);",
+            "process.stdout.write(JSON.stringify(got));",
+        ]
+    )
+    assert _run_node(script) == [[["+44+005", "Photo Lyon"]], [], 1]
+
+    assert "readGround();" in _function_body(map_js, "show"), "asked once the map is there"
+    changed = map_js[map_js.index("    libraryChanged() {") :]
+    assert "readGround();" in changed[: changed.index("},")], "and after each change in X-Plane"
+    rules = dict(_css_rules((UI / "styles.css").read_text(encoding="utf-8")))
+    assert "stroke: var(--fg-2);" in rules[".plan-map .osxp-tile-other"], "the grey of Live's map"
+    assert "border: 2px solid var(--fg-2);" in rules[".legend-other"]
+    live = (UI.parent / "live" / "ui" / "strings.js").read_text(encoding="utf-8")
+    for lang in _i18n_tables().values():
+        assert f'"map.legend_own_other": "{lang["map.legend_other"]}"' in live, "Live's words"
 
 
 def test_the_legend_lines_up_folds_away_and_keeps_the_keyboard() -> None:

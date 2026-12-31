@@ -493,7 +493,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
     if (xplaneHas.missing) lines.push(toggle("xplane-missing", "legend-xplane-missing", t("map.legend_xplane_missing"), far, t("map.legend_xplane_missing_hint")));
     if (owned.has("osxp")) lines.push(toggle("own-osxp", "legend-installed", t("map.legend_own_osxp")));
     if (owned.has("ortho4xp")) lines.push(toggle("own-ortho4xp", "legend-ortho4xp", t("map.legend_own_ortho4xp")));
-    if (owned.has("other")) lines.push(toggle("own-other", "legend-own-other", t("map.legend_own_other")));
+    if (owned.has("other")) lines.push(toggle("own-other", "legend-other", t("map.legend_own_other")));
     if (owned.has("mesh")) lines.push(toggle("own-mesh", "legend-own-mesh", t("map.legend_own_mesh")));
     if (others.has("other-behind")) lines.push(toggle("other-behind", "legend-other-mesh", t("map.legend_other_behind")));
     if (others.has("other-front")) lines.push(toggle("other-front", "legend-other-mesh is-front", t("map.legend_other_front")));

@@ -12,6 +12,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from tests.test_live_covered import dsf, put_dsf
 
 import test_api_fakes as fakes
 from orthostudio.api.app import API_LEVEL, MAX_BODY_BYTES, create_app
@@ -493,6 +494,30 @@ async def test_a_folder_of_ortho4xp_tiles_is_imported_without_ortho4xp(
         r = await c.post("/api/library/import-ortho4xp", json={"folder": str(empty)})
         assert r.status_code == 422 and r.json()["error"]["code"] == "SYS_WORKING_DIR_INVALID"
         assert "holds neither Ortho4XP nor any scenery pack" in r.json()["error"]["message"]
+
+
+@pytest.mark.anyio
+async def test_the_tiles_x_plane_takes_from_the_users_own_scenery(  # type: ignore[no-untyped-def]
+    app, xplane: Path
+) -> None:
+    """The Plan's map frames them wherever Live's own line is. None without a list of packs."""
+    async with client_for(app) as c:
+        assert (await c.get("/api/xplane/ground")).json() == []
+        packs = xplane / "Custom Scenery"
+        for pack, square in (("Photo Lyon", (45, 4)), ("zOrtho4XP_+45+005", (45, 5))):
+            put_dsf(packs / pack, square, dsf({"sim/west": str(square[1])}))
+        put_dsf(packs / "LFLL Lyon", (45, 5), dsf({"sim/overlay": "1"}))
+        (packs / "scenery_packs.ini").write_text(
+            "I\n1000 Version\nSCENERY\n\n"
+            "SCENERY_PACK Custom Scenery/z_osxp_live/\n"
+            "SCENERY_PACK Custom Scenery/LFLL Lyon/\n"
+            "SCENERY_PACK Custom Scenery/Photo Lyon/\n"
+            "SCENERY_PACK Custom Scenery/zOrtho4XP_+45+005/\n"
+        )
+        assert (await c.get("/api/xplane/ground")).json() == [
+            {"tile": "+45+004", "pack": "Photo Lyon", "kind": "other"},
+            {"tile": "+45+005", "pack": "zOrtho4XP_+45+005", "kind": "ortho4xp"},
+        ]
 
 
 @pytest.mark.anyio

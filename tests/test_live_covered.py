@@ -187,6 +187,16 @@ def test_the_users_tiles_while_live_is_stopped(tmp_path: Path) -> None:
         (46, 6): f"{ORTHO_PREFIX}+46+006",
         (44, 5): "Photo Lyon",
     }
+    # as if Live were not there: its own ground, listed above them all, is left out
+    put_dsf(scenery / LINK_NAME, (46, 6), dsf({"sim/west": "6"}))
+    ini.write_text(
+        before.replace("SCENERY\n\n", f"SCENERY\n\nSCENERY_PACK Custom Scenery/{LINK_NAME}/\n")
+    )
+    assert own_squares(xp, LINK_NAME, "under") == {}
+    assert own_squares(xp, None, None) == {
+        (46, 6): f"{ORTHO_PREFIX}+46+006",
+        (44, 5): "Photo Lyon",
+    }
 
 
 def test_one_dsf_read_a_pack_and_only_its_start(

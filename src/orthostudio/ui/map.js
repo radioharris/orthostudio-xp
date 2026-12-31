@@ -123,6 +123,9 @@ const INSTALLED_ORTHO4XP_KEY = "osxp.mapInstalledOrtho4xp";
 /** The same for the tiles Ortho4XP built, a line of the legend of their own (2026-09-26). */
 const BUILT_ORTHO4XP_KEY = "osxp.mapBuiltOrtho4xp";
 
+/** The tiles X-Plane takes from another scenery on the map: shown unless unticked. */
+const OTHER_KEY = "osxp.mapOther";
+
 /** The legend folded away, to see the map under it (a user, 2026-09-25): open unless folded. */
 const LEGEND_KEY = "osxp.mapLegend";
 
@@ -310,6 +313,7 @@ export function createPlanMap(ctx) {
     selected: null,
     showAll: false, // step 2 lists every zone, not only those of the chosen tiles
     page: 0, // the page of the list shown (geo.js pageRows)
+    scrollTo: null, // the zone the list scrolls to once drawn (turnTo)
     draft: null, // {kind: "rect" | "shape", vertices: [[lon, lat], ...]}
     nextZl: DEFAULT_ZONE_ZL,
     nextProvider: "", // "" = the tiles' imagery source
@@ -331,6 +335,9 @@ export function createPlanMap(ctx) {
     installedOrtho4xpWanted: pageKept(INSTALLED_ORTHO4XP_KEY) !== "0",
     builtWanted: pageKept(BUILT_KEY) !== "0",
     builtOrtho4xpWanted: pageKept(BUILT_ORTHO4XP_KEY) !== "0",
+    ground: new Map(), // tile name → {pack, kind}: what X-Plane shows there (GET /api/xplane/ground)
+    groundSeq: 0, // draw only the answer to the last request
+    otherWanted: pageKept(OTHER_KEY) !== "0",
     street: {
       wanted: pageKept(STREET_KEY) === "1", // off: the imagery is what a build will use
       loading: false,
@@ -804,7 +811,6 @@ export function createPlanMap(ctx) {
     zs.selected = zone.id;
     turnTo(zone.id);
     changed();
-    scrollItemIntoView(zone.id);
   }
 
   function createTextureZone(lon, lat) {
@@ -903,7 +909,7 @@ export function createPlanMap(ctx) {
     const before = zs.selected;
     const moved = next !== before;
     zs.selected = next;
-    if (moved) {
+    if (moved || (next && source === "map")) {
       const list = $("zone-list");
       // A zone of another tile, clicked on the map, joins the list, which turns to its page;
       // deselected (Esc, a click on the map), it leaves it. Not when another row is chosen: the
@@ -916,10 +922,10 @@ export function createPlanMap(ctx) {
       for (const li of list.querySelectorAll(".zone-item")) {
         li.setAttribute("aria-current", String(li.dataset.zone === next));
       }
-      renderZones();
+      if (moved) renderZones();
     }
     if (!next) return;
-    if (source === "map" && moved) scrollItemIntoView(next);
+    if (source === "map") scrollItemIntoView(next);
     if (source === "list") revealZone(zoneById(next));
   }
 
@@ -1141,7 +1147,8 @@ export function createPlanMap(ctx) {
 
   // What a built tile was built with, while the pointer rests on its green outline (a user asked,
   // 2026-09-21). An element of our own rather than a Leaflet tooltip: those need the outline to be
-  // interactive, and an interactive outline would take the clicks that choose the squares.
+  // interactive, and an interactive outline would take the clicks that choose the squares. It also
+  // names the pack X-Plane shows there, when the Library does not list it.
   let tip = null;
 
   function hideTip() {
@@ -1152,15 +1159,19 @@ export function createPlanMap(ctx) {
     const lat = Math.floor(clampLat(ev.latlng.lat));
     const lon = Math.floor(wrapLon(ev.latlng.lng));
     const name = tileName(lat, lon);
-    const text = installedShown().includes(name) || builtShown().includes(name) ? ctx.builtSummary?.(name) : null;
-    if (!text) return hideTip();
+    const inXPlane = installedShown().includes(name);
+    const byHand = inXPlane && putByHand().get(name); // the Library has no summary of it
+    const built = !byHand && (inXPlane || builtShown().includes(name)) ? ctx.builtSummary?.(name) : null;
+    const pack = byHand || otherShown().get(name);
+    const lines = [built, pack && t("map.other_tip", { pack })].filter(Boolean);
+    if (!lines.length) return hideTip();
     if (!tip) {
       tip = document.createElement("div");
       tip.className = "map-tip";
       tip.setAttribute("role", "tooltip");
       map.getContainer().append(tip);
     }
-    tip.textContent = text;
+    tip.replaceChildren(...lines.map((line) => h("div", null, line)));
     tip.hidden = false;
     const p = ev.containerPoint;
     tip.style.left = `${p.x + 14}px`;
@@ -1312,6 +1323,7 @@ export function createPlanMap(ctx) {
     }
     try {
       createMap();
+      readGround();
     } catch (err) {
       console.error(err);
       map = null;
@@ -2035,11 +2047,24 @@ export function createPlanMap(ctx) {
   /** Tiles whose own pack is in X-Plane. A tile's overlay row says whether the shared
    * yOrthoStudio_Overlays pack is, which stays while any OrthoStudio XP tile is: it would keep a removed tile
    * green. A row without `kind` is a tile pack. */
-  function installedTiles() {
+  function listedInstalled() {
     return ctx
       .library()
       .filter((e) => e && (e.kind == null || e.kind === "ortho") && e.installed && parseTile(e.tile))
       .map((e) => e.tile);
+  }
+
+  /** Return the Ortho4XP tiles put in X-Plane by hand, each with its pack. The Library does not
+   * list them as installed. */
+  function putByHand() {
+    const listed = new Set(listedInstalled());
+    const theirs = [...zs.ground].filter(([tile, { kind }]) => kind === "ortho4xp" && !listed.has(tile));
+    return new Map(theirs.map(([tile, { pack }]) => [tile, pack]));
+  }
+
+  /** Return the tiles in X-Plane: those of the Library and those put in by hand. */
+  function installedTiles() {
+    return [...listedInstalled(), ...putByHand().keys()];
   }
 
   /** Tiles built and kept in the Library but not in X-Plane: *Build only*, or taken out of X-Plane
@@ -2069,6 +2094,7 @@ export function createPlanMap(ctx) {
       if (!was || rank > was[0]) shown.set(e.tile, [rank, theirs]);
       else if (rank === was[0]) was[1] = was[1] && theirs;
     }
+    for (const tile of putByHand().keys()) shown.set(tile, [2, true]);
     return new Set([...shown].filter(([, [, theirs]]) => theirs).map(([tile]) => tile));
   }
 
@@ -2084,6 +2110,37 @@ export function createPlanMap(ctx) {
   function builtShown() {
     const ortho4xp = ortho4xpTiles();
     return builtTiles().filter((name) => (ortho4xp.has(name) ? zs.builtOrtho4xpWanted : zs.builtWanted));
+  }
+
+  /** Ask what X-Plane shows of the user's own scenery, and draw it when it changed. */
+  async function readGround() {
+    if (!map) return;
+    const seq = (zs.groundSeq += 1);
+    let rows;
+    try {
+      rows = await ctx.api("GET", "/api/xplane/ground");
+    } catch (_err) {
+      return; // the map keeps what it shows
+    }
+    if (seq !== zs.groundSeq) return;
+    const got = new Map(rows.map(({ tile, pack, kind }) => [tile, { pack, kind }]));
+    if (JSON.stringify([...got]) === JSON.stringify([...zs.ground])) return;
+    zs.ground = got;
+    renderGrid();
+    renderLegend();
+  }
+
+  /** Return the tiles X-Plane takes from another scenery, each with its pack. Leave out the packs
+   * of the Library, because they already have their own frame. */
+  function otherTiles() {
+    const listed = new Set(ctx.library().map((e) => e?.name));
+    const other = [...zs.ground].filter(([, { pack, kind }]) => kind === "other" && !listed.has(pack));
+    return new Map(other.map(([tile, { pack }]) => [tile, pack]));
+  }
+
+  /** Return the ones the map shows: none when their box in the legend is unticked. */
+  function otherShown() {
+    return zs.otherWanted ? otherTiles() : new Map();
   }
 
   /** `box` ([[south, west], [north, east]]) drawn `px` pixels inside itself at the map's zoom, or
@@ -2120,10 +2177,26 @@ export function createPlanMap(ctx) {
     const built = new Set(builtShown());
     const ortho4xp = ortho4xpTiles();
     const building = buildingNow();
+    const other = otherShown();
+    const hidden = (c) => !c || c.lat + 1 < south || c.lat > north || c.lon + 1 < west || c.lon > east;
+    const alone = []; // the frames of the tiles another scenery has, not built nor chosen
+    for (const name of other.keys()) {
+      const c = parseTile(name);
+      if (hidden(c) || installed.has(name) || built.has(name) || selected.has(name)) continue;
+      const box = [[c.lat, c.lon], [c.lat + 1, c.lon + 1]];
+      const [[s, w], [n, e]] = insetBox(box, FRAME_INSET) || box;
+      alone.push([[[s, w], [n, w], [n, e], [s, e]]]);
+    }
+    if (alone.length) {
+      // draw them as one path, because thousands of paths slow the map down
+      for (const [className, weight] of [["osxp-tile-casing", 5], ["osxp-tile-other", 3]]) {
+        layers.tiles.addLayer(L.polygon(alone, { pane: "osxpGrid", className, interactive: false, fill: false, weight }));
+      }
+    }
     const busy = []; // what the running build does, drawn over everything else
     for (const name of new Set([...installed, ...built, ...selected, ...building.keys()])) {
       const c = parseTile(name);
-      if (!c || c.lat + 1 < south || c.lat > north || c.lon + 1 < west || c.lon > east) continue;
+      if (hidden(c)) continue;
       const box = [[c.lat, c.lon], [c.lat + 1, c.lon + 1]];
       // Every square is framed inside itself, so two neighbours never share a line. On the grid
       // line itself only one colour could win: a square in X-Plane beside one only built and one
@@ -2134,20 +2207,21 @@ export function createPlanMap(ctx) {
       // around them (--map-casing, dark on the dark theme), so that they stand out from each other
       // and from the photo. On the same line the green hid the blue, and a thin blue beside the
       // green hardly showed (a user, 2026-09-22). Too small to hold both, the tile shows the green:
-      // from far away the map is there to show which tiles are installed (the same user).
+      // from far away the map is there to show which tiles are installed (the same user). The grey
+      // of another scenery gives way to the blue there.
       const kept = installed.has(name) || built.has(name); // a pack of the tile is on the disk
-      const inner = kept && selected.has(name) ? insetBox(box, FRAME_INSET + 4) : null;
+      const inner = (kept || other.has(name)) && selected.has(name) ? insetBox(box, FRAME_INSET + 4) : null;
       if (inner) {
         for (const b of [frame, inner]) {
           layers.tiles.addLayer(L.rectangle(b, { pane: "osxpGrid", className: "osxp-tile-casing", interactive: false, fill: false, weight: 5 }));
         }
       }
       const both = inner ? " is-both" : "";
-      if (kept) {
+      if (kept || inner) {
         // In X-Plane, a solid line; built and kept but not in X-Plane, dashed: green for OrthoStudio
         // XP's, violet for Ortho4XP's. The dashes were pink while two built neighbours laid them
         // over one edge, out of step, as a solid line; framed inside, they no longer do.
-        const kind = installed.has(name) ? "installed" : "built";
+        const kind = installed.has(name) ? "installed" : built.has(name) ? "built" : "other";
         const by = ortho4xp.has(name) ? " is-ortho4xp" : "";
         layers.tiles.addLayer(L.rectangle(frame, { pane: "osxpGrid", className: `osxp-tile-${kind}${both}${by}`, interactive: false, fill: false, weight: 3 }));
       }
@@ -2477,8 +2551,9 @@ export function createPlanMap(ctx) {
       built: built.some((name) => !ortho4xp.has(name)),
       "installed-ortho4xp": installed.some((name) => ortho4xp.has(name)),
       "built-ortho4xp": built.some((name) => ortho4xp.has(name)),
+      other: otherTiles().size > 0,
     };
-    const items = ["installed", "built", "installed-ortho4xp", "built-ortho4xp"].filter((kind) => has[kind]).map(tileToggle);
+    const items = ["installed", "built", "installed-ortho4xp", "built-ortho4xp", "other"].filter((kind) => has[kind]).map(tileToggle);
     items.push(legendRow("legend-selected", t("map.legend_selected")));
     if (ctx.route?.()?.path?.length) items.push(legendRow("legend-route-end", t("map.legend_route_ends")));
     const states = new Set(buildingNow().values());
@@ -2500,7 +2575,7 @@ export function createPlanMap(ctx) {
   }
 
   /** A legend line for one kind of tile, by program and by X-Plane having them or not (`kind`:
-   * installed, built, installed-ortho4xp, built-ortho4xp): its sign, its words, and the box that
+   * installed, built, installed-ortho4xp, built-ortho4xp, other): its sign, its words, and the box that
    * hides those tiles on the map, remembered, as the airports' is (a user asked to hide the tiles
    * built, 2026-09-25, then for a box on each line, the tiles in X-Plane too, 2026-09-26). */
   function tileToggle(kind) {
@@ -2509,6 +2584,7 @@ export function createPlanMap(ctx) {
       built: { swatch: "legend-built", label: t("map.legend_built"), hint: t("map.built_hint"), checked: zs.builtWanted },
       "installed-ortho4xp": { swatch: "legend-ortho4xp", label: t("map.legend_ortho4xp"), hint: t("map.installed_ortho4xp_hint"), checked: zs.installedOrtho4xpWanted },
       "built-ortho4xp": { swatch: "legend-built-ortho4xp", label: t("map.legend_ortho4xp_built"), hint: t("map.built_ortho4xp_hint"), checked: zs.builtOrtho4xpWanted },
+      other: { swatch: "legend-other", label: t("map.legend_other"), hint: t("map.other_hint"), checked: zs.otherWanted },
     }[kind];
     return legendToggle({ swatch: own.swatch, text: own.label, hint: own.hint, checked: own.checked, keep: kind, onChange: (on) => setTileWanted(kind, on) });
   }
@@ -2519,6 +2595,7 @@ export function createPlanMap(ctx) {
       built: ["builtWanted", BUILT_KEY],
       "installed-ortho4xp": ["installedOrtho4xpWanted", INSTALLED_ORTHO4XP_KEY],
       "built-ortho4xp": ["builtOrtho4xpWanted", BUILT_ORTHO4XP_KEY],
+      other: ["otherWanted", OTHER_KEY],
     }[kind];
     zs[stored[0]] = wanted;
     pageKeep(stored[1], wanted ? "1" : "0");
@@ -2624,10 +2701,12 @@ export function createPlanMap(ctx) {
     });
   }
 
-  /** Turn the list to the page that holds zone `id`, or else to the first; the caller draws it. */
+  /** Turn the list to the page that holds zone `id`, or else to the first; the caller draws it,
+   * and renderList scrolls to the zone. */
   function turnTo(id) {
     const at = listed().findIndex((z) => z.id === id);
     zs.page = Math.max(0, Math.floor(at / LIST_PAGE));
+    zs.scrollTo = id;
   }
 
   function turnPage(delta) {
@@ -2730,6 +2809,7 @@ export function createPlanMap(ctx) {
     listRendering = true;
     try {
       const saved = captureFocus(list);
+      const top = list.scrollTop; // some browsers go back to the top once the list is emptied
       clear(list);
       const selectedTiles = new Set(ctx.tiles());
       const rows = listed();
@@ -2737,9 +2817,12 @@ export function createPlanMap(ctx) {
       zs.page = page;
       rows.slice(from, to).forEach((z, i) => list.append(zoneItem(z, from + i, rows.length, selectedTiles)));
       restoreFocus(list, saved);
+      list.scrollTop = top;
     } finally {
       listRendering = false;
     }
+    if (zs.scrollTo) scrollItemIntoView(zs.scrollTo);
+    zs.scrollTo = null;
     renderListHead();
   }
 
@@ -2818,7 +2901,10 @@ export function createPlanMap(ctx) {
       notes.append(h("span", { class: "zone-hint" }, t("zones.outside")));
       add = h("button", {
         type: "button", class: "btn btn-accent", disabled, title: touched.join(" "),
-        onclick: () => ctx.chooseTiles(touched),
+        onclick: () => {
+          select(z.id, "list"); // keep it in view, even in a browser where a click gives no focus
+          ctx.chooseTiles(touched);
+        },
       }, t("zones.outside_add", { n: touched.length }));
     }
     // the level of the chosen squares this zone falls in, which a flight plan may vary
@@ -3071,6 +3157,7 @@ export function createPlanMap(ctx) {
     libraryChanged() {
       renderGrid();
       renderLegend(); // it names the tiles built and not in X-Plane only when there are some
+      readGround(); // a tile put in X-Plane or taken out may hide another scenery, or show it again
     },
     /** The running build moved on: its tiles are drawn again when what it does with them changed
      * (a progress report alone changes nothing on the map). */

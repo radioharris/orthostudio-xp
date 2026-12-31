@@ -729,11 +729,14 @@ app quit, a crash), it leaves the tile as it was.
 chose in blue. A square built and kept in the Library but not in X-Plane (*Build only*, or taken
 out of X-Plane with its files kept) is outlined in dashed green; its line in the legend is a box
 to tick, to hide them. A square Ortho4XP built, imported into the Library, is outlined in violet
-the same way: solid in X-Plane, dashed when not. The colour says who built a square, the line
-whether X-Plane has it; each of the four kinds has its line in the legend and its own box, the
-squares in X-Plane too (hidden on the map, they stay in X-Plane). The map's own options, borders,
-airports and the street map, are under *Show*, which folds away like the zones. The legend folds away with the chevron in its corner, and comes back with its
-*Legend* button. Live's map has the same legend, drawn by the same code, with its own lines: how
+the same way: solid in X-Plane, dashed when not. One you put in X-Plane by hand is outlined too,
+even if the Library does not list it. The colour says who built a square, the line whether X-Plane
+has it. A square X-Plane takes from another scenery, bought or downloaded, is outlined in grey, as
+on Live's map, unless you also built it; point at it to read the name of that scenery. Each kind
+has its line in the legend and its own box, the squares in X-Plane too (hidden on the map, they
+stay in X-Plane). The map's own options, borders, airports and the street map, are under *Show*,
+which folds away like the zones. The legend folds away with the chevron in its corner, and comes
+back with its *Legend* button. Live's map has the same legend, drawn by the same code, with its own lines: how
 sharp the textures are, then under *Show* a box for each layer it draws. Each square is framed just inside its own edges, so two neighbours in
 different states each keep their own colour. A square both built and chosen, to build it again, keeps its green outline with the
 blue one just inside it, and a thin line between them sets both off from the photo. Zoomed out on

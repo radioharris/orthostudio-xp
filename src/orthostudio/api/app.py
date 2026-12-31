@@ -243,7 +243,8 @@ Clouds cell), 56 = the app's own update (``/api/update/install``; ``installable`
 ``settings_not_here`` in the status, 59 = the Library's Night (``POST /api/library/{name}/night``)
 and the cloud mode's tile state ``night``, 60 = the setting ``expert.ground_roughness`` (an older
 engine leaves it out of a settings document), 61 = the check for a new version asked by the pilot
-(``POST /api/update/check``, ``ask`` in ``GET /api/update``). A page
+(``POST /api/update/check``, ``ask`` in ``GET /api/update``) and the tiles X-Plane
+takes from the user's own scenery (``GET /api/xplane/ground``). A page
 served by an engine older than itself (a ``osxp serve`` started before an update: the page's files
 are read from disk at each load, the routes were imported at start) asks the user to restart
 OrthoStudio XP instead of showing "Not Found"."""
@@ -2215,6 +2216,24 @@ def create_app(
         xp = await asyncio.to_thread(xplane_dir, xplane_dir_q)
         cs = custom_scenery_dir(xp) if xp is not None else None
         return await asyncio.to_thread(_library_rows, cs)
+
+    @app.get("/api/xplane/ground")
+    async def xplane_ground() -> list[dict[str, str]]:
+        """Return the tiles whose ground X-Plane takes from the user's own scenery while Live is
+        stopped, each with its pack and its kind (``live.control.own_tiles``). Return an empty list
+        without X-Plane or without its list of packs."""
+
+        def run() -> list[dict[str, str]]:
+            from orthostudio.live.control import own_tiles
+
+            xp = xplane_dir()
+            found = {} if xp is None else own_tiles(xp, None)
+            return [
+                {"tile": TileRef(lat, lon).name, "pack": pack, "kind": kind}
+                for (lat, lon), (pack, kind) in sorted(found.items())
+            ]
+
+        return await asyncio.to_thread(run)
 
     @app.get("/api/patches")
     async def patches(
