@@ -11,6 +11,7 @@ import {
   fmtKB,
   fmtDate,
   fmtDuration,
+  fmtEstimate,
   fmtGB,
   fmtInt,
   fmtMB,
@@ -18,6 +19,7 @@ import {
   fmtNum,
   fmtRange,
   homely,
+  shortPath,
   language,
   reliefName,
   setLanguage,
@@ -34,6 +36,7 @@ import { colourPreview } from "./preview.js";
 import { renderSubjects } from "./subjects.js";
 import { defaultsKeepingFolders, profileDiffers, profileDiffersText, profileNameProblem, refusedValueText, renderSettingsView, sameValue, settingsSummary } from "./settings.js";
 import { bindFind, bindFindKeys, findForget } from "./find.js";
+import { bindFoot, closeFoot } from "./foot.js";
 import { bindZoom } from "./zoom.js";
 import { bindCredits } from "./credits.js";
 import { applyTheme as keepTheme, storedTheme, themeAsked } from "./theme.js";
@@ -42,7 +45,8 @@ import { bindFrame, inFrame } from "./embed.js";
 import { keepForThisVisit, keepPlace, pageKeep, pageKept, showPlace } from "./kept.js";
 import { bindUpdate } from "./update.js";
 import { bindVersion, drawVersion } from "./version.js";
-import { h } from "./dom.js";
+import { applySmallMap, bindMapSize, drawMapSize } from "./mapsize.js";
+import { bindHelp, h } from "./dom.js";
 import { countryName, sourceAddressProblem, sourceGroups, sourceGroupTitle, sourceLabel, tilesNotCovered } from "./sources.js";
 
 // ------------------------------------------------------------------ constants
@@ -2496,7 +2500,7 @@ async function watchJob(jobId) {
     const before = state.job.status;
     const changed = applyEvent(state.job, event, data);
     if (changed) scheduleRenderJob();
-    // A job that waited in the queue started: the list, step 4 and the map follow.
+    // A job that waited in the queue started: the list, the build's bar and the map follow.
     if (event !== "finished" && state.job.status !== before) refreshJobList();
     if (event === "finished") {
       // Closed even when a read of the job already had it: the stream ends after `finished`, and an
@@ -2556,6 +2560,7 @@ function showScreen(name, arg) {
   if (left !== name) screenScroll.set(left, window.scrollY);
   state.screen = name;
   hideStepTip(); // the steps' tooltip belongs to Works
+  closeFoot();
   for (const s of SCREENS) $(`screen-${s}`).hidden = s !== name;
   measureMapTop(); // the map can only be measured once its screen is shown
   findForget(); // an open Find looks in the screen now shown, not the one left behind
@@ -2841,8 +2846,7 @@ function renderStatus() {
   const x = s.xplane || {};
   xp.append(`${t("status.xplane")}: `);
   if (x.detected && x.path) {
-    const shown = homely(x.path);
-    xp.append(h("span", { class: "mono", title: shown }, shown.length > 40 ? `…${shown.slice(-38)}` : shown));
+    xp.append(h("span", { class: "mono", title: homely(x.path) }, shortPath(x.path)));
     if (x.running) xp.append(" ", pill(t("status.xplane_running"), "warn"));
   } else xp.append(pill(t("status.xplane_missing"), "fail"));
   renderPlanXplane();
@@ -3342,31 +3346,31 @@ function loadSettingsPatches() {
   );
 }
 
-function addTilesFromText() {
-  const input = $("tiles-text");
-  const raw = input.value.split(/[\s,;]+/).filter(Boolean);
-  const bad = raw.filter((x) => !TILE_RE.test(x));
-  if (bad.length) {
-    showPlanError(t("plan.tile_invalid", { value: bad.join(" ") }));
-    return;
+/**
+ * The tiles a text asks for: tile names, or the latitude and longitude of one point, with a
+ * decimal point or comma. `error`: why there are none.
+ */
+export function tilesTyped(text) {
+  const point = /^\s*([+-]?\d+(?:[.,]\d+)?)\s*[\s,;]\s*([+-]?\d+(?:[.,]\d+)?)\s*$/.exec(text);
+  if (point) {
+    const [lat, lon] = point.slice(1).map((x) => Number(x.replace(",", ".")));
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return { names: [], error: t("plan.latlon_invalid") };
+    return { names: [tileName(lat, lon)] };
   }
-  showPlanError(null);
-  keepInPlace(input, () => sayTilesInBuild(addTiles(raw)));
-  input.value = "";
+  const names = text.split(/[\s,;]+/).filter(Boolean);
+  const bad = names.filter((x) => !TILE_RE.test(x));
+  if (bad.length) return { names: [], error: t("plan.tile_invalid", { value: bad.join(" ") }) };
+  return { names };
 }
 
-function addTileFromLatLon() {
-  const lat = Number($("lat-input").value);
-  const lon = Number($("lon-input").value);
-  // both empty: the button is the box's only one, clicked after typing tile names, which their
-  // field adds as it is left; "Latitude or longitude invalid" came under the cost (2026-11-04)
-  if ($("lat-input").value === "" && $("lon-input").value === "") return;
-  if ($("lat-input").value === "" || $("lon-input").value === "" || Number.isNaN(lat) || Number.isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-    showPlanError(t("plan.latlon_invalid"));
-    return;
-  }
+function addTilesFromText() {
+  const input = $("tiles-text");
+  const { names, error } = tilesTyped(input.value);
+  showWayError(error, "tiles-text-error");
+  if (!names.length) return;
   showPlanError(null);
-  keepInPlace($("latlon-add"), () => sayTilesInBuild(addTiles([tileName(lat, lon)])));
+  keepInPlace(input, () => sayTilesInBuild(addTiles(names)));
+  input.value = "";
 }
 
 /** Every 1° cell intersecting the bounding box of the circle. */
@@ -3522,12 +3526,10 @@ function onIcaoKey(ev) {
   }
 }
 
-/**
- * What went wrong with step 1's two ways, an airport or a flight plan, said right under them. In
- * step 3's box, far below the button, a user pressed Draw and saw nothing happen (2026-09-22).
- */
-function showWayError(message) {
-  const box = $("way-error");
+/** What went wrong with one of step 1's ways to choose tiles (an airport, a flight plan, names),
+ * said right under it. */
+function showWayError(message, id = "way-error") {
+  const box = $(id);
   box.textContent = message || "";
   box.hidden = !message;
 }
@@ -3588,15 +3590,8 @@ function forgetFlightPlan() {
   const had = Boolean(state.flightPlan);
   setFlightPlanState(null);
   if (!had) return;
-  showFlightPlanError(null);
+  showWayError(null, "flightplan-error");
   planMap?.routeChanged();
-}
-
-/** What went wrong with the flight plan, said right under its button. */
-function showFlightPlanError(message) {
-  const box = $("flightplan-error");
-  box.textContent = message || "";
-  box.hidden = !message;
 }
 
 /**
@@ -3608,7 +3603,7 @@ function showFlightPlanError(message) {
 async function loadFlightPlan() {
   if (flightPlanLoading) return;
   flightPlanLoading = "simbrief";
-  showFlightPlanError(null);
+  showWayError(null, "flightplan-error");
   renderFlightPlan();
   try {
     const r = Math.max(1, Math.min(300, Number($("radius-input").value) || 15));
@@ -3616,7 +3611,7 @@ async function loadFlightPlan() {
     replaceFlightPlan(plan);
   } catch (err) {
     const d = errorDetail(err);
-    showFlightPlanError(d?.code ? codeWords(d).filter(Boolean).join(" ") : errorMessage(err));
+    showWayError(d?.code ? codeWords(d).filter(Boolean).join(" ") : errorMessage(err), "flightplan-error");
   } finally {
     flightPlanLoading = null;
     renderFlightPlan();
@@ -3634,7 +3629,7 @@ const PLAN_FOLDER_KEY = "osxp.planFolder";
 async function openFlightPlanFile() {
   if (flightPlanLoading) return;
   flightPlanLoading = "file";
-  showFlightPlanError(null);
+  showWayError(null, "flightplan-error");
   renderFlightPlan();
   try {
     const r = Math.max(1, Math.min(300, Number($("radius-input").value) || 15));
@@ -3645,7 +3640,7 @@ async function openFlightPlanFile() {
     replaceFlightPlan(plan);
   } catch (err) {
     const d = errorDetail(err);
-    showFlightPlanError(d?.code ? codeWords(d).filter(Boolean).join(" ") : errorMessage(err));
+    showWayError(d?.code ? codeWords(d).filter(Boolean).join(" ") : errorMessage(err), "flightplan-error");
   } finally {
     flightPlanLoading = null;
     renderFlightPlan();
@@ -4059,12 +4054,39 @@ let estimateTimer = 0;
 let estimateSeq = 0;
 let estimateRun = null;
 
+const CHOSEN_KEY = "osxp.plan-chosen";
+let chosenBack = false; // true once the page has taken back what it kept
+
+/** Keep the tiles chosen by hand, the source and the level for a page loaded again. The next start
+ * of the app does not find them. */
+function keepChosen() {
+  if (!chosenBack) return; // or a page still filling in would replace what it is about to take back
+  const tiles = state.tiles.filter((name) => state.byHand.has(name));
+  const provider = $("provider-select").value || chosenKept()?.provider; // the list may be missing
+  const chosen = { tiles, provider, zl: planZl() };
+  try {
+    sessionStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen));
+  } catch (_e) {
+    // a page loaded again starts with no tile
+  }
+}
+
+/** What `keepChosen` kept, or null. */
+function chosenKept() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CHOSEN_KEY));
+  } catch (_e) {
+    return null;
+  }
+}
+
 /**
  * The Plan changed (its tiles, source, level, zones or settings): its cost is worked out again by
  * itself a moment later, since a user found pressing Estimate before Build tedious (2026-09-14).
  * The figures of before stay, dimmed, until the new ones arrive.
  */
 function planChanged() {
+  keepChosen();
   clearTimeout(estimateTimer);
   estimateTimer = 0;
   estimateSeq += 1; // an estimate under way for the Plan of before is dropped when it answers
@@ -4135,11 +4157,12 @@ async function build(install) {
   // Both buttons wait until the engine answered, the estimate being worked out meanwhile included:
   // a second click never asks for the same build twice.
   state.buildStarting = true;
+  if (state.planError?.from !== "estimate") showPlanError(null);
   renderBuildActions();
   try {
-    // The cost of the last change first: a build refused by the estimate does not start (step 4
-    // says why). A disk that may run short is said, not a reason to refuse: the figure is an
-    // estimate, and a disk that fills up stops a build cleanly (a user, 2026-10-16).
+    // The cost of the last change first: a build refused by the estimate does not start (the
+    // note over the buttons says why). A disk that may run short is said, not a reason to refuse:
+    // the figure is an estimate, and a disk that fills up stops a build cleanly.
     if (state.planStale || estimateTimer) await (estimateTimer || !estimateRun ? estimate() : estimateRun);
     if (!state.plan) return;
     const req = await planRequest();
@@ -4180,14 +4203,15 @@ async function build(install) {
   } finally {
     state.buildStarting = false;
     renderBuildActions();
+    // the buttons are always in view, but the error may not be
+    if (state.planError) $("plan-error").scrollIntoView({ block: "center" });
   }
 }
 
-/** Step 4 stays visible; its buttons wait for an estimate (consequences before action, 7.0.4). */
 /**
- * Step 4: Build is there as soon as tiles are chosen, without pressing anything first. It waits
- * only when the estimate was refused or the disk cannot hold the build, and says why; otherwise the
- * line under the buttons sums the estimate up, as it follows the Plan (consequences before action).
+ * Build is there as soon as tiles are chosen, without pressing anything first. It waits only when
+ * the estimate was refused, and the line above the buttons says why; otherwise that line sums the
+ * estimate up, as it follows the Plan.
  */
 function renderBuildActions() {
   const tiles = state.tiles.length > 0;
@@ -4215,8 +4239,18 @@ function renderBuildActions() {
   setText(queue, queue.hidden ? "" : t("step4.queue_note"));
 }
 
-function costIcon(kind) {
-  return icon(`cost-${kind}`);
+/** Draw one figure of the cost and its details. `lines`: texts, or [text, class]. */
+function costPart(kind, title, figure, lines) {
+  return h("section", { class: "cost" },
+    h("h3", null, icon(`cost-${kind}`), title),
+    h("p", { class: "cost-figure" }, figure),
+    lines.map((line) => (Array.isArray(line) ? h("p", { class: line[1] }, line[0]) : h("p", null, line))));
+}
+
+/** Keep `details` open or closed from one visit to the next. */
+function keepFold(details, key) {
+  details.open = pageKept(key) === "1";
+  details.addEventListener("toggle", () => pageKeep(key, details.open ? "1" : null));
 }
 
 function kv(rows) {
@@ -4294,35 +4328,25 @@ function renderPlanPanel() {
   const net = plan.network || {};
   const cpu = plan.compute || {};
   const disk = diskVerdict(plan.disk);
-  const diskCls = disk.ok === null ? null : disk.ok ? "ok" : "fail";
-  const diskFree = disk.ok === null ? fmtGB(disk.free) : `${fmtGB(disk.free)} · ${disk.ok ? t("plan.disk_ok") : t("plan.disk_full")}`;
   if (disk.ok === false) {
     panel.append(h("p", { class: "disk-alert", role: "status" }, t("plan.disk_short", { need: fmtGB(disk.needed), free: fmtGB(disk.free) })));
   }
 
   panel.append(
     h("div", { class: "costs" },
-      h("section", { class: "cost" },
-        h("h3", null, costIcon("network"), t("plan.network"), h("span", { class: "sub" }, `· ${t("plan.network_sub")}`)),
-        kv([
-          [t("plan.requests"), fmtInt(net.requests)],
-          [t("plan.download"), fmtMB(net.mb)],
-          [t("plan.time"), fmtRange(net.seconds_low, net.seconds_high), "big"],
-          [t("plan.throughput"), fmtMbps(net.mbps_measured)],
-        ])),
-      h("section", { class: "cost" },
-        h("h3", null, costIcon("compute"), t("plan.compute"), h("span", { class: "sub" }, `· ${t("plan.compute_sub")}`)),
-        kv([
-          [t("plan.textures"), fmtInt(cpu.textures)],
-          [t("plan.cached"), fmtInt(cpu.cached)],
-          [t("plan.time"), fmtDuration(cpu.seconds), "big"],
-        ])),
-      h("section", { class: "cost" },
-        h("h3", null, costIcon("disk"), t("plan.disk")),
-        kv([
-          [t("plan.disk_write"), fmtGB(disk.needed)],
-          [t("plan.disk_free"), diskFree, diskCls],
-        ])),
+      costPart("network", t("plan.network"), fmtMB(net.mb), [
+        fmtRange(net.seconds_low, net.seconds_high),
+        t("plan.cost_downloads", { n: fmtInt(net.requests) }),
+        t("plan.cost_speed", { speed: fmtMbps(net.mbps_measured) }),
+      ]),
+      costPart("compute", t("plan.compute"), fmtEstimate(cpu.seconds), [
+        t("plan.cost_images", { n: fmtInt(cpu.textures) }),
+        t("plan.cost_ready", { n: fmtInt(cpu.cached) }),
+      ]),
+      costPart("disk", t("plan.disk"), fmtGB(disk.needed), [
+        t("plan.cost_free", { free: fmtGB(disk.free) }),
+        ...(disk.ok === null ? [] : [disk.ok ? [t("plan.disk_ok"), "ok"] : [t("plan.disk_full"), "fail"]]),
+      ]),
     ),
   );
 
@@ -4350,16 +4374,12 @@ function renderPlanPanel() {
         h("td", { class: "num" }, fmtInt(te.textures?.prepare ?? te.textures?.total ?? te.textures)),
         h("td", { class: "num" }, fmtInt(te.requests)),
         h("td", { class: "num" }, fmtMB(te.download_mb))))));
-    panel.append(h("h3", { class: "section-title" }, t("plan.per_tile")), h("div", { class: "table-wrap plan-tiles" }, table));
+    const each = h("details", { class: "more" }, h("summary", null, t("plan.per_tile")), h("div", { class: "table-wrap plan-tiles" }, table));
+    keepFold(each, "osxp.plan-tiles");
+    each.addEventListener("toggle", markWideTables); // folded, the table has no width
+    panel.append(each);
   }
-  panel.append(h("p", { class: "plan-summary" }, t("plan.summary", {
-    tiles: tiles.length || state.tiles.length,
-    textures: fmtInt(cpu.textures),
-    requests: fmtInt(net.requests),
-    mb: fmtMB(net.mb),
-    disk: fmtGB(disk.needed),
-  })));
-  markWideTables(); // the per-tile table is often wider than step 3's column
+  markWideTables();
 }
 
 // ------------------------------------------------------------------ Works
@@ -4408,8 +4428,8 @@ function buildingOnMap() {
   return out;
 }
 
-/** The builds under way or waiting changed: step 4's note, the map's build layer and the Library's
- * buttons follow, and so does the job the page watches off Works. */
+/** The builds under way or waiting changed: the note over the buttons, the map's build layer and
+ * the Library's buttons follow, and so does the job the page watches off Works. */
 function jobsChanged() {
   tellFrame?.(); // what the page is doing, which the app's frame says beside its name (embed.js)
   renderBuildActions();
@@ -5171,7 +5191,7 @@ function stepActivity(step, nowMs, rate = true, late = overdueNodes(state.job?.s
     if (late.has(id)) words += `, ${t("works.act_longer")}`;
     else if (clamp01(n.fraction) === 0 && started != null && weight > 0) {
       const elapsed = (nowMs - started) / 1000;
-      if (weight - elapsed >= 3) words += `, ${t("works.act_left", { time: fmtDuration(weight - elapsed) })}`;
+      if (weight - elapsed >= 3) words += `, ${t("works.act_left", { time: fmtEstimate(weight - elapsed) })}`;
       else if (elapsed > 1.5 * weight && elapsed >= 5) words += `, ${t("works.act_longer")}`;
     }
     if (words) parts.push(words);
@@ -7942,9 +7962,7 @@ function renderTileColours() {
     planMap.setTilesPhoto(names, next);
     renderTileColours();
   }));
-  // No thumbnail here: the map itself is repainted with these colours, which says it better
-  // (a user, 2026-09-18). Settings keeps its two images, having no map.
-  box.append(h("p", { class: "help" }, t("plan.colours_on_map")));
+  // no thumbnail here: the map itself is repainted with these colours
 }
 
 /** A colour choice with nothing set: what a square starts from when it takes its own. */
@@ -8418,6 +8436,7 @@ function rerenderAll() {
   applyStatic(document);
   zoomRefresh?.();
   textSizeRefresh?.();
+  drawMapSize();
   renderStatus();
   // the yellow banner too: it stayed in the other language until the next status (a campaign,
   // 2026-10-25)
@@ -8453,7 +8472,7 @@ let tellFrame = null;
  * What the pilot chose in the app's frame, applied as if chosen here: the frame shows the
  * language, the theme and the text size once for the app's pages (embed.js).
  */
-function framePrefs({ language: wanted, theme, textSize }) {
+function framePrefs({ language: wanted, theme, textSize, smallMap }) {
   if (wanted && wanted !== language()) {
     setLanguage(wanted, true);
     $("lang-select").value = language();
@@ -8462,6 +8481,7 @@ function framePrefs({ language: wanted, theme, textSize }) {
   }
   if (theme !== undefined && theme !== null) applyTheme(theme || null);
   if (textSize) applyTextSize(textSize);
+  if (smallMap !== undefined) applySmallMap(smallMap);
 }
 
 /** No tab to close where the page is a window, of its own or in the app's frame. */
@@ -8514,9 +8534,11 @@ async function boot() {
   setLanguage(detectLanguage());
   $("lang-select").value = language();
   applyTextSize(savedTextSize());
+  bindMapSize();
   applyTheme(storedTheme());
   applyStatic(document);
   bindFind(); // the bar's own field and buttons: the same page runs in a browser
+  bindFoot();
   textSizeRefresh = bindTextSize($("text-size"));
   bindCredits($("status-credits"));
   whenInOwnWindow(() => {
@@ -8567,7 +8589,7 @@ async function boot() {
     }
   });
   $("tiles-text").addEventListener("change", addTilesFromText);
-  $("latlon-add").addEventListener("click", addTileFromLatLon);
+  $("tiles-text-add").addEventListener("click", addTilesFromText);
   $("tiles-clear").addEventListener("click", clearTiles);
   $("icao-input").addEventListener("input", onIcaoInput);
   $("icao-input").addEventListener("keydown", onIcaoKey);
@@ -8611,6 +8633,8 @@ async function boot() {
     pageKeep("osxp.night", night.checked ? "on" : "off");
     planChanged();
   });
+  for (const button of document.querySelectorAll(".help-toggle")) bindHelp(button);
+  keepFold($("zones-shortcuts"), "osxp.plan-zones-shortcuts");
   $("estimate-btn").addEventListener("click", estimate);
   $("build-install-btn").addEventListener("click", () => build(true));
   $("build-only-btn").addEventListener("click", () => build(false));
@@ -8826,7 +8850,11 @@ async function boot() {
   // The Plan's source and detail level, and Settings, as soon as what they show is known,
   // whatever the rest takes.
   const early = Promise.allSettled([providers, settings, schema, profiles]).then(() => {
-    renderProviders(state.settings?.essential?.provider || "BI");
+    const kept = chosenKept();
+    if (kept) state.planZl = kept.zl;
+    renderProviders(kept?.provider || state.settings?.essential?.provider || "BI");
+    chosenBack = true;
+    addTiles(kept?.tiles || []);
     renderPlanSettings();
     if (state.screen === "settings") renderSettings();
   });
@@ -8867,27 +8895,25 @@ async function boot() {
 /** The status bar is pinned at the bottom (a user asked): its height, which grows when its items
  * wrap, keeps Settings' sticky Save, the toast and scrolling to a field clear of it. */
 /**
- * How far down the page the map starts, as --map-top, so its height can leave room for what is
- * above it and for the status bar below it.
+ * Measure how far down the page the map starts, as --map-top, so that the map can end above the
+ * status bar, and the height of the title over it, as --map-head. Measured because the title wraps
+ * in some languages and a banner can appear above.
  *
- * "100vh - 120px" counted neither, and the map ended 29px under the status bar on every screen,
- * in the browser as in the window: whatever the legend held in those pixels was cut off (a user,
- * 2026-09-20). Measured rather than guessed, because the head above wraps in some languages and
- * a banner can appear over it.
- *
- * .plan-flow is measured, not the map: .map-col sticks to the top as the page scrolls, which
- * moves it, and the height must not follow. Called where the page changes above the map rather
- * than watched: a ResizeObserver on a screen still hidden never reported it being shown
- * (measured in the browser, 2026-09-20).
+ * .plan-flow is measured rather than the map, because .map-col sticks to the top as the page
+ * scrolls. Called wherever the page changes above the map: a ResizeObserver does not report a hidden
+ * screen being shown.
  */
 function measureMapTop() {
   const flow = document.querySelector(".plan-flow");
   if (!flow || flow.offsetParent === null) return; // hidden: the stylesheet's fallback stands
-  let top = 0;
+  const y = (selector) => flow.querySelector(selector).getBoundingClientRect().top;
+  const head = y(".map-wrap") - y(".map-col");
+  let top = head;
   for (let el = flow; el; el = el.offsetParent) top += el.offsetTop;
-  const now = `${Math.round(top)}px`;
   const root = document.documentElement;
-  if (root.style.getPropertyValue("--map-top") !== now) root.style.setProperty("--map-top", now);
+  for (const [name, now] of [["--map-top", `${Math.round(top)}px`], ["--map-head", `${head}px`]]) {
+    if (root.style.getPropertyValue(name) !== now) root.style.setProperty(name, now);
+  }
 }
 
 function trackStatusbarHeight() {

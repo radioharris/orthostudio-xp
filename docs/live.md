@@ -81,8 +81,8 @@ What the figures say:
 
 - **The start.** X-Plane's own opening takes about 25 s with each. After it, Live had the ground
   ready about twice as fast as XPME and five times as fast as AutoOrtho, and X-Plane flew 4 s after
-  the first image, where it stayed frozen 41 to 77 s with the others. With "Prepare my departure
-  before starting the flight" (below), Live builds the start before X-Plane loads it, and X-Plane
+  the first image, where it stayed frozen 41 to 77 s with the others. With "Prepare my
+  departure" (below), Live builds the start before X-Plane loads it, and X-Plane
   waits for nothing.
 - **In flight**, the frame rate is the same with all three: none of them slows X-Plane down. When
   X-Plane loads the scenery of a new area, it takes half as long with Live, whose files are already
@@ -122,14 +122,14 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
 
 ## A flight, step by step
 
-1. **Prepare my departure before starting the flight** (optional): type the airport (or `lat,lon`)
+1. **Prepare my departure**, before starting the flight (optional): type the airport (or `lat,lon`)
    and click Prepare. Live builds the ground around it now, before X-Plane loads the flight:
    X-Plane then passes its loading screen at once, and the map goes there. With your SimBrief name,
    the box already holds your last plan's departure ("Last SimBrief plan"); a newer plan made on
    simbrief.com is offered with "Load it". Prepare starts Live if it is not running yet: skip the
    next step then.
-2. **Start Live.** To start as the very first time, the trash at the end of the buttons deletes
-   the textures built, the photos downloaded, or both, after asking, as Settings' Delete does.
+2. **Start Live.** To start as the very first time, the trash over the photo source deletes the
+   textures built, the photos downloaded, or both, after asking, as Settings' Delete does.
 3. **Start X-Plane** (the button beside Live's), choose your flight and click Start Flight. X-Plane
    waits on its loading screen until the ground around your departure is built: a few seconds
    where you have flown before, a minute or two the first time in a new area. Live's window and a
@@ -149,9 +149,9 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
    screen, with Live's own loading window over it, the same as the plugin's, and goes on by itself
    once the ground there is built. On a Mac the pointer over X-Plane may turn into the spinning
    wheel meanwhile; on Windows X-Plane is not greyed. To skip a long cruise, jump ahead: see
-   [A jump in flight](#a-jump-in-flight). To rest Live a while, Pause: see
+   [A jump in flight](#a-jump-in-flight). To rest Live a while, Pause Live: see
    [A pause in flight](#a-pause-in-flight).
-5. **Quit X-Plane, then Stop.** Live unchecks its scenery in X-Plane's list, where it is. Its small
+5. **Quit X-Plane, then Stop Live.** Live unchecks its scenery in X-Plane's list, where it is. Its small
    plugin stays in X-Plane, idle without Live. Stopped
    while X-Plane still runs, Live waits for X-Plane to quit first ("Leave it installed" stops
    waiting).
@@ -208,23 +208,23 @@ used when you get there.
 
 ## A pause in flight
 
-**Pause**, beside Stop, rests Live in flight: away from the computer in a long cruise, or the
-processor and the internet line left to something else for a while. It is there while Live
-follows the aircraft, not while a flight starts or a jump is under way; pressed again it reads
-**Resume**. From the first second the jumps wait (« Pause asked: Resume first. »), greyed in
-X-Plane's Plugins menu too.
+**Pause Live** rests Live in flight: away from the computer in a long cruise, or the processor and
+the internet line left to something else for a while. The button takes the place of Start X-Plane
+once X-Plane runs. It can be pressed while Live follows the aircraft, not while a flight starts or a
+jump is under way; pressed, it reads **Resume Live**. From the first second the jumps wait
+(« Pause asked: Resume Live first. »), greyed in X-Plane's Plugins menu too.
 
 - **First, Live finishes.** It builds what X-Plane will show on the ground it has loaded around
   the aircraft, as sharp as X-Plane will show it, along your SimBrief route while you fly it, else
   straight ahead on your track, and builds again the textures that miss some of their photos. The
   window counts them down: « Pausing: 120 textures to finish ». So no texture without its photo,
   the neutral colour, shows near the aircraft during the pause. Without internet, Live waits for
-  the photos: Resume and Stop stay at hand.
+  the photos: Resume Live and Stop Live stay at hand.
 - **Then Live is paused**: nothing is downloaded or built and no night lights are made. Where
   X-Plane loads new ground meanwhile, it shows its own scenery there, with its own roads. After a
   **turn**, the aircraft crosses Live's ground on another way than the one finished: Live first
   builds what X-Plane will show there (« Pausing: … » again), then pauses again.
-- **Resume**: Live builds ahead of the aircraft again. The ground X-Plane loaded during the pause
+- **Resume Live**: Live builds ahead of the aircraft again. The ground X-Plane loaded during the pause
   keeps X-Plane's own scenery until the aircraft leaves it; Jump ahead brings Live's photos at
   once.
 - A **new flight**, Prepare, or a new location chosen in flight ends the pause by itself: the
@@ -234,7 +234,7 @@ X-Plane's Plugins menu too.
   the window reads « Pause waiting », Live lays its ground and builds as usual, and it finishes
   and pauses by itself once X-Plane has its own scenery all around again. Over a part of the world
   X-Plane lacks altogether, Live works on all along.
-- **Stop** during the pause stops Live as usual.
+- **Stop Live** during the pause stops Live as usual.
 
 ## The window
 
@@ -248,14 +248,18 @@ asks first: a build takes a lot of processor time and may slow X-Plane down.
 and on the right:
 
 - **The state**: Ready, Starting, X-Plane waiting with a countdown, Following the aircraft, Live
-  paused, with what to do next. Under it the photo source and its zoom on one line (chosen before
-  Start, locked while Live runs, what each choice does in its hover), the departure to prepare,
-  and Live's buttons: Start Live, Start X-Plane, Stop, Pause ([A pause in
-  flight](#a-pause-in-flight)), and a trash at their end to delete what Live keeps.
+  paused, in a band over the cards that stays in view as the page scrolls: green while Live
+  follows the aircraft, blue while it works, orange while it waits or is paused, red when
+  something stops it. Under it what to do next, with a trash at its end to delete what Live keeps;
+  the photo source and the zoom (chosen before Start, locked while Live runs, what each zoom does
+  in its hover); the departure to prepare; and Live's buttons: Start Live, then Stop Live and
+  Start X-Plane, whose place Pause Live takes once X-Plane runs
+  ([A pause in flight](#a-pause-in-flight)); the next step is in blue. A message, a newer SimBrief
+  plan for example, shows under the line it is about.
 - **Flight**: whether X-Plane sends its position; the altitude, the ground speed and the position;
   how far X-Plane's image is sharp (from your screen's width and field of view), the SimBrief plan
-  while the aircraft follows it, the camera when it is away from the aircraft, and the departure;
-  then **Jump ahead** ([A jump in flight](#a-jump-in-flight)).
+  while the aircraft follows it, the camera when it is away from the aircraft, the departure, and
+  the season of the photos; then **Jump ahead** ([A jump in flight](#a-jump-in-flight)).
 - **Textures**: what they are doing (all built, building, late: some X-Plane may be showing on
   the squares it holds are not built yet, queued or on their way, downloads refused or failing,
   photos from Bing Maps while your source fails)
@@ -263,9 +267,11 @@ and on the right:
   (the pieces awaited and what was received), to encode (and how many are being encoded), ready
   since the start;
   the textures built by size; Live's disk space.
-- Under them, the **checks**: what Live needs (X-Plane, a mesh under where you fly, no other program
-  streaming ortho, its plugin), with a button to the regions where a mesh is missing; and the
-  **log**.
+
+At the foot of the window stands X-Plane's folder. Beside it, **Checks** says how many of the things
+Live needs are ready, and how many are not: a click lists them (X-Plane, a mesh under where you fly,
+no other program streaming ortho, its plugin), with a button to the regions where a mesh is missing.
+**Log**, beside it, opens Live's log. A click elsewhere or Escape closes either.
 
 **The map** shows the photos of your source, the borders and airports, the aircraft along its
 heading (and the camera in external views, a dashed line to it with its distance), your
@@ -280,7 +286,9 @@ the map, as on the Plan: how sharp the textures are, then under "Show" a box for
 regions installed, your tiles, other tools' meshes behind or in front of Live, the route, the
 borders, the airports) to hide it or show it again. The chevron of each group folds its lines
 away; the chevron in its corner folds the whole legend, and its "Legend" button brings it back;
-the page remembers each choice. The map opens where you left it, then goes to the departure of your
+the page remembers each choice. The mouse wheel, or two fingers, zooms smoothly around the pointer,
+as on the Plan. The map fills the window; in a very wide one, a button at its top right makes it
+smaller, on the Plan at the same time. The map opens where you left it, then goes to the departure of your
 last SimBrief plan, if you have one. It follows the aircraft, and comes to it when a flight starts
 (about 60 km across); drag it away in flight to look elsewhere, and "Follow the aircraft" brings it
 back. The next flight is followed again by itself. Prepare brings the map to the departure, as close
@@ -289,7 +297,8 @@ as a flight's start.
 **The Settings tab** goes by subject. The list on the left shows each subject and what it is set
 to. The subjects:
 
-- *Mesh and scenery*: the mesh and its regions, the roads, forests and buildings, your own tiles.
+- *Mesh and scenery*: the mesh (« used » marks the one saved) and the regions of Live's under it,
+  the roads, forests and buildings, your own tiles, other meshes.
 - *Season and night*: the season of the photos, the night lights.
 - *Ground and water*: the water's edge, the ground grain up close and its shine.
 - *This computer*: the X-Plane folder (one setting with Build's), Live's folder, its disk space (with
@@ -420,7 +429,7 @@ reflections, and the beach the photo's sand.
 X-Plane's mesh or another tool's, see what changes with them below; with another tool's, its
 answers are greyed while no region of Live's is installed.
 
-- **Default (recommended)**: the photo lies evenly see-through over rivers and lakes.
+- **Default** (recommended): the photo lies evenly see-through over rivers and lakes.
 - **Soft banks**: the photo fades into the water near their banks, as on the sea. It takes more
   graphics memory and disk space where water abounds: best left off on a graphics card short of
   memory.
@@ -511,9 +520,9 @@ scenery; one switched off hides nothing, and X-Plane's stay. "No" leaves the ove
 
 ## The mesh, by region
 
-The Settings' « The mesh, by region » starts with **Mesh**: X-Plane's own, recommended, another
-tool's ([Live's mesh, X-Plane's or another tool's](#lives-mesh-x-planes-or-another-tools)), or
-Live's own, described here.
+In the Settings, **Mesh** chooses between X-Plane's own, recommended, another tool's ([Live's mesh,
+X-Plane's or another tool's](#lives-mesh-x-planes-or-another-tools)), and Live's own, described
+here. Its regions are under it, in « Live's mesh, by region ».
 
 Live lays its photos on OrthoStudio XP's mesh: the ground's shape and the textures' outlines, made
 by OrthoStudio XP's engine with the relief of viewfinderpanoramas.org (Jonathan de Ferranti), in
@@ -543,8 +552,9 @@ a square's mesh is missing, another mesh you have gives it, else X-Plane shows i
 its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
 itself when something needs you (a download running, stopped or failed, the list not come), and
 otherwise follows the mesh, open on Live's and folded on X-Plane's, as the page opens and as you
-choose, then stays as you left it; a search in the Settings opens it while you type. The panel lists
-the six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk,
+choose, then stays as you left it; a search in the Settings opens it while you type. With another
+mesh than Live's, the title says, by subject, that they serve only where it has no ground. The panel
+lists the six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk,
 how many and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A
 region not there, or short of squares (a download stopped), says how much it still takes, with
 **Install**; a region whole but some of whose squares were made again on the server says « Update:
@@ -689,8 +699,7 @@ square).
 
 ## Live's mesh, X-Plane's or another tool's
 
-At the top of « The mesh, by region », in the Settings, **Mesh** chooses the ground under Live's
-photos:
+In the Settings, under Mesh and scenery, **Mesh** chooses the ground under Live's photos:
 
 - **X-Plane** (recommended): X-Plane 12's own relief (a point every 90 m) and airports, the ground
   you fly on without Live, under Live's photos. Nothing is downloaded for the mesh: each square is
@@ -800,7 +809,7 @@ built sharp, whatever the runway or the stand.
 **The plugin.** To make X-Plane wait at a start, Live puts a small plugin in X-Plane, where it
 stays. It holds X-Plane on its loading screen while the ground is being built, and lets it go when
 everything there is ready, when nothing has downloaded for a minute (no internet, or every source
-refusing, Bing Maps too: `LogLive.txt` says why), or when you click Stop. A photo that does not come
+refusing, Bing Maps too: `LogLive.txt` says why), or when you click Stop Live. A photo that does not come
 in time is replaced by a less sharp one. The plugin never holds X-Plane in flight; a new location
 chosen in flight waits as a start does. In flight it shows Live's notices in a small panel (no mesh
 under the aircraft). In an X-Plane started without Live it stays idle, but for one thing: if Live
@@ -894,7 +903,7 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
   Maps") and goes back to your source as soon as it answers: nothing to do.
 - If Bing Maps is the source, or fails too, the textures read "Downloads refused" or "Downloads
   failing": if your internet connection works, stop Live, choose another source, start it again.
-- Quit X-Plane before Stop: Live unchecks its scenery when it stops, and waits for X-Plane to quit
+- Quit X-Plane before Stop Live: Live unchecks its scenery when it stops, and waits for X-Plane to quit
   first.
 - Quitting the app while Live streams asks first, in the window.
 - If you go back to a version older than 2.6 on a Live folder a later one has used, delete your

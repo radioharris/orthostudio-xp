@@ -220,6 +220,9 @@ a { color: var(--accent); }
 .icon-cloud { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M7.05 17.5h9.5a3.75 3.75 0 0 0 .5-7.47 5.5 5.5 0 0 0-10.6 1.2A3.15 3.15 0 0 0 7.05 17.5z'/></svg>"); }
 .icon-eye { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z'/><circle cx='12' cy='12' r='3'/></svg>"); }
 .icon-bell { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 10a6 6 0 0 1 12 0c0 4.5 1.5 6.5 2 7H4c.5-.5 2-2.5 2-7z'/><path d='M10 20.5a2 2 0 0 0 4 0'/></svg>"); }
+.icon-reload { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20 4.5v5h-5'/><path d='M19.6 9.5a8 8 0 1 0 .2 4.5'/></svg>"); }
+.icon-map-size { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 4.5v15M21.5 4.5v15M10 12H5.5M14 12h4.5M6.8 8.8 10 12l-3.2 3.2M17.2 8.8 14 12l3.2 3.2'/></svg>"); }
+.is-small-map .icon-map-size { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 4.5v15M21.5 4.5v15M5.5 12h13M8.7 8.8 5.5 12l3.2 3.2M15.3 8.8 18.5 12l-3.2 3.2'/></svg>"); }
 .icon-minus { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'><path d='M5 12h14'/></svg>"); }
 .icon-plus { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'><path d='M12 5v14M5 12h14'/></svg>"); }
 .icon-stop { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='none'><rect x='6' y='6' width='12' height='12' rx='2' fill='black'/></svg>"); }
@@ -327,7 +330,17 @@ a { color: var(--accent); }
 /* ------------------------------------------------------------------ main */
 
 .main { flex: 1; padding: 16px var(--pad) 24px; max-width: 1280px; width: 100%; margin: 0 auto; }
+/* Let a screen with the map take the window's whole width.
+   Its right margin holds the scrollbar (100vw - 100%), so the map is as wide with it as without.
+   Its foot is a little smaller than the map's own (.plan-map), so the page does not scroll when the
+   window's zoom rounds sizes up. */
+.main:has(> .screen:not([hidden]) > .plan-flow) {
+  --side: clamp(var(--pad), 3vw, 48px);
+  max-width: none; padding-inline: var(--side) calc(var(--side) - (100vw - 100%)); padding-bottom: 8px;
+}
 .screen-head { margin-bottom: var(--block-gap); }
+/* a screen's title is as high as a button, so it stands at the same place on every tab */
+.screen-head > h1, .screen-head > h2 { margin-bottom: 2px; font-size: var(--fs-title-1); line-height: var(--control-h); }
 .lead { color: var(--fg-2); font-size: var(--fs-2); margin: 0; }
 
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
@@ -350,7 +363,6 @@ a { color: var(--accent); }
 .field > label:not(.switch), .label-row > label, .sub-question-title, .form-grid fieldset > legend { font-size: var(--fs-2); font-weight: 600; color: var(--fg-2); }
 .field-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: var(--gap); }
 .field-row .field { flex: 1 1 120px; }
-.field-row .field-narrow { flex: 0 1 110px; }
 .field-row .field-wide { flex: 1 1 320px; }
 .field-row .btn { flex: 0 0 auto; }
 
@@ -490,28 +502,27 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 
 /* ----------------------------------------------------------- plan panel */
 
-.plan-panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); padding: var(--card-pad); }
 .placeholder { color: var(--fg-3); margin: 0; }
 
-.costs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-@media (max-width: 560px) { .costs { grid-template-columns: 1fr; } }
-.cost {
-  border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px 10px;
-  background: var(--bg);
-}
+/* What a build costs: three figures side by side, their details under each. */
+.costs { --side: calc(var(--gap) + 5px); display: grid; grid-template-columns: repeat(3, auto); column-gap: calc(2 * var(--side) + 1px); margin: var(--gap) 0 var(--block-gap); }
+/* the line between two figures lies in the gap */
+.cost + .cost { position: relative; }
+.cost + .cost::before { content: ""; position: absolute; inset: 0 auto 0 calc(-1 * var(--side) - 1px); border-left: 1px solid var(--line); }
 .cost h3 { display: flex; align-items: center; gap: 6px; }
 .cost h3 .icon { color: var(--accent); }
-.cost .sub { color: var(--fg-3); font-weight: 400; font-size: var(--fs-2); }
+.cost p { margin: 0; color: var(--fg-2); font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
+.cost p.cost-figure { color: var(--fg); font-size: var(--fs-title-1); font-weight: 600; }
+.cost p.ok { color: var(--ok); }
+.cost p.fail { color: var(--fail); }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
 .kv dt { color: var(--fg-2); font-size: var(--fs-2); }
 .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.kv dd.big { font-size: var(--fs-title-2); font-weight: 600; white-space: nowrap; }
 .kv dt { white-space: nowrap; }
 .kv dd.warn { color: var(--warn); }
 .kv dd.fail { color: var(--fail); }
 .kv dd.ok { color: var(--ok); }
 
-.plan-summary { margin: var(--block-gap) 0 0; font-size: var(--fs-2); color: var(--fg-2); }
 .actions-build { margin-top: var(--block-gap); }
 .actions-build + .help { margin-top: var(--help-gap); }
 #build-note.is-fail { color: var(--fail); }
@@ -520,7 +531,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 /* Step 3 follows the Plan by itself: while the cost is worked out again, the figures of before are
    dimmed, and beside the step's title a spinner says so. On a line of its own under the build
    settings, that state stood as 24px of nothing between them and the cost (a user, 2026-09-21). */
-.plan-step-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-bottom: var(--title-gap); }
+.plan-step-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: var(--control-h); margin-bottom: 2px; }
 .plan-step-head > .plan-step-title { margin: 0; flex: 1 1 auto; }
 .plan-step-head > .estimate-actions { margin: 0; flex: none; }
 .plan-panel.is-stale { opacity: 0.55; transition: opacity 0.15s; }
@@ -537,7 +548,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .photo-preview.is-wide .photo-shot { flex: 1 1 0; min-width: 0; max-width: 256px; }
 .photo-preview.is-wide .photo-canvas { width: 100%; height: auto; aspect-ratio: 1 / 1; }
 .photo-preview.is-wide .photo-words { flex-basis: 100%; }
-.tile-colours { display: grid; gap: var(--gap); margin: var(--gap) 0 0; }
+.tile-colours { display: grid; gap: var(--block-gap); }
+.tile-colours:empty { display: none; }
 .colours-own { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .colours-own > .help { margin: 0; flex: 1 1 220px; }
 /* step 1 no longer the profile's: said in the warning colour, to be seen (a user, 2026-11-02) */
@@ -561,10 +573,6 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .path-row .btn { flex: none; white-space: nowrap; }
 /* Step 1's source: the tiles it does not cover, and the user's own sources (app.js openSources). */
 #provider-coverage { color: var(--fail); }
-/* a list and its button on one line: the list takes what the button leaves */
-.select-and-button { display: flex; align-items: center; gap: var(--gap); min-width: 0; }
-.select-and-button select { flex: 1 1 auto; min-width: 0; }
-.sources-open { flex: none; }
 .dialog-wide { width: min(620px, calc(100vw - 32px)); }
 .sources-warning, .clouds-warning { margin: 0 0 var(--block-gap); padding: 6px 10px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); font-size: var(--fs-2); }
 .sources-list { list-style: none; margin: 0 0 var(--block-gap); padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -575,23 +583,29 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .sources-form input { width: 100%; }
 .source-result.is-fail { color: var(--fail); } /* the first estimate under way, or a refusal (its card says it) */
 
-/* ------------------------------------------------ plan: the map beside four steps */
+/* ------------------------------------------------ plan: the map beside the steps, Live's too */
 
-.plan-flow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 440px); gap: 16px; align-items: start; }
-.map-col { position: sticky; top: calc(var(--topbar-h) + 12px); min-width: 0; }
+/* the column holds a name and its control side by side, and grows with the text */
+.plan-flow {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(36.5em, 36%, 44.5em); gap: 16px; align-items: start;
+}
+/* the title and the map stay where they are as the page scrolls: 16px is .main's top padding */
+.map-col { position: sticky; top: calc(var(--topbar-h) + 16px); min-width: 0; }
+/* over the map, the title and what goes with it share a line as high as a button, on both pages */
+.map-col > .screen-head { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 16px; min-height: var(--control-h); }
+.map-col > .screen-head > h1, .map-col > .screen-head > h2 { margin: 0; }
 @media (max-width: 960px) {
-  .plan-flow { grid-template-columns: 1fr; }
+  .plan-flow { grid-template-columns: minmax(0, 1fr); }
   .map-col { position: static; }
 }
 
-.map-wrap { position: relative; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg-3); }
+.map-wrap { position: relative; isolation: isolate; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg-3); }
 /* z-index 0 keeps Leaflet's panes and controls (z-index up to 1000) inside the map. */
-/* What is above the map (--map-top, measured by app.js trackMapTop) and the status bar below it
-   are both taken out: sized as "100vh - 120px" the map ended 29px under the status bar on every
-   screen, browser or window, and the foot of the legend was cut (a user, 2026-09-20). */
+/* fill the window from where the map starts (--map-top) down to the status bar, so that the
+   legend is never cut: 12px stay under the map, and its frame takes 2px */
 .plan-map {
   position: relative; z-index: 0; user-select: none; -webkit-user-select: none;
-  height: clamp(420px, calc(100vh - var(--map-top, 121px) - var(--statusbar-h) - 12px), 820px);
+  height: max(420px, calc(100vh - var(--map-top, 121px) - var(--statusbar-h) - 14px));
 }
 @media (max-width: 960px) { .plan-map { height: clamp(320px, 60vh, 560px); } }
 .plan-map.is-unavailable { display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; }
@@ -609,6 +623,19 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .map-banner.flash { animation: banner-flash 0.45s ease-in-out 2; }
 @keyframes banner-flash { 50% { box-shadow: 0 0 0 4px var(--accent); } }
 .map-hint { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+/* the button that makes the map smaller on a wide window (mapsize.js), drawn as the zoom's; hidden
+   where the page would not be narrower */
+.map-size {
+  position: absolute; top: 10px; right: 10px; z-index: 1; display: none; place-items: center; width: 32px; height: 32px; padding: 0;
+  background: var(--bg-2); color: var(--fg); border: 1px solid var(--line-2); border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); cursor: pointer;
+}
+.map-size:hover, .map-size:focus { background: var(--bg-3); }
+.map-size .icon { width: 18px; height: 18px; }
+@media (min-width: 2100px) {
+  .map-wrap { --map-size-w: 42px; }
+  .map-size { display: grid; }
+  .is-small-map .main:has(> .screen:not([hidden]) > .plan-flow) { --side: calc(50vw - 938px); }
+}
 /* At the bottom right, above the credits, as wide as its words up to what the legend leaves (the
    legend takes at most 45 % at the bottom left): centred, a longer notice ran under the legend,
    and `left: 50%` held its box to half the map, a refusal on seven lines (2026-10-07). */
@@ -709,15 +736,21 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .zl-19 { --zl: var(--zl-19); }
 .zl-20 { --zl: var(--zl-20); }
 
-.plan-steps { display: flex; flex-direction: column; gap: var(--block-gap); min-width: 0; }
+.plan-steps { --line-w: 21.6em; --control-w: var(--line-w); display: flex; flex-direction: column; gap: var(--block-gap); min-width: 0; }
+/* beside the map, the column starts where the map does, under the height of its title */
+@media (min-width: 961px) {
+  .plan-steps { --over: calc(var(--map-head, 42px) + 16px); margin-top: var(--map-head, 42px); }
+  /* the steps scroll away at the top of the map, not beside its title */
+  .plan-steps::before { content: ""; flex: none; position: sticky; top: var(--topbar-h); z-index: 5; height: var(--over); margin: calc(-1 * var(--over)) 0 calc(-1 * var(--block-gap)); background: var(--bg); }
+  .plan-step * { scroll-margin-top: calc(var(--topbar-h) + var(--over)); }
+}
 
 /* The cloud mode (clouds.js): the Plan's steps make way for the clouds of one tile, and the map
    lays their outlines and previews over it; the zones' own bar stays away meanwhile. */
 .plan-flow.is-clouds .plan-steps > :not(.clouds-panel) { display: none; }
 .plan-flow.is-clouds #map-banner { display: none; }
 /* The cloud mode's panel is built from the Plan's parts and spaced by its tokens: its main
-   buttons are the build's (.actions-build, the help under them at --help-gap), its count line
-   the tiles' (step 1's .tile-count-row, 8 px). */
+   buttons are the build's (.actions-build, the help under them at --help-gap). */
 .clouds-progress, .clouds-count { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; margin-top: var(--gap); }
 .clouds-count-line { margin: var(--gap) 0 0; }
 /* A cloud's task: beside its name a spinner around a square that stops it, and at its centre on
@@ -848,25 +881,61 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
   width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); font-size: 12.5px; font-weight: 700;
 }
 .plan-step-optional { font-size: var(--fs-3); font-weight: 400; color: var(--fg-3); border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; }
-.plan-step-lead { margin: 0 0 var(--gap); color: var(--fg-2); font-size: var(--fs-2); }
+.plan-step-lead { margin: 0 0 var(--gap); }
+.plan-step-lead, .plan-step .placeholder { color: var(--fg-2); font-size: var(--fs-2); }
 .plan-step-size { margin: 6px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .plan-step-size:empty { display: none; }
-.plan-step .field-row:first-child, .plan-step .chips { margin-top: 6px; }
-/* Step 1's count and its trash: the height stays when the trash shows or hides. */
-.tile-count-row { display: flex; align-items: center; gap: 8px; min-height: var(--control-h); margin: 2px 0 var(--gap); }
-.tile-count-row .help { margin: 0; }
-.plan-step .plan-panel { margin-top: var(--block-gap); }
-.plan-steps .costs { grid-template-columns: 1fr; }
-.field-spaced { margin-top: var(--gap); }
-/* Detail levels read as sentences: one select per line in the narrow column of the steps. */
-.field-row.field-stack { flex-direction: column; align-items: stretch; gap: var(--block-gap); }
-.field-row.field-stack > .field { flex: none; }
-.more { margin-top: var(--block-gap); }
-.more > summary { cursor: pointer; color: var(--accent); font-size: var(--fs-2); }
-.more[open] > summary { margin-bottom: var(--title-gap); }
-.more > summary + * { margin-top: 0; } /* the summary's own space, not more */
-.draw-actions { margin-top: var(--block-gap); }
-.draw-actions + .help { margin-top: var(--help-gap); }
+.plan-step .chips { margin-top: 0; }
+.tile-count-row { margin: 6px 0 10px; }
+#selection-size:not(:empty)::before { content: "· "; }
+/* A line of the Plan: a name, its control, then what there is to say about it. Every control
+   starts and ends at the same place. */
+.plan-line {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--control-w); align-items: center; column-gap: 10px;
+  padding: 5px 0;
+}
+.plan-line > :not(:first-child, .plan-line-control) { grid-column: 1 / -1; margin: var(--help-gap) 0; }
+/* the flight plan's box and the photo colours' sliders stand clear of the controls above them */
+.plan-line > .flightplan-found, .plan-line > .tile-colours { margin: var(--block-gap) 0 var(--help-gap); }
+/* the sliders start where the other controls do; 10px is the gap of their row */
+@media (min-width: 561px) { .plan-steps .colour-row { grid-template-columns: minmax(0, 1fr) calc(var(--control-w) - 3.2em - 10px) 3.2em; } }
+.plan-line-name { display: flex; align-items: center; gap: 6px; }
+.plan-line-control { display: flex; align-items: center; gap: var(--gap); min-width: 0; min-height: var(--control-h); }
+.plan-line-control > select, .plan-line-control > input[type="text"], .plan-line-control > .field-combo { flex: 1 1 0; min-width: 0; }
+.plan-line-control > .with-unit { flex: 0 0 6.4em; }
+.plan-line-control > .btn { flex: none; }
+.plan-line-control.is-even > .btn { flex: 1 1 0; padding: 0 6px; }
+.plan-line-control > .switch input { width: 16px; }
+.plan-line .combo-list { right: auto; width: var(--control-w); }
+/* the "?" beside a name: it opens the words under the line (dom.js bindHelp) */
+.help-toggle {
+  appearance: none; flex: none; width: 16px; height: 16px; padding: 0; cursor: pointer;
+  border: 1px solid var(--line-2); border-radius: 50%; background: none; color: var(--fg-2);
+  font: inherit; font-size: var(--fs-3); line-height: 1;
+}
+.help-toggle:hover, .help-toggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+/* a part of a step that folds under its name */
+.more { border-top: 1px solid var(--line); }
+.more > summary { display: flex; align-items: center; gap: 8px; padding: var(--block-gap) 0; cursor: pointer; list-style: none; }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::before {
+  content: ""; width: 6px; height: 6px; margin: 0 3px 0 1px; transform: rotate(-45deg);
+  border: solid var(--fg-3); border-width: 0 1.5px 1.5px 0;
+}
+.more[open] { padding-bottom: var(--block-gap); }
+.more[open] > summary::before { transform: rotate(45deg); }
+/* as much room above a line as under it (5px: the padding of the .plan-line above) */
+.plan-zones { border-top: 1px solid var(--line); margin-top: calc(var(--block-gap) - 5px); padding: var(--block-gap) 0; }
+.plan-zones > :first-child { margin-top: 0; }
+/* Keep the build's buttons and its cost in reach at the foot of the window. */
+.plan-build { position: sticky; bottom: var(--statusbar-h); z-index: 5; margin-top: calc(-1 * var(--block-gap)); padding: 12px 0; background: var(--bg); }
+.plan-build > .help { margin: 0 0 var(--gap); text-align: right; }
+.plan-build > .actions-build { justify-content: flex-end; margin-top: 0; }
+.plan-build .btn { min-height: 38px; padding: 0 18px; }
+@media (max-height: 480px) { .plan-build { position: static; } } /* a low window has no room for it */
+/* keep the toast, and a field reached with the keyboard, above the build's bar */
+.is-build .plan-step * { scroll-margin-bottom: calc(var(--statusbar-h) + 100px); }
+body:has(.main > .screen:not([hidden]) > .is-build) .toast { bottom: calc(var(--statusbar-h) + 100px); }
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .shortcut-list { margin: 0; padding-left: 18px; font-size: var(--fs-2); color: var(--fg-2); }
 .shortcut-list li { padding: 1px 0; }
@@ -883,7 +952,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .zones-problems ul + p { margin-top: 6px; }
 .zones-empty, .zones-priority { margin: var(--gap) 0 0; }
 /* Above the list: the priority sentence (two zones or more) and the trash that deletes them all. */
-.zone-list-head { display: flex; align-items: flex-start; gap: 8px; margin-top: var(--gap); }
+.zone-list-head { display: flex; align-items: center; gap: 8px; margin-top: var(--gap); }
 .zone-list-head .zones-priority { margin: 0; flex: 1 1 auto; }
 /* A small trash that empties a list: the zones and the jobs after asking, the tile selection at
    once (nothing is deleted, and the selection is not saved). */
@@ -906,6 +975,14 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .zone-item > .zl-swatch { width: 8px; border-radius: 3px; background: var(--zl); }
 .zone-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .zone-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+/* The Plan's zones, spaced as its other settings: their lists start where the step's do, the
+   card's own edge taken off their width. */
+.plan-zones .zone-item { --control-w: calc(var(--line-w) - var(--gap) - 1px); padding: var(--gap); }
+.plan-zones :is(.zone-list, .zone-main, .zone-row) { gap: var(--gap); }
+.zone-line { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, var(--control-w)); align-items: center; column-gap: 10px; }
+.zone-line > * { font-size: var(--fs-2); } /* the longest level fits */
+.zone-row > .zone-notes { flex: 1 1 0; min-width: 0; }
+.zone-row > .btn-accent { flex: none; }
 .zone-row .zone-name { flex: 1 1 auto; font-weight: 600; }
 .zone-row select { flex: 1 1 auto; min-width: 0; }
 .zone-row select.cloud-level { flex: none; width: auto; max-width: 50%; } /* ZL16 to ZL11, beside its source */
@@ -919,6 +996,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .zone-hint-warn { color: var(--warn); }
 .zone-hint-fail { color: var(--fail); }
 .pill-region { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+/* between two levels the images are scaled: each a little over the next, or thin lines show */
+.leaflet-container.is-between-levels .leaflet-tile { width: 257px !important; height: 257px !important; mix-blend-mode: normal; }
 
 /* Leaflet's controls on the page's tokens (light and dark). */
 .plan-map.leaflet-container { background: var(--bg-3); font: 12px / 1.4 var(--font); }
@@ -1066,7 +1146,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .disk-list { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 0 0 var(--block-gap); }
 .disk-list dt { color: var(--fg-2); font-size: var(--fs-2); }
 .disk-list dd { margin: 0; font-variant-numeric: tabular-nums; }
-.disk-where { font-size: var(--fs-2); font-weight: 400; color: var(--fg-2); overflow-wrap: anywhere; }
+.disk-where { line-height: 1; font-size: var(--fs-2); font-weight: 400; color: var(--fg-2); overflow-wrap: anywhere; }
 .disk-shared { margin: 0 0 var(--block-gap); }
 .disk-shared summary { cursor: pointer; color: var(--fg-2); font-size: var(--fs-2); }
 .disk-shared summary + .help { margin: 4px 0 0; }
@@ -1385,6 +1465,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
   display: grid; grid-template-columns: max-content max-content minmax(0, 1fr);
   column-gap: 8px; row-gap: 5px; align-items: baseline;
 }
+.status-item .popover { overflow: auto; } /* foot.js sets its height */
 .popover li { display: contents; }
 .popover li .pill { justify-self: stretch; justify-content: center; }
 .popover li .name { font-family: var(--mono); }
@@ -1403,7 +1484,7 @@ html.in-frame .statusbar { padding-right: var(--frame-foot-w, 236px); min-height
 /* --------------------------------------------------------- toast */
 
 .toast {
-  position: fixed; right: 12px; bottom: calc(var(--statusbar-h) + 12px); z-index: 20;
+  position: fixed; right: 12px; bottom: calc(var(--statusbar-h) + 12px); z-index: 35;
   background: var(--fg); color: var(--bg); padding: 8px 12px; border-radius: var(--radius);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); max-width: 420px; font-size: var(--fs-2);
 }
@@ -1551,7 +1632,7 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 .choice input { margin: 3px 0 0; accent-color: var(--accent); flex: none; }
 .choice.is-disabled { cursor: default; opacity: 0.55; }
 .choice-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.choice-tag { margin-left: 6px; font-size: var(--fs-3); font-weight: 400; padding: 0 5px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.choice-tag { margin-left: 2px; font-size: var(--fs-3); font-weight: 400; padding: 0 5px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
 .choice-note { font-size: var(--fs-2); color: var(--fg-2); }
 .question-select, .question-path { width: 100%; }
 .sub-question { margin: var(--block-gap) 0 0; padding: 0; border: 0; min-width: 0; }
@@ -1659,13 +1740,13 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 /* narrower than a field's whole column, on the line of its label and buttons */
 .settings-new input.settings-new-input { width: 240px; max-width: 100%; }
 .settings-new-help { flex-basis: 100%; margin: 0; }
-/* the sentence across the whole step, its button under it: beside it, in the Plan's column, the
-   sentence ran down six short lines (a user, 2026-11-02) */
-.plan-settings { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap); margin-top: var(--gap); }
-.plan-settings .help { margin: 0; }
+.plan-settings { display: flex; align-items: center; gap: 16px; margin-top: var(--block-gap); border-top: 1px solid var(--line); padding-top: var(--block-gap); }
+.plan-panel:has(> .more) + .plan-settings { margin-top: 0; } /* the fold above has its own room */
+.plan-settings .help { margin: 0; flex: 1 1 0; }
+.plan-settings .btn { flex: none; }
 /* No X-Plane 12 folder known: said before Estimate, with the way to give it (app.js xplaneNotice). */
 .plan-xplane, .plan-unsaved {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: var(--gap);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: var(--gap) 0;
   padding: 6px 10px; border-radius: var(--radius); font-size: var(--fs-2);
   background: var(--warn-soft); color: var(--fg); border: 1px solid var(--warn); border-left-width: 3px;
 }
@@ -1684,18 +1765,9 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 .stopped-card p { margin: 0; color: var(--fg-2); }
 
 
-/* Step 1's ways of choosing squares: the airport and the flight plan, in plain sight since a user
-   never opened the "Other ways" line (2026-09-19). */
-.plan-way { margin-top: var(--gap); align-items: flex-end; }
-/* The flight plan: its title, its button under it, then its words, a paragraph like the others.
-   Beside the words, the button stood against their last line (a user, 2026-09-25). */
-.flightplan { margin-top: var(--gap); }
-.flightplan > .btn { margin-bottom: var(--gap); }
-.flightplan-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--gap); }
 /* The flight plan once read: its route, then its two groups of squares, each with its level on the
    right, in two columns so the lists line up (a user, 2026-09-22), then what did not fit. */
 .flightplan-found {
-  margin-top: var(--gap);
   padding: var(--gap);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1703,8 +1775,8 @@ th[aria-sort="descending"] .th-sort::after { content: " \25BC"; font-size: 0.8em
 }
 .flightplan-what { margin: 0 0 var(--gap); font-size: var(--fs-2); color: var(--fg-2); }
 .flightplan-groups {
-  display: grid; grid-template-columns: minmax(0, max-content) minmax(0, max-content);
-  gap: 6px 12px; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--gap) 12px; align-items: center;
 }
 .flightplan-groups label { font-size: var(--fs-2); }
 /* The route's squares may be left out: a tick before its words (a user, 2026-09-25). */

@@ -22,7 +22,7 @@ Stream them as you fly, or build tiles to keep.
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/live/flight.png" alt="Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures" width="100%"></td>
-<td width="50%"><img src="docs/images/plan.png" alt="The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps" width="100%"></td>
+<td width="50%"><img src="docs/images/plan.png" alt="The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the steps of a build" width="100%"></td>
 </tr>
 <tr>
 <td width="50%">Real photos ready ahead of your aircraft wherever you fly, with nothing to build first. X-Plane never waits in flight. It needs the internet for the photos; the ground is X-Plane's own, nothing to install first.</td>
@@ -83,11 +83,11 @@ Python inside.
 
 Opening OrthoStudio XP shows its page in a window of its own, which works like any window on your
 system; opening it again brings that window back. It keeps a browser's habits: Cmd+F or Ctrl+F
-finds text on the page, and Cmd or Ctrl with `+`, `-` and `0` changes the text size, which it
-remembers. When a newer version is out, a line at the top of the page says so, in Build and in
-Live alike. On macOS, Windows and Linux, *Install and relaunch* downloads it and installs it:
-OrthoStudio XP quits, then opens again in its new version, your tiles and settings kept; it asks
-first while a build or Live runs.
+finds text on the page, Cmd+R or Ctrl+R loads the page again, and Cmd or Ctrl with `+`, `-` and `0`
+changes the text size, which it remembers. When a newer version is out, a line at the top of the
+page says so, in Build and in Live alike. On macOS, Windows and Linux, *Install and relaunch*
+downloads it and installs it: OrthoStudio XP quits, then opens again in its new version, your tiles
+and settings kept; it asks first while a build or Live runs.
 Where the app cannot replace itself (the Windows zip, a folder it cannot write), the line links to
 its release page instead.
 The version number beside the app's name is a button: click it to check for updates yourself.
@@ -188,7 +188,7 @@ that builds them faster.
 
 - **A map to choose from**: click the squares you want, draw sharper zones around airports or where
   you fly low, or a coarser one where a source's sharper photos are cloudy, and see the cost (disk,
-  download, time) before you build.
+  download, time) before you build. The map fills the window, whatever your screen.
 - **Fast**: a ZL16 tile with nothing in the cache in 53 s, an unchanged tile again in under 0.1 s
   (Apple M4 Pro, home connection of 418 to 485 Mbit/s).
 - **Settings in plain words**, sorted by subject, three presets, and every Ortho4XP setting, the
@@ -208,7 +208,7 @@ OrthoStudio XP Live works as XPME and AutoOrtho do from the pilot's seat, with
 no virtual disk between X-Plane and its textures: it builds them beside X-Plane as ordinary files.
 
 - **X-Plane never waits in flight.** It waits only on its loading screen at a flight's start; with
-  "Prepare my departure before starting the flight", not even there.
+  "Prepare my departure", not even there.
 - **Jump ahead in flight**, from Live's window or X-Plane's Plugins menu: to 10 NM before your
   SimBrief plan's top of descent, a point of it, or some minutes along the route. X-Plane waits
   while the ground there is built, made early in cruise for the top of descent, then the aircraft is there, at the same height and speed; in

@@ -30,6 +30,8 @@ export function applyTextSize(percent, root = document.documentElement) {
   } catch (_e) {
     // ignore: the settings say it again at the next start
   }
+  // what the page measures, such as the place of its map, moves with the text
+  root.ownerDocument.defaultView.dispatchEvent(new Event("resize"));
 }
 
 /** The text size the page was left at, one of TEXT_SIZES. */

@@ -915,7 +915,7 @@ function radios(view, id, name, current) {
     return h("label", { class: `choice${c.disabled ? " is-disabled" : ""}` },
       input,
       h("span", { class: "choice-text" },
-        h("span", { class: "choice-label" }, c.label, c.recommended ? h("span", { class: "choice-tag" }, t("settings.recommended")) : null),
+        h("span", { class: "choice-label" }, c.label, " ", c.recommended ? h("span", { class: "choice-tag" }, t("settings.recommended")) : null),
         c.note ? h("span", { class: "choice-note" }, c.note) : null));
   }));
 }

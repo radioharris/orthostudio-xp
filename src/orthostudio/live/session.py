@@ -462,7 +462,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
         raise RefusedError(
             f"no mesh: {which} not there (its disk unplugged?), and no region is installed. Plug "
-            "it in, or install the region you fly over in the Live window (Settings, The mesh, "
+            "it in, or install the region you fly over in the Live window (Settings, Live's mesh, "
             "by region)"
         )
     # the files the DSFs name come from the regions while Live streams, round the aircraft
@@ -476,7 +476,7 @@ def prepare(options: Options, log: Log) -> Prepared:
         )
     if not sources:
         raise RefusedError(
-            "no mesh yet: install the region you fly over, in the Live window (Settings, The "
+            "no mesh yet: install the region you fly over, in the Live window (Settings, Live's "
             "mesh, by region)"
             + ("" if other.folders else "; or choose another tool's mesh in its Settings")
         )
@@ -633,12 +633,12 @@ def _chosen_or_refuse(chosen: OtherFolder, log: Log) -> None:
     if unused == "unnamed":
         raise RefusedError(
             "another tool's mesh is chosen without its folder: choose it in the Live window "
-            "(Settings, The mesh, by region)"
+            "(Settings, Mesh)"
         )
     if unused == "gone":
         raise RefusedError(
             f"the mesh chosen, {folder}, is not there (its disk unplugged?): plug it in, or choose "
-            "another mesh in the Live window (Settings, The mesh, by region)"
+            "another mesh in the Live window (Settings, Mesh)"
         )
     unreadable = [name for name, why in found.refused if why == "unreadable"]
     if unused == "no_mesh" and unreadable:  # a broken link, a file gone: not the wrong folder
@@ -650,7 +650,7 @@ def _chosen_or_refuse(chosen: OtherFolder, log: Log) -> None:
         aside = "; ".join(f"{name} ({why})" for name, why in found.refused) or "no scenery pack"
         raise RefusedError(
             f"the mesh chosen, {folder}, holds no mesh Live can use ({aside}): choose the folder "
-            "that holds its packs in the Live window (Settings, The mesh, by region)"
+            "that holds its packs in the Live window (Settings, Mesh)"
         )
     roads = ", ".join(p.name for p in found.overlays) or "none from it"
     log(

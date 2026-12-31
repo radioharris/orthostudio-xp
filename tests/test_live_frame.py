@@ -12,6 +12,7 @@ import json
 import shutil
 import socket
 import subprocess
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -65,6 +66,9 @@ def test_only_what_the_pages_know_is_kept() -> None:
         "zoom": 1.0,
     }
     assert clean_prefs({"language": "fr", "theme": ""}) == {"language": "fr", "theme": ""}
+    assert clean_prefs({"smallMap": 1}) == {} and clean_prefs({"smallMap": True}) == {
+        "smallMap": True
+    }
     assert clean_prefs("nothing") == {}
 
 
@@ -173,6 +177,9 @@ def test_osxp_s_part_starts_its_engine_behind_its_opening_page(
     monkeypatch.setattr(desktop, "open_while_starting", opening)
     monkeypatch.setattr(desktop, "start_engine", started.append)
     assert frame.ensure("build") == "http://127.0.0.1:5555/" and started == [log]
+    # loaded again while the engine starts: the opening page again, and no other engine
+    monkeypatch.setattr(desktop, "holds_an_engine", lambda: True)
+    assert frame.ensure("build") == "http://127.0.0.1:5555/" and started == [log]
     assert frame.ensure("elsewhere") == ""
 
 
@@ -180,8 +187,11 @@ def test_live_s_part_is_set_up_in_this_program_the_welcome_once(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opened: list[tuple[int, str]] = []
+    ready = threading.Event()  # Live answers, set up
 
     def opening(port: int, *, log: Path, browser: Any, path: str = "", **kw: Any) -> bool:
+        if ready.is_set():
+            return False
         opened.append((port, path))
         browser(f"http://127.0.0.1:6666/{path}")
         return True
@@ -192,17 +202,21 @@ def test_live_s_part_is_set_up_in_this_program_the_welcome_once(
 
     def fake_set_up(port: int, *, front: Any) -> tuple:
         fronts.append(front)
+        ready.wait(30)
         return control, SimpleNamespace(should_exit=False), None, None, None, (("its code", 0.1),)
 
     monkeypatch.setattr(web, "_set_up", fake_set_up)
     frame = Frame(home / "serve.log", first="live", welcome=True)
     assert frame.given()["welcome"] is True
     assert frame.ensure("live", welcome=True) == "http://127.0.0.1:6666/welcome"
+    # loaded again while Live is set up: the opening page again, the question still to come
+    assert frame.ensure("live", welcome=True) == "http://127.0.0.1:6666/welcome"
+    ready.set()
     assert wait_for(lambda: web._here is not None and web._here.control is control)
-    assert control.in_frame is True and opened == [(LIVE_PORT, "welcome")]
-    # again (the welcome answered building, the frame let its page go): Live's page, set up once
-    assert frame.ensure("live", welcome=True) == f"http://127.0.0.1:{LIVE_PORT}/"
-    assert len(opened) == 1 and len(fronts) == 1 and frame.given()["welcome"] is False
+    assert control.in_frame is True and opened == [(LIVE_PORT, "welcome")] * 2
+    assert frame.ensure("live", welcome=True) == f"http://127.0.0.1:{LIVE_PORT}/welcome"
+    # answered (the frame says so): Live's page, set up once
+    assert frame.ensure("live") == f"http://127.0.0.1:{LIVE_PORT}/" and len(fronts) == 1
 
 
 # -- closing ---------------------------------------------------------------------------------------
@@ -408,7 +422,7 @@ def _node(script: str, cwd: Path) -> Any:
 
 
 EMBED_SCRIPT = """
-import { askFrame, bindFrame, frameOrigin, zoomStep } from "./embed.js";
+import { askFrame, isBehind, bindFrame, frameOrigin, isReloadKey, zoomStep } from "./embed.js";
 const out = {};
 const top = {};
 top.parent = top;
@@ -438,6 +452,10 @@ out.steps = [
   { metaKey: true, key: "=" }, { ctrlKey: true, key: "-" }, { metaKey: true, key: "0" },
   { metaKey: true, altKey: true, key: "=" }, { key: "=" },
 ].map(zoomStep);
+out.reloads = [
+  { metaKey: true, key: "r" }, { ctrlKey: true, key: "R" }, { key: "F5" },
+  { key: "r" }, { metaKey: true, altKey: true, key: "r" }, { metaKey: true, key: "f" },
+].map(isReloadKey);
 const f = make("http://127.0.0.1:8640");
 const seen = [];
 const page = {
@@ -458,10 +476,15 @@ send({ type: "frame:show", screen: "elsewhere" }, "https://example.com");
 send({ type: "frame:show", screen: "elsewhere" }, "http://127.0.0.1:8640", {});
 send({ type: "frame:prefs", prefs: { theme: "dark" } });
 send({ type: "frame:foot", width: 240.4 });
+send({ type: "frame:hidden" });
+out.behind = [isBehind()];
 send({ type: "frame:shown" });
+out.behind.push(isBehind());
 send({ type: "frame:update" });
 send({ type: "frame:update-read" });
 f.keys.forEach((fn) => fn({ metaKey: true, key: "=", preventDefault() {} }));
+f.keys.forEach((fn) => fn({ metaKey: true, key: "r", preventDefault() {} }));
+f.keys.forEach((fn) => fn({ metaKey: true, key: "r", repeat: true, preventDefault() {} }));
 tell();
 out.bound = {
   classes: f.classes, posted: f.posted.map(([type, origin]) => [type, origin]), seen,
@@ -478,6 +501,7 @@ def test_a_page_in_the_frame_leaves_it_its_bars_and_follows_it(tmp_path: Path) -
     got = _node(EMBED_SCRIPT, ui_dir())
     assert got["origins"] == ["", "", "http://127.0.0.1:8640"]  # the loopback's frame alone
     assert got["steps"] == [1, -1, 0, None, None]
+    assert got["reloads"] == [True, True, True, False, False, False]
     bound = got["bound"]
     assert bound["classes"] == ["in-frame"]  # its bars hidden (styles.css)
     origin = "http://127.0.0.1:8640"
@@ -486,6 +510,7 @@ def test_a_page_in_the_frame_leaves_it_its_bars_and_follows_it(tmp_path: Path) -
         ["page:ready", origin],
         ["page:tabs", origin],
         ["page:zoom", origin],  # Cmd+plus typed in the page: the window's zoom, the frame's
+        ["page:reload", origin],  # once, even while the key is held down
         ["page:tabs", origin],
     ]
     # its foot's height, and the room its scroll bar takes on its right, which the frame's foot
@@ -504,6 +529,7 @@ def test_a_page_in_the_frame_leaves_it_its_bars_and_follows_it(tmp_path: Path) -
         ["read"],
     ]
     assert bound["style"] == {"--frame-foot-w": "241px"} and bound["resized"] == 1
+    assert got["behind"] == [True, False]
     assert got["outside"] == ["function", 0, 0]  # outside the frame nothing changes
     assert got["ask"] == [True, False]
 
@@ -539,6 +565,29 @@ def test_the_frame_s_own_words_and_steps(tmp_path: Path) -> None:
     assert got["dates"] == ["29 novembre 2026", "29 November 2026", "soon"]
 
 
+def test_a_map_made_smaller_on_one_page_is_on_the_other_too(tmp_path: Path) -> None:
+    js = (FRAME_DIR / "frame.js").read_text(encoding="utf-8")
+    heard = js[js.index("function heard(event) {") :]
+    tell = js[js.index("function tellPage(part) {") :]
+    chosen = js[js.index("function choices() {") :]
+    got = _node(
+        "const PARTS = ['build', 'live'], LOOPBACK = /./, build = {}, live = {}, out = [];"
+        "const frames = { build: { contentWindow: build }, live: { contentWindow: live } };"
+        "let smallMap = false;"
+        "const language = () => 'en', savedTextSize = () => 100, savedZoom = () => 1;"
+        "const document = { documentElement: { dataset: {} } }, footRoom = () => 0;"
+        "const post = (p, m) => { if (m.prefs) out.push([p, m.prefs.smallMap]); };"
+        "const keep = () => out.push(['kept', choices().smallMap]);"
+        + "".join(part[: part.index("\n}\n") + 3] for part in (heard, tell, chosen))
+        + "for (const [source, small] of [[live, true], [build, false]])"
+        "  heard({ source, origin: 'x', data: { type: 'page:small-map', small } });"
+        "process.stdout.write(JSON.stringify(out));",
+        tmp_path,
+    )
+    # never told back to the page it was chosen on: a second click may already have changed it
+    assert got == [["build", True], ["kept", True], ["live", False], ["kept", False]]
+
+
 def test_the_dot_of_unsaved_settings_leaves_the_tabs_in_place(tmp_path: Path) -> None:
     """A tab drawn again during a press would lose the click."""
     js = (FRAME_DIR / "frame.js").read_text(encoding="utf-8")
@@ -567,6 +616,51 @@ def test_the_dot_of_unsaved_settings_leaves_the_tabs_in_place(tmp_path: Path) ->
         tmp_path,
     )
     assert got == [[1, False, ""], [1, True, "Not saved"], [1, False, ""], [2, True, "Not saved"]]
+
+
+def test_a_reload_asks_before_losing_settings_and_comes_back_to_the_same_screen(
+    tmp_path: Path,
+) -> None:
+    js = (FRAME_DIR / "frame.js").read_text(encoding="utf-8")
+
+    def function(name: str) -> str:
+        body = js[js.index(f"function {name}(") :]
+        return body[: body.index("\n}\n") + 3]
+
+    updating = js[js.index("const updating = ") :].split("\n")[0]
+    got = _node(
+        "const PARTS = ['build'], LOOPBACK = /./, page = {}, shownPart = 'build', out = [];"
+        "const frames = { build: { contentWindow: page } }, backTo = { build: '' };"
+        "const currentOf = { build: 'library' }, unsavedOf = { build: '' };"
+        "const forget = (p) => { out.push(['forget', p]); currentOf[p] = ''; };"
+        "const show = (p) => out.push(['show', p]);"
+        "const post = (p, m) => out.push([m.type, m.screen]);"
+        "const adopt = () => {}, tellPage = () => {};"
+        "const updateOf = { build: null }, drawUpdate = () => {};"
+        f"{updating}"
+        "let open = null, closed;"
+        "const document = { querySelector: () => open };"
+        "const dialog = { addEventListener: (_type, fn) => { closed = fn; },"
+        " showModal: () => { out.push(['ask']); open = dialog; } };"
+        "const answer = (value) => { dialog.returnValue = value; open = null; closed(); };"
+        "const $ = () => dialog;"
+        f"{function('reload')}{function('askReload')}{function('askIn')}{function('heard')}"
+        "const ready = () => heard({ source: page, origin: 'x', data: { type: 'page:ready' } });"
+        "const askWelcome = {};"
+        "askReload(); askReload(); ready(); ready();"
+        "currentOf.build = 'settings'; unsavedOf.build = 'Not saved';"
+        "askReload(); askReload(); answer('stay'); askReload(); answer('reload');"
+        "updateOf.build = { state: 'updating' }; askReload();"
+        "process.stdout.write(JSON.stringify(out));",
+        tmp_path,
+    )
+    # one address at a time: WebKit may drop the page asked while the frame is being emptied
+    assert "about:blank" not in function("forget") + function("reload") + function("show")
+    gone = [["forget", "build"], ["show", "build"]]
+    # back on its screen, once, even when asked again before the page has said its own
+    assert got[:5] == [*gone, *gone, ["frame:show", "library"]]
+    # nothing at all while an update installs
+    assert got[5:] == [["ask"], ["ask"], *gone]  # Stay loads nothing, one question at a time
 
 
 def test_the_pages_mark_what_they_leave_the_frame() -> None:

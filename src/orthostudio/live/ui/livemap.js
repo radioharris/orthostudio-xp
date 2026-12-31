@@ -17,6 +17,7 @@
 
 import { AIRPORTS_MIN_ZOOM, BORDERS_MAX_ZOOM, createBaseMap, escapeHtml } from "./basemap.js";
 import { h } from "../static/dom.js";
+import { isBehind } from "../static/embed.js";
 import { tileName } from "../static/geo.js";
 import { pageKeep, pageKept } from "../static/kept.js";
 import { drawLegend, groupHead, legendList, legendOpen, legendRow, legendToggle } from "../static/legend.js";
@@ -208,7 +209,7 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
    * engine has built or made coarser any since. */
   async function drawBuilt(fresh = true) {
     clearTimeout(builtTimer);
-    if (!el.offsetParent) { // its screen is hidden: nothing asked until it is shown (shown())
+    if (isBehind() || !el.offsetParent) { // hidden: nothing asked until it is shown (shown())
       if (streaming) builtTimer = setTimeout(() => drawBuilt(false), BUILT_EVERY_MS);
       return;
     }

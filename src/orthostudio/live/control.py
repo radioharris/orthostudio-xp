@@ -582,6 +582,7 @@ class LiveControl:
             "log_seq": seq,
             "log_file": None if self.log_file is None else str(self.log_file),
             "platform": platform_name(),  # mac, win or lin: what the file manager is called
+            "user_home": str(Path.home()),  # the page writes it "~"
             # what keeps Start back, a download of a region too (:meth:`start`)
             "checks": {**self.checks(), "downloading": self.downloading()},
             "settings": self._settings().model_dump(),

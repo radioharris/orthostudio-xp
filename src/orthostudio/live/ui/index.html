@@ -14,8 +14,8 @@
 <meta name="referrer" content="no-referrer">
 <title>OrthoStudio XP Live</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="static/styles.css">
 <link rel="stylesheet" href="static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="static/styles.css">
 <link rel="stylesheet" href="live/live.css">
 </head>
 <body>
@@ -60,98 +60,102 @@
   </div>
 <section id="screen-live" class="screen" aria-labelledby="state-title">
   <!-- OrthoStudio XP's Plan layout (.plan-flow): the map on the left, large, and on the right the
-       state with what to choose and do, then the flight and the textures; under them the checks
-       and the log -->
+       state with what to choose and do, then the flight and the textures -->
   <div class="plan-flow">
     <div class="map-col">
-      <section class="question live-map-card">
-        <div class="live-map-head">
-          <h2 class="question-title" data-i18n="map.title">Map</h2>
-          <div class="live-map-tools">
-            <label class="live-map-toggle"><input type="checkbox" id="map-details" checked>
-              <span data-i18n="map.details">Details</span></label>
-            <label class="live-map-toggle"><input type="checkbox" id="map-follow" checked>
-              <span data-i18n="map.follow">Follow the aircraft</span></label>
-            <button type="button" class="btn" id="map-route" data-i18n="map.route">Show my SimBrief route</button>
-          </div>
+      <!-- the map's title and tools, as tall as the head of Build's Plan -->
+      <div class="screen-head live-map-head">
+        <h2 data-i18n="map.title">Map</h2>
+        <div class="live-map-tools">
+          <label class="live-map-toggle"><input type="checkbox" id="map-details" checked>
+            <span data-i18n="map.details">Details</span></label>
+          <label class="live-map-toggle"><input type="checkbox" id="map-follow" checked>
+            <span data-i18n="map.follow">Follow the aircraft</span></label>
+          <button type="button" class="btn" id="map-route" data-i18n="map.route">Show my SimBrief route</button>
         </div>
-        <div class="live-map-wrap">
-          <div class="live-map" id="live-map"></div>
-          <!-- over the map's top: the texture under the pointer, told as it changes -->
-          <div class="live-map-bar is-hint" id="map-info" aria-live="polite"></div>
-          <!-- laid on the map, as on OrthoStudio XP's Plan map: its legend, folded away or open,
-               with a box for each layer under "Show" (livemap.js, static/legend.js) -->
-          <div class="map-legend" id="map-legend"></div>
-        </div>
-        <p class="question-help is-warn" id="map-error" hidden></p>
-      </section>
+      </div>
+      <div class="map-wrap">
+        <div class="plan-map live-map" id="live-map"></div>
+        <!-- makes the map smaller on a very wide window, as on Build's Plan (static/mapsize.js) -->
+        <button type="button" class="map-size" id="map-size"><span class="icon icon-map-size" aria-hidden="true"></span></button>
+        <!-- over the map's top: the texture under the pointer, told as it changes -->
+        <div class="live-map-bar is-hint" id="map-info" aria-live="polite"></div>
+        <!-- laid on the map, as on OrthoStudio XP's Plan map: its legend, folded away or open,
+             with a box for each layer under "Show" (livemap.js, static/legend.js) -->
+        <div class="map-legend" id="map-legend"></div>
+        <!-- why the route could not be shown, in the same place as the notices of Build's map -->
+        <p class="map-notice" id="map-error" role="status" hidden></p>
+      </div>
     </div>
 
     <!-- the right column, OrthoStudio XP's steps: the state with what to choose and do, then
          the flight and the textures -->
     <div class="plan-steps">
+      <!-- the state over the cards, level with the map's title; live.js drawState replaces these
+           words once Live answers -->
+      <div class="live-state-head" id="state-head" aria-live="polite">
+        <span class="dot" id="state-dot"></span>
+        <h1 id="state-title" data-i18n="state.checking">Checking…</h1>
+      </div>
+      <!-- each message stands under the line it is about -->
       <section class="plan-step live-state" aria-live="polite">
-        <div class="live-state-head">
-          <span class="dot" id="state-dot"></span>
-          <h1 id="state-title"></h1>
+        <div class="live-lead" id="state-lead-row">
+          <p class="plan-step-lead" id="state-lead" data-i18n="state.checking_lead">Live is reading X-Plane's folders.</p>
+          <!-- the settings' Delete… dialog, from here too -->
+          <button type="button" class="btn btn-icon btn-danger btn-trash" id="delete-here" data-i18n-title="action.delete"
+                  title="Delete what Live keeps…" disabled>
+            <span class="icon icon-bin" aria-hidden="true"></span>
+            <span class="sr-only" data-i18n="action.delete">Delete what Live keeps…</span>
+          </button>
         </div>
-        <p class="question-help" id="state-lead"></p>
-        <div class="live-hold" id="hold" hidden>
+        <div id="hold" hidden>
           <div class="progress"><span id="hold-bar"></span></div>
           <p class="question-help num" id="hold-text"></p>
         </div>
         <p class="error-inline" id="state-error" role="alert" hidden></p>
+        <p class="error-inline" id="refused" role="alert" hidden></p>
         <p class="question-help is-warn" id="tint-note" hidden></p>
-        <!-- the photos' season: the stream's, else what the next start takes (Settings, Season) -->
-        <p class="question-help" id="season-note"></p>
-        <!-- the photos and their two zooms on one line (the user, 2026-10-09), chosen first, before
-             Start: saved as soon as chosen; the photos' credit and licence at the foot of the map
-             (basemap.js), what each zoom does in its hover (live.js drawZooms) -->
-        <div class="sub-question">
-          <div class="live-source-row">
-            <div class="field live-source-field">
-              <label for="set-provider" data-i18n="source.title">Photo source</label>
-              <select id="set-provider" name="provider" class="question-select"></select>
-            </div>
-            <!-- one list of combinations (live.js ZOOM_CHOICES); the two
-                 zooms chosen apart before, kept here in case they come back (live.js, the same):
-            <div class="field">
-              <label for="set-max-zoom" data-i18n="zoom.max">Zoom</label>
-              <select id="set-max-zoom" name="max_zoom" class="question-select"></select>
-            </div>
-            <div class="field">
-              <label for="set-max-zoom-airports" data-i18n="zoom.airports">Airports</label>
-              <select id="set-max-zoom-airports" name="max_zoom_airports" class="question-select"></select>
-            </div>
-            -->
-            <div class="field">
-              <label for="set-zooms" data-i18n="zoom.max">Zoom</label>
-              <select id="set-zooms" name="zooms" class="question-select"></select>
-            </div>
-          </div>
+        <!-- the photos and their zoom, chosen before Start and saved as soon as chosen; the photos'
+             credit and licence are at the foot of the map (basemap.js) -->
+        <div class="plan-line">
+          <label for="set-provider" data-i18n="source.title">Photo source</label>
+          <div class="plan-line-control"><select id="set-provider" name="provider" class="question-select"></select></div>
           <p class="question-help is-warn" id="provider-note" hidden></p>
+          <!-- while Live runs, a source refusing this computer or answering nothing, or the backup
+               giving the photos meanwhile, a note (live.js sourceView) -->
+          <p class="error-inline" id="source-trouble" role="alert" hidden></p>
+          <p class="error-inline" id="source-error" role="alert" hidden></p>
+        </div>
+        <!-- one list of combinations (live.js ZOOM_CHOICES); the two
+             zooms chosen apart before, kept here in case they come back (live.js, the same):
+        <div class="field">
+          <label for="set-max-zoom" data-i18n="zoom.max">Zoom</label>
+          <select id="set-max-zoom" name="max_zoom" class="question-select"></select>
+        </div>
+        <div class="field">
+          <label for="set-max-zoom-airports" data-i18n="zoom.airports">Airports</label>
+          <select id="set-max-zoom-airports" name="max_zoom_airports" class="question-select"></select>
+        </div>
+        -->
+        <div class="plan-line">
+          <label for="set-zooms" data-i18n="zoom.max">Zoom</label>
+          <div class="plan-line-control"><select id="set-zooms" name="zooms" class="question-select"></select></div>
           <!-- ZL17 or ZL19 on a computer with less memory than they need -->
           <p class="question-help is-warn" id="zoom-memory" hidden></p>
           <!-- X-Plane's texture quality below Maximum: X-Plane shows one zoom less, or more -->
           <p class="question-help is-warn" id="zoom-quality" hidden></p>
           <!-- ZL17 or ZL19 chosen with less disk space than they need: raised (settings.disk_floor) -->
           <p class="question-help is-warn" id="zoom-disk" hidden></p>
-          <!-- while Live runs, a source refusing this computer or answering nothing, or the backup
-               giving the photos meanwhile, a note (live.js sourceView) -->
-          <p class="error-inline" id="source-trouble" role="alert" hidden></p>
-          <p class="error-inline" id="source-error" role="alert" hidden></p>
         </div>
         <!-- a departure built before X-Plane loads it: X-Plane then passes its loading screen at once -->
-        <div class="sub-question">
-          <label class="sub-question-title" for="departure" data-i18n="departure.title">Prepare my departure before starting the flight</label>
-          <div class="path-row">
-            <!-- what it is for, in the hover of the box and of its button (the user, 2026-10-09:
-                 room in the block) -->
-            <input type="text" id="departure" name="departure" class="question-path live-departure-input" spellcheck="false" autocomplete="off" maxlength="40"
+        <div class="plan-line">
+          <div class="plan-line-name"><label for="departure" data-i18n="departure.title">Prepare my departure</label> <button type="button" class="help-toggle" aria-expanded="false" aria-controls="departure-help" data-i18n-aria-label="help.explain" aria-label="Explain">?</button></div>
+          <div class="plan-line-control">
+            <input type="text" id="departure" name="departure" class="live-departure-input" spellcheck="false" autocomplete="off" maxlength="40"
                    data-i18n-placeholder="departure.placeholder" placeholder="ICAO, e.g. LFMN"
                    data-i18n-title="departure.help" title="Built before X-Plane loads the flight: no wait on its loading screen.">
             <button type="button" class="btn" id="departure-btn" data-i18n="departure.prepare"
-                    data-i18n-title="departure.help" title="Built before X-Plane loads the flight: no wait on its loading screen.">Prepare</button>
+                    data-i18n-title="departure.help" title="Built before X-Plane loads the flight: no wait on its loading screen." disabled>Prepare</button>
           </div>
           <!-- the plan the box comes from, and a button asking SimBrief at once for a newer one -->
           <p class="question-help" id="departure-plan" hidden><span id="departure-plan-text"></span>
@@ -161,6 +165,7 @@
                 <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </button></p>
+          <p class="question-help" id="departure-help" data-i18n="departure.help" hidden>Built before X-Plane loads the flight: no wait on its loading screen.</p>
           <!-- a newer SimBrief plan than the box's, offered in OrthoStudio XP's yellow notice: never
                put in the box unasked -->
           <div class="overlay-notice live-departure-update" id="departure-update" role="status" hidden>
@@ -169,31 +174,22 @@
           </div>
           <p class="error-inline" id="departure-error" role="alert" hidden></p>
         </div>
-        <!-- Live's buttons, X-Plane's on their line (the user, 2026-10-09): Live first, then
-             X-Plane, the trash at the end -->
-        <div class="actions">
-          <button type="button" class="btn btn-primary" id="start-btn" data-i18n="action.start" hidden>Start Live</button>
-          <button type="button" class="btn btn-danger" id="stop-btn" data-i18n="action.stop" hidden>Stop</button>
+        <!-- Live's buttons first, then X-Plane's -->
+        <div class="actions live-actions">
+          <button type="button" class="btn btn-primary" id="start-btn" data-i18n="action.start" disabled>Start Live</button>
+          <button type="button" class="btn btn-danger" id="stop-btn" data-i18n="action.stop" hidden>Stop Live</button>
           <!-- Live's pause in flight, Resume once paused (live.js standbyView, Streamer.begin_standby) -->
           <button type="button" class="btn" id="standby-btn" data-i18n-title="action.standby_help"
-                  title="Stops downloading and building once what X-Plane will show around the aircraft is built. X-Plane flies on." hidden>Pause</button>
+                  title="Stops downloading and building once what X-Plane will show around the aircraft is built. X-Plane flies on." hidden>Pause Live</button>
           <button type="button" class="btn" id="xplane-btn" data-i18n="action.xplane" disabled>Start X-Plane</button>
           <button type="button" class="btn" id="leave-btn" data-i18n="action.leave" hidden>Leave it installed</button>
           <button type="button" class="btn btn-accent" id="uninstall-btn" data-i18n="action.uninstall" hidden>Take the pack out of X-Plane</button>
-          <!-- what Live keeps deleted from here too, Settings' Delete… dialog (the user, 2026-10-31:
-               in place of a From scratch box, which a Prepare starting Live did not read), at the
-               row's end as OrthoStudio XP's trashes are (.btn-trash) -->
-          <button type="button" class="btn btn-icon btn-danger btn-trash" id="delete-here" data-i18n-title="action.delete"
-                  title="Delete what Live keeps…" hidden>
-            <span class="icon icon-bin" aria-hidden="true"></span>
-            <span class="sr-only" data-i18n="action.delete">Delete what Live keeps…</span>
-          </button>
         </div>
       </section>
       <!-- the flight: X-Plane's state beside the title, the aircraft's three figures in boxes,
            then the rest -->
       <section class="plan-step">
-        <div class="job-head" id="flight-head">
+        <div class="job-head">
           <h2 class="question-title" data-i18n="flight.title">Flight</h2>
           <span class="pill" id="flight-state"></span>
         </div>
@@ -244,17 +240,6 @@
       </section>
     </div>
   </div>
-
-  <section class="question">
-    <h2 class="question-title" data-i18n="checks.title">Checks</h2>
-    <ul class="live-checks" id="checks"></ul>
-  </section>
-
-  <details class="log" id="log-box">
-    <summary data-i18n="log.title">Log</summary>
-    <p class="question-detected" id="log-file" hidden></p>
-    <pre id="log"></pre>
-  </details>
 </section>
 
 <section id="screen-settings" class="screen" hidden aria-labelledby="settings-title">
@@ -289,6 +274,12 @@
       <div id="subject-pane" class="subject-pane">
         <section class="subject" data-subject="mesh">
           <h2 class="subject-title" data-i18n="subject.mesh">Mesh and scenery</h2>
+          <!-- two cards of this layout only, filled from the regions' card (live.js PARTS) -->
+          <fieldset class="question is-absent" id="q-mesh" hidden>
+            <legend class="question-title" data-i18n="mesh.choice">Mesh</legend>
+            <p class="question-help" data-i18n="mesh.help">The ground under Live's photos.</p>
+          </fieldset>
+          <div class="question is-absent" id="q-others" hidden></div>
         </section>
         <section class="subject" data-subject="season">
           <h2 class="subject-title" data-i18n="subject.season">Season and night</h2>
@@ -326,8 +317,8 @@
            the regions' as the mesh shown wants them (showMesh); the chevron named « show » until
            static/legend.js setChevron names it -->
       <fieldset class="question" id="q-regions">
-        <legend class="question-title"><span class="fold-head" id="regions-head">
-          <span data-i18n="regions.title">The mesh, by region</span>
+        <legend class="question-title" id="regions-legend"><span class="fold-head" id="regions-head">
+          <span id="regions-title"><span id="regions-own" data-i18n="regions.title">The mesh, by region</span><span id="regions-spare" data-i18n="regions.spare_title" hidden></span></span>
           <span class="fold-badges" id="regions-badges"></span>
           <button type="button" class="legend-fold is-closed" id="regions-fold" aria-expanded="false" aria-controls="regions-body"
                   data-i18n-title="regions.fold_show" data-i18n-aria-label="regions.fold_show" title="Show the regions" aria-label="Show the regions"></button>
@@ -340,13 +331,13 @@
           <legend class="sub-question-title" data-i18n="mesh.choice">Mesh</legend>
           <div class="choices choices-side choices-boxed">
             <label class="choice"><input type="radio" name="mesh" value="xplane">
-              <span class="choice-text"><span class="choice-label"><span data-i18n="mesh.xplane">X-Plane</span><span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
+              <span class="choice-text"><span class="choice-label"><span data-i18n="mesh.xplane">X-Plane</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span> <span class="choice-tag is-used" data-i18n="mesh.used" hidden>used</span></span>
                 <span class="choice-note" data-i18n="mesh.xplane_note"></span></span></label>
             <label class="choice"><input type="radio" name="mesh" value="live">
-              <span class="choice-text"><span class="choice-label" data-i18n="mesh.live">Live</span>
+              <span class="choice-text"><span class="choice-label"><span data-i18n="mesh.live">Live</span> <span class="choice-tag is-used" data-i18n="mesh.used" hidden>used</span></span>
                 <span class="choice-note" data-i18n="mesh.live_note"></span></span></label>
             <label class="choice"><input type="radio" name="mesh" value="folder">
-              <span class="choice-text"><span class="choice-label" data-i18n="mesh.folder">Another tool's</span>
+              <span class="choice-text"><span class="choice-label"><span data-i18n="mesh.folder">Another tool's</span> <span class="choice-tag is-used" data-i18n="mesh.used" hidden>used</span></span>
                 <span class="choice-note" data-i18n="mesh.folder_note"></span></span></label>
           </div>
           <div class="path-row" id="mesh-folder-row" hidden>
@@ -357,8 +348,8 @@
           <p class="question-help" id="mesh-folder-said" hidden></p>
           <p class="question-help" id="mesh-scenery" hidden></p>
         </fieldset>
-        <div class="fold-body is-folded" id="regions-body">
-          <p class="question-help" data-i18n="regions.help"></p>
+        <div class="fold-body is-folded" id="regions-body" role="group" aria-labelledby="regions-title">
+          <p class="question-help" id="regions-help" data-i18n="regions.help"></p>
           <button type="button" class="btn" id="regions-update-all" data-i18n="regions.update_all" hidden>Update all</button>
           <ul class="regions" id="regions-ours"></ul>
           <p class="question-help" id="regions-loading" data-i18n="regions.loading" hidden>Asking for the list…</p>
@@ -367,13 +358,14 @@
           <p class="question-help" id="regions-where" hidden></p>
           <p class="question-help" data-i18n="regions.ours_source"></p>
         </div>
-        <div class="sub-question">
+        <div class="sub-question" id="others-block">
           <div class="fold-head" id="others-head">
             <label class="sub-question-title" for="set-other-mesh" data-i18n="other_mesh.title">Other meshes</label>
             <span class="fold-badges" id="others-badges"></span>
             <button type="button" class="legend-fold is-closed" id="others-fold" aria-expanded="false" aria-controls="others-body"
                     data-i18n-title="other_mesh.fold_show" data-i18n-aria-label="other_mesh.fold_show" title="Show the other meshes" aria-label="Show the other meshes"></button>
           </div>
+          <p class="question-help" id="others-lead" data-i18n="other_mesh.lead"></p>
           <div class="fold-body is-folded" id="others-body">
             <p class="question-help" data-i18n="other_mesh.help"></p>
             <!-- a folder typed, then Enter, or chosen: added at the bottom of the list -->
@@ -428,7 +420,7 @@
         <p class="question-help" data-i18n="overlays.help"></p>
         <div class="choices">
           <label class="choice"><input type="radio" name="overlays" value="auto">
-            <span class="choice-text"><span class="choice-label"><span data-i18n="overlays.auto">Yes</span><span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
+            <span class="choice-text"><span class="choice-label"><span data-i18n="overlays.auto">Yes</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
               <span class="choice-note" data-i18n="overlays.auto_note"></span></span></label>
           <label class="choice"><input type="radio" name="overlays" value="off">
             <span class="choice-text"><span class="choice-label" data-i18n="overlays.off">No</span>
@@ -441,7 +433,7 @@
         <p class="question-help" data-i18n="own_tiles.help"></p>
         <div class="choices">
           <label class="choice"><input type="radio" name="own_tiles" value="first">
-            <span class="choice-text"><span class="choice-label"><span data-i18n="own_tiles.first">Yours first</span><span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
+            <span class="choice-text"><span class="choice-label"><span data-i18n="own_tiles.first">Yours first</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
               <span class="choice-note" data-i18n="own_tiles.first_note"></span></span></label>
           <label class="choice"><input type="radio" name="own_tiles" value="under">
             <span class="choice-text"><span class="choice-label" data-i18n="own_tiles.under">Live everywhere</span>
@@ -498,7 +490,7 @@
             <span class="choice-text"><span class="choice-label" data-i18n="night.soft">Soft</span>
               <span class="choice-note" data-i18n="night.soft_note"></span></span></label>
           <label class="choice"><input type="radio" name="night" value="normal">
-            <span class="choice-text"><span class="choice-label"><span data-i18n="night.normal">Normal</span><span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
+            <span class="choice-text"><span class="choice-label"><span data-i18n="night.normal">Normal</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
               <span class="choice-note" data-i18n="night.normal_note"></span></span></label>
           <label class="choice"><input type="radio" name="night" value="strong">
             <span class="choice-text"><span class="choice-label" data-i18n="night.strong">Strong</span>
@@ -515,7 +507,7 @@
         <p class="question-help" id="rivers-help" data-i18n="rivers.help"></p>
         <div class="choices choices-side">
           <label class="choice"><input type="radio" name="rivers_fade" value="even">
-            <span class="choice-text"><span class="choice-label"><span data-i18n="rivers.even">Default</span><span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
+            <span class="choice-text"><span class="choice-label"><span data-i18n="rivers.even">Default</span> <span class="choice-tag" data-i18n="settings.recommended">recommended</span></span>
               <span class="choice-note" data-i18n="rivers.even_note"></span>
               <img class="choice-shot" src="live/images/rivers-even.jpg" alt="" width="240" height="152"></span></label>
           <label class="choice"><input type="radio" name="rivers_fade" value="soft">
@@ -596,6 +588,21 @@
      (static/textsize.js), in a browser too, and the window's zoom (static/zoom.js), shown in
      Live's own window once it says it scales the page. -->
 <footer class="statusbar live-statusbar" id="statusbar">
+  <!-- X-Plane's folder, as in the foot of OrthoStudio XP's page (live.js drawFoot) -->
+  <span class="status-item" id="status-xplane">X-Plane: <span class="mono" id="foot-xplane"></span>
+    <span class="pill pill-fail" id="foot-no-xplane" data-i18n="foot.no_xplane" hidden>X-Plane not found</span></span>
+  <!-- the checks (live.js drawChecks) and the log, each opening over the foot -->
+  <span class="status-item"><details name="foot">
+    <summary><span data-i18n="checks.title">Checks</span>: <span id="checks-count"></span></summary>
+    <div class="popover"><ul class="live-checks" id="checks"></ul></div>
+  </details></span>
+  <span class="status-item"><details class="live-log" name="foot">
+    <summary data-i18n="log.title">Log</summary>
+    <div class="popover log">
+      <p class="question-detected" id="log-file" hidden></p>
+      <pre id="log"></pre>
+    </div>
+  </details></span>
   <!-- the credits, in a dialog (static/credits.js) -->
   <button type="button" class="status-item status-credits" id="status-credits" data-i18n="credits.link" data-frame-owned>Credits</button>
   <label class="status-item status-text" data-i18n-title="app.text_size" data-frame-owned>

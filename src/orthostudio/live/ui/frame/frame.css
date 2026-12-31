@@ -8,8 +8,22 @@
 html, body.frame { height: 100%; }
 body.frame { display: flex; flex-direction: column; margin: 0; overflow: hidden; background: var(--bg); }
 
+/* wrap the bar onto a second line when the window is too narrow for it */
+.frame-top { flex-wrap: wrap; row-gap: 6px; height: auto; min-height: var(--topbar-h); padding-block: 5px; }
+.frame-top .nav-btn { white-space: nowrap; }
+.frame-top .topbar-tools { margin-left: auto; }
+/* bring the items closer in a narrow window, so that they stay on one line in every language */
+@media (max-width: 1120px) {
+  .frame-top { column-gap: 6px; }
+  .frame-top .nav-btn { padding-inline: 5px; }
+  .frame-top .frame-part { padding-inline: 8px; }
+}
+
 .frame-main { flex: 1; position: relative; min-height: 0; }
 .frame-page { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+/* the page not shown waits beside the window at its full size, so that it follows the zoom and comes
+   back without a jump; hidden instead, it can come back without its scrollbar on a Mac */
+.frame-page[inert] { transform: translateX(-200%); }
 
 /* Build | Live: which part the window shows, and the other's state in a word */
 .frame-parts {
@@ -38,16 +52,18 @@ body.frame { display: flex; flex-direction: column; margin: 0; overflow: hidden;
   border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-top-left-radius: var(--radius);
 }
 
-/* The author's messages (frame.js drawBell): a bell as the top bar's tools are drawn, a red dot
-   on its corner counting those not read */
-.frame-bell {
+/* The frame's own tools, drawn as the top bar's: loading the page again, and the author's messages
+   (frame.js drawBell), a red dot on the bell's corner counting those not read */
+.frame-tools { display: flex; gap: 6px; align-self: center; margin-left: 8px; }
+.frame-tool {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: var(--control-h); align-self: center; margin-left: 8px; padding: 0;
+  width: 28px; height: var(--control-h); padding: 0;
   font: inherit; cursor: pointer; background: transparent; color: var(--fg);
   border: 1px solid var(--line-2); border-radius: var(--radius);
 }
-.frame-bell .icon { width: 14px; height: 14px; }
-.frame-bell:hover { background: var(--bg-3); }
+.frame-tool .icon { width: 14px; height: 14px; }
+.frame-tool:hover { background: var(--bg-3); }
+.frame-tool:disabled { opacity: 0.5; cursor: default; background: transparent; }
 .frame-bell-count {
   position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px;
   border-radius: 8px; background: var(--fail); color: var(--bg-2);

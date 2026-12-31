@@ -16,6 +16,7 @@ const SHARP_ZOOM = 16; // a source stopping below it shows blurrier ortho up clo
 const $ = (id) => document.getElementById(id);
 
 let last = null; // the last status
+let refusal = null; // {text, when}: why the last button was refused, and the situation it was in
 let logSeq = 0;
 let providers = []; // GET /api/live/providers
 let saved = null; // the settings as saved: what "Undo my changes" goes back to
@@ -115,7 +116,7 @@ function drawFigures(box, figures, { lines = false } = {}) {
   box.classList.toggle("is-lines", lines);
   box.replaceChildren(...figures.map(({ value, label, beside, more, hover, problem }) => {
     const figure = document.createElement("div");
-    figure.className = "cost live-figure";
+    figure.className = "live-figure";
     const big = document.createElement("b");
     big.textContent = value;
     const name = document.createElement(beside ? "i" : "span");
@@ -300,13 +301,14 @@ export function holdText(start, mbs) {
   });
 }
 
-/** Live's pause (streamer.py begin_standby), null while Live does not stream: the button's words,
- * « Pause » while Live follows the aircraft (greyed at a start, in a jump, X-Plane silent),
- * « Resume » once asked, whatever its phase. */
+/** Live's pause (streamer.py begin_standby), null while Live does not stream or X-Plane is still to
+ * start: the button's words, « Pause Live » while Live follows the aircraft (greyed at a start, in a
+ * jump, X-Plane silent), « Resume Live » once asked, whatever its phase. */
 export function standbyView(status) {
   const standby = status.state === "streaming" ? status.stream?.streamer?.standby : null;
   if (!standby) return null;
   const on = Boolean(standby.state);
+  if (!on && !standby.can && !status.checks.xplane_running) return null;
   return {
     on,
     label: t(on ? "action.resume" : "action.standby"),
@@ -317,9 +319,10 @@ export function standbyView(status) {
 function drawState(status) {
   const [title, lead, dot] = headline(status);
   $("state-title").textContent = title;
-  $("state-lead").textContent = lead;
-  $("state-lead").hidden = !lead;
+  $("state-head").className = dot ? `live-state-head is-${dot}` : "live-state-head";
   $("state-dot").className = dot ? `dot dot-${dot}` : "dot";
+  $("state-lead").textContent = lead;
+  $("state-lead-row").hidden = !lead;
   const standby = standbyView(status);
   $("standby-btn").hidden = !standby;
   $("standby-btn").textContent = standby ? standby.label : t("action.standby");
@@ -342,6 +345,10 @@ function drawState(status) {
   const error = status.state === "idle" && status.error;
   $("state-error").hidden = !error;
   $("state-error").textContent = error ? t("state.error", { error: status.error }) : "";
+  if (refusal && refusal.when !== situation(status)) refusal = null;
+  $("refused").hidden = !refusal;
+  // written when it changes only: an alert is read aloud again each time it is written
+  if ($("refused").textContent !== (refusal?.text ?? "")) $("refused").textContent = refusal?.text ?? "";
   const source = sourceView(status);
   $("source-trouble").hidden = !source.text;
   // written when it changes only: an alert is read aloud again each time it is written
@@ -358,7 +365,6 @@ function drawState(status) {
   const tint = running ? Boolean(running.tint_8192) : Boolean(status.settings?.tint_8192);
   $("tint-note").hidden = !tint;
   $("tint-note").textContent = tint ? t(running ? "state.tint_on" : "state.tint_next") : "";
-  $("season-note").textContent = seasonText(running, status.settings);
   // the photos and their zooms: chosen before Start, and kept until Live stops
   $("set-provider").disabled = !idle;
   $("set-provider").title = idle ? "" : t("source.running");
@@ -366,9 +372,12 @@ function drawState(status) {
   $("start-btn").hidden = !idle;
   $("start-btn").disabled = Boolean(blocking(checks));
   $("delete-here").hidden = !idle;
+  $("delete-here").disabled = false; // index.html disables it until Live answers
   $("stop-btn").hidden = !["starting", "streaming"].includes(state);
   // X-Plane sees the pack and loads the plugin only if they are there when it starts
-  $("xplane-btn").disabled = !(state === "streaming" && !checks.xplane_running);
+  const canLaunch = state === "streaming" && !checks.xplane_running;
+  $("xplane-btn").disabled = !canLaunch;
+  $("xplane-btn").classList.toggle("btn-primary", canLaunch); // blue once it is the next step, as Start Live
   $("xplane-btn").hidden = checks.xplane_running || !["idle", "starting", "streaming"].includes(state);
   $("leave-btn").hidden = state !== "leaving";
   $("uninstall-btn").hidden = !(idle && checks.installed && !checks.xplane_running);
@@ -401,13 +410,15 @@ export function sourceView(status) {
 
 let noticeDrawn = ""; // what the flight's notice says
 
-/** A button to the regions, in the settings: where there is no mesh, the one to download. */
-function goToRegions() {
+/** A button to the settings: to the regions to download, or to another card about the mesh
+ * (`card`). The old layout has them all in the regions' card. */
+function goToMesh(card = "regions") {
+  const question = oldLayout ? "regions" : card;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "btn live-go";
-  button.textContent = t("regions.go");
-  button.addEventListener("click", () => showScreen("settings", "regions"));
+  button.textContent = t(question === "regions" ? "regions.go" : "mesh.go");
+  button.addEventListener("click", () => showScreen("settings", question));
   return button;
 }
 
@@ -415,12 +426,13 @@ function goToRegions() {
  * rest as names and values. */
 export function flightView(status) {
   const stream = status.state === "streaming" ? status.stream : null;
+  const season = [t("season.title"), seasonText(stream?.streamer, status.settings)];
   if (!stream) {
     const running = status.checks.xplane_running;
     return {
       state: [running ? t("flight.xplane_running") : t("flight.xplane_stopped"), ""],
       figures: [],
-      rows: [],
+      rows: [season],
     };
   }
   let state = [t("flight.data_none"), ""];
@@ -452,6 +464,7 @@ export function flightView(status) {
     rows.push([t("flight.camera"), t("flight.camera_value", { km: number(stream.camera_km, 1) })]);
   }
   if (stream.start) rows.push([t(stream.start.jump ? "flight.jump" : "flight.start"), stream.start.name]);
+  rows.push(season);
   return { state, figures, rows };
 }
 
@@ -477,13 +490,12 @@ function drawFlight(status) {
     const words = document.createElement("span");
     words.textContent = said;
     $("flight-notice").replaceChildren(words);
-    if (notice && !notice.installed) $("flight-notice").append(" ", goToRegions());
+    if (notice && !notice.installed) $("flight-notice").append(" ", goToMesh());
   }
   const view = flightView(status);
   drawPill($("flight-state"), view.state);
   drawFigures($("flight-figures"), view.figures);
   kv($("flight"), view.rows);
-  $("flight-head").classList.toggle("is-alone", !view.figures.length && !view.rows.length && !notice);
 }
 
 // --- a jump in flight (orthostudio/live/jump.py) -------------------------------------------------
@@ -692,7 +704,7 @@ export function tileName(lat, lon) {
 function drawChecks(status) {
   const c = status.checks;
   const items = [];
-  const add = (kind, text, go = false) => items.push([kind, text, go]);
+  const add = (kind, text, go = null) => items.push([kind, text, go]);
   if (!c.supported) add("failed", t("checks.unsupported"));
   const m = c.machine;
   if (m) {
@@ -714,11 +726,12 @@ function drawChecks(status) {
     add("done", t("checks.xplane_stopped"));
   }
   const refused = chosenRefused(c);
-  if (refused) add("failed", refused, true);
+  if (refused) add("failed", refused, "mesh");
   else if (c.mesh) {
     const names = (c.mesh_regions || []).map(regionName).join(", ") || c.mesh;
-    add(c.mesh_found || c.region_ready ? "done" : "failed",
-      t(c.mesh_found ? "checks.mesh" : noMesh("checks.mesh_missing", c), { path: names }), !c.mesh_found);
+    const key = c.mesh_found ? "checks.mesh" : noMesh("checks.mesh_missing", c);
+    const go = key === "checks.other_mesh_gone" ? "others" : "regions";
+    add(c.mesh_found || c.region_ready ? "done" : "failed", t(key, { path: names }), c.mesh_found ? null : go);
   }
   add(c.region_ready ? "done" : "info", t(c.region_ready ? "checks.region" : "checks.region_todo"));
   // the pilot's own tiles: X-Plane shows them, and Live leaves their squares alone; a mesh without
@@ -739,7 +752,7 @@ function drawChecks(status) {
   else add("warn", t("checks.plugin_missing"));
   if (status.state === "idle" && c.installed && !c.xplane_running) add("warn", t("checks.left_installed"));
 
-  const key = JSON.stringify(items);
+  const key = JSON.stringify([items, oldLayout]);
   if (key === checksDrawn) return; // drawn again only when they change: a button keeps its click
   checksDrawn = key;
   const ul = $("checks");
@@ -750,10 +763,22 @@ function drawChecks(status) {
     dot.className = `dot dot-${kind}`;
     const words = document.createElement("span");
     words.textContent = text;
-    if (go) words.append(" ", goToRegions());
+    if (go) words.append(" ", goToMesh(go));
     li.append(dot, words);
     ul.append(li);
   }
+  // how many of each, on the foot; one that only tells something counts with those that pass
+  const count = (...kinds) => ({ n: items.filter(([kind]) => kinds.includes(kind)).length });
+  const [ok, warn, failed] = [count("done", "info"), count("warn"), count("failed")];
+  const counts = [];
+  if (ok.n) counts.push([t("checks.done", ok), "done"]);
+  if (warn.n) counts.push([t("checks.warn", warn), "warn"]);
+  if (failed.n) counts.push([t("checks.failed", failed), "failed"]);
+  $("checks-count").replaceChildren(...counts.flatMap((said) => {
+    const pill = document.createElement("span");
+    drawPill(pill, said);
+    return [pill, " "];
+  }));
 }
 
 /** What Live takes on the disk now: its textures built and its downloaded imagery. */
@@ -792,7 +817,9 @@ function pathLine(line, text, path, platform) {
   show.type = "button";
   show.className = "btn reveal-btn";
   show.textContent = revealLabel(platform);
-  show.addEventListener("click", () => act("reveal", { path }));
+  show.addEventListener("click", () => {
+    api("reveal", { method: "POST", body: { path } }).catch((error) => toast(error.message));
+  });
   line.replaceChildren(document.createTextNode(`${text} `), show);
 }
 
@@ -996,6 +1023,17 @@ function drawXplane(status) {
   $("xplane-busy").hidden = !busy;
 }
 
+/** X-Plane's folder in the foot, written as Build's page writes it (static/i18n.js). */
+function drawFoot(status) {
+  const path = status.checks.xplane || "";
+  if (osxpWords) {
+    osxpWords.setUserHome(status.user_home);
+    $("foot-xplane").textContent = path && osxpWords.shortPath(path);
+    $("foot-xplane").title = path && osxpWords.homely(path);
+  }
+  $("foot-no-xplane").hidden = Boolean(path);
+}
+
 /** The field follows the folder named unless something else is being typed in it. */
 function fillXplaneFolder(got, { typed = false } = {}) {
   const field = $("set-xplane");
@@ -1059,6 +1097,7 @@ function readShared() {
 /** The log's file, LogLive.txt beside X-Plane's Log.txt (orthostudio/live/logfile.py). */
 function drawLogFile(status) {
   const line = $("log-file");
+  $("log").dataset.empty = t("log.empty");
   line.hidden = !status.log_file;
   if (status.log_file) {
     pathLine(line, t("log.file", { path: status.log_file }), status.log_file, status.platform);
@@ -1077,15 +1116,18 @@ function drawSimbrief() {
 
 let keptTools = null; // what the page keeps from one visit to the next (static/kept.js), once loaded
 let legendTools = null; // the legend's chevron (static/legend.js setChevron), once loaded
+let mapSizeTools = null; // the button of the map's size (static/mapsize.js), once loaded
 let sharedLoading = null;
 
 /** OrthoStudio XP's way of keeping the page's choices for the viewer (static/kept.js), for the map
- * and the lists that fold, and the legend's chevron they fold with (static/legend.js), loaded once,
- * each on its own; without kept.js, they keep nothing beyond the visit. */
+ * and the lists that fold, the legend's chevron they fold with (static/legend.js), and the button
+ * of the map's size (static/mapsize.js), loaded once, each on its own; without kept.js, they keep
+ * nothing beyond the visit. */
 function loadShared() {
   sharedLoading ??= Promise.all([
     import("../static/kept.js").then((tools) => { keptTools = tools; }, () => {}),
     import("../static/legend.js").then((tools) => { legendTools = tools; }, () => {}),
+    import("../static/mapsize.js").then((tools) => { mapSizeTools = tools; }, () => {}),
   ]);
   return sharedLoading;
 }
@@ -1480,11 +1522,20 @@ function drawMeshUpdate(status) {
   measureMapTop(); // written only when it changed
 }
 
+/** Draw the title of the regions' list and the words under it. With another mesh chosen in the form,
+ * the title says that the regions serve only where it has no ground, except in the old layout. */
+function drawRegionsTitle(regions) {
+  const spare = !oldLayout && meshChosen() !== "live";
+  folds.regions?.draw(regionsSummary(regions));
+  $("regions-own").hidden = $("regions-help").hidden = spare;
+  $("regions-spare").hidden = !spare;
+}
+
 /** OrthoStudio XP's regions: each with what it downloads and takes on the disk, its squares on the
  * disk, and the download under way with its bar. */
 function drawRegions(status) {
   const regions = status.regions || { ours: [], list: [], progress: null };
-  folds.regions?.draw(regionsSummary(regions));
+  drawRegionsTitle(regions);
   const ours = new Map((regions.ours || []).map((r) => [r.id, r]));
   const listed = new Map((regions.list || []).map((r) => [r.id, r]));
   const ids = REGION_ORDER.filter((id) => ours.has(id) || listed.has(id));
@@ -1587,6 +1638,12 @@ function drawRegions(status) {
   }
 }
 
+/** Take a card out of the settings, or put it back. The search leaves an absent one out. */
+function setAbsent(card, absent) {
+  card.classList.toggle("is-absent", absent);
+  card.hidden = absent;
+}
+
 /** What X-Plane's own scenery lacks on this computer (orthostudio/live/xpsquares.py
  * scenery_cover), on X-Plane's mesh alone (the map's, orthostudio/live/control.py mesh), the one
  * it matters to: some continents only, the map showing where no mesh is, or none, with what to do;
@@ -1654,6 +1711,7 @@ function draw(status) {
   drawDisk(status);
   drawFolder(status);
   drawXplane(status);
+  drawFoot(status);
   drawLogFile(status);
   drawRegions(status);
   drawMeshUpdate(status);
@@ -1881,13 +1939,10 @@ function drawQuality() {
 
 // ---------------------------------------------------------------- the season
 
-/** The line of Live's screen: the season the stream builds in, else what the next start takes. */
+/** The flight's season: the one the stream builds in, else what the next start takes. */
 function seasonText(running, settings) {
-  if (running?.season) return t("state.season", { season: t(`season.${running.season}`).toLocaleLowerCase() });
-  const chosen = settings?.season || "auto";
-  return chosen === "auto"
-    ? t("state.season_auto")
-    : t("state.season", { season: t(`season.${chosen}`).toLocaleLowerCase() });
+  const season = running?.season || settings?.season || "auto";
+  return season === "auto" ? t("state.season_auto") : t(`season.${season}`);
 }
 
 let seasonLooks = null; // each season's colours as the sliders hold them, saved with the form
@@ -2114,6 +2169,7 @@ function fillSettings(settings) {
   }
   $("set-mesh-folder").value = settings.mesh_folder || "";
   meshChanged();
+  drawMeshUsed();
   for (const input of document.querySelectorAll('input[name="night"]')) {
     input.checked = input.value === nightChoice(settings);
   }
@@ -2172,12 +2228,20 @@ function meshChosen() {
   return document.querySelector('input[name="mesh"]:checked')?.value || saved?.mesh || "live";
 }
 
+/** Mark the mesh saved, whatever the form shows. The old layout has no mark. */
+function drawMeshUsed() {
+  for (const input of document.querySelectorAll('input[name="mesh"]')) {
+    input.closest(".choice").querySelector(".is-used").hidden = oldLayout || input.value !== saved?.mesh;
+  }
+}
+
 /** What follows the mesh chosen in the form, before it is saved: its regions' fold, another tool's
- * folder, the water's edge question. */
+ * folder, the water's edge question, the title of the regions. */
 function meshChanged() {
   showMesh(meshChosen());
   drawMeshFolder();
   drawRivers(last);
+  if (last) drawRegionsTitle(last.regions);
 }
 
 /** What the app opens at its start, as chosen in the form, else as saved. */
@@ -2433,15 +2497,24 @@ async function autoStartLive(status) {
   await act("auto-start-live", { start: go });
 }
 
+/** Return what the buttons depend on. A refusal no longer holds once it changes. */
+function situation({ state, checks, stream }) {
+  return `${state} ${checks.xplane_running} ${Boolean(stream?.aircraft)} ${stream?.streamer?.standby?.state}`;
+}
+
 async function act(path, body) {
+  let text = "";
+  refusal = null;
   try {
     await api(path, { method: "POST", body });
   } catch (error) {
-    $("state-error").hidden = false;
-    $("state-error").textContent = error.message;
+    text = error.message;
+    if (shownScreen !== "live") toast(text); // the settings have no line for it
   }
   try {
-    draw(await api("status"));
+    const status = await api("status");
+    if (text) refusal = { text, when: situation(status) };
+    draw(status);
   } catch (_e) {
     // the loop says it
   }
@@ -2579,6 +2652,7 @@ async function startMap() {
   // what the page keeps from one visit to the next (static/kept.js); without it, the map still
   // shows, its bar too
   await loadShared();
+  mapSizeTools?.bindMapSize();
   try {
     // loaded here, not with the page: the map's modules read OrthoStudio XP's own (static/geo.js)
     const { createLiveMap } = await import("./livemap.js");
@@ -2635,18 +2709,22 @@ let updateBanner = null; // the new version's banner (static/update.js), once lo
 let textSizeTools = null; // its text size (static/textsize.js), once loaded
 let themeTools = null; // its theme and its button (static/theme.js), once loaded
 let findTools = null; // its find bar (static/find.js), once loaded
+let footTools = null; // what closes the checks and the log (static/foot.js), once loaded
 let zoomRefresh = null; // writes the zoom's level again in the page's language, once bound
 let textSizeRefresh = null; // writes the text size's choices again, once bound
 let h = null; // its one way to make an element (static/dom.js), once loaded (bindDom)
 
 /**
  * OrthoStudio XP's one way to make an element (static/dom.js), which the folders of other tools'
- * meshes are drawn with, loaded at the page's start on its own: another of OrthoStudio XP's modules
- * failing to load (bindPageTools) never hides that list and its buttons. Drawn at the next status.
+ * meshes are drawn with, and its "?" beside a name, loaded at the page's start on their own: another
+ * of OrthoStudio XP's modules failing to load (bindPageTools) never hides that list and its buttons.
+ * Drawn at the next status.
  */
 async function bindDom() {
   try {
-    ({ h } = await import("../static/dom.js"));
+    const dom = await import("../static/dom.js");
+    h = dom.h;
+    for (const button of document.querySelectorAll(".plan-steps .help-toggle")) dom.bindHelp(button);
   } catch (_e) {
     // not there: the list waits for it
   }
@@ -2659,19 +2737,23 @@ async function bindDom() {
  */
 async function bindPageTools() {
   try {
-    const [words, find, zoom, textSize, theme, embed, update] = await Promise.all([
+    const [words, find, foot, zoom, textSize, theme, embed, update] = await Promise.all([
       import("../static/i18n.js"),
       import("../static/find.js"),
+      import("../static/foot.js"),
       import("../static/zoom.js"),
       import("../static/textsize.js"),
       import("../static/theme.js"),
       import("../static/embed.js"),
       import("../static/update.js"),
+      loadShared(),
     ]);
     osxpWords = words;
     findTools = find;
     textSizeTools = textSize;
     osxpWords.setLanguage(language());
+    mapSizeTools?.drawMapSize();
+    if (last) drawFoot(last);
     textSize.applyTextSize(textSize.savedTextSize());
     themeTools = theme;
     theme.applyTheme(theme.storedTheme());
@@ -2688,6 +2770,8 @@ async function bindPageTools() {
     textSizeRefresh = textSize.bindTextSize($("text-size"));
     import("../static/credits.js").then((credits) => credits.bindCredits($("status-credits")), () => {});
     find.bindFind();
+    footTools = foot;
+    foot.bindFoot();
     whenInOwnWindow(() => {
       find.bindFindKeys();
       zoomRefresh = zoom.bindZoom(toast, $("status-zoom"));
@@ -2701,6 +2785,7 @@ async function bindPageTools() {
       show: (id) => showScreen(id),
       shown: () => {
         if (shownScreen === "settings") readShared();
+        else liveMap?.shown();
         updateBanner.load(); // Not now may have been said on Build's page
       },
       prefs: framePrefs,
@@ -2749,7 +2834,7 @@ export function shownText(node) {
 function drawSearch() {
   const words = searching ? searching.searchWords($("settings-search").value) : [];
   const on = words.length > 0;
-  const boxes = document.querySelectorAll("#settings-form .question");
+  const boxes = document.querySelectorAll("#settings-form .question:not(.is-absent)");
   let shown = 0;
   for (const box of boxes) {
     const hit = !on || searching.matchesSearch(shownText(box), words);
@@ -2788,11 +2873,20 @@ let oldOrder = null; // the cards in the order of the old layout
 
 /** The cards of each subject, by their name in index.html. */
 const SUBJECTS = {
-  mesh: ["regions", "overlays", "own-tiles"],
+  mesh: ["mesh", "overlays", "own-tiles", "others"],
   season: ["season", "night"],
   ground: ["rivers", "decal", "roughness"],
   computer: ["xplane", "folder", "disk", "plan", "home", "updates"],
 };
+
+/** Where each part of the regions' card goes: its id, its place by subject, its place in the old
+ * layout. In the order of the card. */
+const PARTS = [
+  ["mesh-choice", "q-mesh", "q-regions"],
+  ["regions-head", "q-mesh", "regions-legend"],
+  ["regions-body", "q-mesh", "q-regions"],
+  ["others-block", "q-others", "q-regions"],
+];
 
 /** Lay out the cards by subject, or in the old layout. Move them rather than copy them, so that they
  * keep what was typed in them. */
@@ -2804,12 +2898,18 @@ function showSettingsLayout() {
       const cards = SUBJECTS[section.dataset.subject].map((name) => $(`q-${name}`));
       section.append(...cards.map((card) => card.closest(".question-pair") || card));
     }
-  } else if (!old.children.length) old.append(...oldOrder); // at the start the cards are still there
+  } else old.append(...oldOrder);
   old.hidden = !oldLayout;
+  for (const [part, bySubject, inOld] of PARTS) $(oldLayout ? inOld : bySubject).append($(part));
+  for (const card of ["q-mesh", "q-others"]) setAbsent($(card), oldLayout);
+  setAbsent($("q-regions"), !oldLayout);
+  $("others-lead").hidden = oldLayout;
+  drawMeshUsed();
   $("settings-subjects").hidden = oldLayout;
   const button = $("settings-layout");
   button.dataset.i18n = oldLayout ? "settings.layout_new" : "settings.layout_old";
   button.textContent = t(button.dataset.i18n);
+  if (last) drawRegionsTitle(last.regions);
   showLargeShots(!oldLayout);
   showSeasonExample();
   showShortWords(!oldLayout);
@@ -2943,22 +3043,27 @@ export function screenFromHash(hash) {
 // --- the map as tall as the screen, as OrthoStudio XP's Plan's ------------------------------------
 
 /**
- * How far down the page the map starts, as --map-top, so that its card reaches the foot bar
- * (live.css), as OrthoStudio XP's app.js measureMapTop: .plan-flow measured, not the map, which
- * sticks to the top as the page scrolls. Nothing measured while the settings are shown.
+ * How far down the page the map starts, as --map-top, so that it reaches the foot bar
+ * (styles.css .plan-map), as OrthoStudio XP's app.js measureMapTop: .plan-flow measured, not the
+ * map, which sticks to the top as the page scrolls, then the map's title and tools over it, whose
+ * height is also kept as --map-head.
+ * Nothing measured while the settings are shown.
  */
 function measureMapTop() {
   const flow = document.querySelector("#screen-live .plan-flow");
   if (!flow || flow.offsetParent === null) return;
-  let top = 0;
+  const y = (selector) => flow.querySelector(selector).getBoundingClientRect().top;
+  const head = y(".map-wrap") - y(".map-col");
+  let top = head;
   for (let el = flow; el; el = el.offsetParent) top += el.offsetTop;
-  const now = `${Math.round(top)}px`;
   const root = document.documentElement;
-  if (root.style.getPropertyValue("--map-top") !== now) root.style.setProperty("--map-top", now);
+  for (const [name, now] of [["--map-top", `${Math.round(top)}px`], ["--map-head", `${head}px`]]) {
+    if (root.style.getPropertyValue(name) !== now) root.style.setProperty(name, now);
+  }
 }
 
 /** The foot bar's height, which grows when its items wrap, as --statusbar-h (OrthoStudio XP's
- * trackStatusbarHeight): the map's card ends above it. */
+ * trackStatusbarHeight): the map ends above it. */
 function trackStatusbarHeight() {
   const bar = $("statusbar");
   if (!bar) return;
@@ -2968,11 +3073,12 @@ function trackStatusbarHeight() {
 }
 
 /**
- * Live's screen (the source, Start, the map, the flight, the textures, the checks) or its
+ * Live's screen (the source, Start, the map, the flight, the textures) or its
  * settings, one at a time, as OrthoStudio XP's screens: in flight only the first is looked at, and
  * the settings are answered once (a user, 2026-09-27).
  */
 function showScreen(name, question = null) {
+  footTools?.closeFoot();
   if (!SCREENS.includes(name)) name = "live";
   if (shownScreen === "settings" && name !== "settings" && settingsChanged()) {
     toast(t("settings.left_unsaved")); // as OrthoStudio XP says it: nothing applies without Save
@@ -2999,7 +3105,8 @@ function showScreen(name, question = null) {
 /** A question of the settings in view, as a button pointing at it asks: shown even where the
  * search had left it out, and marked for a moment. */
 function showQuestion(question) {
-  const box = $(`q-${question}`);
+  // the card that holds a folding list depends on the layout
+  const box = $(`${question}-head`)?.closest(".question") ?? $(`q-${question}`);
   if (!box) return;
   const subject = box.closest(".subject"); // none in the old layout
   if (subject) chooseSubject(subject.dataset.subject);
@@ -3050,6 +3157,7 @@ function languageChanged() {
   measureMapTop(); // the bar above may wrap otherwise in the new language
   zoomRefresh?.();
   textSizeRefresh?.();
+  mapSizeTools?.drawMapSize();
   renderZooms();
   renderProviders($("set-provider").value);
   if ($("set-decal").options.length) fillDecal(decalList, $("set-decal").value); // its none, Live's
@@ -3062,7 +3170,7 @@ function languageChanged() {
 }
 
 /** What the pilot chose in the app's frame, applied as if chosen here (embed.js). */
-function framePrefs({ language: wanted, theme, textSize }) {
+function framePrefs({ language: wanted, theme, textSize, smallMap }) {
   if (wanted && wanted !== language()) {
     setLanguage(wanted, true);
     $("lang-select").value = language();
@@ -3070,6 +3178,7 @@ function framePrefs({ language: wanted, theme, textSize }) {
   }
   if (theme !== undefined && theme !== null) themeTools?.applyTheme(theme);
   if (textSize) textSizeTools?.applyTextSize(textSize);
+  if (smallMap !== undefined) mapSizeTools?.applySmallMap(smallMap);
 }
 
 function boot() {

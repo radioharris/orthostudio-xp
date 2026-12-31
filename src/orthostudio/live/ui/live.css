@@ -4,23 +4,37 @@
    they are (.question, .sub-question, .question-help, .with-unit, .path-row, .plan-flow, .kv,
    .dialog), and these few of its own, made of its tokens. */
 
-/* the state: a dot before the title, the countdown under it while X-Plane waits */
-.live-state-head { display: flex; align-items: center; gap: 8px; margin-bottom: var(--title-gap); }
-.live-state-head h1 { margin: 0; }
-.live-hold .progress { margin-top: var(--gap); }
+/* the state, over the column's cards and level with the map's title, in its dot's colour */
+.live-state-head {
+  display: flex; align-items: center; gap: var(--gap); min-height: var(--control-h); padding: 0 var(--block-gap); box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2);
+}
+.live-state-head h1 { margin: 0; font-size: var(--fs-title-2); color: inherit; }
+.live-state-head .dot-waiting { border-color: currentColor; }
+.live-state-head.is-done { color: var(--ok); border-color: currentColor; background: var(--ok-soft); }
+.live-state-head.is-running { color: var(--accent); border-color: currentColor; background: var(--accent-soft); }
+.live-state-head.is-waiting { color: var(--warn); border-color: currentColor; background: var(--warn-soft); }
+.live-state-head.is-failed { color: var(--fail); border-color: currentColor; background: var(--fail-soft); }
+@media (min-width: 961px) {
+  /* it stays there as the cards scroll away under the column's band (styles.css) */
+  .live-state-head { --rise: calc(var(--control-h) + var(--block-gap)); position: sticky; z-index: 6; margin-top: calc(-1 * var(--rise)); top: calc(var(--topbar-h) + 16px + var(--map-head, 42px) - var(--rise)); }
+}
+/* what to do next, with the trash at its end; a message stands clear of the line under it */
+.live-lead { display: flex; align-items: center; gap: var(--block-gap); margin-bottom: var(--gap); }
+.live-lead > .plan-step-lead { flex: 1; margin: 0; }
+.live-state > .error-inline, .live-state > .question-help { margin: 0 0 var(--gap); }
 
-/* the photos and their two zooms on one line, each with its name above (OrthoStudio XP's .field):
-   the photos' list takes what the zooms leave, on a line of its own only where it would be too
-   narrow (the user, 2026-10-09) */
-.live-source-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--gap); }
-.live-source-row > .field { flex: none; }
-.live-source-row > .live-source-field { flex: 1 1 12em; }
+/* a message stands closer to the controls it is about than to the next line */
+.live .plan-line > :not(:first-child, .plan-line-control) { margin: var(--gap) 0 calc(var(--gap) - 5px); }
+.live .plan-line:has(+ .live-actions) > :not(:first-child, .plan-line-control) { margin-bottom: 0; }
+/* the plan stands under the box it fills, its button at the end like the others */
+#departure-plan { grid-column: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--gap); }
 
+.live .pill:empty { display: none; }
 .live-departure-input { text-transform: uppercase; }
-/* the departure's box as wide as what it takes, an ICAO code or "lat,lon", its button beside it
-   (the user, 2026-10-09: far too wide) */
-.path-row .live-departure-input { flex: 0 1 16ch; }
-
+/* Live's buttons share the card's width; one whose words need more goes on a line of its own */
+.live-actions { gap: var(--gap); margin: calc(var(--block-gap) - 5px) 0 0; padding-top: var(--block-gap); border-top: 1px solid var(--line); }
+.live-actions > .btn { flex: 1 1 0; min-width: max-content; min-height: 38px; }
 /* the jump's rows (live.js drawJump): the plan's points take what their buttons leave, the
    minutes a few digits wide, each row's Jump at its end */
 .live-jump .path-row select { flex: 1 1 auto; min-width: 0; }
@@ -32,10 +46,9 @@
 /* "Auto-start Live", under Live's choice when selected */
 .live-auto-start { align-self: flex-start; margin: -4px 0 0 calc(6px + 13px + 8px); }
 .live-auto-start input { accent-color: var(--accent); }
-.live-departure-update { margin-top: var(--help-gap); }
 /* the plan line's button: OrthoStudio XP's icon button (.btn-icon, its icon as .reveal-btn's),
    a small arrow after the plan's name, turning while SimBrief is asked (OrthoStudio XP's spin) */
-.live-refresh { margin-left: 4px; vertical-align: middle; }
+.live-refresh { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; }
 .live-refresh svg { display: block; width: 15px; height: 15px; margin: auto; }
 .live-refresh.is-busy svg { animation: spin 0.8s linear infinite; }
 .live-departure-update p { flex: 1 1 auto; } /* the button beside the text where it fits */
@@ -46,10 +59,13 @@
 
 /* the flight's and the textures' title with their state beside it: OrthoStudio XP's job head
    (.job-head, its Works'), its title-gap above what follows; nothing under it, no gap either
-   (live.js drawFlight, drawBuild) */
+   (live.js drawBuild) */
 .live .job-head.is-alone { margin-bottom: 0; }
-/* the figures one looks at, each in OrthoStudio XP's box (.cost, live.js drawFigures): the value
-   large (as its .kv dd.big), what it is under it (.help), its detail (.cost .sub) */
+/* a state's pill, on its title's baseline, raised to stand midway up the title's capitals: a
+   capital is about 0.7em high */
+.live .job-head > .pill { translate: 0 calc((1em - var(--fs-title-2)) * 0.35); }
+/* the figures one looks at, each in a box (live.js drawFigures): the value large, what it is
+   under it (.help), its detail (.sub) */
 .live-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); margin-bottom: var(--block-gap); }
 .live-figures.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* the flight's: three boxes as wide, but never narrower than what they say on one line: the
@@ -58,7 +74,11 @@
 /* the textures': every box its three lines whatever they say, each cut short where too long, its
    whole text in its hover (live.js drawFigures, the user, 2026-10-09) */
 .live-figures.is-lines .live-figure > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.live-figure { min-width: 0; }
+.live-figure {
+  min-width: 0; padding: var(--gap); background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.live-figure .sub { color: var(--fg-3); font-size: var(--fs-2); }
 .live-figure > * { display: block; }
 .live-figure b { font-size: var(--fs-title-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .live-figure .is-fail { color: var(--fail); }
@@ -69,7 +89,7 @@
 .live-disk .progress { grid-column: 1 / -1; }
 .live-disk .progress.warn > span { background: var(--warn); }
 
-.live-checks { list-style: none; margin: 0; padding: 0; }
+.popover .live-checks { display: block; }
 .live-checks li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; overflow-wrap: anywhere; }
 .live-checks .dot { margin-top: 4px; }
 .dot-warn { border-color: var(--warn); background: var(--warn); }
@@ -81,9 +101,15 @@
 /* a question a button pointed at, marked for a moment */
 .question.is-pointed { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.live .log pre { max-height: 360px; }
-/* the log's file, between the title and the lines: inside the box as they are */
-.live .log #log-file { padding: 0 10px; }
+/* the log opens over the whole foot, its lines are long: its file, with the button showing it at
+   the end of the line, then the lines in their own box, which says so while there are none */
+.live-statusbar .live-log { position: static; }
+.live-log > .log { left: var(--pad); right: var(--pad); width: auto; max-width: none; padding: var(--card-pad); }
+.live-log #log-file { display: flex; align-items: center; justify-content: space-between; gap: var(--block-gap); margin: 0; }
+.live-log .reveal-btn { flex: none; }
+.live-log pre { max-height: 360px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.live-log #log-file:not([hidden]) + pre { margin-top: var(--block-gap); }
+.live-log pre:empty::before { content: attr(data-empty); }
 
 /* the app's question at its first start (welcome.html): two cards of the same weight */
 .welcome { max-width: 1000px; display: flex; flex-direction: column; align-items: center; gap: var(--section-gap); padding-top: 48px; }
@@ -143,7 +169,7 @@
 .other-mesh-actions { display: flex; flex-wrap: wrap; gap: var(--gap); margin-top: var(--gap); }
 /* under the list, a line each (live.js otherFrontSaid) */
 .other-mesh-foot { white-space: pre-line; }
-/* the two long lists of the mesh's card, the regions and other meshes, each folded away under its
+/* the two long lists of the mesh's cards, the regions and other meshes, each folded away under its
    title (live.js foldSection): a summary beside the title, the legend's chevron at the end of the
    line (styles.css .legend-fold); a click on the line or the chevron folds or opens it. Folded, the
    body alone is hidden, its words still found by the settings' search (live.js shownText), which
@@ -164,30 +190,26 @@
 .question > .fold-body.is-folded ~ * { clear: both; } /* under the floated title, as the body was,
    the mesh's choice hidden or not */
 
+/* by subject, the mesh's choice and the other meshes in cards of their own (live.js PARTS) */
+.subject :is(#mesh-choice, #others-block) { margin: 0; }
+.subject #mesh-choice > legend { display: none; }
+/* the same space between every badge and its words */
+.subject .fold-head { gap: 6px; }
+.job-head > .question-title + .pill { margin-left: calc(6px - var(--block-gap)); }
+.subject #others-head { margin-bottom: var(--title-gap); }
+.subject #others-block > .fold-body { margin-top: 0; }
+/* the regions under the mesh's choice, a quieter line than a card's title */
+.subject #regions-head { margin-top: var(--block-gap); padding-top: var(--block-gap); border-top: 1px solid var(--line); font-size: var(--fs-2); color: var(--fg-2); }
+.subject #others-body > .question-help:first-child { margin-top: 0; }
+
 /* The map: the shared base map (basemap.js), Live's layers over it (livemap.js) */
-.live-map-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.live-map-tools { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.map-col > .live-map-head { align-items: center; justify-content: space-between; }
+.live-map-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0 16px; }
+.live-map-tools input { margin: 0; }
 .live-map-toggle { display: flex; align-items: center; gap: 6px; font-size: var(--fs-2); cursor: pointer; }
-/* the map as tall as the screen whatever the column beside it holds, as OrthoStudio XP's Plan's
-   (styles.css .plan-map, its 420 to 820 px with the card's title and legend): from where it starts
-   (--map-top, live.js measureMapTop) down to the foot bar (--statusbar-h), sticking while the
-   column beside it scrolls on (.map-col) (the user, 2026-10-09); the checks a block-gap under both */
-.live .plan-flow { margin-bottom: var(--block-gap); }
-.live .live-map-card {
-  display: flex; flex-direction: column; margin-bottom: 0;
-  height: clamp(520px, calc(100vh - var(--map-top, 121px) - var(--statusbar-h) - 12px), 920px);
-}
-.live-map-wrap { position: relative; flex: 1 1 auto; min-height: 0; margin-top: var(--gap); }
-@media (max-width: 960px) {
-  .live .live-map-card { height: auto; }
-  .live-map-wrap { flex: none; height: clamp(320px, 60vh, 560px); }
-}
-/* z-index 0 keeps Leaflet's panes inside the map, under its legend (styles.css .map-legend), as the
-   Plan's (.plan-map) */
-.live-map { position: absolute; inset: 0; z-index: 0; border-radius: var(--radius); border: 1px solid var(--line); background: #1e2a33; }
 /* over the map's top, right of the zoom buttons: one line, two at most, the map still usable under */
 .live-map-bar {
-  position: absolute; top: 8px; left: 52px; right: 8px; z-index: 1000; pointer-events: none;
+  position: absolute; top: 8px; left: 52px; right: calc(8px + var(--map-size-w, 0px)); z-index: 1000; pointer-events: none;
   padding: 4px 10px; border-radius: 6px; background: rgba(18, 20, 24, 0.82); color: #f2f2f2;
   font-size: var(--fs-2); line-height: 1.4; max-height: calc(2 * 1.4em + 8px); overflow: hidden;
 }
@@ -227,7 +249,7 @@
 .live-map .live-other.is-front { fill-opacity: 0.3; stroke-dasharray: none; }
 .live-map.is-over-other { cursor: pointer; }
 /* the legend keeps its clicks, which styles.css .map-legend lets through to the map under it */
-.live-map-wrap .map-legend { pointer-events: auto; }
+.live .map-wrap .map-legend { pointer-events: auto; }
 .legend-other-mesh { background: rgba(34, 195, 214, 0.06); border: 1px dashed #22c3d6; }
 .legend-other-mesh.is-front { background: rgba(34, 195, 214, 0.3); border: 2px solid #22c3d6; }
 .live-plane { filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); }
@@ -245,8 +267,8 @@
 
 /* the test of the 8192 px, under the start choices */
 
-/* the foot holds OrthoStudio XP's text size and zoom alone: on its right, as in its page */
-.live-statusbar { justify-content: flex-end; }
+/* OrthoStudio XP's credits, text size and zoom at the right of the foot, as in its page */
+.live-statusbar .status-credits { margin-left: auto; }
 
 /* two choices side by side, each with its picture under it; one under the other when narrow */
 .choices-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
@@ -259,13 +281,12 @@
 /* the mesh's three choices, no picture: on one line in a Settings column, under one another only
    in a very narrow window */
 #mesh-choice .choices-side { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
-/* its note under the radio button too, the box's whole width */
-#mesh-choice .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; align-content: start; }
-#mesh-choice .choice-text { display: contents; }
-/* for the old layout, whose boxes are too narrow for both: its tag goes under the answer */
-#mesh-choice .choice-label { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+/* a label that does not fit wraps under the radio button, in line with the note */
+#mesh-choice .choice { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 2px 6px; }
+#mesh-choice :is(.choice-text, .choice-label) { display: contents; }
 #mesh-choice .choice-tag { margin-left: 0; }
-#mesh-choice .choice-note { grid-column: 1 / -1; white-space: pre-line; }  /* a line each */
+#mesh-choice .is-used { color: var(--ok); background: var(--ok-soft); }
+#mesh-choice .choice-note { flex-basis: 100%; white-space: pre-line; }  /* a line each */
 #mesh-folder-row { margin-top: 10px; }
 /* each choice in a box of its own, a shade darker than its panel */
 .choices-boxed .choice { background: var(--bg); border: 1px solid var(--line); padding: 10px 12px; }

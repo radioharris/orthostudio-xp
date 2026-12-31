@@ -54,15 +54,16 @@
 
   <!-- ================================================================ Plan -->
   <section id="screen-plan" class="screen" hidden aria-labelledby="plan-title">
-    <div class="screen-head">
-      <h1 id="plan-title" data-i18n="plan.title">Plan</h1>
-      <p class="lead" data-i18n="plan.lead">Four steps: choose the tiles, add detail where you want it, check the cost, then build.</p>
-    </div>
-
-    <div class="plan-flow">
+    <div class="plan-flow is-build">
       <div class="map-col">
+        <div class="screen-head">
+          <h1 id="plan-title" data-i18n="plan.title">Plan</h1>
+          <p class="lead" data-i18n="plan.lead">Choose the tiles, add detail, check the cost, build.</p>
+        </div>
         <div class="map-wrap" id="map-wrap">
           <div id="plan-map" class="plan-map"></div>
+          <!-- makes the map smaller on a very wide window (mapsize.js) -->
+          <button type="button" class="map-size" id="map-size"><span class="icon icon-map-size" aria-hidden="true"></span></button>
           <div class="map-banner" id="map-banner" role="status" hidden>
             <p class="map-banner-text" id="map-banner-text"></p>
             <div class="map-banner-actions">
@@ -88,82 +89,42 @@
         <section class="plan-step clouds-panel" id="clouds-panel" hidden aria-labelledby="clouds-title"></section>
         <!-- Step 1 -->
         <section class="plan-step" id="tiles-panel" tabindex="-1" aria-labelledby="step1-title">
-          <h2 class="plan-step-title" id="step1-title"><span class="plan-step-num" aria-hidden="true">1</span><span data-i18n="step1.title">Choose the tiles</span></h2>
-          <p class="plan-step-lead" data-i18n="step1.lead">Click squares on the map to choose tiles; a tile is a piece of X-Plane scenery one degree on a side.</p>
-          <div class="chips" id="tile-chips" aria-live="polite"></div>
-          <div class="tiles-built" id="tiles-built" aria-live="polite"></div>
-          <div class="tiles-patched" id="tiles-patched" aria-live="polite"></div>
-          <div class="tile-count-row">
-            <p class="help" id="tile-count"></p>
+          <div class="plan-step-head">
+            <h2 class="plan-step-title" id="step1-title"><span class="plan-step-num" aria-hidden="true">1</span><span data-i18n="step1.title">Choose the tiles and their photos</span></h2>
             <button type="button" class="btn btn-icon btn-danger btn-trash" id="tiles-clear" data-i18n-title="plan.tiles_clear" title="Unselect all tiles" hidden>
               <span class="icon icon-bin" aria-hidden="true"></span>
               <span class="sr-only" data-i18n="plan.tiles_clear">Unselect all tiles</span>
             </button>
           </div>
-          <p class="plan-step-size" id="selection-size" aria-live="polite"></p>
-          <div class="field-row field-stack">
-            <!-- The settings profile the build takes, from the second one on: its source and level
-                 come with it (app.js renderPlanProfile). -->
-            <div class="field" id="plan-profile" hidden>
-              <label for="plan-profile-select" data-i18n="plan.profile">Settings profile</label>
-              <select id="plan-profile-select"></select>
-              <small class="help" id="plan-profile-help"></small>
-              <!-- Step 1's source or level no longer the profile's, after a Save in Settings or a
-                   change here: said, with the button that takes the profile's (renderPlanProfile). -->
-              <div class="colours-own plan-profile-differs" id="plan-profile-differs" hidden>
-                <p class="help" id="plan-profile-differs-text"></p>
-                <button type="button" class="btn btn-accent" id="plan-profile-take" data-i18n="plan.profile_take">Use them</button>
+          <p class="plan-step-lead" data-i18n="step1.lead">Click the map to choose tiles (one-degree squares).</p>
+          <div class="chips" id="tile-chips" aria-live="polite"></div>
+          <div class="tiles-built" id="tiles-built" aria-live="polite"></div>
+          <div class="tiles-patched" id="tiles-patched" aria-live="polite"></div>
+          <p class="help tile-count-row"><span id="tile-count"></span> <span id="selection-size" aria-live="polite"></span></p>
+
+          <div class="plan-line">
+            <label for="icao-input" data-i18n="plan.icao">Around an airport</label>
+            <div class="plan-line-control">
+              <div class="field-combo">
+                <input id="icao-input" type="text" autocomplete="off" spellcheck="false" maxlength="24" placeholder="LFML" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="icao-list">
+                <ul id="icao-list" class="combo-list" role="listbox" hidden></ul>
               </div>
-            </div>
-            <div class="field">
-              <label for="provider-select" data-i18n="plan.provider">Imagery source</label>
-              <!-- My sources… beside the list rather than under its notes (a user, 2026-11-02) -->
-              <div class="select-and-button">
-                <select id="provider-select"></select>
-                <button type="button" class="btn sources-open" id="sources-open" data-i18n="sources.open">My sources…</button>
-              </div>
-              <small class="help is-fail" id="provider-coverage" role="status" hidden></small>
-              <small class="help" id="provider-attribution"></small>
-            </div>
-            <div class="field">
-              <label for="zl-select" data-i18n="plan.quality">Detail level</label>
-              <select id="zl-select"></select>
-              <small class="help" id="zl-help"></small>
-            </div>
-            <div class="field">
-              <label for="tile-colours-select" data-i18n="plan.colours">Photo colours</label>
-              <select id="tile-colours-select"></select>
-              <small class="help" id="tile-colours-help"></small>
-            </div>
-            <div class="field">
-              <label class="check-row"><input type="checkbox" id="night-check"> <span data-i18n="plan.night">Night textures</span></label>
-              <small class="help" data-i18n="plan.night_help">The towns light up at night, as in Live and as bright as its night lights are set. A little more disk space a tile.</small>
-            </div>
-          </div>
-          <div class="tile-colours" id="tile-colours"></div>
-          <div class="field-row plan-way">
-            <div class="field field-combo">
-              <label for="icao-input" data-i18n="plan.icao">Around an airport</label>
-              <input id="icao-input" type="text" autocomplete="off" spellcheck="false" maxlength="24" placeholder="LFML" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="icao-list">
-              <ul id="icao-list" class="combo-list" role="listbox" hidden></ul>
-            </div>
-            <div class="field field-narrow">
-              <label for="radius-input" data-i18n="plan.radius">Radius</label>
-              <div class="with-unit">
+              <label class="sr-only" for="radius-input" data-i18n="plan.radius">Radius</label>
+              <div class="with-unit" data-i18n-title="plan.radius" title="Radius">
                 <input id="radius-input" type="number" min="1" max="300" step="1" value="15" inputmode="numeric">
                 <span class="unit">km</span>
               </div>
+              <button type="button" class="btn" id="icao-add" data-i18n="plan.add">Add</button>
             </div>
-            <button type="button" class="btn" id="icao-add" data-i18n="plan.add">Add</button>
+            <p class="help way-error" id="way-error" role="status" hidden></p>
           </div>
-          <p class="help way-error" id="way-error" role="status" hidden></p>
-          <div class="flightplan" id="flightplan">
-            <span class="sub-question-title" data-i18n="flightplan.title">Along my flight plan</span>
-            <div class="flightplan-buttons">
-              <button type="button" class="btn" id="flightplan-load" data-i18n="flightplan.load">My SimBrief plan</button>
-              <button type="button" class="btn" id="flightplan-open" data-i18n="flightplan.open">Open a flight plan…</button>
+          <div class="plan-line" id="flightplan">
+            <div class="plan-line-name"><span data-i18n="flightplan.title">Along my flight</span> <button type="button" class="help-toggle" aria-controls="flightplan-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
+            <div class="plan-line-control is-even">
+              <button type="button" class="btn" id="flightplan-load" data-i18n="flightplan.load">My SimBrief</button>
+              <button type="button" class="btn" id="flightplan-open" data-i18n="flightplan.open">Open a plan…</button>
             </div>
-            <p class="help" data-i18n="flightplan.help">Your last SimBrief plan, or a plan saved by Little Navmap (.lnmpln) or exported for X-Plane (.fms): its departure, its arrival and every square near its route, within the radius above. Your SimBrief name is set in Settings.</p>
+            <p class="help" id="flightplan-help" data-i18n="flightplan.help" hidden>The departure, the arrival and the squares along your route, within the radius above. Your SimBrief name is set in Settings.</p>
             <p class="help way-error" id="flightplan-error" role="status" hidden></p>
             <div class="flightplan-found" id="flightplan-found" hidden>
               <p class="flightplan-what" id="flightplan-what"></p>
@@ -180,66 +141,99 @@
               </div>
             </div>
           </div>
-          <details class="more">
-            <summary data-i18n="step1.more">Other ways: tile names, coordinates</summary>
-            <div class="field field-spaced">
-              <label for="tiles-text" data-i18n="plan.tiles_text">Tile names</label>
+          <div class="plan-line">
+            <div class="plan-line-name"><label for="tiles-text" data-i18n="plan.tiles_text">By coordinates</label> <button type="button" class="help-toggle" aria-controls="tiles-text-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
+            <div class="plan-line-control">
               <input id="tiles-text" type="text" autocomplete="off" spellcheck="false" placeholder="+43+005 +43+006" data-i18n-placeholder="plan.tiles_text_ph">
-              <small class="help" data-i18n="plan.tiles_text_help">Separated by spaces, commas or new lines. Enter adds.</small>
+              <button type="button" class="btn" id="tiles-text-add" data-i18n="plan.add">Add</button>
             </div>
-            <div class="field-row">
-              <div class="field">
-                <label for="lat-input" data-i18n="plan.lat">Latitude</label>
-                <input id="lat-input" type="number" min="-90" max="90" step="0.0001" inputmode="decimal" placeholder="43.4">
-              </div>
-              <div class="field">
-                <label for="lon-input" data-i18n="plan.lon">Longitude</label>
-                <input id="lon-input" type="number" min="-180" max="180" step="0.0001" inputmode="decimal" placeholder="5.2">
-              </div>
-              <button type="button" class="btn" id="latlon-add" data-i18n="plan.add">Add</button>
+            <p class="help" id="tiles-text-help" data-i18n="plan.tiles_text_help" hidden>Tile names separated by spaces, commas or new lines, or the latitude and longitude of a point. Enter adds.</p>
+            <p class="help way-error" id="tiles-text-error" role="status" hidden></p>
+          </div>
+          <!-- The settings profile the build takes, from the second one on: its source and level come
+               with it (app.js renderPlanProfile). -->
+          <div class="plan-line" id="plan-profile" hidden>
+            <label for="plan-profile-select" data-i18n="plan.profile">Settings profile</label>
+            <div class="plan-line-control"><select id="plan-profile-select"></select></div>
+            <p class="help" id="plan-profile-help"></p>
+            <!-- the source or the level is no longer the profile's -->
+            <div class="colours-own plan-profile-differs" id="plan-profile-differs" hidden>
+              <p class="help" id="plan-profile-differs-text"></p>
+              <button type="button" class="btn btn-accent" id="plan-profile-take" data-i18n="plan.profile_take">Use them</button>
             </div>
-          </details>
+          </div>
+          <div class="plan-line">
+            <div class="plan-line-name"><label for="provider-select" data-i18n="plan.provider">Imagery source</label> <button type="button" class="help-toggle" aria-controls="provider-attribution" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
+            <div class="plan-line-control">
+              <select id="provider-select"></select>
+              <button type="button" class="btn" id="sources-open" data-i18n="sources.open">My sources…</button>
+            </div>
+            <p class="help is-fail" id="provider-coverage" role="status" hidden></p>
+            <p class="help" id="provider-attribution" hidden></p>
+          </div>
+          <div class="plan-line">
+            <div class="plan-line-name"><label for="zl-select" data-i18n="plan.quality">Detail level</label> <button type="button" class="help-toggle" aria-controls="zl-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
+            <div class="plan-line-control"><select id="zl-select"></select></div>
+            <p class="help" id="zl-help" hidden></p>
+          </div>
+          <div class="plan-line">
+            <div class="plan-line-name"><label for="tile-colours-select" data-i18n="plan.colours">Photo colours</label> <button type="button" class="help-toggle" aria-controls="tile-colours-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
+            <div class="plan-line-control"><select id="tile-colours-select"></select></div>
+            <p class="help" id="tile-colours-help" hidden></p>
+            <div class="tile-colours" id="tile-colours"></div>
+          </div>
+          <div class="plan-line">
+            <div class="plan-line-name"><label for="night-check" data-i18n="plan.night">Night textures</label> <button type="button" class="help-toggle" aria-controls="night-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
+            <div class="plan-line-control"><label class="switch"><input type="checkbox" id="night-check"><span class="help" data-i18n="settings.x.on">On</span></label></div>
+            <p class="help" id="night-help" data-i18n="plan.night_help" hidden>The towns light up at night, as in Live and as bright as its night lights are set. A little more disk space a tile.</p>
+          </div>
         </section>
 
         <!-- Step 2 -->
         <section class="plan-step" id="zones-panel" tabindex="-1" aria-labelledby="step2-title">
-          <h2 class="plan-step-title" id="step2-title"><span class="plan-step-num" aria-hidden="true">2</span><span data-i18n="step2.title">Add more detail where you want it</span><span class="plan-step-optional" data-i18n="step2.optional">optional</span></h2>
-          <p class="plan-step-lead" data-i18n="step2.lead">Draw a zone around an airport or anywhere you fly low: the imagery will be sharper there.</p>
-          <div class="field-row field-stack">
-            <div class="field">
-              <label for="zone-zl-select" data-i18n="zones.next_zl">Detail level of new zones</label>
-              <select id="zone-zl-select"></select>
+          <div class="plan-step-head">
+            <h2 class="plan-step-title" id="step2-title"><span class="plan-step-num" aria-hidden="true">2</span><span data-i18n="step2.title">Add more detail where you want it</span></h2>
+            <span class="plan-step-optional" data-i18n="step2.optional">optional</span>
+          </div>
+          <p class="plan-step-lead" data-i18n="step2.lead">Draw a zone (airport, low flying): the imagery is sharper there.</p>
+          <div class="plan-line">
+            <label for="zone-provider-select" data-i18n="zones.provider" data-i18n-title="zones.next_provider" title="Imagery source of new zones">Source of the zone</label>
+            <div class="plan-line-control"><select id="zone-provider-select"></select></div>
+          </div>
+          <div class="plan-line">
+            <label for="zone-zl-select" data-i18n="zones.zl" data-i18n-title="zones.next_zl" title="Detail level of new zones">Detail of the zone</label>
+            <div class="plan-line-control"><select id="zone-zl-select"></select></div>
+          </div>
+          <div class="plan-line">
+            <span id="draw-title" data-i18n="draw.title">Draw a zone</span>
+            <div class="plan-line-control is-even" role="group" aria-labelledby="draw-title">
+              <button type="button" class="btn" id="draw-rect" aria-pressed="false" data-i18n="draw.rect">Rectangle</button>
+              <button type="button" class="btn" id="draw-shape" aria-pressed="false" data-i18n="draw.shape">Free shape</button>
             </div>
-            <div class="field">
-              <label for="zone-provider-select" data-i18n="zones.next_provider">Imagery source of new zones</label>
-              <select id="zone-provider-select"></select>
+          </div>
+          <div class="plan-zones">
+            <p class="help draw-which" id="draw-which"></p>
+            <div class="zones-status" id="zones-status" hidden>
+              <span id="zones-status-text"></span>
+              <button type="button" class="btn" id="zones-retry" data-i18n="zones.retry" hidden>Retry</button>
             </div>
+            <div class="zones-problems" id="zones-problems" hidden></div>
+            <p class="plan-step-size" id="zones-total" aria-live="polite"></p>
+            <p class="placeholder zones-empty" id="zones-empty" data-i18n="zones.empty" hidden>No zone yet: use one of the buttons above, then click on the map.</p>
+            <div class="zone-list-head" id="zone-list-head" hidden>
+              <p class="help zones-priority" id="zones-priority" data-i18n="zones.priority" hidden>Where zones overlap, the one higher in the list wins.</p>
+              <button type="button" class="btn btn-icon btn-danger btn-trash" id="zones-clear" data-i18n-title="zones.clear" title="Delete the zones in the list">
+                <span class="icon icon-bin" aria-hidden="true"></span>
+                <span class="sr-only" data-i18n="zones.clear">Delete the zones in the list</span>
+              </button>
+            </div>
+            <ol class="zone-list" id="zone-list"></ol>
+            <p class="help zones-others" id="zones-others" hidden>
+              <span id="zones-others-text"></span>
+              <button type="button" class="btn" id="zones-others-toggle">Show them</button>
+            </p>
           </div>
-          <div class="actions draw-actions">
-            <button type="button" class="btn" id="draw-rect" aria-pressed="false" data-i18n="draw.rect">Add detail: rectangle</button>
-            <button type="button" class="btn" id="draw-shape" aria-pressed="false" data-i18n="draw.shape">Add detail: free shape</button>
-          </div>
-          <p class="help draw-which" id="draw-which"></p>
-          <div class="zones-status" id="zones-status" hidden>
-            <span id="zones-status-text"></span>
-            <button type="button" class="btn" id="zones-retry" data-i18n="zones.retry" hidden>Retry</button>
-          </div>
-          <div class="zones-problems" id="zones-problems" hidden></div>
-          <p class="plan-step-size" id="zones-total" aria-live="polite"></p>
-          <p class="placeholder zones-empty" id="zones-empty" data-i18n="zones.empty" hidden>No zone yet: use one of the buttons above, then click on the map.</p>
-          <div class="zone-list-head" id="zone-list-head" hidden>
-            <p class="help zones-priority" id="zones-priority" data-i18n="zones.priority" hidden>Where zones overlap, the one higher in the list wins.</p>
-            <button type="button" class="btn btn-icon btn-danger btn-trash" id="zones-clear" data-i18n-title="zones.clear" title="Delete the zones in the list">
-              <span class="icon icon-bin" aria-hidden="true"></span>
-              <span class="sr-only" data-i18n="zones.clear">Delete the zones in the list</span>
-            </button>
-          </div>
-          <ol class="zone-list" id="zone-list"></ol>
-          <p class="help zones-others" id="zones-others" hidden>
-            <span id="zones-others-text"></span>
-            <button type="button" class="btn" id="zones-others-toggle">Show them</button>
-          </p>
-          <details class="more">
+          <details class="more" id="zones-shortcuts">
             <summary data-i18n="zones.shortcuts">Shortcuts</summary>
             <ul class="shortcut-list" id="zones-help"></ul>
           </details>
@@ -256,7 +250,6 @@
               <span class="help" id="estimate-status"></span>
             </div>
           </div>
-          <p class="plan-step-lead" data-i18n="step3.lead">Disk space, download and time, worked out before anything is built.</p>
           <div class="plan-xplane" id="plan-xplane" role="status" hidden>
             <p id="plan-xplane-text"></p>
             <button type="button" class="btn" id="plan-xplane-choose" data-i18n="plan.xplane_choose">Choose the X-Plane 12 folder</button>
@@ -265,27 +258,25 @@
           <div class="plan-unsaved" id="plan-unsaved" role="status" hidden>
             <p data-i18n="settings.unsaved_build">Your changes in Settings are not saved: a build uses the settings saved before. Save them in Settings first if they are meant for it.</p>
           </div>
-          <div class="plan-settings">
-            <p class="help" id="plan-settings-summary" aria-live="polite"></p>
-            <button type="button" class="btn" id="plan-settings-change" data-i18n="plan.settings_change">Change in Settings</button>
-          </div>
           <div class="plan-error" id="plan-error" role="alert" hidden></div>
           <div id="plan-panel" class="plan-panel">
             <p class="placeholder" data-i18n="plan.empty">Choose tiles: what they cost shows here by itself.</p>
           </div>
+          <div class="plan-settings">
+            <p class="help" id="plan-settings-summary" aria-live="polite"></p>
+            <button type="button" class="btn" id="plan-settings-change" data-i18n="plan.settings_change">Change in Settings</button>
+          </div>
         </section>
 
-        <!-- Step 4 -->
-        <section class="plan-step" aria-labelledby="step4-title">
-          <h2 class="plan-step-title" id="step4-title"><span class="plan-step-num" aria-hidden="true">4</span><span data-i18n="step4.title">Build and install</span></h2>
-          <p class="plan-step-lead" data-i18n="step4.lead">OrthoStudio XP builds the tiles, then adds them to X-Plane's Custom Scenery.</p>
-          <div class="actions actions-build" id="build-actions">
-            <button type="button" class="btn btn-primary" id="build-install-btn" data-i18n="plan.build_install" disabled>Build and install</button>
-            <button type="button" class="btn" id="build-only-btn" data-i18n="plan.build_only" disabled>Build only</button>
-          </div>
+        <!-- Build, always in reach under the steps -->
+        <div class="plan-build">
           <p class="help" id="build-note" aria-live="polite"></p>
           <p class="help" id="build-queue" hidden></p>
-        </section>
+          <div class="actions actions-build" id="build-actions">
+            <button type="button" class="btn" id="build-only-btn" data-i18n="plan.build_only" disabled>Build only</button>
+            <button type="button" class="btn btn-primary" id="build-install-btn" data-i18n="plan.build_install" disabled>Build and install</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -784,7 +775,7 @@
       <label for="source-url" data-i18n="sources.url">Address of a tile</label>
       <input id="source-url" type="text" maxlength="2000" spellcheck="false" autocomplete="off" placeholder="…/{zoom}/{x}/{y}.jpg">
     </div>
-    <div class="field field-narrow">
+    <div class="field">
       <label for="source-zl" data-i18n="sources.max_zl">Highest detail level</label>
       <input id="source-zl" type="number" min="1" max="22" step="1" value="19" inputmode="numeric">
     </div>

@@ -28,6 +28,13 @@ export function inFrame(win) {
   return frameOrigin(win) !== "";
 }
 
+let behind = false;
+
+/** Whether the app's frame shows another page in front of this one. */
+export function isBehind() {
+  return behind;
+}
+
 /** The step of the window's zoom a key asks for (Cmd or Ctrl with plus, minus, 0), else null. */
 export function zoomStep(e) {
   if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
@@ -37,10 +44,16 @@ export function zoomStep(e) {
   return null;
 }
 
+/** Whether a key asks to load the page again, as a browser takes it: Cmd or Ctrl with R, or F5. */
+export function isReloadKey(e) {
+  if (e.key === "F5") return true;
+  return Boolean((e.metaKey || e.ctrlKey) && !e.altKey) && String(e.key).toLowerCase() === "r";
+}
+
 /**
  * Bind the page to the app's frame, when it is in one. `page` gives the page's own ways:
  * `tabs()` its screens, [{id, label}], in its language; `current()` the one shown; `show(id)`;
- * `prefs({language, theme, textSize})`, what the pilot chose in the frame; `ownPrefs()`, what the
+ * `prefs({language, theme, textSize, smallMap})`, what the pilot chose in the frame; `ownPrefs()`, what the
  * page had kept of its own, which the frame takes the first time it has none; `shown()`, told
  * when the frame shows the page again after the other part (a resize is sent first);
  * `busy()`, what the page is doing in a word the frame says beside its name while the other part
@@ -66,9 +79,10 @@ export function bindFrame(page, win = typeof window !== "undefined" ? window : n
     else if (data.type === "frame:update") page.checkUpdate?.();
     else if (data.type === "frame:update-read") page.forgetUpdate?.();
     else if (data.type === "frame:prefs") page.prefs(data.prefs || {});
+    else if (data.type === "frame:hidden") behind = true;
     else if (data.type === "frame:shown") {
-      // shown again after the other part: what measured itself while hidden measured nothing
-      // (a map, the room under the top bar, a table's width), and measures again on a resize
+      behind = false;
+      // measure again what may have changed while the other part was shown
       win.dispatchEvent(new win.Event("resize"));
       page.shown?.();
     } else if (data.type === "frame:foot") {
@@ -95,8 +109,14 @@ export function bindFrame(page, win = typeof window !== "undefined" ? window : n
     if (typeof win.ResizeObserver !== "undefined") new win.ResizeObserver(tellFoot).observe(bar);
     tellFoot();
   }
-  // the window's zoom is the frame's, and its keys too when they are typed in this page
+  // the window's zoom is the frame's, and its keys too when they are typed in this page; so is
+  // loading the page again
   win.document.addEventListener("keydown", (e) => {
+    if (isReloadKey(e)) {
+      e.preventDefault();
+      if (!e.repeat) post({ type: "page:reload" });
+      return;
+    }
     const step = zoomStep(e);
     if (step === null) return;
     e.preventDefault();
@@ -107,10 +127,20 @@ export function bindFrame(page, win = typeof window !== "undefined" ? window : n
   return tell;
 }
 
-/** Ask the frame to show another of the app's pages (`part`), when this page is in one. */
-export function askFrame(part, win = typeof window !== "undefined" ? window : null) {
+/** Post `message` to the frame, when this page is in one. */
+function toFrame(message, win) {
   const origin = frameOrigin(win);
   if (!origin) return false;
-  win.parent.postMessage({ type: "page:choose", part }, origin);
+  win.parent.postMessage(message, origin);
   return true;
+}
+
+/** Ask the frame to show another of the app's pages (`part`), when this page is in one. */
+export function askFrame(part, win = typeof window !== "undefined" ? window : null) {
+  return toFrame({ type: "page:choose", part }, win);
+}
+
+/** Tell the frame whether the map is made smaller (mapsize.js), so that its other page follows. */
+export function tellSmallMap(small, win = typeof window !== "undefined" ? window : null) {
+  return toFrame({ type: "page:small-map", small }, win);
 }

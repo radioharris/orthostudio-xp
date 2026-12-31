@@ -35,18 +35,24 @@
     </button>
   </div>
   <nav class="nav" aria-label="Screens" id="nav"></nav>
-  <!-- the author's messages (frame.js drawBell, orthostudio/messages.py): a red dot counts those
-       not read yet -->
-  <button type="button" class="frame-bell" id="frame-bell" aria-haspopup="dialog">
-    <span class="icon icon-bell" aria-hidden="true"></span>
-    <span class="frame-bell-count num" id="frame-bell-count" hidden></span>
-  </button>
+  <div class="frame-tools">
+    <!-- the shown page loaded again (frame.js askReload) -->
+    <button type="button" class="frame-tool" id="frame-reload">
+      <span class="icon icon-reload" aria-hidden="true"></span>
+    </button>
+    <!-- the author's messages (frame.js drawBell, orthostudio/messages.py): a red dot counts those
+         not read yet -->
+    <button type="button" class="frame-tool" id="frame-bell" aria-haspopup="dialog">
+      <span class="icon icon-bell" aria-hidden="true"></span>
+      <span class="frame-bell-count num" id="frame-bell-count" hidden></span>
+    </button>
+  </div>
   <!-- osxp: .topbar-tools -->
 </header>
 
 <main class="frame-main">
-  <iframe id="part-build" class="frame-page" title="OrthoStudio XP" hidden allow="clipboard-read; clipboard-write"></iframe>
-  <iframe id="part-live" class="frame-page" title="OrthoStudio XP Live" hidden allow="clipboard-read; clipboard-write"></iframe>
+  <iframe id="part-build" class="frame-page" title="OrthoStudio XP" inert allow="clipboard-read; clipboard-write"></iframe>
+  <iframe id="part-live" class="frame-page" title="OrthoStudio XP Live" inert allow="clipboard-read; clipboard-write"></iframe>
 </main>
 
 <!-- the credits, the text size and the zoom, for both parts, laid over the right end of the shown
@@ -73,6 +79,18 @@
 <!-- the question before quitting while a build or Live runs, OrthoStudio XP's own (frame.js
      askQuit), for the frame's Quit and the app's -->
 <!-- osxp: #quit-confirm -->
+
+<!-- the question before loading a page again while its settings are not saved (frame.js askReload) -->
+<dialog id="reload-confirm" class="dialog" role="alertdialog" aria-labelledby="reload-title" aria-describedby="reload-text">
+  <form method="dialog">
+    <h2 class="dialog-title" id="reload-title"></h2>
+    <div class="dialog-text"><p id="reload-text"></p></div>
+    <div class="dialog-actions">
+      <button type="submit" class="btn" value="stay" autofocus data-i18n="quit.stay">Stay</button>
+      <button type="submit" class="btn btn-danger-solid" value="reload" id="reload-go"></button>
+    </div>
+  </form>
+</dialog>
 
 <!-- what the frame starts from: the part shown first, what the pilot chose (frame.py frame_page) -->
 <script type="application/json" id="frame-given">{}</script>

@@ -270,9 +270,11 @@ def test_the_map_s_legend_is_osxp_s_laid_on_the_map() -> None:
     under "Show" a box for each layer Live draws, never the Plan's street map; the legend folded,
     its "Show" folded and each box kept for the viewer under Live's own keys."""
     html = (UI_DIR / "index.html").read_text()
-    wrap = html[html.index('<div class="live-map-wrap">') :]
-    wrap = wrap[: wrap.index("</section>")]
+    wrap = html[html.index('<div class="map-wrap">') :]
+    wrap = wrap[: wrap.index('id="map-error"')]
     assert '<div class="map-legend" id="map-legend"></div>' in wrap
+    # why the route is not there is said on the map too, as Build's map says its notices
+    assert wrap.endswith('<p class="map-notice" ')
     css = (UI_DIR / "live.css").read_text()
     js = (UI_DIR / "livemap.js").read_text()
     assert (
@@ -304,12 +306,13 @@ def test_the_map_s_legend_is_osxp_s_laid_on_the_map() -> None:
     ):
         assert f'toggle("{layer}", ' in toggles, layer
     assert "street" not in toggles
-    assert "z-index: 0;" in css[css.index(".live-map {") :].split("}")[0], "under its legend"
     live_js = (UI_DIR / "live.js").read_text()
     assert 'legend: $("map-legend")' in live_js
     # its clicks its own, not the map's under it (a square flipped); Build's legend unchanged
-    assert ".live-map-wrap .map-legend { pointer-events: auto; }" in css
+    assert ".live .map-wrap .map-legend { pointer-events: auto; }" in css
     osxp_css = (ui_dir() / "styles.css").read_text()
+    plan_map = osxp_css[osxp_css.index("\n.plan-map {") :].split("}")[0]
+    assert "z-index: 0;" in plan_map, "under its legend"
     build_legend = osxp_css[osxp_css.index("\n.map-legend {") :].split("}")[0]
     assert "pointer-events: none;" in build_legend
 

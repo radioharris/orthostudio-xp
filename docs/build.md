@@ -6,7 +6,7 @@ app is in the [README](../README.md#getting-started); how a build works, step by
 keeps on the disk is in [how-it-works.md](how-it-works.md). To fly without building tiles, see
 [OrthoStudio XP Live](live.md).
 
-![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the first of the four steps](images/plan.png)
+![The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the steps of a build](images/plan.png)
 
 ## Tips
 

@@ -12,7 +12,8 @@
 import { applyStatic, detectLanguage, language, setLanguage } from "../static/i18n.js";
 import { TEXT_SIZES, applyTextSize, bindTextSize, savedTextSize } from "../static/textsize.js";
 import { applyTheme, storedTheme, themeAsked } from "../static/theme.js";
-import { NORMAL, bindZoom, reapplyZoom, savedZoom } from "../static/zoom.js";
+import { NORMAL, bindZoom, isMac, savedZoom } from "../static/zoom.js";
+import { isReloadKey } from "../static/embed.js";
 import { bindCredits } from "../static/credits.js";
 import { bindVersion, drawVersion } from "../static/version.js";
 
@@ -29,6 +30,8 @@ export const WORDS = {
     messages: "Messages", bell: "Messages from OrthoStudio XP",
     unread_one: "1 new", unread: "{n} new",
     no_messages: "No message for now.", close: "Close", more: "Read more",
+    reload: "Reload the page", reload_title: "Reload the page?", reload_go: "Reload",
+    reload_text: "The settings you changed are not saved. Reloading the page loses them.",
   },
   fr: {
     build: "Construire", live: "Live", parts: "OrthoStudio XP ou OrthoStudio XP Live",
@@ -37,6 +40,8 @@ export const WORDS = {
     messages: "Messages", bell: "Messages d'OrthoStudio XP",
     unread_one: "1 nouveau", unread: "{n} nouveaux",
     no_messages: "Aucun message pour l'instant.", close: "Fermer", more: "En savoir plus",
+    reload: "Recharger la page", reload_title: "Recharger la page ?", reload_go: "Recharger",
+    reload_text: "Les réglages que vous avez changés ne sont pas enregistrés. Recharger la page les perd.",
   },
 };
 
@@ -85,10 +90,12 @@ const footOf = { build: null, live: null };
 const busyOf = { build: "", live: "" }; // what each page said it is doing (embed.js page:tabs)
 const unsavedOf = { build: "", live: "" }; // each page's text about unsaved settings (embed.js page:tabs)
 const updateOf = { build: null, live: null }; // what each page knows of a new version (embed.js page:tabs)
-const welcomeOnce = { live: Boolean(given.welcome) };
+const backTo = { build: "", live: "" }; // the screen a page loaded again goes back to
+const askWelcome = { live: Boolean(given.welcome) }; // until the app's question is answered
 // what nothing kept yet, taken once from the first page that has it (its own choices of before)
 const pending = new Set(given.kept ? [] : ["language", "theme", "textSize"]);
 let shownPart = null;
+let smallMap = false; // whether the pages' maps are made smaller (static/mapsize.js), chosen on either
 let zoomRefresh = null;
 let textSizeRefresh = null;
 let keptAs = null;
@@ -118,6 +125,7 @@ function choices() {
     theme: document.documentElement.dataset.theme || "",
     textSize: savedTextSize(),
     zoom: savedZoom(),
+    smallMap,
   };
 }
 
@@ -152,7 +160,7 @@ function footRoom() {
 /** Give `part`'s page what the pilot chose here, and the room the foot takes. */
 function tellPage(part) {
   const { language: lang, theme, textSize } = choices();
-  post(part, { type: "frame:prefs", prefs: { language: lang, theme, textSize } });
+  post(part, { type: "frame:prefs", prefs: { language: lang, theme, textSize, smallMap } });
   post(part, { type: "frame:foot", width: footRoom() });
 }
 
@@ -161,43 +169,78 @@ const tellPages = () => PARTS.forEach(tellPage);
 /** Show `part`: its page loaded the first time, and what it takes started (frame.py ensure). */
 async function show(part) {
   if (!PARTS.includes(part)) return;
-  const again = shownPart !== null && shownPart !== part;
+  const before = shownPart === part ? null : shownPart;
   shownPart = part;
   for (const p of PARTS) {
-    frames[p].hidden = p !== part;
+    frames[p].toggleAttribute("inert", p !== part);
     document.querySelector(`.frame-part[data-part='${p}']`)?.setAttribute("aria-pressed", String(p === part));
   }
   drawTabs();
   drawStates();
   drawUpdate();
   placeFoot();
+  if (before) post(before, { type: "frame:hidden" });
   if (!loaded[part]) {
     loaded[part] = true;
     try {
-      const url = await (await tools()).ensure(part, Boolean(welcomeOnce[part]));
-      welcomeOnce[part] = false;
+      const url = await (await tools()).ensure(part, Boolean(askWelcome[part]));
       if (url) frames[part].src = url;
       else loaded[part] = false;
     } catch (_e) {
       loaded[part] = false; // asked again at the next click
     }
-  } else if (again) {
-    reapplyZoom(); // hidden while the zoom changed, it is still at its old scale
-    post(part, { type: "frame:shown" }); // what measured itself hidden measures again
+  } else if (before) {
+    post(part, { type: "frame:shown" });
   }
   frames[part].focus();
 }
 
-/** Forget `part`'s page, loaded again the next time it is shown: the welcome, once answered. */
+/** Forget `part`'s page, loaded again the next time it is shown. */
 function forget(part) {
   loaded[part] = false;
-  frames[part].src = "about:blank";
   tabsOf[part] = [];
   currentOf[part] = "";
   footOf[part] = null;
   busyOf[part] = "";
   unsavedOf[part] = "";
   updateOf[part] = null;
+}
+
+/** Load the page of the part shown again, back on the same screen. A build or Live goes on: the
+ * page only shows them. The new page replaces the old one directly: emptied first, the frame could
+ * stay empty. */
+function reload() {
+  const part = shownPart;
+  backTo[part] = currentOf[part] || backTo[part]; // the page loading may not have said it yet
+  forget(part);
+  show(part);
+}
+
+/** True while a new version is being installed. */
+const updating = () => PARTS.some((part) => updateOf[part]?.state === "updating");
+
+/** Reload, asked of the button or of its keys: a question first while settings are not saved. */
+function askReload() {
+  if (updating() || document.querySelector("dialog[open]")) return;
+  if (!unsavedOf[shownPart]) {
+    reload();
+    return;
+  }
+  askIn($("reload-confirm"), "reload", reload);
+}
+
+/** Show `dialog`, whose button `yes` does `act`; its other button and Escape only close it. */
+function askIn(dialog, yes, act) {
+  dialog.returnValue = "";
+  dialog.onkeydown = (ev) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    dialog.close();
+  };
+  dialog.addEventListener("close", () => {
+    if (dialog.returnValue === yes) act();
+  }, { once: true });
+  dialog.showModal();
 }
 
 /** Take, once, what a page had kept of its own, where the app kept nothing yet. */
@@ -230,6 +273,9 @@ function heard(event) {
   if (data.type === "page:ready") {
     adopt(data.prefs);
     tellPage(part);
+    if (part !== shownPart) post(part, { type: "frame:hidden" }); // left before it was ready
+    if (backTo[part]) post(part, { type: "frame:show", screen: backTo[part] });
+    backTo[part] = "";
   } else if (data.type === "page:tabs") {
     // told at each of its statuses (Live's every second): drawn again only when it changed, so
     // that the tabs under the pointer stay as they are
@@ -252,8 +298,18 @@ function heard(event) {
     // the zoom's keys typed in a page: the window's zoom, which is the frame's (zoom.js)
     const key = zoomKey(Number(data.step) || 0);
     document.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey: true, ctrlKey: true, cancelable: true }));
+  } else if (data.type === "page:small-map") {
+    smallMap = data.small === true;
+    PARTS.filter((p) => p !== part).forEach(tellPage);
+    keep();
+  } else if (data.type === "page:reload") {
+    askReload();
   } else if (data.type === "page:choose") {
-    if (part === "live" && data.part === "build") forget("live"); // the welcome, answered
+    askWelcome[part] = false;
+    if (part === "live" && data.part === "build") {
+      forget("live");
+      frames.live.src = "about:blank";
+    }
     show(data.part);
   } else if (data.type === "page:foot") {
     const height = Number(data.height);
@@ -270,6 +326,10 @@ function drawParts() {
     if (name) name.textContent = word(p);
   }
   $("frame-parts").setAttribute("aria-label", word("parts"));
+  const button = $("frame-reload");
+  button.setAttribute("aria-label", word("reload"));
+  button.title = `${word("reload")} (${isMac() ? "⌘R" : "Ctrl+R"})`;
+  for (const name of ["title", "text", "go"]) $(`reload-${name}`).textContent = word(`reload_${name}`);
 }
 
 /** The part shown's screens, as its page gave them: a click shows one there. */
@@ -312,6 +372,7 @@ function drawStates() {
 function drawUpdate() {
   const own = updateOf[shownPart];
   drawVersion(given.version || "", own || updateOf.build || updateOf.live, Boolean(own));
+  $("frame-reload").disabled = updating(); // loading a page could start its server again as the app quits
 }
 
 /** The foot over the right end of the shown page's own, as tall as it and left of its scroll bar;
@@ -357,16 +418,7 @@ async function askQuit() {
     p.textContent = line;
     return p;
   }));
-  dialog.returnValue = "";
-  dialog.onkeydown = (ev) => {
-    if (ev.key !== "Escape") return;
-    ev.preventDefault();
-    dialog.close(); // as Stay
-  };
-  dialog.addEventListener("close", () => {
-    if (dialog.returnValue === "quit") api.quit_now();
-  }, { once: true });
-  dialog.showModal();
+  askIn(dialog, "quit", () => api.quit_now());
 }
 
 /** The bell: its red dot with the count of messages not read, none when all are read. */
@@ -457,6 +509,7 @@ function boot() {
     applyTheme(storedTheme());
     applyTextSize(savedTextSize());
   }
+  smallMap = prefs.smallMap === true;
   keptAs = given.kept ? JSON.stringify(choices()) : null;
   applyStatic(document);
   $("lang-select").value = language();
@@ -511,6 +564,12 @@ function boot() {
   // the room the foot takes follows its width: the text size, the language, the zoom shown or not
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => PARTS.forEach((p) => post(p, { type: "frame:foot", width: footRoom() }))).observe($("frame-foot"));
 
+  $("frame-reload").addEventListener("click", askReload);
+  document.addEventListener("keydown", (ev) => {
+    if (!isReloadKey(ev)) return;
+    ev.preventDefault();
+    if (!ev.repeat) askReload();
+  });
   $("frame-bell").addEventListener("click", () => {
     showMessages().catch(() => {});
   });

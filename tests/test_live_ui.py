@@ -360,6 +360,7 @@ def test_start_stream_stop(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert stream.options.camera_reach_km == 0.0  # sharp that much farther for external views
     assert status["log_file"] is None  # no LogLive.txt for this window
     assert status["platform"] in ("mac", "win", "lin")
+    assert status["user_home"] == str(Path.home())
     c.log_file = Path("/X-Plane 12/LogLive.txt")
     assert c.status()["log_file"] == str(Path("/X-Plane 12/LogLive.txt"))
     c.stop()
@@ -1090,13 +1091,14 @@ def test_the_settings_read_the_most_needed_first() -> None:
     assert re.findall(r'id="(q-[a-z-]+)"', pair) == ["q-decal", "q-roughness"]
     assert "<fieldset" not in pair and pair.count('role="group"') == 2
     js = (UI_DIR / "live.js").read_text()
-    assert 'document.querySelectorAll("#settings-form .question")' in js  # drawSearch
+    assert 'querySelectorAll("#settings-form .question:not(.is-absent)")' in js  # drawSearch
     css = (UI_DIR / "live.css").read_text(encoding="utf-8")
     assert ".question-pair > .question > select { margin-top: auto; }" in css  # on one line
 
 
+OWN_CARDS = ["mesh", "others"]  # by subject only, filled from the regions' card
 SUBJECTS = {
-    "mesh": ["regions", "overlays", "own-tiles"],
+    "mesh": ["mesh", "overlays", "own-tiles", "others"],
     "season": ["season", "night"],
     "ground": ["rivers", "decal", "roughness"],
     "computer": ["xplane", "folder", "disk", "plan", "home", "updates"],
@@ -1114,7 +1116,8 @@ def test_every_subject_has_its_name_in_the_list_and_above_its_cards() -> None:
         assert re.findall(start + r' data-subject="(\w+)"', html) == list(SUBJECTS)
     for name in SUBJECTS:
         assert html.count(f'data-i18n="subject.{name}"') == 2
-    assert sorted(card for cards in SUBJECTS.values() for card in cards) == sorted(_cards())
+    by_subject = [card for cards in SUBJECTS.values() for card in cards]
+    assert sorted([*by_subject, "regions"]) == sorted(_cards() + OWN_CARDS)
 
 
 def _subject_words(lang: str, answers: dict[str, Any], given: dict[str, Any]) -> dict[str, str]:
@@ -1168,7 +1171,13 @@ PAGE = """
 class Box {
   constructor(kind, id) {
     Object.assign(this, { kind, id, kids: [], parent: null, hidden: false, dataset: {} });
-    this.classList = { add() {}, remove() {}, toggle() {} };
+    const names = new Set();
+    this.classList = {
+      add: (name) => names.add(name),
+      remove: (name) => names.delete(name),
+      contains: (name) => names.has(name),
+      toggle: (name, on) => names[on ? "add" : "delete"](name),
+    };
     this.marked = false;
   }
   get children() { return this.kids; }
@@ -1205,12 +1214,42 @@ for (const name of SUBJECT_NAMES) {
     byId[parent].append(box);
   }
 }
+// cards of the layout by subject only: the mesh's choice and the other meshes, in the regions' card
+// until then
+for (const name of ["mesh", "others"]) {
+  const card = make(".question", `q-${name}`);
+  byId["subject-pane"].kids.find((box) => box.dataset.subject === "mesh").append(card);
+  card.hidden = true;
+  card.classList.add("is-absent");
+}
+let mesh = "xplane";
+const meshChosen = () => mesh;
 const pair = new Box(".question-pair");
 for (const name of CARDS) {
   const paired = name === "decal" || name === "roughness";
   if (paired && !pair.parent) old.append(pair);
   (paired ? pair : old).append(make(".question", `q-${name}`));
 }
+byId["q-regions"].append(make("", "regions-legend"));
+byId["regions-legend"].append(make("", "regions-head"));
+for (const id of ["mesh-choice", "regions-body", "others-block"]) {
+  byId["q-regions"].append(make("", id));
+}
+const ids = (box) => box.kids.map((kid) => kid.id);
+const holders = ["q-mesh", "regions-legend", "q-regions", "q-others"];
+const parts = () => holders.map((id) => ids(byId[id]));
+const saved = { mesh: "xplane" };
+const regionsSummary = () => null;
+for (const id of ["regions-help", "regions-own", "regions-spare", "others-lead"]) make("", id);
+const pills = ["xplane", "live", "folder"].map((value) => {
+  const pill = { hidden: true };
+  return { value, pill, closest: () => ({ querySelector: () => pill }) };
+});
+// the mesh marked as used, and what is said above the regions
+const marks = () => [
+  pills.filter(({ pill }) => !pill.hidden).map(({ value }) => value),
+  ...["regions-own", "regions-spare", "regions-help"].map((id) => !byId[id].hidden),
+];
 make("", "settings-search").value = "";
 make("", "settings-search-note");
 make("", "settings-layout");
@@ -1228,17 +1267,24 @@ const shots = ["even", "soft"].map((name) => ({
 const STRINGS = { en: { "a.short_note": "" } };
 const said = ["a.note", "a.title", "a.restart"].map((i18n) => ({ dataset: { i18n } }));
 const words = () => said.map((one) => (one.hidden ? null : one.dataset.i18n));
+const shownCards = [];
+const showScreen = (_screen, card) => shownCards.push(card);
 const document = {
+  createElement: () => ({ addEventListener(_name, clicked) { this.click = clicked; } }),
   querySelector: () => old,
   querySelectorAll: (which) => {
     if (which === ".choice-shot") return shots;
+    if (which === 'input[name="mesh"]') return pills;
     if (which.includes(".restart")) return said.slice(2);
     if (which.includes("data-i18n")) return said;
-    return form.inside(which.endsWith(".question") ? ".question" : ".subject");
+    if (which.endsWith(".question:not(.is-absent)")) {
+      return form.inside(".question").filter((card) => !card.classList.contains("is-absent"));
+    }
+    return form.inside(".subject");
   },
 };
 const pictures = () => shots.map((shot) => shot.src.split("/").pop());
-const last = null; // before the first status
+let last = null; // before the first status
 const drawRivers = () => {};
 // the season's preview, where Live keeps no photo
 let seasonPhoto = false;
@@ -1260,7 +1306,9 @@ const kept = {};
 const keptTools = { pageKeep: (key, value) => { kept[key] = value; }, keepPlace, showPlace };
 const window = { scrollBy(_x, by) { top -= by; } };
 const opened = [];
-const folds = { regions: { searched() {}, open() { opened.push("regions"); } } };
+const folds = {
+  regions: { searched() {}, open() { opened.push("regions"); }, draw() {} },
+};
 const search = (text) => { byId["settings-search"].value = text; drawSearch(); };
 // the cards a reader sees, in their order, and the subject marked in the list
 const seen = () => {
@@ -1285,6 +1333,10 @@ def _on_the_page(steps: str) -> dict[str, Any]:
     code = between("function drawSearch(", "async function bindSearch(")
     code += between("const LAYOUT_KEY", "export function subjectWords(")
     code += between("function showQuestion(", "function tellLanguage(")
+    code += between("function setAbsent(", "/** What X-Plane's own scenery lacks")
+    code += between("function goToMesh(", "/** What the flight's card shows")
+    code += between("function drawRegionsTitle(", "/** OrthoStudio XP's regions: each")
+    code += between("function drawMeshUsed(", "/** What follows the mesh chosen")
     code += between("let seasonExample = null;", "function loadSeasonPhoto(")
     kept = (UI_DIR.parents[1] / "ui" / "kept.js").read_text(encoding="utf-8")
     code += kept[kept.index("const places") :].replace("export ", "")
@@ -1352,7 +1404,8 @@ def test_a_subject_comes_back_where_it_was_left() -> None:
 
 
 def test_only_notes_are_shortened_by_subject() -> None:
-    """The page's real texts with shorter words: a title or an answer must keep its name."""
+    """The page's real texts with other words by subject: a title or an answer must keep its name.
+    The regions' list is the exception, because its title says whose mesh it is."""
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     strings = (UI_DIR / "strings.js").read_text(encoding="utf-8")
     shown = set(re.findall(r'data-i18n="([^"]+)"', html))
@@ -1361,12 +1414,15 @@ def test_only_notes_are_shortened_by_subject() -> None:
         "disk.help",
         "folder.help",
         "folder.moved",
+        "other_mesh.help",
         "overlays.help",
         "own_tiles.first_note",
         "own_tiles.help",
         "own_tiles.under_note",
         "plan.help",
         "plan.privacy",
+        "regions.title",
+        "rivers.new_mesh",  # names the card that holds the regions
         "rivers.soft_note",
         "season.help",
         "updates.help",
@@ -1418,10 +1474,11 @@ def test_the_old_layout_shows_every_card_in_its_old_place() -> None:
     chosen is kept."""
     got = _on_the_page("""
       const order = () => old.kids.map((box) => box.id ?? box.kids.map((card) => card.id));
-      out.places = [order()];
-      showKeptLayout(); out.by_subject = order();
+      out.places = [order()]; out.parts = [parts()];
+      showKeptLayout(); out.by_subject = order(); out.parts.push(parts());
       const button = () => byId["settings-layout"].dataset.i18n;
       changeLayout(); out.places.push(order()); out.old = [...seen(), button()];
+      out.parts.push(parts());
       byId["settings-search"].value = "night"; chooseFirstSubject(null); out.first_status = seen();
       search("night"); out.search = seen();
       showQuestion("regions"); out.pointed = [...seen(), byId["settings-search"].value];
@@ -1435,7 +1492,20 @@ def test_the_old_layout_shows_every_card_in_its_old_place() -> None:
       out.places.push(order()); out.next = seen();
     """)
     assert got["places"][0] and all(places == got["places"][0] for places in got["places"])
-    assert got["by_subject"] == []
+    assert got["by_subject"] == ["q-regions"]  # what it holds is in other cards
+    in_one = [
+        [],
+        ["regions-head"],
+        ["regions-legend", "mesh-choice", "regions-body", "others-block"],
+        [],
+    ]
+    by_subject = [
+        ["mesh-choice", "regions-head", "regions-body"],
+        [],
+        ["regions-legend"],
+        ["others-block"],
+    ]
+    assert got["parts"] == [in_one, by_subject, in_one]
     assert got["old"] == [_cards(), [], "settings.layout_new"]
     assert got["first_status"] == [_cards(), []]  # the first status does not run the search
     assert got["search"] == [["night"], []]
@@ -1444,6 +1514,50 @@ def test_the_old_layout_shows_every_card_in_its_old_place() -> None:
     assert got["kept"] == {"osxp.live.settings-layout": "old"}
     assert got["back"] == [SUBJECTS["computer"], ["computer"], "settings.layout_old", None]
     assert got["next"] == [_cards(), []]
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_a_mesh_missing_points_at_its_card() -> None:
+    got = _on_the_page("""
+      const go = (card) => {
+        const button = goToMesh(card);
+        button.click();
+        return button.textContent;
+      };
+      showKeptLayout(); out.by_subject = [go(), go("mesh"), go("others")];
+      changeLayout(); out.old = [go(), go("mesh"), go("others")];
+      out.shown = shownCards;
+    """)
+    assert got == {
+        "by_subject": ["regions.go", "mesh.go", "mesh.go"],
+        "old": ["regions.go"] * 3,
+        "shown": ["regions", "mesh", "others", "regions", "regions", "regions"],
+    }
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_mesh_used_and_the_regions_title_follow_the_layout() -> None:
+    got = _on_the_page("""
+      last = { regions: { ours: [{ id: "eur" }] } };
+      showKeptLayout(); out.by_subject = marks();
+      changeLayout(); out.old = marks();
+      drawMeshUsed(); drawRegionsTitle(last.regions); out.drawn_again = marks();
+      changeLayout(); out.back = marks();
+      mesh = "live"; drawRegionsTitle(last.regions); out.live = marks();
+      mesh = "folder"; drawRegionsTitle({ ours: [] }); out.none_installed = marks();
+    """)
+    assert got["by_subject"] == got["back"] == [["xplane"], False, True, False]
+    assert got["old"] == got["drawn_again"] == [[], True, False, True]
+    assert got["live"] == [["xplane"], True, False, True]
+    assert got["none_installed"] == [["xplane"], False, True, False]
+
+
+def test_what_the_layouts_move_is_in_the_page() -> None:
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
+    parts = js[js.index("const PARTS = [") : js.index("function showSettingsLayout(")]
+    ids = set(re.findall(r'"([a-z-]+)"', parts)) | {"others-lead", "regions-own", "regions-spare"}
+    assert len(ids) == 11 and [name for name in ids if html.count(f'id="{name}"') != 1] == []
 
 
 def test_the_page_starts_on_the_layout_kept() -> None:
@@ -1470,8 +1584,28 @@ def test_the_list_has_a_word_for_every_answer() -> None:
         assert [key for key in keys if key not in words[lang]] == []
 
 
+def test_the_recommended_answers_are_marked() -> None:
+    """Mark one answer of each question, and the first value of the ground's shine."""
+    html = (UI_DIR / "index.html").read_text()
+    marked = re.findall(
+        r'data-i18n="([\w.]+)">[^<]*</span> '
+        r'<span class="choice-tag" data-i18n="settings.recommended"',
+        html,
+    )
+    assert marked == [
+        "mesh.xplane",
+        "overlays.auto",
+        "own_tiles.first",
+        "night.normal",
+        "rivers.even",
+    ]
+    assert html.count('data-i18n="settings.recommended"') == len(marked)
+    js = (UI_DIR / "live.js").read_text()
+    assert 'i === 0 ? `${value} · ${t("settings.recommended")}`' in js
+
+
 @pytest.mark.skipif(NODE is None, reason="needs node")
-def test_the_ground_s_grain_and_shine_say_their_choices_short() -> None:
+def test_the_ground_s_grain_says_its_choices_short() -> None:
     """Short enough for half a column, in both languages."""
     words = _strings()
     for lang in ("en", "fr"):
@@ -1743,6 +1877,7 @@ def test_the_flight_and_the_textures_show_every_figure() -> None:
                 ["Plan de vol", "LFBO-LFPG (SimBrief), suivi"],
                 ["Caméra", "à 2,3 km de l'avion"],
                 ["Départ", "LFBO"],
+                ["Saison", "Date du vol dans X-Plane"],
             ],
         },
         "build": {
@@ -1815,8 +1950,9 @@ def test_the_flight_and_the_textures_say_their_state() -> None:
         ["X-Plane est lancé", ""],
         ["Pas encore de position d'X-Plane", ""],
     ]
-    assert views[0]["flight"]["figures"] == views[0]["flight"]["rows"] == []
-    assert views[2]["flight"]["figures"] == views[2]["flight"]["rows"] == []
+    season = [["Saison", "Date du vol dans X-Plane"]]
+    for nothing_yet in (views[0]["flight"], views[2]["flight"]):
+        assert nothing_yet["figures"] == [] and nothing_yet["rows"] == season
     assert views[0]["build"] is None and views[1]["build"] is None
     assert [v["build"]["state"] for v in views[2:7]] == [
         ["Rien à construire", ""],
@@ -2231,20 +2367,35 @@ def test_the_page_uses_osxp_parts_and_no_outside_script() -> None:
     assert "http" not in re.sub(r"<!--.*?-->", "", html, flags=re.S).replace("http-equiv", "")
 
 
+def test_the_map_and_the_column_are_as_wide_as_builds() -> None:
+    """One rule gives the map and the column their widths on Build's Plan and on Live's screen,
+    and Live's map takes the height of the Plan's."""
+    shared = (UI_DIR.parents[1] / "ui" / "styles.css").read_text()
+    assert shared.count("\n.plan-flow {\n  display: grid;") == 1
+    live = (UI_DIR / "live.css").read_text()
+    assert "\n.live-map {" not in live  # no size of its own
+    html = (UI_DIR / "index.html").read_text()
+    assert '<div class="plan-map live-map" id="live-map"></div>' in html
+    # the title and tools belong to the map's side, so they stay with it as the page scrolls
+    side = html[html.index('class="map-col"') : html.index('class="plan-steps"')]
+    assert "live-map-head" in side
+    assert 'y(".map-wrap") - y(".map-col")' in (UI_DIR / "live.js").read_text()
+
+
 def test_the_flight_and_the_textures_are_osxp_parts() -> None:
     """Their heads are OrthoStudio XP's job head (a title and what stands beside it on one
-    baseline, its title-gap under them), their boxes its .cost, their sizes a row of its .chips,
-    and their own rules place them with its tokens only (a user, 2026-10-08: a title and its text
-    beside it not aligned)."""
+    baseline, its title-gap under them), their sizes a row of its .chips, and their own rules
+    place them with its tokens only."""
     html = (UI_DIR / "index.html").read_text()
-    assert 'class="job-head" id="flight-head"' in html
     assert 'class="job-head" id="build-head"' in html
     assert 'class="chips" id="build-sizes"' in html
     assert 'class="help" id="build-idle"' in html  # OrthoStudio XP's text beside a title
     js = (UI_DIR / "live.js").read_text()
-    assert 'figure.className = "cost live-figure"' in js
+    assert 'figure.className = "live-figure"' in js
     css = (UI_DIR / "live.css").read_text()
-    rules = css[css.index(".live .job-head.is-alone") : css.index(".live-checks")]
+    box = re.search(r"\n\.live-figure \{([^}]*)\}", css)
+    assert box and "border: 1px solid var(--line)" in box.group(1)  # each figure in a box
+    rules = css[css.index(".live .job-head.is-alone") : css.index(".popover .live-checks")]
     spacing = re.findall(r"(?:margin[\w-]*|gap|padding[\w-]*):\s*([^;]+);", rules)
     assert spacing
     for value in spacing:
@@ -3031,17 +3182,17 @@ def test_the_two_long_lists_fold_under_their_titles() -> None:
         assert head < html.index(f'id="{name}-badges"') < button
         show = f'data-i18n-title="{words}.fold_show" data-i18n-aria-label="{words}.fold_show"'
         assert show in html[button : html.index("</button>", button)]  # named before legend.js
-        body = html.index(f'<div class="fold-body is-folded" id="{name}-body">')
+        body = html.index(f'<div class="fold-body is-folded" id="{name}-body"')
         assert button < body < html.index(f'id="{inside}"')
-    body = html.index('<div class="fold-body is-folded" id="regions-body">')
-    others = html.index('<div class="sub-question">', body)
+    body = html.index('<div class="fold-body is-folded" id="regions-body"')
+    others = html.index('<div class="sub-question" id="others-block">', body)
     between = html[body:others]
     assert "regions.ours_source" in between
     assert between.count("<div") == between.count("</div>"), "the regions' body closed before"
     assert others < html.index('id="others-head"')
     assert re.findall(r'name="mesh" value="(\w+)"', html) == ["xplane", "live", "folder"]
     assert html.index('id="regions-head"') < html.index('name="mesh"') < body
-    title = '<span data-i18n="regions.title">The mesh, by region</span>'
+    title = '<span id="regions-own" data-i18n="regions.title">The mesh, by region</span>'
     assert title in html  # applyStatic writes the title's words alone, not over its chevron
     css = (UI_DIR / "live.css").read_text(encoding="utf-8")
     assert ".fold-body.is-folded { display: none; }" in css  # hidden, still searched (shownText)
@@ -3057,9 +3208,11 @@ def test_choosing_the_mesh_opens_or_folds_the_regions() -> None:
     the mesh shown changes and marking no new need seen, which still opens the list."""
     js = (UI_DIR / "live.js").read_text(encoding="utf-8")
     start = js.index("function showMesh(")
-    assert 'folds.regions?.choose(mesh === "live", false);' in js[start : js.index("\n}\n", start)]
+    show = js[start : js.index("\n}\n", start)]
+    assert 'folds.regions?.choose(mesh === "live", false);' in show
     fill = js[js.index("function fillSettings(") :]
     assert "meshChanged();" in fill[: fill.index("\n}\n")]  # the form filled
+    assert "drawMeshUsed();" in fill[: fill.index("\n}\n")]  # the mesh saved, marked
     changed = js[js.index("function meshChanged(") :]
     changed = changed[: changed.index("\n}\n")]
     for call in ("showMesh(meshChosen());", "drawMeshFolder();", "drawRivers(last);"):
@@ -3422,6 +3575,123 @@ def _jump_page(statuses: list[dict]) -> dict:
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_flight_says_the_season_of_the_photos() -> None:
+    """The one the stream builds in; else the one chosen, or the flight's date in X-Plane."""
+    streamed = {**_streaming(season="autumn"), "settings": {"season": "winter", "disk_gb": 40}}
+    chosen = {"state": "idle", "checks": {}, "settings": {"season": "winter"}}
+    by_date = {"state": "idle", "checks": {}, "settings": {"season": "auto"}}
+    views = _views([streamed, chosen, by_date])
+    assert [v["flight"]["rows"][-1] for v in views["en"]] == [
+        ["Season", "Autumn"],
+        ["Season", "Winter"],
+        ["Season", "Date of the flight in X-Plane"],
+    ]
+    assert [v["flight"]["rows"][-1][1] for v in views["fr"]] == [
+        "Automne",
+        "Hiver",
+        "Date du vol dans X-Plane",
+    ]
+
+
+def test_the_state_stands_over_the_cards_in_its_colour() -> None:
+    """Out of its card, level with the map's title, one colour a state; it stays in view."""
+    html = (UI_DIR / "index.html").read_text()
+    column = html[html.index('<div class="plan-steps">') :]
+    assert column.index('id="state-head"') < column.index('<section class="plan-step')
+    js, css = (UI_DIR / "live.js").read_text(), (UI_DIR / "live.css").read_text()
+    assert "`live-state-head is-${dot}`" in js
+    for dot, colour in {
+        "done": "ok",
+        "running": "accent",
+        "waiting": "warn",
+        "failed": "fail",
+    }.items():
+        rule = re.search(rf"\n\.live-state-head\.is-{dot} \{{([^}}]*)\}}", css)
+        assert rule and f"color: var(--{colour});" in rule.group(1), dot
+        assert f"background: var(--{colour}-soft);" in rule.group(1), dot
+    assert re.search(r"\n  \.live-state-head \{[^}]*position: sticky;", css)
+
+
+def test_each_message_stands_under_the_line_it_is_about() -> None:
+    html = (UI_DIR / "index.html").read_text()
+    lines = re.split(r'(?=<div class="plan-line">)', html[: html.index('class="actions live-')])
+    under = {
+        "set-provider": ["provider-note", "source-trouble", "source-error"],
+        "set-zooms": ["zoom-memory", "zoom-quality", "zoom-disk"],
+        "departure": ["departure-plan", "departure-help", "departure-update", "departure-error"],
+    }
+    for control, messages in under.items():
+        line = next(part for part in lines if f'id="{control}"' in part)
+        for message in messages:
+            assert line.index(f'id="{control}"') < line.index(f'id="{message}"'), message
+
+
+def test_the_checks_and_the_log_open_from_the_foot() -> None:
+    """One at a time, over the page, the count of the checks always in sight."""
+    html = (UI_DIR / "index.html").read_text()
+    foot = html[html.index('<footer class="statusbar') : html.index("</footer>")]
+    assert foot.count('name="foot"') == 2
+    for part in ("checks-count", "checks", "log-file", "log"):
+        assert html.count(f'id="{part}"') == 1 and f'id="{part}"' in foot, part
+    words = _strings()
+    for lang in ("en", "fr"):
+        assert all("{n}" in words[lang][f"checks.{kind}"] for kind in ("done", "warn", "failed"))
+    js = (UI_DIR / "live.js").read_text()
+    # closed as Build's checks are (static/foot.js), and by a change of screen
+    assert 'import("../static/foot.js")' in js and "foot.bindFoot();" in js
+    assert "function showScreen(name, question = null) {\n  footTools?.closeFoot();" in js
+
+
+def test_a_refusal_stays_while_it_holds() -> None:
+    """Read every second, the status leaves it there, beside the reason Live stopped for; the next
+    button or a new situation takes it away."""
+    html = (UI_DIR / "index.html").read_text()
+    assert html.count('id="refused" role="alert" hidden') == 1
+    js = (UI_DIR / "live.js").read_text()
+    act = js[js.index("async function act(path, body) {") :]
+    act = act[: act.index("\n}\n")]
+    order = ("refusal = null;", "await api(path", 'await api("status")', "refusal = { text, when:")
+    assert 'if (shownScreen !== "live") toast(text);' in act  # the settings have no line for it
+    assert sorted(order, key=act.index) == list(order)
+    assert "if (refusal && refusal.when !== situation(status)) refusal = null;" in js
+
+
+def test_the_foot_names_x_plane_s_folder_as_build_s() -> None:
+    """First in the bar, its home written "~" and its end kept when it is long, by Build's rule."""
+    from orthostudio.ui import ui_dir
+
+    html, js = ((UI_DIR / name).read_text() for name in ("index.html", "live.js"))
+    foot = html[html.index('<footer class="statusbar') : html.index("</footer>")]
+    assert foot.index('id="foot-xplane"') < foot.index('id="checks-count"')
+    assert "osxpWords.shortPath(path)" in js
+    assert "shortPath(x.path)" in (ui_dir() / "app.js").read_text()
+    assert "osxpWords.setUserHome(status.user_home);" in js
+    assert all("foot.no_xplane" in words for words in _strings().values())
+
+
+def test_the_page_says_it_is_checking_until_live_answers() -> None:
+    """The page shows a state and a disabled Start Live while it waits for the first status."""
+    html = (UI_DIR / "index.html").read_text()
+    title = html[html.index('id="state-title"') : html.index("</h1>")]
+    lead = html[html.index('id="state-lead"') :].split("</p>")[0]
+    button = html[html.index('id="start-btn"') :].split(">")[0]
+    assert title == 'id="state-title" data-i18n="state.checking">Checking…'
+    assert 'data-i18n="state.checking_lead"' in lead
+    assert button.endswith(" disabled")
+    for words in _strings().values():
+        assert words["state.checking"] and words["state.checking_lead"]
+
+
+def test_the_next_step_s_button_is_blue() -> None:
+    """Start Live at rest, then Start X-Plane as soon as it can be pressed; never both."""
+    html, js = ((UI_DIR / name).read_text() for name in ("index.html", "live.js"))
+    assert 'class="btn btn-primary" id="start-btn"' in html
+    assert 'class="btn" id="xplane-btn"' in html
+    assert '$("xplane-btn").disabled = !canLaunch;' in js
+    assert '$("xplane-btn").classList.toggle("btn-primary", canLaunch);' in js
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_jump_s_block() -> None:
     """The window's jump (orthostudio.live.jump): its buttons as Live says which jumps can be
     made (``open``, X-Plane's menu's too); why not in words, and how the last jump goes; X-Plane
@@ -3577,10 +3847,10 @@ def test_another_tool_s_mesh_chosen_and_refused_blocks_the_start_with_its_folder
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_the_pause_in_the_window() -> None:
-    """Live's pause (Streamer.begin_standby): « Pause » while Live follows the aircraft, greyed
-    otherwise; « Resume » once asked, whatever its phase; what is left to finish, then paused, in
-    the state, or waiting where X-Plane has no scenery of its own round the aircraft; the textures'
-    card says it is paused."""
+    """Live's pause (Streamer.begin_standby): « Pause Live » while Live follows the aircraft, greyed
+    otherwise; « Resume Live » once asked, whatever its phase; what is left to finish, then
+    paused, in the state, or waiting where X-Plane has no scenery of its own round the aircraft;
+    the textures' card says it is paused."""
     from test_live_front import _said_in_both_languages
 
     def standing_by(state: str | None, can: bool = True, left: int = 0):
@@ -3598,14 +3868,20 @@ def test_the_pause_in_the_window() -> None:
         standing_by("finishing"),  # before the first count
         standing_by("waiting"),
     ]
+    for state, can in ((None, False), (None, True), ("paused", False)):
+        gone = standing_by(state, can=can)
+        gone["checks"]["xplane_running"] = False
+        statuses.append(gone)
     views = _said_in_both_languages("standbyView", statuses)
     en, fr = views["en"], views["fr"]
     assert en[0] is None  # Live not running: no button
-    assert en[1] == {"on": False, "label": "Pause", "disabled": False}
+    assert en[1] == {"on": False, "label": "Pause Live", "disabled": False}
     assert en[2]["disabled"] is True  # at a start, in a jump, X-Plane silent
-    assert en[3] == {"on": True, "label": "Resume", "disabled": False}
+    assert en[3] == {"on": True, "label": "Resume Live", "disabled": False}
     assert en[7] == en[3]  # waiting: Resume all the same
-    assert (fr[1]["label"], fr[3]["label"]) == ("Pause", "Reprendre")
+    assert (fr[1]["label"], fr[3]["label"]) == ("Mettre Live en pause", "Reprendre Live")
+    assert en[8] is None  # X-Plane still to start: its button stands there
+    assert (en[9], en[10]) == (en[1], en[3])  # never taken away where it can be pressed
     heads = _said_in_both_languages("headline", statuses)
     assert heads["en"][1][0] == "Following the aircraft"
     assert heads["en"][3][0] == "Pausing: 37 textures to finish"
@@ -3632,8 +3908,8 @@ def test_the_pause_in_the_window() -> None:
     assert builds["en"][0]["build"]["state"] == ["Paused", ""]
     assert builds["fr"][0]["build"]["state"] == ["En pause", ""]
     words = _strings()
-    assert words["en"]["jump.why.standby"] == "Pause asked: Resume first."
-    assert words["fr"]["jump.why.standby"] == "Pause demandée : Reprendre d'abord."
+    assert words["en"]["jump.why.standby"] == "Pause asked: Resume Live first."
+    assert words["fr"]["jump.why.standby"] == "Pause demandée : Reprendre Live d'abord."
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")

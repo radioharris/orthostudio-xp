@@ -49,17 +49,15 @@ const STRINGS = {
 
     "plan.title": "Plan",
     "plan.lead": "Choisir les tuiles, ajouter du détail, vérifier le coût, construire.",
-    "plan.tiles_text": "Noms de tuiles",
+    "plan.tiles_text": "Par coordonnées",
     "plan.tiles_text_ph": "+43+005 +43+006",
-    "plan.tiles_text_help": "Séparés par des espaces, virgules ou retours à la ligne. Entrée ajoute.",
-    "plan.lat": "Latitude",
-    "plan.lon": "Longitude",
+    "plan.tiles_text_help": "Noms de tuiles séparés par des espaces, virgules ou retours à la ligne, ou latitude et longitude d'un point. Entrée ajoute.",
     "plan.icao": "Autour d'un aéroport",
     "plan.radius": "Rayon",
-    "flightplan.title": "Le long de mon plan de vol",
-    "flightplan.help": "Prend le départ, l'arrivée et les carrés le long de la route, dans le rayon ci-dessus. Votre nom SimBrief se règle dans Réglages.",
-    "flightplan.load": "Mon plan SimBrief",
-    "flightplan.open": "Ouvrir un plan de vol…",
+    "flightplan.title": "Le long de mon vol",
+    "flightplan.help": "Le départ, l'arrivée et les carrés de votre route, dans le rayon ci-dessus. Votre nom SimBrief se règle dans Réglages.",
+    "flightplan.load": "Mon SimBrief",
+    "flightplan.open": "Ouvrir un plan…",
     "flightplan.opening": "Ouverture du plan…",
     "flightplan.open_prompt": "Ouvrir un plan de vol (Little Navmap .lnmpln, X-Plane .fms)",
     "flightplan.loading": "Lecture du plan…",
@@ -79,7 +77,7 @@ const STRINGS = {
     "plan.tile_none": "Aucune tuile.",
     "plan.tiles_clear": "Désélectionner toutes les tuiles",
     "plan.tiles_cleared": "Tuiles désélectionnées : {n}.",
-    "plan.tile_invalid": "Nom de tuile invalide : {value}",
+    "plan.tile_invalid": "Ni un nom de tuile, ni des coordonnées : {value}",
     "plan.latlon_invalid": "Latitude ou longitude invalide.",
     "plan.icao_unknown": "Code OACI inconnu : {icao}",
     "plan.icao_added": "{icao} {name} : {n} tuile(s) dans un rayon de {r} km",
@@ -161,26 +159,24 @@ const STRINGS = {
     "plan.build_install": "Construire et installer",
     "plan.build_only": "Construire seulement",
     "plan.network": "Réseau",
-    "plan.network_sub": "votre ligne",
     "plan.compute": "Calcul",
-    "plan.compute_sub": "votre ordinateur",
     "plan.requests": "Téléchargements",
     "plan.download": "À télécharger",
-    "plan.time": "Temps",
-    "plan.throughput": "Débit mesuré",
+    "plan.cost_downloads": "{n} téléchargements",
+    "plan.cost_speed": "débit : {speed}",
+    "plan.cost_images": "{n} images à préparer",
+    "plan.cost_ready": "{n} déjà prêtes",
+    "plan.cost_free": "{free} libres",
+    "plan.explain": "Explication",
     "plan.textures": "Images à préparer",
-    "plan.cached": "Déjà prêtes",
     "plan.disk": "Disque",
-    "plan.disk_write": "Espace nécessaire",
-    "plan.disk_free": "Libre",
     "plan.disk_ok": "OK",
     "plan.disk_full": "pourrait manquer",
     "plan.disk_short": "Place juste : {need} à écrire, {free} libres. Disque plein : la construction s'arrête ; relancée, elle reprend où elle en était.",
     "plan.warnings": "Avertissements",
-    "plan.per_tile": "Par tuile",
+    "plan.per_tile": "Détail par tuile",
     "plan.hits": "déjà faits",
     "plan.builds": "à construire",
-    "plan.summary": "{tiles} tuile(s) · {textures} images · {requests} téléchargements · {mb} · {disk} sur le disque",
     "plan.zones_unavailable": "Zones de l'étape 2 non chargées, rien n'est parti : « Réessayer » à l'étape 2, puis recommencez.",
     "plan.job_running": "Une construction est déjà en cours : voir Travaux.",
     "plan.too_many_tiles": "{max} tuiles au plus par construction, {n} choisies : construisez en deux fois, la seconde attend dans la file.",
@@ -192,18 +188,14 @@ const STRINGS = {
     "plan.tiles_in_build_refused": "Déjà dans une construction : {tiles}. Retirez-les ou attendez qu'elle finisse.",
     "plan.started": "Construction lancée.",
 
-    "step1.title": "Choisir les tuiles",
+    "step1.title": "Choisir les tuiles et leurs photos",
     "step1.lead": "Cliquez sur la carte pour choisir des tuiles (carrés d'un degré).",
-    "step1.more": "Autres moyens : noms de tuiles, coordonnées",
     "step1.size": "Environ {total} d'imagerie pour ces tuiles.",
     "step1.size_extra": "Environ {total} d'imagerie, dont {extra} de détail supplémentaire.",
     "step2.title": "Ajouter du détail où vous le voulez",
     "step2.optional": "facultatif",
     "step2.lead": "Dessinez une zone (aéroport, vol bas) : l'image y sera plus nette.",
     "step3.title": "Vérifier ce que cela coûte",
-    "step3.lead": "Disque, téléchargement et temps, avant de construire.",
-    "step4.title": "Construire et installer",
-    "step4.lead": "OrthoStudio XP construit les tuiles et les ajoute à X-Plane.",
     "step4.need_tiles": "Choisissez d'abord des tuiles (étape 1).",
     "step4.only_sea": "Rien à construire : les carrés choisis sont en pleine mer.",
     "step4.refused": "L'estimation a été refusée : voir l'étape 3.",
@@ -298,6 +290,8 @@ const STRINGS = {
     "map.built_hint": "Construites, dans la Bibliothèque, mais pas dans X-Plane.",
     "map.legend_hide": "Replier la légende",
     "map.legend_show": "Légende",
+    "map.enlarge": "Agrandir la carte",
+    "map.shrink": "Réduire la carte",
     "map.legend_selected": "Sélectionnée",
     "map.legend_route_ends": "Départ et arrivée",
     "map.sc_sweep": "{shift}+glisser : choisir un rectangle de carrés ; depuis un carré choisi, les retirer",
@@ -328,8 +322,9 @@ const STRINGS = {
     "map.street_failed": "Plan de rues indisponible : la photo reste affichée",
     "map.street_hint": "OpenStreetMap à la place de la photo, pour lire villes, routes et noms (sans les couleurs des photos).",
 
-    "draw.rect": "Ajouter du détail : rectangle",
-    "draw.shape": "Ajouter du détail : forme libre",
+    "draw.title": "Dessiner une zone",
+    "draw.rect": "Rectangle",
+    "draw.shape": "Forme libre",
     "draw.zoom_in": "Rapprochez-vous pour dessiner (bouton + ou molette de la souris).",
     "draw.rect_first": "Cliquez deux coins opposés du rectangle. Échap pour annuler.",
     "draw.rect_second": "Cliquez maintenant le coin opposé. Échap pour annuler.",
@@ -348,8 +343,10 @@ const STRINGS = {
     "draw.max_points": "Une forme a au plus {max} points.",
     "draw.busy": "Terminez ou annulez d'abord la forme en cours.",
 
-    "zones.colours_tile": "Couleurs : comme la tuile",
+    "zones.colours_tile": "Comme la tuile",
     "zones.colours_of": "Couleurs de {name}",
+    "zones.zl": "Détail de la zone",
+    "zones.provider": "Source de la zone",
     "zones.next_zl": "Niveau de détail des nouvelles zones",
     "zones.next_provider": "Source d'imagerie des nouvelles zones",
     "zones.tile_provider": "Comme les tuiles",
@@ -1107,11 +1104,10 @@ const STRINGS = {
     "plan.colours_reset_done": "{n} couleur(s) rendue(s) aux Réglages. Les tuiles construites changeront à leur reconstruction.",
     "plan.colours_settings": "Comme les Réglages",
     "plan.colours_mixed": "Les carrés choisis diffèrent",
-    "plan.colours_help": "Pour les {n} carré(s) choisi(s) ; une zone dedans passe avant.",
+    "plan.colours_help": "Pour les {n} carré(s) choisi(s), visibles sur la carte ; une zone dedans passe avant.",
     "plan.colours_none": "Choisissez des carrés pour régler leurs couleurs.",
     "plan.night": "Textures de nuit",
     "plan.night_help": "Les villes s'allument la nuit, comme dans Live et aussi fort que ses lumières de nuit. Un peu plus de place par tuile.",
-    "plan.colours_on_map": "La carte montre ces couleurs là où elles s'appliquent.",
     "plan.colours_where": "Les couleurs de {tile}, le premier carré choisi, telles que la construction les encodera.",
     "plan.colours_note": "À gauche la photo telle que la source la livre, à droite ce que vous aurez.",
     "settings.q.colours_preview_where": "C'est le carré au centre de la carte du Plan : {tile} ({lat}°, {lon}°). Déplacez la carte dans Plan pour voir un autre endroit.",
@@ -1569,17 +1565,15 @@ const STRINGS = {
 
     "plan.title": "Plan",
     "plan.lead": "Choose the tiles, add detail, check the cost, build.",
-    "plan.tiles_text": "Tile names",
+    "plan.tiles_text": "By coordinates",
     "plan.tiles_text_ph": "+43+005 +43+006",
-    "plan.tiles_text_help": "Separated by spaces, commas or new lines. Enter adds.",
-    "plan.lat": "Latitude",
-    "plan.lon": "Longitude",
+    "plan.tiles_text_help": "Tile names separated by spaces, commas or new lines, or the latitude and longitude of a point. Enter adds.",
     "plan.icao": "Around an airport",
     "plan.radius": "Radius",
-    "flightplan.title": "Along my flight plan",
-    "flightplan.help": "Takes the departure, the arrival and the squares along the route, within the radius above. Your SimBrief name is set in Settings.",
-    "flightplan.load": "My SimBrief plan",
-    "flightplan.open": "Open a flight plan…",
+    "flightplan.title": "Along my flight",
+    "flightplan.help": "The departure, the arrival and the squares along your route, within the radius above. Your SimBrief name is set in Settings.",
+    "flightplan.load": "My SimBrief",
+    "flightplan.open": "Open a plan…",
     "flightplan.opening": "Opening the plan…",
     "flightplan.open_prompt": "Open a flight plan (Little Navmap .lnmpln, X-Plane .fms)",
     "flightplan.loading": "Reading the plan…",
@@ -1599,7 +1593,7 @@ const STRINGS = {
     "plan.tile_none": "No tile.",
     "plan.tiles_clear": "Unselect all tiles",
     "plan.tiles_cleared": "Tiles unselected: {n}.",
-    "plan.tile_invalid": "Invalid tile name: {value}",
+    "plan.tile_invalid": "Not a tile name nor coordinates: {value}",
     "plan.latlon_invalid": "Invalid latitude or longitude.",
     "plan.icao_unknown": "Unknown ICAO code: {icao}",
     "plan.icao_added": "{icao} {name}: {n} tile(s) within {r} km",
@@ -1681,26 +1675,24 @@ const STRINGS = {
     "plan.build_install": "Build and install",
     "plan.build_only": "Build only",
     "plan.network": "Network",
-    "plan.network_sub": "your line",
     "plan.compute": "Compute",
-    "plan.compute_sub": "your computer",
     "plan.requests": "Downloads",
     "plan.download": "To download",
-    "plan.time": "Time",
-    "plan.throughput": "Measured throughput",
+    "plan.cost_downloads": "{n} downloads",
+    "plan.cost_speed": "speed: {speed}",
+    "plan.cost_images": "{n} images to prepare",
+    "plan.cost_ready": "{n} ready already",
+    "plan.cost_free": "{free} free",
+    "plan.explain": "Explain",
     "plan.textures": "Images to prepare",
-    "plan.cached": "Already prepared",
     "plan.disk": "Disk",
-    "plan.disk_write": "Space needed",
-    "plan.disk_free": "Free",
     "plan.disk_ok": "OK",
     "plan.disk_full": "may run short",
     "plan.disk_short": "Space is tight: {need} to write, {free} free. If the disk fills up, the build stops; started again, it resumes where it was.",
     "plan.warnings": "Warnings",
-    "plan.per_tile": "Per tile",
+    "plan.per_tile": "Tile by tile",
     "plan.hits": "already done",
     "plan.builds": "to build",
-    "plan.summary": "{tiles} tile(s) · {textures} images · {requests} downloads · {mb} · {disk} on disk",
     "plan.zones_unavailable": "Step 2's zones did not load, nothing was sent: “Retry” in step 2, then try again.",
     "plan.job_running": "A build is already running: see Works.",
     "plan.too_many_tiles": "At most {max} tiles per build, {n} chosen: build in two goes, the second waits in the queue.",
@@ -1712,18 +1704,14 @@ const STRINGS = {
     "plan.tiles_in_build_refused": "Already in a build: {tiles}. Remove them or wait for it to finish.",
     "plan.started": "Build started.",
 
-    "step1.title": "Choose the tiles",
+    "step1.title": "Choose the tiles and their photos",
     "step1.lead": "Click the map to choose tiles (one-degree squares).",
-    "step1.more": "Other ways: tile names, coordinates",
     "step1.size": "About {total} of imagery for these tiles.",
     "step1.size_extra": "About {total} of imagery, including {extra} of extra detail.",
     "step2.title": "Add more detail where you want it",
     "step2.optional": "optional",
     "step2.lead": "Draw a zone (airport, low flying): the imagery is sharper there.",
     "step3.title": "Check what it will cost",
-    "step3.lead": "Disk, download and time, before building.",
-    "step4.title": "Build and install",
-    "step4.lead": "OrthoStudio XP builds the tiles and adds them to X-Plane.",
     "step4.need_tiles": "Choose tiles first (step 1).",
     "step4.only_sea": "Nothing to build: the squares chosen are open sea.",
     "step4.refused": "The estimate was refused: see step 3.",
@@ -1818,6 +1806,8 @@ const STRINGS = {
     "map.built_hint": "Built, in the Library, but not in X-Plane.",
     "map.legend_hide": "Fold the legend away",
     "map.legend_show": "Legend",
+    "map.enlarge": "Enlarge the map",
+    "map.shrink": "Shrink the map",
     "map.legend_selected": "Selected",
     "map.legend_route_ends": "Departure and arrival",
     "map.sc_sweep": "{shift}+drag: choose a rectangle of squares; from a chosen square, remove them",
@@ -1848,8 +1838,9 @@ const STRINGS = {
     "map.street_failed": "Street map unavailable: the photo stays",
     "map.street_hint": "OpenStreetMap instead of the photo, to read towns, roads and names (without the photo colours).",
 
-    "draw.rect": "Add detail: rectangle",
-    "draw.shape": "Add detail: free shape",
+    "draw.title": "Draw a zone",
+    "draw.rect": "Rectangle",
+    "draw.shape": "Free shape",
     "draw.zoom_in": "Zoom in closer to draw (the + button or the mouse wheel).",
     "draw.rect_first": "Click two opposite corners of the rectangle. Esc to cancel.",
     "draw.rect_second": "Now click the opposite corner. Esc to cancel.",
@@ -1868,8 +1859,10 @@ const STRINGS = {
     "draw.max_points": "A shape has at most {max} points.",
     "draw.busy": "Finish or cancel the shape you are drawing first.",
 
-    "zones.colours_tile": "Colours: same as the tile",
+    "zones.colours_tile": "Same as the tile",
     "zones.colours_of": "Colours of {name}",
+    "zones.zl": "Detail of the zone",
+    "zones.provider": "Source of the zone",
     "zones.next_zl": "Detail level of new zones",
     "zones.next_provider": "Imagery source of new zones",
     "zones.tile_provider": "Same as the tiles",
@@ -2627,11 +2620,10 @@ const STRINGS = {
     "plan.colours_reset_done": "{n} colour setting(s) back to Settings. Built tiles change when built again.",
     "plan.colours_settings": "Same as Settings",
     "plan.colours_mixed": "The chosen squares differ",
-    "plan.colours_help": "For the {n} square(s) chosen; a zone inside comes first.",
+    "plan.colours_help": "For the {n} square(s) chosen, shown on the map; a zone inside comes first.",
     "plan.colours_none": "Choose squares to set their colours.",
     "plan.night": "Night textures",
     "plan.night_help": "The towns light up at night, as in Live and as bright as its night lights are set. A little more disk space a tile.",
-    "plan.colours_on_map": "The map shows these colours where they apply.",
     "plan.colours_where": "The colours of {tile}, the first square you chose, as the build will encode them.",
     "plan.colours_note": "On the left the photo as the source delivers it, on the right what you will get.",
     "settings.q.colours_preview_where": "This is the square at the centre of the map in Plan: {tile} ({lat}°, {lon}°). Move the map in Plan to look somewhere else.",
@@ -3459,6 +3451,12 @@ export function homely(path) {
   return path;
 }
 
+/** `homely`, only the end of a long path kept: X-Plane's folder in the foot of both pages. */
+export function shortPath(path) {
+  const shown = homely(path);
+  return shown.length > 40 ? `…${shown.slice(-38)}` : shown;
+}
+
 function locale() {
   return current === "fr" ? "fr-FR" : "en-US";
 }
@@ -3527,13 +3525,17 @@ export function fmtDuration(seconds) {
   return `${h} h ${String(rm).padStart(2, "0")} min`;
 }
 
-/** "1 min 40 – 3 min"; collapses to one value when the bounds are equal. */
+/** An estimated time, to the minute from one minute on: 45 s · 5 min · 2 h 05 min */
+export function fmtEstimate(seconds) {
+  return fmtDuration(seconds >= 60 ? Math.round(seconds / 60) * 60 : seconds);
+}
+
+/** An estimate between two bounds: "2 – 3 min"; one value when both read the same. */
 export function fmtRange(low, high) {
-  if (low == null && high == null) return "—";
-  if (low == null || high == null || Math.round(low) === Math.round(high)) {
-    return fmtDuration(low ?? high);
-  }
-  return `${fmtDuration(low)} – ${fmtDuration(high)}`;
+  const from = fmtEstimate(low ?? high);
+  const to = fmtEstimate(high ?? low);
+  if (from === to) return from;
+  return /^\d+ min$/.test(from) && /^\d+ min$/.test(to) ? `${from.slice(0, -4)} – ${to}` : `${from} – ${to}`;
 }
 
 export function fmtDate(ts) {

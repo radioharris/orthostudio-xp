@@ -33,3 +33,15 @@ export function h(tag, attrs, ...children) {
   }
   return el;
 }
+
+/** The "?" beside a name shows the words under its line, and hovering it gives them too. */
+export function bindHelp(button) {
+  const help = document.getElementById(button.getAttribute("aria-controls"));
+  button.addEventListener("click", () => {
+    help.hidden = !help.hidden;
+    button.setAttribute("aria-expanded", String(!help.hidden));
+  });
+  button.addEventListener("pointerenter", () => {
+    button.title = help.textContent;
+  });
+}

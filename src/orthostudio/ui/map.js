@@ -59,6 +59,7 @@ import {
   zoneProblem,
   zoneTextureKeys,
 } from "./geo.js";
+import { bindWheelZoom } from "./wheelzoom.js";
 
 export const GRID_MIN_ZOOM = 5;
 export const LABEL_MIN_ZOOM = 7;
@@ -974,7 +975,7 @@ export function createPlanMap(ctx) {
   function draftPoint(lon, lat, snapped = false) {
     const d = zs.draft;
     if (!d) return;
-    if (!map || map.getZoom() < ZONE_MIN_ZOOM) {
+    if (!map || viewLevel() < ZONE_MIN_ZOOM) {
       flashBanner();
       return;
     }
@@ -1055,13 +1056,16 @@ export function createPlanMap(ctx) {
       ctx.toast(zs.loadError ? t("zones.load_failed", { detail: zs.loadError }) : t("app.loading"), "fail");
       return;
     }
-    if (map.getZoom() < ZONE_MIN_ZOOM) {
+    if (viewLevel() < ZONE_MIN_ZOOM) {
       ctx.toast(t("draw.zoom_in"));
       return;
     }
-    const busy = zs.draft && zs.draft.vertices.length > 0;
+    if (zs.draft?.kind === "rect") { // every click is a corner, on the grid with both keys held
+      draftPoint(latlng.lng, latlng.lat, mod && shift);
+      return;
+    }
     if (mod && !shift) {
-      if (busy) {
+      if (zs.draft?.vertices.length) {
         ctx.toast(t("draw.busy"));
         flashBanner();
         return;
@@ -1069,14 +1073,6 @@ export function createPlanMap(ctx) {
       if (zs.draft) cancelDraft();
       createTextureZone(wrapLon(latlng.lng), clampLat(latlng.lat));
       return;
-    }
-    if (zs.draft && zs.draft.kind !== "shape") {
-      if (busy) {
-        ctx.toast(t("draw.busy"));
-        flashBanner();
-        return;
-      }
-      zs.draft = null;
     }
     if (!zs.draft) startDraw("shape");
     draftPoint(latlng.lng, latlng.lat, mod);
@@ -1087,7 +1083,7 @@ export function createPlanMap(ctx) {
       draftPoint(latlng.lng, latlng.lat);
       return;
     }
-    const zoom = map.getZoom();
+    const zoom = viewLevel();
     if (zoom >= ZONE_MIN_ZOOM) {
       // Zones are picked when zoomed in only: further out a click reaches the tiles under a
       // region. The first zone of the list is the one on top, as in the build.
@@ -1189,7 +1185,7 @@ export function createPlanMap(ctx) {
   const othersShape = () => Boolean(zs.draft?.onShape);
 
   function sweepPress(ev, latlng) {
-    if (taken || zs.draft || !map || map.getZoom() < GRID_MIN_ZOOM) return;
+    if (taken || zs.draft || !map || viewLevel() < GRID_MIN_ZOOM) return;
     // Started on a square already chosen, the rectangle takes squares out rather than in: sweeping
     // back over them is how a user asked to drop them (2026-09-22).
     const under = tileName(Math.floor(latlng.lat), Math.floor(wrapLon(latlng.lng)));
@@ -1258,7 +1254,7 @@ export function createPlanMap(ctx) {
     hideTip(); // drawing a zone: the tip would sit in the way
     const oe = ev.originalEvent || {};
     let cursor = ev.latlng;
-    if (zs.draft.kind === "shape" && !othersShape() && (oe.ctrlKey || oe.metaKey) && oe.shiftKey) {
+    if (!othersShape() && (oe.ctrlKey || oe.metaKey) && oe.shiftKey) {
       const [lon, lat] = snapToTextureCorner(wrapLon(cursor.lng), clampLat(cursor.lat), zs.nextZl);
       cursor = L.latLng(lat, lon);
     }
@@ -1340,6 +1336,7 @@ export function createPlanMap(ctx) {
       maxBoundsViscosity: 1,
     });
     map = m;
+    bindWheelZoom(m);
     setInitialView();
     m.attributionControl.setPrefix(false);
     addZoomControl();
@@ -1438,7 +1435,7 @@ export function createPlanMap(ctx) {
   function refreshAirports() {
     if (!map) return;
     const state = zs.airports;
-    if (!state.wanted || map.getZoom() < AIRPORTS_MIN_ZOOM) {
+    if (!state.wanted || viewLevel() < AIRPORTS_MIN_ZOOM) {
       if (state.rows.length) {
         state.rows = [];
         state.key = "";
@@ -1519,7 +1516,7 @@ export function createPlanMap(ctx) {
     const rows = zs.airports.wanted ? zs.airports.rows : [];
     // The rings say where the airports are; the codes come one zoom later, or a view of half a
     // continent is a wall of text (a user, 2026-09-19).
-    const withCode = map.getZoom() >= AIRPORTS_LABEL_ZOOM;
+    const withCode = viewLevel() >= AIRPORTS_LABEL_ZOOM;
     // Where every ring will be, so a code is never written over a neighbour's: the codes are
     // placed in the order the engine gave them (the ones a pilot names first), and one that
     // would land on a ring or on a code already placed is left out. Its ring stays, and the
@@ -1591,7 +1588,7 @@ export function createPlanMap(ctx) {
   /** The legend's airports line: a checkbox, and why nothing shows, be it the zoom or a machine
    * with no airport index at all. */
   function airportsToggle() {
-    const close = map.getZoom() >= AIRPORTS_MIN_ZOOM;
+    const close = viewLevel() >= AIRPORTS_MIN_ZOOM;
     const missing = zs.airports.wanted && zs.airports.missing;
     let text = t("map.airports");
     if (missing) text = t("map.airports_missing");
@@ -2085,7 +2082,7 @@ export function createPlanMap(ctx) {
     layers.grid.clearLayers();
     layers.tiles.clearLayers();
     layers.labels.clearLayers();
-    const zoom = map.getZoom();
+    const zoom = viewLevel();
     const view = map.getBounds();
     const south = Math.max(-85, Math.floor(view.getSouth()));
     const north = Math.min(85, Math.ceil(view.getNorth()));
@@ -2284,21 +2281,9 @@ export function createPlanMap(ctx) {
     }
   }
 
-  const TEXTURE_GRID_MIN_PX = 28;
-  /** Below this, one texture on screen is too small to aim a point at. */
+  const TEXTURE_PX = 4096; // the width of a texture at its own level
+  const TEXTURE_GRID_MIN_PX = 28; // a texture narrower than this on screen is too small to aim at
 
-  /**
-   * The texture grid, while a zone is being drawn.
-   *
-   * A zone takes every texture its outline touches, whole: an outline through the middle of one
-   * pays for all of it. At ZL18 a texture is about 1.7 km a side in mid-latitudes, so a square
-   * zone drawn by hand costs four to eleven textures more than the same zone on the grid, at
-   * about 11 MB and 256 pieces each (measured 2026-09-24). Ctrl+Shift+click puts a point on
-   * this grid; seeing it is what makes that worth doing.
-   *
-   * Drawn for the view only, and only while the squares are big enough to aim at: finer than
-   * that it would be a grey wash and thousands of lines.
-   */
   /** Which shape each of a zone's two halves wants; it names two keys, so it is filled here. */
   function renderWhichShape() {
     const box = $("draw-which");
@@ -2308,15 +2293,7 @@ export function createPlanMap(ctx) {
   let gridTooFine = false;
   let snapKeysHeld = false;
 
-  /**
-   * The grid is shown while a zone is being drawn **and** while the keys that snap to it are
-   * held, even with nothing started yet.
-   *
-   * The first point is the one that starts the shape, so at that moment there is no zone in
-   * progress: drawn only for a zone under way, the grid appeared after the first click, which
-   * is exactly too late. A user asked for it on the keys, so that he can see where to put that
-   * first point (2026-09-24).
-   */
+  /** Show the grid while its keys are held too, so that the first point of a shape can be aimed. */
   function onSnapKeys(ev) {
     const held = Boolean((ev.ctrlKey || ev.metaKey) && ev.shiftKey);
     if (held === snapKeysHeld) return;
@@ -2330,6 +2307,15 @@ export function createPlanMap(ctx) {
     renderTextureGrid();
   }
 
+  /** Return the level the page shows and goes by, since the map can rest between two. */
+  const viewLevel = () => Math.round(map.getZoom());
+
+  /**
+   * Draw the texture grid over the view while a zone is drawn or the grid's keys are held.
+   *
+   * A zone takes every texture it touches, whole: with its corners on the grid it takes no more
+   * than it needs.
+   */
   function renderTextureGrid() {
     if (!map || !layers.textureGrid) return;
     layers.textureGrid.clearLayers();
@@ -2337,14 +2323,10 @@ export function createPlanMap(ctx) {
     if ((!zs.draft || othersShape()) && !snapKeysHeld) return; // a zone's grid, for a zone
     const zl = zs.nextZl;
     const view = map.getBounds();
-    const side = (360 / 2 ** zl) * 16; // degrees of longitude, one texture
-    const west = map.latLngToContainerPoint([view.getNorth(), view.getWest()]);
-    const east = map.latLngToContainerPoint([view.getNorth(), view.getWest() + side]);
-    if (east.x - west.x < TEXTURE_GRID_MIN_PX) {
+    if (TEXTURE_PX * 2 ** (viewLevel() - zl) < TEXTURE_GRID_MIN_PX) {
       gridTooFine = true; // and the banner says so, rather than showing nothing at all
       return;
     }
-    gridTooFine = false;
     const [u0, v0] = textureCoords(view.getWest(), view.getNorth(), zl);
     const [u1, v1] = textureCoords(view.getEast(), view.getSouth(), zl);
     const line = { pane: "osxpTextureGrid", className: "osxp-texture-grid", interactive: false, weight: 1 };
@@ -2403,7 +2385,7 @@ export function createPlanMap(ctx) {
     renderHint();
     if (!d) return;
     let text;
-    if (!map || map.getZoom() < ZONE_MIN_ZOOM) text = t("draw.zoom_in");
+    if (!map || viewLevel() < ZONE_MIN_ZOOM) text = t("draw.zoom_in");
     else if (d.kind === "rect") text = d.vertices.length ? t("draw.rect_second") : t("draw.rect_first");
     else text = `${t("draw.shape_hint")} ${t("draw.points", { n: d.vertices.length })}`;
     if (gridTooFine) text += ` ${t("draw.grid_too_fine")}`;
@@ -2411,7 +2393,7 @@ export function createPlanMap(ctx) {
     $("draw-finish").hidden = d.kind !== "shape";
     $("draw-finish").disabled = d.vertices.length < 3;
     $("draw-undo").disabled = d.vertices.length === 0;
-    $("draw-center").disabled = !map || map.getZoom() < ZONE_MIN_ZOOM;
+    $("draw-center").disabled = !map || viewLevel() < ZONE_MIN_ZOOM;
   }
 
   /** The first visit's tip, on how to choose tiles: not while a zone is drawn, nor while a mode
@@ -2429,7 +2411,7 @@ export function createPlanMap(ctx) {
   }
 
   /** Installed tiles, selected tiles, and the detail levels in use. */
-  /** The view's zoom, its latitude, and the ceiling to measure it against.
+  /** The level of the images shown, the view's latitude, and the ceiling to measure it against.
    *
    * The ceiling is ``nativeCeiling``, the very one the base layer stops downloading at. The
    * street map and the mock are not the provider's imagery: no ceiling, nothing to enlarge. */
@@ -2437,7 +2419,7 @@ export function createPlanMap(ctx) {
     const shown = ctx.mock || (zs.street.wanted && !zs.street.failed) ? null : providerByCode(ctx.planProvider() || "");
     const ceiling = shown ? nativeCeiling(shown) : null;
     return [
-      map ? map.getZoom() : GRID_MIN_ZOOM,
+      map ? viewLevel() : GRID_MIN_ZOOM,
       map ? map.getCenter().lat : 45,
       ceiling,
       shown ? shown.name || shown.code : "",
@@ -2776,6 +2758,7 @@ export function createPlanMap(ctx) {
     const del = button("delete", "×", t("zones.delete", { name: label }), () => removeZone(z.id), false);
 
     const notes = h("div", { class: "zone-notes" });
+    let add = null;
     if (usableZl(z.zl) && !takesNone(z, selectedTiles)) {
       const mb = zoneMB(z);
       notes.append(h("span", { class: "zone-size num" }, mb > 0 ? t("zones.size", { size: fmtMB(mb) }) : t("zones.size_none")));
@@ -2788,10 +2771,10 @@ export function createPlanMap(ctx) {
       // zone drawn without tiles, 2026-09-18). Never on its own: a region can hold many tiles,
       // and each one is a download.
       notes.append(h("span", { class: "zone-hint" }, t("zones.outside")));
-      notes.append(h("button", {
+      add = h("button", {
         type: "button", class: "btn btn-accent", disabled, title: touched.join(" "),
         onclick: () => ctx.chooseTiles(touched),
-      }, t("zones.outside_add", { n: touched.length })));
+      }, t("zones.outside_add", { n: touched.length }));
     }
     // the level of the chosen squares this zone falls in, which a flight plan may vary
     const tilesZl = tilesZlOf(z, selectedTiles);
@@ -2814,15 +2797,17 @@ export function createPlanMap(ctx) {
     const mark = zs.marks.get(z.id);
     if (mark) notes.append(h("span", { class: "zone-hint zone-hint-fail" }, t("zones.invalid", { reason: mark.reason })));
 
+    // hidden from screen readers: each list already has a label that names its zone
+    const line = (text, control) => h("div", { class: "zone-line" }, h("span", { "aria-hidden": "true" }, text), control);
     const li = h("li", { class: `zone-item${mark ? " is-invalid" : ""}`, "aria-current": String(z.id === zs.selected), dataset: { zone: z.id } },
       h("span", { class: `zl-swatch zl-${z.zl}`, "aria-hidden": "true" }),
       h("div", { class: "zone-main" },
         h("div", { class: "zone-row" }, name, up, down, del),
-        h("div", { class: "zone-row" }, detail),
-        h("div", { class: "zone-row" }, imagery),
-        h("div", { class: "zone-row" }, colours),
-        sliders ? h("div", { class: "zone-row zone-sliders" }, sliders) : null,
-        notes));
+        line(t("plan.provider"), imagery),
+        line(t("plan.quality"), detail),
+        line(t("plan.colours"), colours),
+        sliders,
+        h("div", { class: "zone-row" }, notes, add)));
     li.addEventListener("focusin", () => select(z.id, "list"));
     li.addEventListener("click", (ev) => {
       if (!(ev.target instanceof Element) || !ev.target.closest("button, input, select")) select(z.id, "list");

@@ -11,6 +11,7 @@
 // Nothing here knows about Live: what a page draws over it is its own.
 
 import { decodeBorders } from "../static/geo.js";
+import { bindWheelZoom } from "../static/wheelzoom.js";
 
 export const BORDERS_URL = "static/vendor/borders/borders.json";
 export const BORDERS_MAX_ZOOM = 10; // beyond, they would visibly miss the borders on the imagery
@@ -35,6 +36,7 @@ export function providerTileUrl(p) {
  */
 export function createBaseMap(el, { center = [46, 5], zoom = 5 } = {}) {
   const map = L.map(el, { worldCopyJump: false, minZoom: 2, maxZoom: 19, zoomSnap: 0.5 });
+  bindWheelZoom(map);
   map.setView(center, zoom);
   map.attributionControl.setPrefix(false);
   const bordersPane = map.createPane("baseBorders");

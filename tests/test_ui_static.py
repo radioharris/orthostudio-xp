@@ -11,6 +11,7 @@ geometry (``geo.js``) are run under ``node`` (skipped when ``node`` is missing).
 from __future__ import annotations
 
 import ast
+import itertools
 import json
 import os
 import re
@@ -45,6 +46,7 @@ PAGE_MODULES = (
     "credits.js",
     "find.js",
     "flightplan.js",
+    "foot.js",
     "geo.js",
     "legend.js",
     "map.js",
@@ -55,6 +57,8 @@ PAGE_MODULES = (
     "theme.js",
     "update.js",
     "version.js",
+    "wheelzoom.js",
+    "mapsize.js",
     "zoom.js",
 )
 """The page's own modules: every visible string of theirs goes through a literal t() key."""
@@ -3209,16 +3213,16 @@ def test_one_finished_build_can_leave_the_list_alone() -> None:
 
 
 def test_the_step_1_trash_unselects_every_tile_at_once() -> None:
-    """A user asked for a trash in step 1 of the Plan to remove every selected tile: on the line of
-    the tile count, shown when tiles are selected, it empties the selection without asking (nothing
+    """The trash of the Plan's step 1 removes every selected tile: beside the step's title, shown
+    when tiles are selected, it empties the selection without asking (nothing
     on the disk changes, and the selection is not saved), drops the estimate and says how many
     tiles it unselected."""
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
-    row = re.search(r'<div class="tile-count-row">.*?\n {10}</div>', html, re.S)
-    assert row is not None and 'id="tile-count"' in row.group(0)
+    row = re.search(r'<div class="plan-step-head">.*?\n {10}</div>', html, re.S)
+    assert row is not None and 'id="step1-title"' in row.group(0)
     assert re.search(r'<button [^>]*id="tiles-clear"[^>]* hidden>', row.group(0))
     assert 'data-i18n="plan.tiles_clear"' in row.group(0)
-    ids = ("tile-chips", "tiles-clear", "selection-size")
+    ids = ("tiles-clear", "tile-chips", "tile-count", "selection-size")
     places = [html.index(f'id="{name}"') for name in ids]
     assert places == sorted(places)
     assert '<section class="plan-step" id="tiles-panel" tabindex="-1"' in html
@@ -3356,13 +3360,8 @@ def test_a_tile_in_a_build_cannot_be_chosen_again() -> None:
     replace = _function_body(app_js, "replaceFlightPlan")
     assert "building: tilesInBuilds(activeJobs())" in replace and "cap: MAX_BUILD_TILES" in replace
     assert "sayTilesInBuild({ skipped: added.skipped });" in replace
-    for name in ("addTilesFromText", "addTileFromLatLon", "addTilesFromIcao"):
+    for name in ("addTilesFromText", "addTilesFromIcao"):
         assert "sayTilesInBuild(addTiles(" in _function_body(app_js, name), name
-    # the box's only Add, clicked after tile names (added as their field is left), said the
-    # coordinates were invalid (2026-11-04)
-    assert '=== "" && $("lon-input").value === "") return;' in _function_body(
-        app_js, "addTileFromLatLon"
-    )
     row = _function_body(app_js, "libraryRow")
     # Add, Remove and Find again (a moved tile in a build waits for the build's end as well)
     assert row.count("disabled: busy || inBuild") == 3 and "disabled: busy || building" in row
@@ -3416,6 +3415,32 @@ def test_a_tile_its_build_has_finished_is_free_again() -> None:
     """
     got = _node_mock(MOCK_CALL + script, speed=2)
     assert got == {"running": "running", "first": "done", "again": 1, "other": "SYS_TILE_IN_BUILD"}
+
+
+def test_a_page_loaded_again_finds_the_plan_as_it_was() -> None:
+    """The tiles chosen by hand, the source and the level, for as long as the window is open; the
+    flight plan's own tiles come back with it. Nothing drawn before they are back replaces them."""
+    app_js = (UI / "app.js").read_text(encoding="utf-8")
+    keep = app_js[app_js.index('const CHOSEN_KEY = "') : app_js.index("/** What `keepChosen` kept")]
+    got = _run_node(
+        "const store = {}, select = { value: 'BI' };"
+        "globalThis.sessionStorage = { getItem: (k) => store[k] ?? null,"
+        " setItem: (k, v) => { store[k] = v; } };"
+        "const $ = () => select, planZl = () => 17;"
+        "const state = { tiles: ['+43+005', '+44+006'], byHand: new Set(['+44+006']) };"
+        f"{keep}{_function_body(app_js, 'chosenKept')}"
+        "const out = [chosenKept()]; keepChosen(); out.push(chosenKept());"
+        "chosenBack = true; select.value = 'Arc'; keepChosen(); out.push(chosenKept());"
+        "select.value = ''; keepChosen(); out.push(chosenKept().provider);"
+        "process.stdout.write(JSON.stringify(out));"
+    )
+    kept = {"tiles": ["+44+006"], "provider": "Arc", "zl": 17}
+    assert got == [None, None, kept, "Arc"]  # the source stays when the list did not come
+    assert "keepChosen();" in _function_body(app_js, "planChanged")
+    boot = _function_body(app_js, "boot")
+    drawn = boot.index("renderProviders(kept?.provider")  # the source known before the estimate
+    assert boot.index("state.planZl = kept.zl;") < drawn < boot.index("chosenBack = true;")
+    assert boot.index("chosenBack = true;") < boot.index("addTiles(kept?.tiles || []);")
 
 
 def test_the_cost_follows_the_plan_and_build_needs_no_estimate_first() -> None:
@@ -3478,7 +3503,7 @@ def test_the_cost_follows_the_plan_and_build_needs_no_estimate_first() -> None:
     statusbar = css[css.index(".statusbar {") : css.index("}", css.index(".statusbar {"))]
     assert "position: sticky;" in topbar and "top: 0;" in topbar
     assert "position: sticky; bottom: 0;" in statusbar
-    assert ".map-col { position: sticky; top: calc(var(--topbar-h) + 12px);" in css
+    assert ".map-col { position: sticky; top: calc(var(--topbar-h) + 16px);" in css
     assert "bottom: var(--statusbar-h);" in css
     # what the page scrolls to stops between the bars, and the bars' own controls are not taken
     # for hidden: a click on the text size at the foot scrolled the page (a user, 2026-10-03)
@@ -3543,7 +3568,7 @@ def test_the_sources_are_grouped_by_what_they_cover_bing_and_esri_first() -> Non
     assert "renderSourceCoverage();" in options
     assert 't("plan.source_coverage"' in _function_body(app_js, "renderSourceCoverage")
     assert "renderSourceOptions();" in _function_body(app_js, "renderTiles")
-    assert 'renderProviders(state.settings?.essential?.provider || "BI");' in _function_body(
+    assert 'kept?.provider || state.settings?.essential?.provider || "BI");' in _function_body(
         app_js, "boot"
     )
     map_js = (UI / "map.js").read_text(encoding="utf-8")
@@ -3554,9 +3579,7 @@ def test_the_sources_are_grouped_by_what_they_cover_bing_and_esri_first() -> Non
     settings_js = (UI / "settings.js").read_text(encoding="utf-8")
     assert "[...groups.world, ...groups.mine, ...groups.other]" in settings_js
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
-    assert re.search(
-        r'<small class="help is-fail" id="provider-coverage" role="status" hidden>', html
-    )
+    assert re.search(r'<p class="help is-fail" id="provider-coverage" role="status" hidden>', html)
 
 
 def test_a_user_adds_a_source_of_their_own_at_their_own_risk() -> None:
@@ -3900,7 +3923,7 @@ def test_quit_and_the_file_manager_from_the_page() -> None:
     from xml.dom import minidom
 
     drawn = (
-        r"^(?::root:not\(\[data-theme\]\) )?\.icon-[\w-]+ "
+        r"^(?::root:not\(\[data-theme\]\) |\.is-small-map )?\.icon-[\w-]+ "
         r'\{ --icon: url\("data:image/svg\+xml,(.+?)"\); \}$'
     )
     drawings = re.findall(drawn, css, re.M)
@@ -3984,6 +4007,9 @@ def test_step_3_says_when_x_plane_is_not_found() -> None:
     assert 'showPlanError(null, refusal, "estimate");' in body and "xplaneRefused(refusal);" in body
     body = _function_body(app_js, "build")
     assert "showPlanError(null, err);" in body and "xplaneRefused(err);" in body
+    # the reason of a refusal is brought into view, and goes once the tiles change
+    assert 'if (state.planError) $("plan-error").scrollIntoView' in body
+    assert "showPlanError(null);" in _function_body(app_js, "addTilesFromText")
     for name in ("estimate", "build"):
         assert "errorMessage(" not in _function_body(app_js, name), name
     assert "errorCard(" in _function_body(app_js, "renderPlanError")
@@ -4445,7 +4471,7 @@ def test_the_screen_shows_before_the_engine_answers() -> None:
     assert boot.index("routeFromHash();") < wait < boot.rindex("routeFromHash();")
     first = boot.index("const early = Promise.allSettled([providers, settings, schema, profiles])")
     early = boot[first:wait]
-    assert 'renderProviders(state.settings?.essential?.provider || "BI");' in early
+    assert 'kept?.provider || state.settings?.essential?.provider || "BI");' in early
     assert 'if (state.screen === "settings") renderSettings();' in early
     # the top bar from the engine's quick answer, not from the status
     assert 'api("GET", "/api/engine").then(renderEngine, () => {});' in boot[:wait]
@@ -5044,15 +5070,18 @@ def test_the_banner_says_each_failed_check_in_the_page_s_words() -> None:
 
 
 def test_the_map_leaves_room_for_the_status_bar_under_it() -> None:
-    """Sized as "100vh - 120px" since v0.1.7, the map ended one pixel past the foot of the window
-    and 29px under the status bar, on any screen short enough for the 820px cap not to save it:
-    the bottom of the legend was cut, in the browser exactly as in the window (measured at a
-    browser, a user, 2026-09-20)."""
+    """The map ends above the status bar, so that the bottom of its legend shows."""
     css = (UI / "styles.css").read_text(encoding="utf-8")
     rule = css[css.index(".plan-map {") : css.index("@media (max-width: 960px) { .plan-map")]
     assert "var(--statusbar-h)" in rule  # the bar at the foot has its room
     assert "var(--map-top" in rule  # and so has whatever stands above the map
-    assert "calc(100vh - 120px)" not in css  # the formula that counted neither
+    assert "calc(100vh - 120px)" not in css  # it counts neither
+    # the page keeps a few pixels free, so it does not scroll when the zoom rounds sizes up
+    under_map = int(re.search(r"var\(--statusbar-h\) - (\d+)px", rule)[1]) - 2  # its frame's
+    foot = re.search(r"\.main:has\(> \.screen[^{]+\{[^}]*padding-bottom: (\d+)px", css)
+    assert int(foot[1]) <= under_map - 4
+    # the map is as wide with a scrollbar as without, so Build and Live show the same
+    assert "padding-inline: var(--side) calc(var(--side) - (100vw - 100%));" in css
 
     js = (UI / "app.js").read_text(encoding="utf-8")
 
@@ -5063,6 +5092,18 @@ def test_the_map_leaves_room_for_the_status_bar_under_it() -> None:
     measure = body("measureMapTop")
     assert ".plan-flow" in measure  # not the map: .map-col sticks to the top as the page scrolls
     assert "offsetParent === null" in measure  # a hidden screen measures zero and is not written
+    # the title sticks with the map, so neither moves when the page scrolls
+    assert 'y(".map-wrap") - y(".map-col")' in measure
+    assert "margin-top: var(--map-head" in css  # the column starts where the map does
+    # and its cards scroll away there too, in Build and in Live
+    assert '.plan-steps::before { content: ""; flex: none; position: sticky;' in css
+    html = (UI / INDEX_FILE).read_text(encoding="utf-8")
+    side = html[html.index('class="map-col"') : html.index('id="map-wrap"')]
+    assert 'id="plan-title"' in side
+    # one line over the map, as high on Live's page
+    assert ".map-col > .screen-head { display: flex; flex-wrap: wrap;" in css
+    title = dict(_css_rules(css))[".screen-head > h1, .screen-head > h2"]
+    assert "line-height: var(--control-h);" in title  # at the same height on every tab
     # called where the page changes above the map, rather than watched: a ResizeObserver on a
     # screen still hidden never reported it being shown (measured, 2026-09-20)
     assert "measureMapTop();" in body("showScreen")
@@ -5488,33 +5529,15 @@ def test_the_zoom_shows_its_level_and_steps_at_the_foot_of_the_page() -> None:
     assert "zoomRefresh?.();" in _function_body(app_js, "rerenderAll")
 
 
-def test_a_part_of_the_window_shown_again_asks_the_zoom_again() -> None:
-    """A part of the app's window hidden while the zoom changed came back at its old scale: shown
-    again, it asks the window for its zoom a little off and then exact."""
-    script = """
-    const store = { "osxp.zoom": "@ZOOM@" };
-    globalThis.localStorage = {
-      getItem: (k) => store[k] ?? null, setItem: () => {}, removeItem: () => {},
-    };
-    const asked = [];
-    const setZoom = async (f) => { asked.push(f); return @SCALES@; };
-    globalThis.window = { pywebview: { api: { set_zoom: setZoom } } };
-    import("./zoom.js").then(async (m) => {
-      await m.reapplyZoom();
-      process.stdout.write(JSON.stringify(asked));
-    });
-    """
-    run = lambda zoom, scales: _run_node(  # noqa: E731
-        script.replace("@ZOOM@", zoom).replace("@SCALES@", scales)
-    )
-    assert run("1.25", "true") == [1.249, 1.25]
-    assert run("0.9", "true") == [0.901, 0.9]
-    assert run("2", "true") == [1.999, 2]  # under the window's highest zoom
-    assert run("1.25", "false") == [1.249]  # a window that does not scale is not asked again
-    frame_js = (UI.parent / "live" / "ui" / "frame" / "frame.js").read_text(encoding="utf-8")
-    show = _function_body(frame_js, "show")
-    again = show[show.index("else if (again) {") :]
-    assert "reapplyZoom();" in again[: again.index("\n  }")]
+def test_the_hidden_part_of_the_window_keeps_its_size() -> None:
+    """Without a size, the part not shown misses a change of zoom and jumps as it comes back."""
+    frame = UI.parent / "live" / "ui" / "frame"
+    show = _function_body((frame / "frame.js").read_text(encoding="utf-8"), "show")
+    assert 'frames[p].toggleAttribute("inert", p !== part);' in show and ".hidden" not in show
+    css = (frame / "frame.css").read_text(encoding="utf-8")
+    assert ".frame-page[inert] { transform: translateX(-200%); }" in css
+    pages = re.findall(r"<iframe [^>]+>", (frame / "frame.html").read_text(encoding="utf-8"))
+    assert [("inert" in x, "hidden" in x) for x in pages] == [(True, False)] * 2
 
 
 def test_the_zoom_control_stays_hidden_where_the_window_does_not_scale() -> None:
@@ -6193,12 +6216,15 @@ def test_the_text_grows_with_its_size_and_the_controls_keep_theirs() -> None:
             setProperty: (k, v) => { props[k] = v; },
             removeProperty: (k) => { delete props[k]; },
           } };
+          let told = 0;
+          const dispatchEvent = (e) => { told += e.type === "resize"; };
+          root.ownerDocument = { defaultView: { dispatchEvent } };
           m.applyTextSize(130, root);
           const big = { ...props }, kept = m.savedTextSize();
           m.applyTextSize(100, root);
           const back = { ...props }, after = m.savedTextSize();
           m.applyTextSize(undefined, root);  // an engine too old to say
-          return { big, kept, back, after, none: Object.keys(props).length };
+          return { big, kept, back, after, none: Object.keys(props).length, told };
         })()""",
     )
     assert got["big"] == {
@@ -6207,6 +6233,7 @@ def test_the_text_grows_with_its_size_and_the_controls_keep_theirs() -> None:
     }  # fmt: skip
     assert got["kept"] == 130  # the next start draws it so
     assert got["back"] == {} and got["after"] == 100 and got["none"] == 0
+    assert got["told"] == 3  # the map is measured again each time
     app_js = (UI / "app.js").read_text(encoding="utf-8")
     boot = _function_body(app_js, "boot")
     assert boot.index("applyTextSize(savedTextSize());") < boot.index("applyStatic(document);")
@@ -6228,10 +6255,13 @@ def test_the_text_size_is_at_hand_at_the_foot_of_the_page_and_applies_at_once() 
           const props = {};
           globalThis.document = {
             createElement: () => ({ value: "", textContent: "", selected: false }),
-            documentElement: { style: {
-              setProperty: (k, v) => { props[k] = v; },
-              removeProperty: (k) => { delete props[k]; },
-            } },
+            documentElement: {
+              style: {
+                setProperty: (k, v) => { props[k] = v; },
+                removeProperty: (k) => { delete props[k]; },
+              },
+              ownerDocument: { defaultView: { dispatchEvent() {} } },
+            },
           };
           let changed = null;
           const select = {
@@ -6402,14 +6432,73 @@ def test_step_3_says_it_is_working_beside_its_title() -> None:
     it stood as 24px of nothing between the settings and the cost (a user, 2026-09-21). Beside
     the step's title they take no room, and nothing jumps either."""
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
-    head = html[html.index('<div class="plan-step-head">') :]
-    head = head[: head.index('<p class="plan-step-lead" data-i18n="step3.lead">')]
+    head = html[html.rindex('<div class="plan-step-head">') : html.index('id="plan-xplane"')]
     for part in ("step3-title", "estimate-btn", "estimate-spinner", "estimate-status"):
         assert f'id="{part}"' in head, part
     css = (UI / "styles.css").read_text(encoding="utf-8")
     rules = dict(_css_rules(css))
     assert "min-height" not in rules.get(".estimate-actions", "")
     assert "margin: 0;" in rules[".plan-step-head > .estimate-actions"]
+
+
+def test_an_estimated_time_has_no_seconds_from_one_minute_on() -> None:
+    """What is only expected is said to the minute, what was measured keeps its seconds."""
+    said = _node_json(
+        "i18n.js",
+        "[[683, 1024], [100, 180], [45, 130], [61, 62], [3000, 4800], [null, 90], [null, null]]"
+        ".map(([low, high]) => m.fmtRange(low, high))"
+        ".concat(m.fmtEstimate(285), m.fmtEstimate(25), m.fmtDuration(285))",
+    )
+    assert said[:4] == ["11 \u2013 17 min", "2 \u2013 3 min", "45 s \u2013 2 min", "1 min"]
+    assert said[4:7] == ["50 min \u2013 1 h 20 min", "2 min", "—"]
+    assert said[7:] == ["5 min", "25 s", "4 min 45 s"]
+
+
+def test_the_plan_folds_its_long_words_and_keeps_build_in_reach() -> None:
+    """Each "?" of the Plan opens words that start folded, the page remembers its folded parts,
+    and the build's buttons stay at the foot of the window."""
+    html = (UI / INDEX_FILE).read_text(encoding="utf-8")
+    opened = re.findall(r'class="help-toggle" aria-controls="([^"]+)" aria-expanded="false"', html)
+    assert len(opened) == 6
+    for name in opened:
+        assert re.search(rf'<p class="help" id="{name}"[^>]* hidden>', html), name
+    app_js = (UI / "app.js").read_text(encoding="utf-8")
+    bound = _function_body(app_js, "boot")
+    assert "bindHelp(button);" in bound
+    assert '<details class="more" id="zones-shortcuts">' in html
+    assert 'keepFold($("zones-shortcuts"), ' in bound
+    assert 'keepFold(each, "osxp.plan-tiles");' in _function_body(app_js, "renderPlanPanel")
+    rules = _css_rules((UI / "styles.css").read_text(encoding="utf-8"))
+    bar = next(body for selector, body in rules if selector == ".plan-build")
+    assert "position: sticky; bottom: var(--statusbar-h);" in bar
+
+
+def test_one_field_takes_tile_names_or_the_coordinates_of_a_point() -> None:
+    """The field reads names and coordinates alike, and says what it could not read."""
+    texts = [
+        "+43+005 +43+006",
+        "+43+005,-13-073",
+        "43.4, 5.2",
+        "43,4 5,2",
+        "-12.02;-77.11",
+        "43 5",
+        " ",
+        "95, 5",
+        "Nice",
+    ]
+    read = _node_json("app.js", f"{json.dumps(texts)}.map((x) => m.tilesTyped(x))")
+    assert [each["names"] for each in read] == [
+        ["+43+005", "+43+006"],
+        ["+43+005", "-13-073"],
+        ["+43+005"],
+        ["+43+005"],
+        ["-13-078"],
+        ["+43+005"],
+        [],
+        [],
+        [],
+    ]
+    assert [bool(each.get("error")) for each in read] == [False] * 7 + [True] * 2
 
 
 def test_a_list_draws_the_same_arrows_in_every_engine() -> None:
@@ -6625,7 +6714,7 @@ def test_my_sources_is_a_button_that_can_be_seen() -> None:
     (2026-09-21)."""
     html = (UI / "index.html").read_text(encoding="utf-8")
     tag = html[html.index('id="sources-open"') - 120 : html.index('id="sources-open"')]
-    assert "btn-quiet" not in tag and 'class="btn sources-open"' in tag
+    assert "btn-quiet" not in tag and 'class="btn"' in tag
 
 
 def test_every_button_list_and_field_has_one_height() -> None:
@@ -6652,7 +6741,7 @@ def test_every_button_list_and_field_has_one_height() -> None:
         if re.search(r"\b(btn|select|input)\b", selector):
             assert not re.search(r"(?<![-\w])(min-)?height: (2[0-9]|3[0-4])px", body), selector
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
-    line = html[html.index('class="select-and-button"') : html.index('id="provider-coverage"')]
+    line = html[html.index('for="provider-select"') : html.index('id="provider-coverage"')]
     assert 'id="provider-select"' in line and 'id="sources-open"' in line
 
 
@@ -6695,6 +6784,17 @@ def test_a_field_stands_out_from_its_ground_and_a_button_takes_it() -> None:
     assert "background-color: transparent;" in base[top]
 
 
+def test_a_zones_settings_are_lined_up_with_the_steps() -> None:
+    """A zone's lists have a name on the left and start where the step's own lists do."""
+    app_map = (UI / "map.js").read_text(encoding="utf-8")
+    for name, control in (("quality", "detail"), ("provider", "imagery"), ("colours", "colours")):
+        assert f'line(t("plan.{name}"), {control}),' in app_map
+    css = (UI / "styles.css").read_text(encoding="utf-8")
+    for selector in (".plan-line", ".zone-line"):
+        rule = re.search(re.escape(selector) + r" \{[^}]*\}", css)
+        assert rule and "var(--control-w)" in rule.group(0), selector
+
+
 def test_every_button_has_the_text_of_a_field() -> None:
     """A small button had 12 px of text and the others 13.5, chosen case by case, and a button took
     the size of the note it sat in (a user, 2026-11-02): every button has the text of the field and
@@ -6723,7 +6823,7 @@ def test_shift_and_a_drag_choose_the_squares_of_a_rectangle() -> None:
     js = (UI / "map.js").read_text(encoding="utf-8")
     press = re.search(r"\n  function sweepPress\(ev, latlng\) \{.*?\n  \}\n", js, re.S)
     assert press is not None
-    assert "map.getZoom() < GRID_MIN_ZOOM" in press.group(0)
+    assert "viewLevel() < GRID_MIN_ZOOM" in press.group(0)
     assert "map.dragging.disable()" in press.group(0)  # the map would follow the pointer
     assert "ctx.tiles().includes(under)" in press.group(0)  # from a chosen square: it takes out
     to = re.search(r"\n  function sweepTo\(latlng, ev\) \{.*?\n  \}\n", js, re.S)
@@ -7497,6 +7597,129 @@ def test_the_texture_grid_is_drawn_while_a_zone_is_drawn() -> None:
     assert ".osxp-texture-grid" in css
 
 
+def test_the_map_fills_the_window_and_a_button_makes_it_smaller() -> None:
+    """The button shows only in a very wide window; the choice is kept, said to the app's frame, and
+    the button then says how to come back."""
+    script = """
+      const on = new Set(), sent = [], did = [], heard = {};
+      const button = { setAttribute(name, value) { this[name] = value; },
+        addEventListener: (name, act) => { heard[name] = act; } };
+      const classList = { contains: (c) => on.has(c),
+        toggle: (c, yes) => (yes ? on.add(c) : on.delete(c)) };
+      const kept = { textContent: JSON.stringify(START) };
+      globalThis.document = { documentElement: { classList },
+        getElementById: (id) => ({ "map-size": button, "page-kept": kept })[id] };
+      globalThis.fetch = async (_url, { body }) => { sent.push(JSON.parse(body).values); };
+      const parent = { postMessage: (message) => did.push(message) };
+      globalThis.window = { parent, location: { ancestorOrigins: ["http://127.0.0.1:8640"] },
+        dispatchEvent: (event) => did.push(event.type) };
+      const m = await import("./mapsize.js");
+      if (ASKED !== null) m.applySmallMap(ASKED);
+      const same = () => button.title === button["aria-label"];
+      const seen = () => [on.has("is-small-map"), button.title, same()];
+      const out = [];
+      m.bindMapSize(); out.push(seen());
+      heard.click(); out.push(seen());
+      m.applySmallMap(true); heard.click(); out.push(seen());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      process.stdout.write(JSON.stringify({ out, sent, did }));
+    """
+    large, small = [False, "Shrink the map", True], [True, "Enlarge the map", True]
+    said = [{"type": "page:small-map", "small": on} for on in (True, False)]
+    kept = '{"osxp.smallMap": "1"}'
+    first = _run_node(script.replace("START", "{}").replace("ASKED", "null"))
+    assert first["out"] == [large, small, large]
+    assert first["did"] == ["resize", said[0], "resize", said[1]]  # nothing twice
+    assert first["sent"] == [{"osxp.smallMap": "1"}, {"osxp.smallMap": None}]
+    again = _run_node(script.replace("START", kept).replace("ASKED", "null"))
+    assert again["out"][0] == small
+    # the frame's choice wins over the page's own, even said before the button is bound
+    asked = _run_node(script.replace("START", kept).replace("ASKED", "false"))
+    assert asked["out"][0] == large
+
+    css = (UI / "styles.css").read_text(encoding="utf-8")
+    assert re.search(r"\.map-size \{[^}]*display: none;", css)
+    room = css[css.index("@media (min-width: 2100px) {") :]
+    room = room[: room.index("\n}\n")]
+    assert ".map-size { display: grid; }" in room and "--side: calc(50vw - 938px);" in room
+    assert "  --side: clamp(var(--pad), 3vw, 48px);\n" in css  # without it, the whole width
+    from orthostudio.live.web import UI_DIR
+
+    for page in (UI, UI_DIR):
+        assert (page / "index.html").read_text(encoding="utf-8").count('id="map-size"') == 1
+
+
+def test_the_grid_shows_at_every_zoom_the_page_calls_by_the_same_level() -> None:
+    """The map can rest between two levels: the grid follows the level the page says."""
+    map_js = (UI / "map.js").read_text(encoding="utf-8")
+    assert "map ? viewLevel() : GRID_MIN_ZOOM," in _function_body(map_js, "viewNow")
+    # what the map allows from a level on follows the level shown
+    assert not re.search(r"getZoom\(\) [<>]=? \w+_MIN_ZOOM", map_js)
+    values = re.findall(r"  const (?:TEXTURE_PX|TEXTURE_GRID_MIN_PX|viewLevel) = .*\n", map_js)
+    assert len(values) == 3
+    got = _run_node(
+        """
+        const lines = [];
+        const clearLayers = () => (lines.length = 0), addLayer = (l) => lines.push(l);
+        const layers = { textureGrid: { clearLayers, addLayer } };
+        const L = { polyline: () => 1 }, zs = { draft: {}, nextZl: 18 }, snapKeysHeld = false;
+        let zoom = 0, gridTooFine = false;
+        const view = { getWest: () => 7, getEast: () => 7.2 };
+        Object.assign(view, { getNorth: () => 49.1, getSouth: () => 49 });
+        const map = { getZoom: () => zoom, getBounds: () => view };
+        const othersShape = () => false;
+        const { textureCoords, textureCorner } = await import("./geo.js");
+        """
+        + "".join(values)
+        + _function_body(map_js, "renderTextureGrid")
+        + """
+        const shown = [10, 10.4, 10.6, 10.8, 11, 11.4].map((z) => {
+          zoom = z;
+          renderTextureGrid();
+          return [lines.length > 0, gridTooFine];
+        });
+        process.stdout.write(JSON.stringify(shown));
+        """
+    )
+    assert got == [[False, True]] * 2 + [[True, False]] * 4
+
+
+def test_a_rectangle_stays_one_whatever_keys_are_held() -> None:
+    """Every click is a corner, on the grid with both keys; with no rectangle, a click with Ctrl
+    still makes a zone of one texture, and one with Shift starts a free shape."""
+    map_js = (UI / "map.js").read_text(encoding="utf-8")
+    got = _run_node(
+        """
+        let did = [], lastShortcut = { time: 0 }, zs;
+        const ZONE_MIN_ZOOM = 9, map = {}, viewLevel = () => 12, t = (k) => k;
+        const ctx = { toast: (m) => did.push(m) }, wrapLon = (x) => x, clampLat = (x) => x;
+        const flashBanner = () => {}, cancelDraft = () => { zs.draft = null; };
+        const createTextureZone = () => did.push("one texture");
+        const startDraw = (kind) => { zs.draft = { kind, vertices: [] }; };
+        const draftPoint = (x, y, snapped) =>
+          did.push(zs.draft.kind + (snapped ? " on the grid" : ""));
+        """
+        + _function_body(map_js, "shortcut")
+        + """
+        const click = (draft, mod, shift) => {
+          did = [];
+          zs = { loaded: true, draft };
+          lastShortcut = { time: 0 };
+          shortcut({ lng: 7, lat: 49 }, { clientX: 1, clientY: 1 }, mod, shift);
+          return did.join();
+        };
+        const keys = [[true, true], [true, false], [false, true]];
+        const rect = (vertices) => keys.map(([m, s]) => click({ kind: "rect", vertices }, m, s));
+        const none = keys.map(([m, s]) => click(null, m, s));
+        process.stdout.write(JSON.stringify([rect([]), rect([[7, 49]]), none]));
+        """
+    )
+    corners = ["rect on the grid", "rect", "rect"]
+    assert got == [corners, corners, ["shape on the grid", "one texture", "shape"]]
+    moved = _function_body(map_js, "onMapMouseMove")
+    assert "if (!othersShape() && (oe.ctrlKey || oe.metaKey) && oe.shiftKey) {" in moved
+
+
 def test_the_snap_shortcut_is_not_taken_for_a_sweep() -> None:
     """Shift with the mouse held sweeps squares; Ctrl (or Cmd) with Shift puts a point on the
     texture grid. The press handler looked only at Shift, so the first point of a shape was
@@ -7711,7 +7934,7 @@ def test_a_kept_plan_comes_back_with_the_squares_of_this_version() -> None:
 
 def test_the_flight_plan_box_is_in_step_1_and_nothing_of_the_first_one_is_left() -> None:
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
-    box = re.search(r'<div class="flightplan" id="flightplan">.*?\n {10}</div>\n', html, re.S)
+    box = re.search(r'<div class="plan-line" id="flightplan">.*?\n {10}</div>\n', html, re.S)
     assert box is not None
     parts = (
         'id="flightplan-load"',
@@ -9629,3 +9852,136 @@ def test_the_changes_reach_the_server_one_after_the_other_in_the_order_made() ->
     )
     assert [s[2]["values"]["osxp.mapStreet"] for s in run["sent"]] == ["1", "0"]
     assert run["answered"] == [1, 2]  # the second sent only once the first was answered
+
+
+def test_what_the_foot_opens_stays_in_the_window() -> None:
+    """Too tall, it scrolls in the room above the foot; too far to the right, it moves left."""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    said = _run_node("""
+    const { bindFoot } = await import("./foot.js");
+    const heard = {}, box = { right: 0, bottom: 0 }, list = {
+      style: {}, getBoundingClientRect: () => box,
+    };
+    globalThis.window = { innerWidth: 500, addEventListener: (name, f) => { heard[name] = f; } };
+    globalThis.document = {
+      addEventListener: (name, f) => { heard[name] = f; }, querySelector: () => list,
+    };
+    bindFoot();
+    const at = (right, bottom, name) => {
+      Object.assign(box, { right, bottom });
+      heard[name]();
+      return [list.style.maxHeight, list.style.translate];
+    };
+    const said = { inside: at(400, 300, "toggle"), wide: at(620, 200, "resize") };
+    globalThis.document.querySelector = () => null; // nothing open
+    heard.toggle();
+    process.stdout.write(JSON.stringify(said));
+    """)
+    assert said == {"inside": ["292px", "0px"], "wide": ["192px", "-128px"]}
+    css = (UI / "styles.css").read_text(encoding="utf-8")
+    assert ".status-item .popover { overflow: auto; }" in css
+
+
+def test_a_wheel_s_event_says_how_far_to_zoom() -> None:
+    """Fingers by the way they go, a mouse wheel's notch one level on every system, a pinch as wide
+    as it is; never more than one level an event."""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    said = _run_node("""
+    const { wheelLevels } = await import("./wheelzoom.js");
+    const at = (mac, deltaY, wheelDeltaY = -3 * deltaY, more = {}) => {
+      const ev = { deltaMode: 0, deltaY, wheelDeltaY, ctrlKey: false, ...more };
+      return Number(wheelLevels(ev, mac).toFixed(3)) + 0;
+    };
+    const lines = { deltaMode: 1 }, pinch = { ctrlKey: true };
+    process.stdout.write(JSON.stringify({
+      fingers: [at(true, -18), at(true, 40), at(false, -18, 21), at(true, 0), at(true, -0.02)],
+      macNotch: [at(true, -4.000244140625), at(true, 3.9996337890625), at(true, -28.0017)],
+      notch: [at(false, -100, 120), at(false, 66.67, -120), at(false, -53, 120)],
+      lines: [at(false, -3, 0, lines), at(true, 1, 0, lines)],
+      pinch: [at(true, -50 * Math.LN2, 120, pinch), at(false, -50 * Math.LN2, 120, pinch)],
+      most: [at(true, -5000), at(false, 500, -601)],
+    }));
+    """)
+    assert said == {
+        "fingers": [0.1, -0.222, 0.1, 0, 0],
+        "macNotch": [1, -1, 1],
+        "notch": [1, -1, 1],
+        "lines": [1, -1],
+        "pinch": [0.5, 0.5],
+        "most": [1, -1],
+    }
+
+
+def test_the_wheel_s_zoom_goes_without_a_stop_and_holds_the_place_under_the_pointer() -> None:
+    """One start and one end a gesture, whatever its levels, each frame closer; the place under the
+    pointer stays there; a zoom the page sets meanwhile wins; turned off, it leaves the wheel."""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    said = _run_node("""
+    const P = (x, y) => ({
+      x, y, subtract: (o) => P(x - o.x, y - o.y), divideBy: (n) => P(x / n, y / n),
+    });
+    let frames = [], now = 0, heard = null;
+    globalThis.requestAnimationFrame = (f) => frames.push(f);
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.performance = { now: () => now };
+    const Handler = function (map) { this.map = map; };
+    Handler.extend = (made) => { const C = function () {}; C.prototype = {
+      ...made, enable() { this.addHooks(); return this; }, disable() { this.removeHooks(); },
+    }; return C; };
+    globalThis.window = { L: { Browser: { mac: true }, Handler, DomEvent: {
+      on: (_el, _name, f) => { heard = f; }, off: () => { heard = null; }, stop() {} } } };
+    const told = []; let zoom = 5, center = P(1, 1), between = null, zoomed = null;
+    const map = {
+      options: {}, scrollWheelZoom: { disable: () => told.push("leaflet's off") },
+      getContainer: () => ({ classList: { toggle: (_name, on) => { between = on; } } }),
+      on(names, f) { if (names === "zoom zoomend") zoomed = f; }, off() {}, _stop() {},
+      getMinZoom: () => 2, getMaxZoom: () => 7, getZoom: () => zoom, getSize: () => P(800, 600),
+      project: (p, z) => P(p.x * 2 ** z, p.y * 2 ** z),
+      unproject: (p, z) => P(p.x / 2 ** z, p.y / 2 ** z),
+      mouseEventToContainerPoint: () => P(700, 100),
+      containerPointToLatLng: (p) =>
+        P(center.x + (p.x - 400) / 2 ** zoom, center.y + (p.y - 300) / 2 ** zoom),
+      _limitCenter: (c) => c,
+      _moveStart: () => told.push("start"), _moveEnd: () => told.push("end"),
+      _move: (c, z) => { center = c; zoom = z; zoomed(); },
+    };
+    const { bindWheelZoom } = await import("./wheelzoom.js");
+    bindWheelZoom(map);
+    const under = () => { const p = map.containerPointToLatLng(P(700, 100)); return [p.x, p.y]; };
+    const roll = (deltaY) => heard({ deltaY, deltaMode: 0, ctrlKey: false });
+    const run = (every) => {
+      const seen = [];
+      while (frames.length) { now += 16; frames.shift()(now); seen.push(zoom); every?.(); }
+      return seen;
+    };
+    const before = under();
+    let left = 20; roll(-18);
+    const seen = run(() => { if (--left > 0) roll(-9); });
+    const after = under(), first = [...told], halfway = between; told.length = 0;
+    roll(-9000); roll(-9000); run(); const most = zoom, whole = between;
+    roll(90); frames.shift()((now += 16)); zoom = 3; run(); const elsewhere = zoom;
+    const kept = map._limitZoom(4.37);
+    roll(90); map.scrollWheelZoom.disable();
+    const off = Math.hypot(after[0] - before[0], after[1] - before[1]);
+    const gone = heard === null, last = told.at(-1);
+    process.stdout.write(JSON.stringify({
+      first, seen, off, most, elsewhere, kept, gone, last, halfway, whole,
+    }));
+    """)
+    assert said["first"] == ["leaflet's off", "start", "end"]
+    seen = said["seen"]
+    assert all(b > a for a, b in itertools.pairwise(seen))  # no frame without a move
+    assert seen[-1] == pytest.approx(5 + 18 / 180 + 19 * 9 / 180)
+    assert said["off"] < 1e-9
+    assert (said["most"], said["elsewhere"], said["kept"]) == (7, 3, 4.37)
+    assert said["gone"] and said["last"] == "end"
+    assert (said["halfway"], said["whole"]) == (True, False)  # the images overlap between levels
+
+
+def test_both_maps_zoom_with_the_same_wheel() -> None:
+    live = UI.parent / "live" / "ui" / "basemap.js"
+    assert "bindWheelZoom(m);" in (UI / "map.js").read_text(encoding="utf-8")
+    assert "bindWheelZoom(map);" in live.read_text(encoding="utf-8")

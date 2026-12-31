@@ -535,6 +535,9 @@ nothing about you.
 The window is drawn by the web view your system already carries, so the page is the same one a
 browser would show. At the right end of the bar at its foot, `− 100 % +` zooms the whole page (Ctrl
 or ⌘ with plus, minus and 0 do the same), and `Aa` beside it makes the text alone larger, at once.
+The round arrow in the top bar loads the page again, as in a browser (⌘R, Ctrl+R or F5 do the same):
+use it when a page looks stuck. A build or Live goes on, the page opens on the same tab, and the
+tiles you chose are still there. It asks first when you changed settings without saving them.
 The window opens where you left it, the size it had, and in the middle of the screen the first time
 or when that screen is no longer there. On Linux the page opens in your browser instead: the web
 view a window needs there is built for the distribution's own Python, and OrthoStudio XP carries its
@@ -578,7 +581,7 @@ the link leads to, and lists it once whether it was built alone or added to X-Pl
   page.json        what the page keeps from one visit to the next: the map's boxes, the
                    Library's order, the flight plan of step 1...
   live-page.json   the same for Live's page
-  frame.json       the language, the theme, the text size and the zoom of the app's window
+  frame.json       the language, the theme, the text size, the zoom and the size of the maps in the app's window
   lights/          the floodlights of your tiles at night, linked as yOrthoStudio_Lights
   clouds/+46+006.json  the clouds of a tile you looked at: found or outlined, ticked, their source,
                    and those laid in the tile
@@ -787,10 +790,18 @@ A square with land whose region of X-Plane is not installed still stops the buil
 *Delete the flight plan* takes it away with its squares; those you chose by hand stay. The plan is
 kept until then, in `page.json`, with your levels and the squares you took out, and its squares are
 computed again at each visit, so a new version's rules apply to it. Only your name goes to
-simbrief.com, only when you press the button. *Open a flight plan…*, beside it, takes a plan file
+simbrief.com, only when you press the button. *Open a plan…*, beside it, takes a plan file
 instead, saved by Little Navmap (`.lnmpln`) or exported for X-Plane (`.fms`), which Little Navmap
 and most planners write: the same squares, the same line, nothing sent anywhere. The dialog opens
 where Little Navmap last saved a plan the first time, then where you took the last plan from.
+
+**The size of the map.** The map fills the window, in height and in width, and takes most of the
+room of a larger one. In a very wide window, a button at the top right of the map, *Shrink the map*, brings
+the page back to the middle; the same button enlarges it again. Live's map has it too, and the app
+remembers one choice for both.
+
+**Zooming.** The mouse wheel, or two fingers on a trackpad, zooms the map smoothly around the pointer
+and stops where you stop; **+** and **−** go one level at a time.
 
 **Choosing many squares at once.** Hold Shift, press the mouse on the map and draw a rectangle:
 every square inside it is chosen as you go, and drawing back the other way lets them go again. If
@@ -1041,13 +1052,13 @@ For a flight:
    kept, on the route's track, and in a ToLiss Airbus Live makes the DIRECT TO to the plan's next
    point in its FMS (above 10,000 ft, never while an online network's client is loaded; see
    [A jump in flight](live.md#a-jump-in-flight)). In cruise on a SimBrief plan, Live makes the ground
-   at the top of descent early, in the background, so that a jump there waits less. Pause, beside Stop, rests Live in flight: it
-   first finishes what X-Plane will show on the ground it has loaded, then downloads and builds
-   nothing but what a turn needs there, X-Plane showing its own scenery where it loads new ground,
-   until Resume or a new flight; where X-Plane's own scenery is not installed around the aircraft,
-   the pause waits and Live goes on, so that the flight does not stop (see
+   at the top of descent early, in the background, so that a jump there waits less. Pause Live
+   rests Live in flight: it first finishes what X-Plane will show on the ground it has loaded, then
+   downloads and builds nothing but what a turn needs there, X-Plane showing its own scenery where it
+   loads new ground, until Resume Live or a new flight; where X-Plane's own scenery is not installed
+   around the aircraft, the pause waits and Live goes on, so that the flight does not stop (see
    [A pause in flight](live.md#a-pause-in-flight)).
-4. Quit X-Plane, then click Stop: Live unchecks its scenery in X-Plane's list, where it is. Its
+4. Quit X-Plane, then click Stop Live: Live unchecks its scenery in X-Plane's list, where it is. Its
    small plugin stays in X-Plane, idle without Live.
 
 Live lists its scenery the first time at the bottom of X-Plane's list, right above the first mesh,

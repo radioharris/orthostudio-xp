@@ -157,8 +157,8 @@ def prefs_path() -> Path:
 
 
 def clean_prefs(given: Any) -> dict[str, Any]:
-    """What can be kept of ``given``: the language, the theme, the text size and the zoom, each one
-    only when the pages know it."""
+    """What can be kept of ``given``: the language, the theme, the text size, the zoom and whether
+    the map is made smaller, each one only when the pages know it."""
     if not isinstance(given, dict):
         return {}
     kept: dict[str, Any] = {}
@@ -174,6 +174,8 @@ def clean_prefs(given: Any) -> dict[str, Any]:
         low, high = window.ZOOM_LIMITS
         if low <= zoom <= high:
             kept["zoom"] = float(zoom)
+    if isinstance(given.get("smallMap"), bool):
+        kept["smallMap"] = given["smallMap"]
     return kept
 
 
@@ -358,7 +360,7 @@ class Frame:
 
         self.log = log
         self.first = first if first in PARTS else "build"
-        self.welcome = welcome  # the app's question, asked once in Live's part (its /welcome)
+        self.welcome = welcome  # the app's question first, in Live's part (its /welcome)
         self.said_yes = False  # asked before quitting and answered: closing goes through at once
         # OrthoStudio XP's engine stopped once it had answered (desktop.time_to_close)
         self._engine_gone = desktop.time_to_close(desktop.ENGINE_PORT)
@@ -379,13 +381,14 @@ class Frame:
     # -- the parts --------------------------------------------------------------------------------
 
     def ensure(self, part: str, *, welcome: bool = False) -> str:
-        """The address of ``part``'s page, the first time it is shown, and what it takes started:
-        OrthoStudio XP's engine behind its opening page, Live set up in this program behind its
-        own. ``welcome``: the app's question first, in Live's part, once. "" for no such part."""
+        """The address of ``part``'s page, shown for the first time or loaded again, and what it
+        takes started once: OrthoStudio XP's engine behind its opening page, Live set up in this
+        program behind its own. ``welcome``: the app's question first, in Live's part, until it is
+        answered. "" for no such part."""
         if part == "build":
             return self._build()
         if part == "live":
-            return self._live(welcome=welcome and self.welcome)
+            return self._live(welcome=welcome)
         return ""
 
     def _build(self) -> str:
@@ -397,6 +400,8 @@ class Frame:
         shown: list[str] = []
         if desktop.open_while_starting(desktop.ENGINE_PORT, log=self.log, browser=shown.append):
             url = shown[0] if shown else url  # the opening page, which goes to the engine's
+        if desktop.holds_an_engine():
+            return url  # started already: its page was loaded again meanwhile
         with contextlib.suppress(Exception):
             desktop._note(self.log, "its engine starts, for the app's frame")
         desktop.start_engine(self.log)
@@ -408,17 +413,16 @@ class Frame:
         from orthostudio.live.app_start import LIVE_PORT
 
         path = "welcome" if welcome else ""
-        self.welcome = self.welcome and not welcome
         url = f"http://127.0.0.1:{LIVE_PORT}/{path}"
-        with web._here_lock:
-            live = web._here
-        if live is not None and live.error is None:
-            return url  # set up already: its page again, after the welcome's answer
         shown: list[str] = []
         desktop.open_while_starting(
             LIVE_PORT, log=self.log, browser=shown.append, path=path, name=web.TITLE
         )
-        url = shown[0] if shown else url
+        url = shown[0] if shown else url  # the opening page, unless Live answers already
+        with web._here_lock:
+            live = web._here
+        if live is not None and live.error is None:
+            return url  # set up, or being set up: its page was loaded again meanwhile
         live = web._Starting()
         web._be_here(live)
         threading.Thread(
