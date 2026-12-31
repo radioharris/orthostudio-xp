@@ -118,13 +118,28 @@
         <!-- the photos and their zoom, chosen before Start and saved as soon as chosen; the photos'
              credit and licence are at the foot of the map (basemap.js) -->
         <div class="plan-line">
-          <label for="set-provider" data-i18n="source.title">Photo source</label>
-          <div class="plan-line-control"><select id="set-provider" name="provider" class="question-select"></select></div>
+          <label for="set-provider" data-i18n="source.title">Source</label>
+          <div class="plan-line-control">
+            <select id="set-provider" name="provider" class="question-select"></select>
+            <button type="button" class="btn btn-icon" id="source-test-btn" data-i18n-aria-label="source.test_hint" aria-label="Test how fast this source is for you" disabled>
+              <span class="icon icon-gauge" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="btn btn-icon" id="source-list-btn" data-i18n-aria-label="source.test_title" aria-label="Compare the sources" disabled>
+              <span class="icon icon-list" aria-hidden="true"></span>
+            </button>
+          </div>
           <p class="question-help is-warn" id="provider-note" hidden></p>
           <!-- while Live runs, a source refusing this computer or answering nothing, or the backup
                giving the photos meanwhile, a note (live.js sourceView) -->
           <p class="error-inline" id="source-trouble" role="alert" hidden></p>
           <p class="error-inline" id="source-error" role="alert" hidden></p>
+          <!-- the test of the source chosen (sourcetest.js), until its cross closes it -->
+          <p class="question-help" id="source-test-line" hidden>
+            <span id="source-test-said" role="status"></span>
+            <button type="button" class="btn btn-icon source-test-x" id="source-test-line-close" data-i18n-title="source.test_close" data-i18n-aria-label="source.test_close" title="Close" aria-label="Close">
+              <span class="icon icon-cross" aria-hidden="true"></span>
+            </button>
+          </p>
         </div>
         <!-- one list of combinations (live.js ZOOM_CHOICES); the two
              zooms chosen apart before, kept here in case they come back (live.js, the same):
@@ -149,13 +164,13 @@
         </div>
         <!-- a departure built before X-Plane loads it: X-Plane then passes its loading screen at once -->
         <div class="plan-line">
-          <div class="plan-line-name"><label for="departure" data-i18n="departure.title">Prepare my departure</label> <button type="button" class="help-toggle" aria-expanded="false" aria-controls="departure-help" data-i18n-aria-label="help.explain" aria-label="Explain">?</button></div>
+          <div class="plan-line-name"><label for="departure" data-i18n="departure.title">Departure</label> <button type="button" class="help-toggle" aria-expanded="false" aria-controls="departure-help" data-i18n-aria-label="help.explain" aria-label="Explain">?</button></div>
           <div class="plan-line-control">
             <input type="text" id="departure" name="departure" class="live-departure-input" spellcheck="false" autocomplete="off" maxlength="40"
                    data-i18n-placeholder="departure.placeholder" placeholder="ICAO, e.g. LFMN"
                    data-i18n-title="departure.help" title="Built before X-Plane loads the flight: no wait on its loading screen.">
             <button type="button" class="btn" id="departure-btn" data-i18n="departure.prepare"
-                    data-i18n-title="departure.help" title="Built before X-Plane loads the flight: no wait on its loading screen." disabled>Prepare</button>
+                    data-i18n-title="departure.help" title="Built before X-Plane loads the flight: no wait on its loading screen." disabled>Preload</button>
           </div>
           <!-- the plan the box comes from, and a button asking SimBrief at once for a newer one -->
           <p class="question-help" id="departure-plan" hidden><span id="departure-plan-text"></span>
@@ -637,6 +652,25 @@
       <button type="submit" class="btn btn-danger-solid" value="quit" data-i18n="quit.confirm">Quit OrthoStudio XP Live</button>
     </div>
   </form>
+</dialog>
+
+<!-- Every photo source, to test and compare (sourcetest.js). -->
+<dialog id="source-test" class="dialog" aria-labelledby="source-test-title">
+  <div class="dialog-head source-test-head">
+    <h2 id="source-test-title" data-i18n="source.test_title">Compare the sources</h2>
+    <button type="button" class="btn" id="source-test-all" data-i18n="source.test_all">Test all</button>
+    <button type="button" class="btn btn-icon source-test-x" id="source-test-close" data-i18n-title="source.test_close" data-i18n-aria-label="source.test_close" title="Close" aria-label="Close">
+      <span class="icon icon-cross" aria-hidden="true"></span>
+    </button>
+  </div>
+  <p class="question-help" id="source-test-note" role="status"></p>
+  <div class="source-test-list">
+    <div id="source-test-rows"></div>
+    <details id="source-test-countries">
+      <summary id="source-test-countries-title"></summary>
+      <div id="source-test-countries-rows"></div>
+    </details>
+  </div>
 </dialog>
 
 <!-- Before a start or a departure prepared while OrthoStudio XP builds (live.js askedWhileBuilding). -->

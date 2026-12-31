@@ -1221,7 +1221,7 @@ def test_a_square_whose_terrain_list_cannot_be_read_waits_for_it(
 
 
 def test_a_departure_prepared_makes_its_squares(tmp_path: Path, home: Path, square: bytes) -> None:
-    """Prepare my departure plans a start before X-Plane loads it (``streamer.follow``'s
+    """Preload plans a start before X-Plane loads it (``streamer.follow``'s
     ``expect``): X-Plane's window round it wanted, its squares of X-Plane's mesh made then, the
     start waiting for them, as any start's."""
     xp = xplane_with(tmp_path, {SQ: square})

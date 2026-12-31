@@ -731,6 +731,11 @@ export function createLiveMap(el, { api, info = null, legend = null, onOther = n
       asOpened = false;
       map.setView(at, START_ZOOM, { animate: false });
     },
+    /** Where the map is, [lat, lon]. */
+    centre() {
+      const { lat, lng } = map.getCenter().wrap();
+      return [lat, lng];
+    },
     /** The bar over the map, shown or hidden (the header's box). */
     setDetails(on) {
       if (info) info.hidden = !on;

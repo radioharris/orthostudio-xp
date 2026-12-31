@@ -24,9 +24,39 @@
 .live-lead > .plan-step-lead { flex: 1; margin: 0; }
 .live-state > .error-inline, .live-state > .question-help { margin: 0 0 var(--gap); }
 
+/* short names, so the controls start further left than the Plan's */
+.live-state .plan-line { grid-template-columns: 9.4em minmax(0, 1fr); }
 /* a message stands closer to the controls it is about than to the next line */
 .live .plan-line > :not(:first-child, .plan-line-control) { margin: var(--gap) 0 calc(var(--gap) - 5px); }
 .live .plan-line:has(+ .live-actions) > :not(:first-child, .plan-line-control) { margin-bottom: 0; }
+/* the test of the photo sources (sourcetest.js): the line under the one chosen, then the window's rows */
+#source-test-line { grid-column: 2; display: flex; align-items: center; gap: var(--gap); }
+#source-test-said { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.source-test-x { min-height: 0; height: 24px; border: 0; color: var(--fg-2); }
+.source-test-x:hover { color: var(--fg); }
+#source-test { width: min(540px, calc(100vw - 32px)); }
+.source-test-head h2 { flex: 1; }
+.source-test-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.source-test-again { width: 28px; min-height: 0; height: 24px; font-size: var(--fs-2); }
+.source-test-again > .spinner { margin: 0; }
+.btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.source-test-row { display: flex; align-items: center; padding-right: 8px; }
+.source-test-row + .source-test-row, .source-test-list summary, #source-test-countries-rows { border-top: 1px solid var(--line); }
+.source-test-row:hover { background: var(--bg-3); }
+.source-test-row.is-chosen { background: var(--accent-soft); }
+.source-test-take { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 8px 7px 12px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.source-test-take:focus-visible { outline-offset: -2px; }
+.source-test-name { min-width: 0; margin-right: auto; }
+.source-test-chosen { margin-left: 6px; color: var(--fg-2); }
+.source-test-pace { color: var(--fg-3); font-size: var(--fs-2); white-space: nowrap; }
+.source-test-answer { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.source-test-pace + .source-test-answer { min-width: 4.6em; }
+.source-test-answer::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.source-test-answer.is-fast { color: var(--ok); }
+.source-test-answer.is-slow { color: var(--warn); }
+.source-test-answer:is(.is-silent, .is-refused) { color: var(--fail); }
+.source-test-answer.is-no_photo { color: var(--fg-2); }
+.source-test-list summary { padding: 8px 12px; color: var(--fg-2); cursor: pointer; }
 /* the plan stands under the box it fills, its button at the end like the others */
 #departure-plan { grid-column: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--gap); }
 

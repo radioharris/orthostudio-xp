@@ -3635,7 +3635,7 @@ def run(
                 pauser is not None
             ):  # its pause is for a flight X-Plane flies, the loads are the plugin's
                 pauser.flying = "lat" in values and now - last_packet < FRESH_S
-            wanted = departure()  # the window's Prepare: a start before X-Plane loads it
+            wanted = departure()  # the window's Preload: a start before X-Plane loads it
             asked_jump = jump()  # the window's jump
             if asked_jump is not None:
                 take_jump(asked_jump)

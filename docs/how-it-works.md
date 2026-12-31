@@ -1032,14 +1032,15 @@ settings, is [live.md](live.md).
 
 For a flight:
 
-1. In Live's tab, choose the imagery source and the zoom (Live builds it whatever X-Plane's texture
+1. In Live's tab, choose the imagery source (its gauge button shows how fast it is from your
+   connection) and the zoom (Live builds it whatever X-Plane's texture
    quality; below Maximum, X-Plane shows it less sharp, and the window says so under the zoom);
    optionally, type the departure and click
-   Prepare, which builds the ground there before X-Plane loads the flight and brings the map
+   Preload, which builds the ground there before X-Plane loads the flight and brings the map
    there. Then click Start Live.
 2. Start X-Plane (Live's Start X-Plane button), choose the flight and click Start Flight. X-Plane
    waits on its loading screen until the ortho around the aircraft is built: at once after a
-   Prepare, a few seconds where you have flown before, a minute or two the first time in a new
+   Preload, a few seconds where you have flown before, a minute or two the first time in a new
    area. A photo that does not come is waited for and asked again, then replaced by the zoom
    below's: a hole only where even that does not come.
 3. Fly. Live builds the textures ahead of the aircraft, and X-Plane never waits for it in flight.

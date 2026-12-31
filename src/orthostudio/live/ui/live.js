@@ -5,6 +5,7 @@
 // runs in the engine (orthostudio/live/control.py); this page only starts it, stops it and shows it.
 
 import { DEFAULT_LOOKS, LOOK_VALUES, lookImageData } from "./look.js";
+import { createSourceTest } from "./sourcetest.js";
 import { applyStatic, countryName, detectLanguage, language, setLanguage, t } from "./strings.js";
 import { STRINGS } from "./strings.js";
 
@@ -25,6 +26,7 @@ let meshShown = null; // the mesh the form shows (showMesh)
 let namedXplane = ""; // the X-Plane folder named, in OrthoStudio XP's settings: the same for Build
 let otherXplanes = []; // the other X-Planes of this computer
 let liveMap = null; // the map (livemap.js), when Leaflet has loaded
+let sourceTest = null; // the test of the photo sources (sourcetest.js)
 
 // --- talking to the engine ---------------------------------------------------------------------
 
@@ -368,6 +370,7 @@ function drawState(status) {
   // the photos and their zooms: chosen before Start, and kept until Live stops
   $("set-provider").disabled = !idle;
   $("set-provider").title = idle ? "" : t("source.running");
+  sourceTest.update(idle);
   drawZooms();
   $("start-btn").hidden = !idle;
   $("start-btn").disabled = Boolean(blocking(checks));
@@ -1796,6 +1799,7 @@ function drawSource() {
   if (p && p.max_zl < SHARP_ZOOM) notes.push(t("source.low_zoom", { zl: p.max_zl }));
   $("provider-note").textContent = notes.join(" ");
   $("provider-note").hidden = !notes.length;
+  sourceTest.draw();
 }
 
 // --- the settings ------------------------------------------------------------------------------
@@ -2529,7 +2533,7 @@ const DEPARTURE_AGAIN_MS = 30_000; // asked again at most this often, the window
 const DEPARTURE_EVERY_MS = 120_000; // ... and this often while it is shown
 
 /**
- * What the "Prepare" box shows of the pilot's SimBrief plans, from the plan it was filled from
+ * What the "Preload" box shows of the pilot's SimBrief plans, from the plan it was filled from
  * (`shown`), the last one SimBrief gave (`got`: {icao, plan, briefing, coordinates}, or {}) and the
  * code in the box (`typed`): `fill`, the code to put in the box (the first plan, into an empty
  * box); `shown`, the plan the box now comes from; `offer`, a plan to offer instead, never put in
@@ -3203,6 +3207,19 @@ function boot() {
     input.addEventListener("change", drawAutoStartLive);
   }
   $("set-mesh-folder").addEventListener("input", drawMeshFolder);
+  sourceTest = createSourceTest({
+    api,
+    ask,
+    choose: (code) => {
+      $("set-provider").value = code;
+      chooseProvider();
+    },
+    chosen: () => $("set-provider").value,
+    label: sourceLabel,
+    number,
+    place: () => liveMap?.centre() ?? null,
+    providers: () => providers,
+  });
   loadShared().then(showFolds); // as the viewer left them
   renderZooms();
   drawMemory();

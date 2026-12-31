@@ -208,7 +208,7 @@ OrthoStudio XP Live works as XPME and AutoOrtho do from the pilot's seat, with
 no virtual disk between X-Plane and its textures: it builds them beside X-Plane as ordinary files.
 
 - **X-Plane never waits in flight.** It waits only on its loading screen at a flight's start; with
-  "Prepare my departure", not even there.
+  the departure preloaded, not even there.
 - **Jump ahead in flight**, from Live's window or X-Plane's Plugins menu: to 10 NM before your
   SimBrief plan's top of descent, a point of it, or some minutes along the route. X-Plane waits
   while the ground there is built, made early in cruise for the top of descent, then the aircraft is there, at the same height and speed; in
@@ -221,6 +221,8 @@ no virtual disk between X-Plane and its textures: it builds them beside X-Plane 
 - **If your photo source fails, Bing Maps takes over**: a source that refuses your connection or
   does not answer, Esri's or any other, gives way to Bing Maps until it answers again, and Live
   goes back to it by itself; the ground does not stay empty in flight while Bing answers.
+- **Test the photo sources before you fly**: a button shows whether a source answers you, and how
+  fast it is from your connection.
 - **Measured on the same flight**: the ground ready about twice as fast as with XPME and five times
   as fast as with AutoOrtho, for a third of a processor core.
 - **Your own tiles come first**: Live downloads nothing where you built one.

@@ -393,7 +393,7 @@ def prepare(options: Options, log: Log) -> Prepared:
     from orthostudio.live.route import AirportIndex, Route, airport_files, apt_dat
     from orthostudio.live.streamer import Fix
 
-    # where a start's wait begins, in the log: the window's Start or Prepare
+    # where a start's wait begins, in the log: the window's Start or Preload
     log("starting" + (f" for a departure from {options.start}" if options.start else ""))
     clock = StartClock()
     xp_dir = xplane_dir(options.xplane)

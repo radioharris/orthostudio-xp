@@ -81,8 +81,8 @@ What the figures say:
 
 - **The start.** X-Plane's own opening takes about 25 s with each. After it, Live had the ground
   ready about twice as fast as XPME and five times as fast as AutoOrtho, and X-Plane flew 4 s after
-  the first image, where it stayed frozen 41 to 77 s with the others. With "Prepare my
-  departure" (below), Live builds the start before X-Plane loads it, and X-Plane
+  the first image, where it stayed frozen 41 to 77 s with the others. With the
+  departure preloaded (below), Live builds the start before X-Plane loads it, and X-Plane
   waits for nothing.
 - **In flight**, the frame rate is the same with all three: none of them slows X-Plane down. When
   X-Plane loads the scenery of a new area, it takes half as long with Live, whose files are already
@@ -107,8 +107,10 @@ of a few percent (sharpness, memory, writes) would want more flights before bein
    then install the regions you fly over before flying (**Install**).
 2. **Choose the photos and the zoom**, at the top of Live's tab: the photo source (Bing Maps by
    default), the zoom away from airports and the zoom around them (ZL16 and ZL18 by default).
+   The gauge button beside the source shows whether it is fast from your connection
+   ([Imagery sources](#imagery-sources-your-own-tiles-roads-and-forests)).
 3. **Optionally, your SimBrief name** (Settings, This computer): Live then follows your plan in
-   flight, and offers your last plan's departure to prepare. Only that name goes to simbrief.com:
+   flight, and offers your last plan's departure to preload. Only that name goes to simbrief.com:
    at each flight's start, and while Live's window is open (as it opens, when you come back to it,
    and every two minutes).
 
@@ -122,11 +124,11 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
 
 ## A flight, step by step
 
-1. **Prepare my departure**, before starting the flight (optional): type the airport (or `lat,lon`)
-   and click Prepare. Live builds the ground around it now, before X-Plane loads the flight:
+1. **Preload the departure**, before starting the flight (optional): type the airport (or `lat,lon`)
+   in Departure and click Preload. Live builds the ground around it now, before X-Plane loads the flight:
    X-Plane then passes its loading screen at once, and the map goes there. With your SimBrief name,
    the box already holds your last plan's departure ("Last SimBrief plan"); a newer plan made on
-   simbrief.com is offered with "Load it". Prepare starts Live if it is not running yet: skip the
+   simbrief.com is offered with "Load it". Preload starts Live if it is not running yet: skip the
    next step then.
 2. **Start Live.** To start as the very first time, the trash over the photo source deletes the
    textures built, the photos downloaded, or both, after asking, as Settings' Delete does.
@@ -227,7 +229,7 @@ jump is under way; pressed, it reads **Resume Live**. From the first second the 
 - **Resume Live**: Live builds ahead of the aircraft again. The ground X-Plane loaded during the pause
   keeps X-Plane's own scenery until the aircraft leaves it; Jump ahead brings Live's photos at
   once.
-- A **new flight**, Prepare, or a new location chosen in flight ends the pause by itself: the
+- A **new flight**, Preload, or a new location chosen in flight ends the pause by itself: the
   start goes as any start, X-Plane waiting on its loading screen.
 - Where X-Plane's **own scenery is not installed** around the aircraft (a part of the world left
   out of X-Plane, where Live lays its own mesh), the pause waits so that the flight does not stop:
@@ -251,8 +253,8 @@ and on the right:
   paused, in a band over the cards that stays in view as the page scrolls: green while Live
   follows the aircraft, blue while it works, orange while it waits or is paused, red when
   something stops it. Under it what to do next, with a trash at its end to delete what Live keeps;
-  the photo source and the zoom (chosen before Start, locked while Live runs, what each zoom does
-  in its hover); the departure to prepare; and Live's buttons: Start Live, then Stop Live and
+  the photo source, with buttons to test the sources, and the zoom (chosen before Start, locked
+  while Live runs, what each zoom does in its hover); the departure to preload; and Live's buttons: Start Live, then Stop Live and
   Start X-Plane, whose place Pause Live takes once X-Plane runs
   ([A pause in flight](#a-pause-in-flight)); the next step is in blue. A message, a newer SimBrief
   plan for example, shows under the line it is about.
@@ -291,7 +293,7 @@ as on the Plan. The map fills the window; in a very wide one, a button at its to
 smaller, on the Plan at the same time. The map opens where you left it, then goes to the departure of your
 last SimBrief plan, if you have one. It follows the aircraft, and comes to it when a flight starts
 (about 60 km across); drag it away in flight to look elsewhere, and "Follow the aircraft" brings it
-back. The next flight is followed again by itself. Prepare brings the map to the departure, as close
+back. The next flight is followed again by itself. Preload brings the map to the departure, as close
 as a flight's start.
 
 **The Settings tab** goes by subject. The list on the left shows each subject and what it is set
@@ -466,6 +468,17 @@ again from your source. Bing's photos are never kept. Where a source of the whol
 (the sea, a zoom it does not have), its own coarser photos stand in, not Bing's. Bing Maps itself
 has no backup. Textures already built keep their photos: deleting them (the trash after Live's
 buttons, the photos kept) builds them all again with a new source.
+
+**Test the sources.** The gauge button beside the photo source downloads real photos from it for a
+few seconds, around the place Live's map shows, and says in one line how it answers: Fast, Slow, No
+answer, Refuses your connection, or No photo here, with the time a photo takes to come and the
+megabytes a second. The cross closes the line. The list button beside it opens a window with all
+the sources, each with a gauge button of its own, and Test all tests them one after another. The
+fastest come first, and a click on a source chooses it. If the source you fly with does not answer,
+Live names the fastest of the others you tested, but never one of a single country. Those are in a
+list to open, and Test all takes them only while that list is open. Each is tested in its own
+country, wherever the map is. The figures are there to compare the sources, and they change with your connection and
+the time of day. The test is for before a flight: the buttons are off while Live runs.
 
 **Your own tiles first, or Live everywhere.** Where you built a tile with OrthoStudio XP (or
 imported one from Ortho4XP), Settings, "Your own tiles", chooses what X-Plane shows:
@@ -760,7 +773,7 @@ switch, Live does not start while X-Plane is open.
   X-Plane closed. A start or a jump waits a moment for them; in flight, only the ground made early
   for a jump does. Where they cannot be downloaded, the shores stay X-Plane's. Soft banks takes more
   graphics memory here than on Live's mesh: best left off on a graphics card short of memory.
-- A start, or **Prepare my departure**, makes the squares round the departure before X-Plane loads
+- A start, or **Preload**, makes the squares round the departure before X-Plane loads
   the flight, as it builds their textures.
 
 **How much X-Plane has.** With X-Plane's mesh, a line under the choice says when X-Plane's own
@@ -901,6 +914,8 @@ To switch Live off, put `enabled = false` in `live.toml`, in OrthoStudio XP's ow
 - If the photo source refuses your connection (access denied) or does not answer, Live says so under
   the source, takes the photos from Bing Maps meanwhile (the textures read "Photos from Bing
   Maps") and goes back to your source as soon as it answers: nothing to do.
+- To know before a flight whether a source answers you, press the gauge button beside it
+  ([Imagery sources](#imagery-sources-your-own-tiles-roads-and-forests)).
 - If Bing Maps is the source, or fails too, the textures read "Downloads refused" or "Downloads
   failing": if your internet connection works, stop Live, choose another source, start it again.
 - Quit X-Plane before Stop Live: Live unchecks its scenery when it stops, and waits for X-Plane to quit

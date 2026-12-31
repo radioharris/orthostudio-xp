@@ -92,7 +92,7 @@ NOW_S = 5.0  # as often, asked by the button of the window's plan line: at once,
 
 
 class Refusal(NamedTuple):
-    """A departure the window's "Prepare" cannot take: why ("empty", "unknown" or "busy") and what
+    """A departure the window's "Preload" cannot take: why ("empty", "unknown" or "busy") and what
     to say."""
 
     why: str
@@ -498,7 +498,7 @@ class LiveControl:
         self._queue: list[Queued] = []
         self._turn: Queued | None = None
         self._failed: dict[str, str] = {}
-        # the window's "Prepare": a departure for the running stream, and SimBrief's suggestion
+        # the window's "Preload": a departure for the running stream, and SimBrief's suggestion
         self._resolve = resolve
         self._simbrief = simbrief
         self._departure: tuple[float, float, str] | None = None
@@ -533,7 +533,7 @@ class LiveControl:
         stopped taken up (``osxpregions.take_up_deletions``, once, before anything else), what a
         stop of a released Live's update left made right (``osxpregions.settle``),
         then each region read into its list where that list is missing or old
-        (``session.keep_region_lists``), so that Start or Prepare reads lists only, or waits for
+        (``session.keep_region_lists``), so that Start or Preload reads lists only, or waits for
         the one being made."""
 
         def run() -> None:
@@ -670,7 +670,7 @@ class LiveControl:
         return wanted and go and self.start()
 
     def prepare_departure(self, text: str) -> tuple[float, float] | Refusal:
-        """The window's "Prepare": the ortho round ``text`` (an airport's ICAO code, or lat,lon)
+        """The window's "Preload": the ortho round ``text`` (an airport's ICAO code, or lat,lon)
         built before X-Plane loads that flight, which then passes its loading screen at once;
         Live started for it where it does not run. Where it is (lat, lon), which the window's map
         is brought to, or a Refusal (why: "empty", "unknown" or "busy", what to say)."""
@@ -688,7 +688,7 @@ class LiveControl:
                 return lat, lon
         if state == IDLE and self.start(departure=text):
             return lat, lon
-        return Refusal("busy", "Live is starting or stopping: prepare it in a moment")
+        return Refusal("busy", "Live is starting or stopping: try again in a moment")
 
     def _take_departure(self) -> tuple[float, float, str] | None:
         """The departure the window asked for since the stream last looked, once."""
@@ -733,7 +733,7 @@ class LiveControl:
         return wanted
 
     def departure_suggestion(self, fresh: bool = False, now: bool = False) -> dict[str, Any]:
-        """The departure of the pilot's last SimBrief plan, which the window's "Prepare" box
+        """The departure of the pilot's last SimBrief plan, which the window's "Preload" box
         offers: {"icao": "LFMN", "plan": "LFMN-LFPG", "briefing": "123456",
         "coordinates": [43.66, 7.22]}, the briefing telling the window a new plan from the one it
         shows; {} where no SimBrief name is set in Live's settings (nothing is asked of

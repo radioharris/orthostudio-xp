@@ -135,6 +135,11 @@ class QuitBody(BaseModel):
     force: bool = False
 
 
+class SourceTestBody(BaseModel):
+    code: str = Field(max_length=64)
+    at: tuple[float, float] | None = None  # [lat, lon], where the map is
+
+
 class PrepareBody(BaseModel):
     departure: str = Field("", max_length=40)  # an airport's ICAO code, or lat,lon
 
@@ -216,7 +221,7 @@ def live_router(
 
     @router.get("/departure")
     def departure(fresh: bool = False, now: bool = False) -> dict[str, Any]:
-        """What the "Prepare" box offers: the departure of the pilot's last SimBrief plan;
+        """What the "Preload" box offers: the departure of the pilot's last SimBrief plan;
         ``fresh``: asked again sooner, the window looking for a new plan; ``now``: at once, the
         pilot asking with the plan line's button."""
         return control.departure_suggestion(fresh=fresh, now=now)
@@ -517,6 +522,24 @@ def live_router(
         from orthostudio.live.providers import listing
 
         return listing()
+
+    one_test = threading.Lock()  # two tests at once would share the connection
+
+    @router.post("/sources/test")
+    def test_source(body: SourceTestBody) -> dict[str, Any]:
+        """Test one source (``orthostudio.live.sourcetest``). Refused while Live runs, because the
+        test would slow the flight's downloads."""
+        from orthostudio.live.providers import provider
+        from orthostudio.live.sourcetest import try_source
+
+        try:
+            source = provider(body.code)
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
+        with one_test:
+            if control.state != "idle":  # it may have started while this test waited its turn
+                raise HTTPException(409, "Live is running: stop it to test the sources")
+            return try_source(source, body.at)
 
     dialog_open = threading.Lock()
 

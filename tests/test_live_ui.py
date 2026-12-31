@@ -21,7 +21,7 @@ import test_api_fakes as fakes
 from live_helpers import make_source, save_settings, set_up
 from orthostudio.live import api as api_module
 from orthostudio.live import control as control_module
-from orthostudio.live import enabled, session, settings_file
+from orthostudio.live import enabled, session, settings_file, sourcetest
 from orthostudio.live.control import IDLE, LEAVING, STREAMING, LiveControl
 from orthostudio.live.settings import (
     LiveSettings,
@@ -726,10 +726,40 @@ async def test_the_buttons_of_the_page(
         assert gone.status_code == 404
 
 
+@pytest.mark.anyio
+async def test_a_source_is_tested_while_live_is_stopped(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = []
+
+    def tried(p, at):
+        asked.append((p.code, at))
+        return {"answer": "fast"}
+
+    monkeypatch.setattr(sourcetest, "try_source", tried)
+    monkeypatch.setattr(control_module, "xplane_running", lambda: False)
+    c = control_for(FakeStream())
+    source = {"code": "Arc", "at": [43.66, 7.21]}
+    async with client_for(create_live_app(c)) as client:
+
+        async def test(body: dict) -> Any:
+            return await client.post("/api/live/sources/test", json=body)
+
+        assert (await test(source)).json() == {"answer": "fast"}
+        assert (await test({"code": "BI"})).status_code == 200
+        assert (await test({"code": "GONE"})).status_code == 404
+        assert c.start()
+        wait_for(lambda: c.state == STREAMING)
+        assert (await test(source)).status_code == 409
+        c.stop()
+        assert c.wait_idle(5)
+    assert asked == [("Arc", (43.66, 7.21)), ("BI", None)]
+
+
 def test_a_departure_prepared_before_x_plane_loads_it(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The window's "Prepare" (the user's choice, 2026-09-30): Live started for it where idle, as
+    """The window's "Preload" (the user's choice, 2026-09-30): Live started for it where idle, as
     --from; told of it while it streams, once; an airport X-Plane does not know said so."""
     monkeypatch.setattr(control_module, "xplane_running", lambda: False)
     stream = FakeStream()
@@ -3959,3 +3989,127 @@ def test_another_tool_s_mesh_chosen_with_its_folder() -> None:
         "files.",
     ]
     assert said["fr"][0] == "2554 carrés. Routes, forêts et bâtiments : XPME_Overlays."
+
+
+_SOURCE_TEST = f"""
+  const m = await import({json.dumps((UI_DIR / "sourcetest.js").as_uri())});
+  const s = await import({json.dumps((UI_DIR / "strings.js").as_uri())});
+  s.setLanguage("en"); const label = (p) => p.name;
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_rows_and_what_is_said_above_them() -> None:
+    got = _in_node(
+        _SOURCE_TEST
+        + """
+      const P = [
+        { code: "BI", name: "Bing" }, { code: "A", name: "Esri" }, { code: "E", name: "EOX" },
+        { code: "M", name: "Mine", custom: true, extent: "x" },
+        { code: "SP", name: "PNOA", extent: "Spain" }, { code: "JP", name: "GSI", extent: "Japan" },
+      ];
+      const slow = { answer: "slow", ms: 200, mb_s: 1 }, fast = { answer: "fast", ms: 20, mb_s: 9 };
+      const silent = { answer: "silent" }, refused = { answer: "refused" };
+      const show = (chosen, results) => {
+        const { top, countries } = m.testRows(P, chosen, new Map(Object.entries(results)));
+        const codes = (rows) => rows.map((row) => row.p.code).join(" ");
+        return [codes(top), codes(countries), m.testNote(top, label)];
+      };
+      console.log(JSON.stringify([
+        show("BI", { BI: slow, A: fast }),
+        show("BI", { BI: slow, A: fast, E: silent, M: refused }),
+        show("BI", { BI: silent }),
+        show("BI", { BI: silent, A: slow, E: fast }),
+        show("SP", { BI: fast, SP: refused }),
+        show("BI", { BI: silent, A: silent, E: silent, M: silent }),
+      ]));
+    """
+    )
+
+    def said(text: str, warning: bool) -> dict[str, Any]:
+        return {"text": text, "warning": warning}
+
+    choose = "Click a source to choose it."
+    nothing = "Bing does not answer from your connection."
+    assert got == [
+        ["A BI E M", "SP JP", said(choose, False)],
+        ["A BI M E", "SP JP", said(f"The fastest for you first. {choose}", False)],
+        ["BI A E M", "SP JP", said(f"{nothing} Test the others.", True)],
+        ["E A BI M", "SP JP", said(f"{nothing} Take EOX instead.", True)],
+        ["BI SP A E M", "JP", said("PNOA refuses your connection. Take Bing instead.", True)],
+        ["BI A E M", "SP JP", said("No source answers. Check your internet connection.", True)],
+    ]
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_the_sources_are_tested_in_turn_until_live_starts() -> None:
+    got = _in_node(
+        _SOURCE_TEST
+        + """
+      class Box {
+        constructor() {
+          Object.assign(this, { dataset: {}, kids: [], on: {}, attrs: {} });
+          this.classList = { toggle() {} };
+        }
+        append(...kids) { this.kids.push(...kids); }
+        replaceChildren(...kids) { this.kids = kids; }
+        setAttribute(name, value) { this.attrs[name] = value; }
+        addEventListener(kind, run) { this.on[kind] = run; }
+        querySelector() { return null; }
+        close() { this.open = false; }
+      }
+      const byId = {}, $ = (id) => (byId[id] ??= new Box());
+      globalThis.document = { createElement: () => new Box(), getElementById: $ };
+      const asked = [], answers = [];
+      const turn = () => new Promise((done) => setTimeout(done));
+      const card = m.createSourceTest({
+        api: (path, { body }) => {
+          asked.push(body.code); return new Promise((done) => answers.push(done));
+        },
+        ask: (dialog) => { dialog.open = true; }, choose() {}, chosen: () => "A", label,
+        number: String, place: () => null, providers: () => [
+          { code: "A", name: "a" }, { code: "B", name: "b" }, { code: "C", name: "c" }],
+      });
+      const line = () => ($("source-test-line").hidden ? null
+        : $("source-test-said").kids.map((el) => el.textContent ?? el));
+      const out = [];
+      card.update(true);
+      $("source-test-btn").on.click();
+      out.push([...asked], line());
+      answers.shift()({ answer: "slow", ms: 20, mb_s: 1.5 }); await turn();
+      out.push(line());
+      $("source-list-btn").on.click();
+      $("source-test-all").on.click();
+      $("source-test-all").on.click();
+      answers.shift()({ answer: "silent" }); await turn();
+      out.push([...asked], line());
+      card.update(false);
+      answers.shift()({ answer: "fast", ms: 20, mb_s: 9 }); await turn();
+      out.push([...asked], line(), $("source-test").open, $("source-test-btn").disabled);
+      card.update(true);
+      out.push(line(), $("source-test-btn").disabled);
+      $("source-list-btn").on.click();
+      $("source-test-all").on.click();
+      card.update(false);
+      card.update(true);
+      $("source-test-all").on.click();
+      while (answers.length) { answers.shift()({ answer: "silent" }); await turn(); }
+      out.push(asked.slice(3));
+      console.log(JSON.stringify(out));
+    """
+    )
+    figures = "20 ms \u00b7 1.5 MB/s"
+    assert got == [
+        ["A"],
+        ["Testing\u2026"],
+        ["Slow", figures],
+        ["A", "A", "B"],
+        ["a does not answer from your connection. Test the others."],
+        ["A", "A", "B"],
+        None,
+        False,
+        True,
+        None,
+        False,
+        ["A", "B", "C"],  # each once, though Live started and stopped meanwhile
+    ]
