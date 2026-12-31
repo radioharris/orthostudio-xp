@@ -49,7 +49,10 @@ airport or your region, and Live takes care of the rest; X-Plane shows your tile
 
 ✅ No virtual drive to set up: no FUSE, no WinFsp.<br>
 ✅ Live and tiles to keep, in one app.<br>
-✅ X-Plane's own ground and airports, nothing to install, or its own mesh of the world.<br>
+✅ Fly on X-Plane's own ground with nothing to install, or on Live's own mesh of the world.<br>
+✅ Have a better mesh for a few places, like AutoOrtho's Alps HD? Put it in front, and Live lays its photos on it.<br>
+✅ Patches made for Ortho4XP work in your tiles as they are.<br>
+✅ One click picks the tiles along your SimBrief flight.<br>
 ✅ The photos in the colours of your flight's season, and towns lit at night.<br>
 ✅ Free and open source, on Mac, Windows and Linux.<br>
 ✅ New versions install in one click.
