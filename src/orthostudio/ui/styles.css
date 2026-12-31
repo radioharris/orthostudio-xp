@@ -1525,7 +1525,8 @@ html.in-frame .statusbar { padding-right: var(--frame-foot-w, 236px); min-height
 
 /* An engine older than the page (app.js renderEngineBanner): a restart fixes it. */
 .window-note {
-  margin: 0 0 var(--block-gap); padding: 10px 14px; border-radius: var(--radius);
+  margin: 0 0 16px; /* the height of the column's band over the map (.plan-steps::before) */
+  padding: 10px 14px; border-radius: var(--radius);
   background: var(--bg-3); color: var(--fg-2); border: 1px solid var(--line);
 }
 .window-note code { margin: 0 4px; overflow-wrap: anywhere; }
