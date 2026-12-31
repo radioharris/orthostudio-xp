@@ -1616,7 +1616,7 @@ def test_the_list_has_a_word_for_every_answer() -> None:
 
 def test_the_recommended_answers_are_marked() -> None:
     """Mark one answer of each question, and the first value of the ground's shine."""
-    html = (UI_DIR / "index.html").read_text()
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     marked = re.findall(
         r'data-i18n="([\w.]+)">[^<]*</span> '
         r'<span class="choice-tag" data-i18n="settings.recommended"',
@@ -1630,7 +1630,7 @@ def test_the_recommended_answers_are_marked() -> None:
         "rivers.even",
     ]
     assert html.count('data-i18n="settings.recommended"') == len(marked)
-    js = (UI_DIR / "live.js").read_text()
+    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
     assert 'i === 0 ? `${value} · ${t("settings.recommended")}`' in js
 
 
@@ -3742,7 +3742,7 @@ def test_the_foot_names_x_plane_s_folder_as_build_s() -> None:
 
 def test_the_page_says_it_is_checking_until_live_answers() -> None:
     """The page shows a state and a disabled Start Live while it waits for the first status."""
-    html = (UI_DIR / "index.html").read_text()
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     title = html[html.index('id="state-title"') : html.index("</h1>")]
     lead = html[html.index('id="state-lead"') :].split("</p>")[0]
     button = html[html.index('id="start-btn"') :].split(">")[0]
