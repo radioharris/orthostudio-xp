@@ -1309,10 +1309,13 @@ const downloadRunning = (progress) =>
   Boolean(progress) && !["done", "waiting", "failed", "cancelled"].includes(progress.phase);
 
 /** Whether a region on the disk has every file of its list and some from a world before: its one
- * download is then an update (control.py _row: `update` all of `download`), else an install. */
+ * download is then an update (control.py _row: `update` all of `download`). */
 export function regionUpdating(mine, r) {
   return Boolean(mine) && !r?.unread && r?.download > 0 && r.update === r.download;
 }
+
+/** Whether a region is neither queued nor downloading. */
+const regionIdle = (r, progress) => !r.queued && !(downloadRunning(progress) && progress.region === r.id);
 
 /** The regions on the disk whose Update is to click, in the regions' order: an update
  * (regionUpdating), neither queued nor downloading already. Settings' « Update all » and the
@@ -1321,8 +1324,7 @@ export function regionsDue(regions) {
   const ours = new Map((regions?.ours || []).map((r) => [r.id, r]));
   const rows = new Map((regions?.list || []).map((r) => [r.id, r]));
   const progress = regions?.progress;
-  return REGION_ORDER.filter((id) => regionUpdating(ours.get(id), rows.get(id))
-    && !rows.get(id).queued && !(downloadRunning(progress) && progress.region === id));
+  return REGION_ORDER.filter((id) => regionUpdating(ours.get(id), rows.get(id)) && regionIdle(rows.get(id), progress));
 }
 
 /** Whether a download puts its newer files in place, counted (meshstore.py Download.snapshot). */
@@ -1418,7 +1420,7 @@ export function regionsSummary(regions) {
  * the line under it (the download's progress, its place in the queue, or newer files waiting for
  * Live's next start, r.waiting). Plain data: the rows are drawn again only when it changes, so
  * that a button under the pointer is not replaced while it is clicked (the bytes of a download
- * change every second: they go to the line, never to the row's shape). Install or Update stays
+ * change every second: they go to the line, never to the row's shape). Its download stays
  * offered while another download runs, and while Live streams (a download only adds files): the
  * click queues the region (orthostudio/live/control.py download_region). `anyQueued`: regions wait
  * in the queue, which the running download's Stop empties too. */
@@ -1436,16 +1438,17 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
     size = t(mine.squares === 1 ? "regions.on_disk_one" : "regions.on_disk", sized);
     if (r.download !== undefined && !(busy && running)) { // its line says it all then
       state = regionUpdating(mine, r) ? t("regions.update_size", { size: amount(r.update) })
-        : r.download ? t("regions.to_download", { size: amount(r.download) })
+        : r.download ? t(onlyBanks(r) ? "regions.to_download_banks" : "regions.to_download",
+          { size: amount(r.download) })
           : r.waiting ? "" // its line says « Update ready » alone
             : t("regions.installed");
     }
   } else if (r.download) {
     size = amount(r.download);
   }
-  // one download, named as the pilot sees it: Update a region whose disk has every file, some from
-  // a world before; Install one not there or short of files (never downloaded whole, stopped)
-  const verb = t(regionUpdating(mine, r) ? "regions.update" : "regions.install");
+  // one download, named as the pilot sees it: Install a region not on the disk, Update one whose
+  // files are all there but some older, Download what another one still lacks
+  const verb = t(!mine ? "regions.install" : regionUpdating(mine, r) ? "regions.update" : "regions.download");
   const buttons = [];
   // its Delete armed: a short « Sure? » on the button, what it deletes on a line under the row
   const armed = Boolean(mine) && removeArmed === id;
@@ -1479,10 +1482,18 @@ export function regionRow(id, mine, r, progress, running, idle, xplane, folder, 
   return { id, size, state, buttons, line, bar: busy && running, sure };
 }
 
+/** Whether soft banks are all that a region has to download. */
+const onlyBanks = (r) => r.download === r.rivers_bytes;
+
+/** Queue the downloads of these regions, in this order. */
+async function downloadRegions(ids) {
+  for (const id of ids) await regionAct(`regions/${id}/download`);
+}
+
 /** « Update all », and the window's banner's Update: every region due (regionsDue) queued, one
  * after the other, as its Update does. */
 async function updateAll() {
-  for (const id of regionsDue(last?.regions)) await regionAct(`regions/${id}/download`);
+  await downloadRegions(regionsDue(last?.regions));
 }
 
 function regionAction(id, act) {
@@ -2309,13 +2320,45 @@ function settingsChanged() {
   return $("set-xplane").value.trim() !== namedXplane || checkUpdatesChanged() || Object.keys(changedAnswers()).length > 0;
 }
 
+/** Whether these settings fade the banks with the masks of Live's regions. X-Plane's mesh has its
+ * own, downloaded in flight. */
+export const regionBanks = (settings) => Boolean(settings?.rivers_fade) && settings.mesh !== "xplane";
+
+/** Return the regions on the disk whose soft banks are missing, the size of their whole download,
+ * and whether it holds more than the soft banks. */
+export function banksMissing(regions) {
+  const due = (regions?.list || []).filter((r) => r.rivers_bytes > 0 && regionIdle(r, regions.progress));
+  return {
+    ids: due.map((r) => r.id),
+    size: due.reduce((sum, r) => sum + r.download, 0),
+    more: !due.every(onlyBanks),
+  };
+}
+
+let banksLater = false; // « Not now » answered, which holds until soft banks are chosen again
+
+/** Offer to download the soft banks the regions on the disk are missing. */
+async function offerBanks() {
+  await askRegions(); // what a download takes follows the settings just saved
+  const { ids, size, more } = banksMissing(last?.regions);
+  if (!size || last.checks.folder_problem) return;
+  const answer = await ask($("banks-missing"), () => {
+    $("banks-missing-text").textContent = t(more ? "banks.text_more" : "banks.text",
+      { size: amount(size), names: listed(ids.map(regionName)) });
+  });
+  banksLater = answer !== "download";
+  if (banksLater) return;
+  showScreen("settings", "regions"); // where the download shows
+  await downloadRegions(ids);
+}
+
 async function saveSettings(event) {
   event.preventDefault();
   const body = formSettings();
   $("settings-error").hidden = true;
   $("settings-status").textContent = "";
   try {
-    const before = saved?.simbrief_user;
+    const before = saved;
     await saveXplaneFolder();
     await saveCheckUpdates();
     saved = await putSettings(body);
@@ -2329,7 +2372,9 @@ async function saveSettings(event) {
       // say it beside Save too when the field is in a subject not shown
       if ($("disk-raised").closest(".subject")?.hidden) $("settings-status").textContent += ` ${$("disk-raised").textContent}`;
     }
-    if (saved.simbrief_user !== before) suggestDeparture({ fresh: true, now: true }); // their plan
+    if (saved.simbrief_user !== before?.simbrief_user) suggestDeparture({ fresh: true, now: true }); // their plan
+    if (!regionBanks(before)) banksLater = false;
+    if (regionBanks(saved) && !banksLater) offerBanks();
   } catch (error) {
     $("settings-error").hidden = false;
     $("settings-error").textContent = error.message;

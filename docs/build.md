@@ -122,8 +122,8 @@ changes it.
     keeps as the tiles in X-Plane's list say, listed right under the airports: scenery listed above
     it would hide them. Unchecked in that list, it stays unchecked. If you turn the lights off while
     X-Plane runs, the floodlights stay until you quit X-Plane, or until OrthoStudio XP next opens.
-- **The squares of a flight plan.** Your last SimBrief plan, or a plan file from Little Navmap
-  (`.lnmpln`) or exported for X-Plane (`.fms`), chooses the squares along its route, within the
+- **The tiles of a flight plan.** Your last SimBrief plan, or a plan file from Little Navmap
+  (`.lnmpln`) or exported for X-Plane (`.fms`), chooses the tiles along its route, within the
   radius you set.
 - **Hand-made mesh patches**, those published for Ortho4XP included, read as they come.
 - **Airports out of the water.** Water OpenStreetMap draws inside an aerodrome, under or against

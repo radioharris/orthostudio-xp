@@ -186,7 +186,7 @@ uv run osxp clean --all                         # give back all the space OrthoS
 OrthoStudio XP builds orthophoto tiles on the rules of Ortho4XP, with a different architecture
 that builds them faster.
 
-- **A map to choose from**: click the squares you want, draw sharper zones around airports or where
+- **A map to choose from**: click the tiles you want, draw sharper zones around airports or where
   you fly low, or a coarser one where a source's sharper photos are cloudy, and see the cost (disk,
   download, time) before you build. The map fills the window, whatever your screen.
 - **Fast**: a ZL16 tile with nothing in the cache in 53 s, an unchanged tile again in under 0.1 s

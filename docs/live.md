@@ -441,13 +441,15 @@ version of Live fades everywhere, whatever the choice, until you update it in «
 region ». A new choice takes effect at the next start with X-Plane closed.
 
 **Soft banks downloads the masks of rivers and lakes.** Each square keeps them apart, and only Soft
-banks downloads them: for Europe, about 3.2 GB more. Under « Soft banks », the Settings say how much they add to download for the squares you
-have. Chosen, they come with a region's download. For the squares already on the disk, the
-region's **Install** downloads the masks alone; a square made before its masks came keeps X-Plane's
-water until Live's next start with X-Plane closed, which makes it again with them. Soft banks
-chosen while X-Plane is open applies at Live's next start with X-Plane closed. Once downloaded,
-the masks stay: choosing the default again leaves them on the disk, unused, and choosing Soft
-banks again downloads nothing.
+banks downloads them: for Europe, about 3.2 GB more. Under « Soft banks », the Settings say how much
+they add to download for the squares you have. Chosen, they come with a region's download. For the
+squares already on the disk, Live offers to download the masks when you save, with anything else the
+region lacks. If you answer « Not now », the region's row keeps its **Download**, and says « Soft
+banks missing » when it lacks nothing else. A square made before its masks came keeps X-Plane's
+water until Live's next start with X-Plane closed, which makes it again with them. Soft banks chosen
+while X-Plane is open applies at Live's next start with X-Plane closed. Once downloaded, the masks
+stay: choosing the default again leaves them on the disk, unused, and choosing Soft banks again
+downloads nothing.
 
 ## Imagery sources, your own tiles, roads and forests
 
@@ -477,7 +479,8 @@ the sources, each with a gauge button of its own, and Test all tests them one af
 fastest come first, and a click on a source chooses it. If the source you fly with does not answer,
 Live names the fastest of the others you tested, but never one of a single country. Those are in a
 list to open, and Test all takes them only while that list is open. Each is tested in its own
-country, wherever the map is. The figures are there to compare the sources, and they change with your connection and
+country, wherever the map is, and a source of the whole world with no photo at that place is tested
+over Paris. The figures are there to compare the sources, and they change with your connection and
 the time of day. The test is for before a flight: the buttons are off while Live runs.
 
 **Your own tiles first, or Live everywhere.** Where you built a tile with OrthoStudio XP (or
@@ -554,33 +557,32 @@ comes in at Live's next start with X-Plane closed: where it takes a square anoth
 does not start while X-Plane is open, which may be reading that mesh; squares added to a region
 already there wait for that start too, a start with X-Plane open keeping the squares as they were.
 
-**When a square does not come.** When the server fails a moment for every file (no
-connection, a time out, a transfer cut, a busy server), the region's download tries again by
-itself, a few times over two or three minutes. A file missing on the server or arrived damaged, or a disk full or
-refusing the files (Live keeps 2 GB free), stops the download at once, its
-row saying why: **Install** or **Update** again goes on from there, nothing downloaded twice. Where
-a square's mesh is missing, another mesh you have gives it, else X-Plane shows its own scenery.
+**When a square does not come.** When the server fails a moment for every file (no connection, a
+time out, a transfer cut, a busy server), the region's download tries again by itself, a few times
+over two or three minutes. A file missing on the server or arrived damaged, or a disk full or
+refusing the files (Live keeps 2 GB free), stops the download at once, its row saying why: the
+region's button goes on from there, nothing downloaded twice. Where a square's mesh is missing,
+another mesh you have gives it, else X-Plane shows its own scenery.
 
-**A whole region.** Download the regions you fly over before flying. The list folds away under
-its title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by
-itself when something needs you (a download running, stopped or failed, the list not come), and
-otherwise follows the mesh, open on Live's and folded on X-Plane's, as the page opens and as you
-choose, then stays as you left it; a search in the Settings opens it while you type. With another
-mesh than Live's, the title says, by subject, that they serve only where it has no ground. The panel
-lists the six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk,
-how many and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A
-region not there, or short of squares (a download stopped), says how much it still takes, with
-**Install**; a region whole but some of whose squares were made again on the server says « Update:
-800 MB », with **Update**, and
-the folded list says how many regions have one (« 2 updates ») and opens by itself; once the whole
-region is there and current, « Up to date », and no button. With two updates or more, **Update
-all** queues them all. Live downloads several squares at once, as many as your line takes. The
-bar shows the download, and the line under it what it has downloaded, the pace and the squares
-done. **Stop** stops it, keeping what came, and the same button again goes on from there.
-You may fly while it downloads: the squares already on the disk fly, and those it brings meanwhile
-come into Live's scenery at its next start with X-Plane closed. Its roads, forests and buildings
-come with it, unless "Roads, forests and buildings" says "No", and its masks of rivers and lakes
-once you chose Soft banks.
+**A whole region.** Download the regions you fly over before flying. The list folds away under its
+title, which says how many regions have squares on the disk (« 2 on the disk »): it opens by itself
+when something needs you (a download running, stopped or failed, the list not come), and otherwise
+follows the mesh, open on Live's and folded on X-Plane's, as the page opens and as you choose, then
+stays as you left it; a search in the Settings opens it while you type. With another mesh than
+Live's, the title says, by subject, that they serve only where it has no ground. The panel lists the
+six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk, how many
+and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A region not
+there says how much it takes, with **Install**; one short of squares (a download stopped) or of its
+soft banks says how much is left, with **Download**; a region whole but some of whose squares were
+made again on the server says « Update: 800 MB », with **Update**, and the folded list says how many
+regions have one (« 2 updates ») and opens by itself; once the whole region is there and current,
+« Up to date », and no button. With two updates or more, **Update all** queues them all. Live
+downloads several squares at once, as many as your line takes. The bar shows the download, and the
+line under it what it has downloaded, the pace and the squares done. **Stop** stops it, keeping what
+came, and the region's button goes on from there. You may fly while it downloads: the squares
+already on the disk fly, and those it brings meanwhile come into Live's scenery at its next start
+with X-Plane closed. Its roads, forests and buildings come with it, unless "Roads, forests and
+buildings" says "No", and its masks of rivers and lakes once you chose Soft banks.
 
 **Delete** (click twice, with Live stopped and X-Plane closed: X-Plane reads its roads, forests and
 buildings) deletes the region's squares and their roads, forests and buildings, freeing their room;
@@ -620,13 +622,13 @@ too old for the server's list says so (« This version of Live no longer reads t
 update OrthoStudio XP to download it ») and downloads no mesh; what is on its disk flies.
 
 **Several regions in a row.** Live downloads one region at a time, but you need not wait for one to
-end before clicking the next: **Install** or **Update** while another download runs puts the
-region in a queue. Its row says it waits and its place, with **Cancel** to take it out; each one starts as the
-one before ends, whether that one ended well or not. **Stop** stops the download under way (an
-install of its newer files goes to its end) and empties the queue; quitting the app does the same,
-and the region goes on from where it stopped
-the next time you click it. A region that fails, or cannot start at its turn (Live's folder
-unplugged meanwhile), says why on its row; click its button again.
+end before clicking the next: **Install**, **Download** or **Update** while another download runs
+puts the region in a queue. Its row says it waits and its place, with **Cancel** to take it out;
+each one starts as the one before ends, whether that one ended well or not. **Stop** stops the
+download under way (an install of its newer files goes to its end) and empties the queue; quitting
+the app does the same, and the region goes on from where it stopped the next time you click it. A
+region that fails, or cannot start at its turn (Live's folder unplugged meanwhile), says why on its
+row; click its button again.
 
 A region AutoOrtho installed on its own is still recognised, and left as it is; Live no longer
 offers to install AutoOrtho's. In a terminal, `python -m orthostudio.live regions list`,

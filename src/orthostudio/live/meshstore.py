@@ -14,7 +14,7 @@ On the disk a region is ``regions/z_osxp_<id>``, its terrain lists one a square
 (``terrain-lists/<square>.txt``), and its marker (:data:`MARKER`) records the world each square's
 files came from: ``{"world": ..., "squares": {"+48+003": {"mesh": "YYYY-MM-DD", ...}}}``. A file
 on the disk is current when the list's ``since`` is not later than that world (:func:`due`): one
-comparison for a region's Install and Update.
+comparison for all a region downloads.
 
 Files are added any time and replaced only with X-Plane not running (:func:`fetch`,
 :func:`settle`): a square not on the disk has its files unpacked at once, never over a file there
@@ -499,8 +499,8 @@ def forget_waiting(root: Path, region: str) -> None:
 def todo(
     marker: Mapping, listed: Mapping[str, Mapping[str, File]], kinds: Iterable[str]
 ) -> dict[str, list[str]]:
-    """The squares a region's Install or Update downloads and the kinds of each (:func:`due`):
-    those its list has that the disk lacks or has from a world before."""
+    """The squares a region's button downloads and the kinds of each (:func:`due`): those its list
+    has that the disk lacks or has from a world before."""
     out = {}
     for square, files in listed.items():
         kinds_due = due(known(marker, square), files, kinds)
@@ -558,7 +558,7 @@ class Progress:
 
 
 class Download:
-    """A region's Install or Update: its squares the disk lacks or has from a world before
+    """A region's download: its squares the disk lacks or has from a world before
     (:func:`todo`) downloaded as many at once as the line takes (:class:`Ramp`), by the one way a
     square's files come (:func:`fetch`). :meth:`run` blocks; :meth:`cancel` stops it after the
     squares under way, a later one going on from there (the marker says which came); a square

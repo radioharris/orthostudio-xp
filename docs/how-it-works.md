@@ -772,41 +772,40 @@ pilot. It costs no download, the
 list travels with the app, and it answers the question the aerial imagery often does not: is the
 field I want inside this square? They appear from zoom 8 in, where there are few enough to read.
 
-**The squares of a flight plan.** With your SimBrief name in Settings, one button in step 1 reads your last
-flight plan, with the departure and arrival procedures it holds, so the line is the one you will fly.
-The engine joins its points by great circles and chooses at once every square within the airport
-field's radius (15 km unless you change it) of the departure, of the arrival and of the whole route:
-a square seven kilometres beside the route is seen from the aircraft. The map is brought to the
-route and draws the very line the squares were counted on; *Recenter* brings it back there once you
-have moved away. The departure and arrival start at the
-level of step 1 and the route at ZL14, the ground you fly over rather than land on; each has its
-own list, and a tick before the route leaves its squares out if you want the two airports alone.
-Squares X-Plane has no scenery for, open sea or a region not installed, are left out, since a
-build would stop on them, and a route longer than one build takes stops at a square the box names.
-A square of open sea you choose by hand is left out too: X-Plane has no scenery there and draws its
-own water, with its depth, which a tile of photos would only make worse. The Plan says which, in a
-line of its own, and builds the others; open sea alone has nothing to build, and the Plan says so.
-A square with land whose region of X-Plane is not installed still stops the build, as before.
-*Delete the flight plan* takes it away with its squares; those you chose by hand stay. The plan is
-kept until then, in `page.json`, with your levels and the squares you took out, and its squares are
-computed again at each visit, so a new version's rules apply to it. Only your name goes to
-simbrief.com, only when you press the button. *Open a plan…*, beside it, takes a plan file
-instead, saved by Little Navmap (`.lnmpln`) or exported for X-Plane (`.fms`), which Little Navmap
-and most planners write: the same squares, the same line, nothing sent anywhere. The dialog opens
-where Little Navmap last saved a plan the first time, then where you took the last plan from.
+**The tiles of a flight plan.** With your SimBrief name in Settings, one button in step 1 reads your
+last flight plan, with the departure and arrival procedures it holds, so the line is the one you
+will fly. The engine joins its points by great circles and chooses at once every tile within the
+airport field's radius (15 km unless you change it) of the departure, of the arrival and of the
+whole route: a tile seven kilometres beside the route is seen from the aircraft. The map is brought
+to the route and draws the very line the tiles were counted on; *Recenter* brings it back there once
+you have moved away. The departure and arrival start at the level of step 1 and the route at ZL14,
+the ground you fly over rather than land on; each has its own list, and a tick before the route
+leaves its tiles out if you want the two airports alone. Tiles X-Plane has no scenery for, open sea
+or a region not installed, are left out, since a build would stop on them, and a route longer than
+one build takes stops at a tile the box names. A tile of open sea you choose by hand is left out
+too: X-Plane has no scenery there and draws its own water, with its depth, which a tile of photos
+would only make worse. The Plan says which, in a line of its own, and builds the others; open sea
+alone has nothing to build, and the Plan says so. A tile with land whose region of X-Plane is not
+installed still stops the build, as before. *Delete the flight plan* takes it away with its tiles;
+those you chose by hand stay. The plan is kept until then, in `page.json`, with your levels and the
+tiles you took out, and its tiles are computed again at each visit, so a new version's rules apply
+to it. Only your name goes to simbrief.com, only when you press the button. *Open a plan…*, beside
+it, takes a plan file instead, saved by Little Navmap (`.lnmpln`) or exported for X-Plane (`.fms`),
+which Little Navmap and most planners write: the same tiles, the same line, nothing sent anywhere.
+The dialog opens where Little Navmap last saved a plan the first time, then where you took the last
+plan from.
 
-**The size of the map.** The map fills the window, in height and in width, and takes most of the
-room of a larger one. In a very wide window, a button at the top right of the map, *Shrink the map*, brings
-the page back to the middle; the same button enlarges it again. Live's map has it too, and the app
-remembers one choice for both.
+**The size of the map.** The map fills the window, in height and in width. In a very wide window, a
+button at the top right of the map, *Shrink the map*, brings the page back to the middle; the same
+button enlarges it again. Live's map has it too, and the app remembers one choice for both.
 
 **Zooming.** The mouse wheel, or two fingers on a trackpad, zooms the map smoothly around the pointer
 and stops where you stop; **+** and **−** go one level at a time.
 
-**Choosing many squares at once.** Hold Shift, press the mouse on the map and draw a rectangle:
-every square inside it is chosen as you go, and drawing back the other way lets them go again. If
-you start on a square already chosen, the rectangle takes them out instead. A line says how many
-went in or out. A Shift+click without moving still puts a point of a free shape, as before.
+**Choosing several tiles at once.** Hold Shift, press the mouse on the map and draw a rectangle:
+every tile inside it is chosen as you go, and drawing back the other way lets them go again. If
+you start on a tile already chosen, the rectangle takes them out instead. A line says how many
+went in or out. A Shift+click without moving starts a free shape.
 
 **A zone alone builds nothing.** A build makes whole tiles, since that is how X-Plane cuts its scenery,
 so a zone drawn where no tile is chosen simply waits: it is saved with the others, its row says

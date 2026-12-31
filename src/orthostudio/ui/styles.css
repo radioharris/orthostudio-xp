@@ -940,7 +940,10 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .is-build .plan-step * { scroll-margin-bottom: calc(var(--statusbar-h) + 100px); }
 body:has(.main > .screen:not([hidden]) > .is-build) .toast { bottom: calc(var(--statusbar-h) + 100px); }
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.shortcut-list { margin: 0; padding-left: 18px; font-size: var(--fs-2); color: var(--fg-2); }
+.shortcut-list { font-size: var(--fs-2); color: var(--fg-2); }
+.shortcut-list p { margin: 0 0 2px; color: var(--fg); }
+.shortcut-list ul { margin: 0; padding-left: 18px; }
+.shortcut-list ul + p { margin-top: var(--gap); }
 .shortcut-list li { padding: 1px 0; }
 .zones-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: var(--gap); font-size: var(--fs-2); color: var(--fg-2); }
 .zones-status.is-error { color: var(--fail); }

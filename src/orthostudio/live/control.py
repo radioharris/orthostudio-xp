@@ -100,7 +100,7 @@ class Refusal(NamedTuple):
 
 
 class Queued(NamedTuple):
-    """A region's Install or Update in the window's queue: a turn of its own, told apart from a
+    """A region's download in the window's queue: a turn of its own, told apart from a
     later click on the same region (``LiveControl._start``)."""
 
     region: str
@@ -1025,7 +1025,7 @@ class LiveControl:
     def regions(self, *, fetch: bool = False) -> dict[str, Any]:
         """Live's own mesh as the page lists it: the regions on the disk (:func:`our_regions`, how
         many squares and their size, where), then every region of the host's entry with what
-        its Install or Update downloads (``meshstore.todo``, as the Settings take the overlays and
+        its button downloads (``meshstore.todo``, as the Settings take the overlays and
         the river masks): ``download`` the bytes of all it lacks or has older, ``update`` those of
         the files it has from a world before (the window's Update where nothing else lacks),
         ``rivers_bytes`` what soft banks would download for the squares on the disk, ``waiting``
@@ -1114,7 +1114,7 @@ class LiveControl:
         return row
 
     def download_region(self, region_id: str) -> None:
-        """The window's Install or Update of a region of Live's own mesh: refused at once by the
+        """The window's download of a region of Live's own mesh: refused at once by the
         checks of every download (:meth:`_may_download`), else put in the window's queue and
         started when the downloads' one place is free (:meth:`_start`), at once where it is;
         nothing more for a region queued already or whose download holds the place. What it

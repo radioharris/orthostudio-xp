@@ -866,7 +866,7 @@ _SPECS: tuple[ErrorSpec, ...] = (
         _C,
         "{tiles}: open sea. X-Plane has no scenery there and draws its own water: OrthoStudio XP "
         "leaves it out.",
-        "Nothing to do; to build something, choose squares with land.",
+        "Nothing to do; to build something, choose tiles with land.",
     ),
     _spec(
         "CFG_DATA_DIR_INVALID",

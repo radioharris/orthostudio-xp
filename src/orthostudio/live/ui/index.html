@@ -685,6 +685,18 @@
   </form>
 </dialog>
 
+<!-- After soft banks are saved, for the regions that lack them (live.js offerBanks). -->
+<dialog id="banks-missing" class="dialog" role="alertdialog" aria-labelledby="banks-missing-title" aria-describedby="banks-missing-text">
+  <form method="dialog">
+    <h2 class="dialog-title" id="banks-missing-title" data-i18n="banks.title">Download the soft banks?</h2>
+    <p class="dialog-text" id="banks-missing-text"></p>
+    <div class="dialog-actions">
+      <button type="submit" class="btn" value="later" autofocus data-i18n="banks.later">Not now</button>
+      <button type="submit" class="btn btn-primary" value="download" data-i18n="regions.download">Download</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- Delete: which of the two, what each costs, as OrthoStudio XP's own confirmations. -->
 <dialog id="delete-dialog" class="dialog" role="alertdialog" aria-labelledby="delete-title" aria-describedby="delete-text">
   <form method="dialog">

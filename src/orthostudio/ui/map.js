@@ -1056,26 +1056,20 @@ export function createPlanMap(ctx) {
       ctx.toast(zs.loadError ? t("zones.load_failed", { detail: zs.loadError }) : t("app.loading"), "fail");
       return;
     }
-    if (viewLevel() < ZONE_MIN_ZOOM) {
-      ctx.toast(t("draw.zoom_in"));
-      return;
-    }
-    if (zs.draft?.kind === "rect") { // every click is a corner, on the grid with both keys held
-      draftPoint(latlng.lng, latlng.lat, mod && shift);
-      return;
-    }
-    if (mod && !shift) {
-      if (zs.draft?.vertices.length) {
-        ctx.toast(t("draw.busy"));
-        flashBanner();
+    if (!zs.draft) {
+      const zoom = viewLevel();
+      if (zoom < ZONE_MIN_ZOOM) {
+        // a rectangle of tiles asked from too far ends here as a Shift click
+        ctx.toast(zoom < GRID_MIN_ZOOM && !mod ? t("map.zoom_for_tiles") : t("draw.zoom_in"));
         return;
       }
-      if (zs.draft) cancelDraft();
-      createTextureZone(wrapLon(latlng.lng), clampLat(latlng.lat));
-      return;
+      if (mod && !shift) {
+        createTextureZone(wrapLon(latlng.lng), clampLat(latlng.lat));
+        return;
+      }
+      startDraw("shape");
     }
-    if (!zs.draft) startDraw("shape");
-    draftPoint(latlng.lng, latlng.lat, mod);
+    draftPoint(latlng.lng, latlng.lat, mod && shift); // on the grid with both keys held
   }
 
   function plainClick(latlng) {
@@ -1166,12 +1160,9 @@ export function createPlanMap(ctx) {
   }
 
   /**
-   * Shift and the mouse held down: every square the pointer sweeps is chosen (a user asked to
-   * choose a row of squares without clicking each one, 2026-09-22).
-   *
-   * ``pending`` holds the press until the pointer has moved a few pixels, so that Shift+click
-   * still puts a point of a free shape where it always did; from there the map stops panning and
-   * each new square is added at once, which the chips and the map show as it goes.
+   * The rectangle drawn with Shift and the mouse held down, which chooses the tiles inside it as it
+   * grows. It starts once the pointer has moved a few pixels, because a Shift+click without moving
+   * starts a free shape.
    */
   let sweep = null;
   let skipClick = false;
@@ -1239,6 +1230,7 @@ export function createPlanMap(ctx) {
   }
 
   function onMapMouseMove(ev) {
+    onGridKey(ev.originalEvent || {}); // the page does not see a key released while a menu is open
     if (othersMap()) {
       hideTip(); // the mode draws its own things over the squares
       return;
@@ -1267,10 +1259,13 @@ export function createPlanMap(ctx) {
     return Boolean(screen) && !screen.hidden;
   }
 
+  /** Whether the event comes from a field, where the keys are the field's own. */
+  const inField = (ev) => Boolean(ev.target?.closest?.("input, textarea, select, [contenteditable]"));
+
   function onKeyDown(ev) {
     if (ev.defaultPrevented || ev.altKey || !planVisible() || othersMap()) return;
+    if (inField(ev)) return;
     const target = ev.target instanceof Element ? ev.target : null;
-    if (target && target.closest("input, textarea, select, [contenteditable]")) return;
     const onMapOrZones = !target || target === document.body || Boolean(target.closest("#map-wrap, #zones-panel"));
     if (ev.key === "Escape") {
       if (zs.draft) {
@@ -1372,9 +1367,9 @@ export function createPlanMap(ctx) {
     el.classList.toggle("is-mock", Boolean(ctx.mock));
     el.setAttribute("aria-label", t("map.label"));
     renderWhichShape();
-    document.addEventListener("keydown", onSnapKeys);
-    document.addEventListener("keyup", onSnapKeys);
-    window.addEventListener("blur", forgetSnapKeys);
+    document.addEventListener("keydown", onGridKey);
+    document.addEventListener("keyup", onGridKey);
+    window.addEventListener("blur", onGridKey); // a key released elsewhere is not seen
     m.on("moveend", () => {
       renderGrid();
       renderTextureGrid();  // the view moved: the squares to aim at moved with it
@@ -1607,7 +1602,7 @@ export function createPlanMap(ctx) {
    * works. After a failure the timer reads it again (a zoom does not hurry it). */
   function renderBorders() {
     if (!map) return;
-    const show = borders.wanted && map.getZoom() <= BORDERS_MAX_ZOOM;
+    const show = borders.wanted && viewLevel() <= BORDERS_MAX_ZOOM;
     if (show && !borders.ready) {
       if (!borders.timer) loadBorders();
       return;
@@ -2291,19 +2286,14 @@ export function createPlanMap(ctx) {
   }
 
   let gridTooFine = false;
-  let snapKeysHeld = false;
+  let gridKeyHeld = false;
 
-  /** Show the grid while its keys are held too, so that the first point of a shape can be aimed. */
-  function onSnapKeys(ev) {
-    const held = Boolean((ev.ctrlKey || ev.metaKey) && ev.shiftKey);
-    if (held === snapKeysHeld) return;
-    snapKeysHeld = held;
-    renderTextureGrid();
-  }
-
-  function forgetSnapKeys() {
-    if (!snapKeysHeld) return;
-    snapKeysHeld = false; // the window lost focus with the keys down: they are not held any more
+  /** Show the grid while Ctrl or Cmd is held too, since a click then takes one of its squares. A key
+   * typed in a field does not show it, nor hide it when the key repeats. */
+  function onGridKey(ev) {
+    const held = Boolean((ev.ctrlKey || ev.metaKey) && !taken && (gridKeyHeld || !inField(ev)));
+    if (held === gridKeyHeld) return;
+    gridKeyHeld = held;
     renderTextureGrid();
   }
 
@@ -2311,7 +2301,7 @@ export function createPlanMap(ctx) {
   const viewLevel = () => Math.round(map.getZoom());
 
   /**
-   * Draw the texture grid over the view while a zone is drawn or the grid's keys are held.
+   * Draw the texture grid over the view while a zone is drawn or Ctrl or Cmd is held.
    *
    * A zone takes every texture it touches, whole: with its corners on the grid it takes no more
    * than it needs.
@@ -2320,7 +2310,7 @@ export function createPlanMap(ctx) {
     if (!map || !layers.textureGrid) return;
     layers.textureGrid.clearLayers();
     gridTooFine = false;
-    if ((!zs.draft || othersShape()) && !snapKeysHeld) return; // a zone's grid, for a zone
+    if ((!zs.draft || othersShape()) && !gridKeyHeld) return; // a zone's grid, for a zone
     const zl = zs.nextZl;
     const view = map.getBounds();
     if (TEXTURE_PX * 2 ** (viewLevel() - zl) < TEXTURE_GRID_MIN_PX) {
@@ -2515,7 +2505,7 @@ export function createPlanMap(ctx) {
     let text = t("map.borders");
     // Too close to show them: said on hover and by a dimmed label, no longer in brackets after
     // the name (the same user, 2026-09-26).
-    const far = borders.wanted && map.getZoom() > BORDERS_MAX_ZOOM;
+    const far = borders.wanted && viewLevel() > BORDERS_MAX_ZOOM;
     if (!far && borders.wanted && borders.failed) text = t("map.borders_failed");
     const hint = far ? `${t("map.borders_zoomed")} ${t("map.borders_hint")}` : t("map.borders_hint");
     return legendToggle({ swatch: "legend-border", text, hint, checked: borders.wanted, keep: "borders", idle: far, onChange: setBordersWanted });
@@ -2549,17 +2539,24 @@ export function createPlanMap(ctx) {
   }
 
   function renderHelp() {
-    const ul = $("zones-help");
-    if (!ul) return;
+    const box = $("zones-help");
+    if (!box) return;
     const shift = keyShift();
-    clear(ul).append(
-      h("li", null, t("zones.sc_square", { mod: keyMod })),
-      h("li", null, t("zones.sc_point", { shift })),
-      h("li", null, t("map.sc_sweep", { shift })),
-      h("li", null, t("zones.sc_snap", { mod: keyMod, shift })),
-      h("li", null, t("zones.sc_finish", { back: keyBack() })),
-      h("li", null, t("zones.sc_delete", { del: keyDelete() })),
-      h("li", null, t("zones.sc_select")),
+    $("step1-lead").textContent = t("step1.lead", { shift });
+    const list = (...lines) => h("ul", null, lines.map((line) => h("li", null, line)));
+    clear(box).append(
+      h("p", null, t("zones.sc_alone")),
+      list(
+        t("zones.sc_square", { mod: keyMod }),
+        t("zones.sc_shape", { shift }),
+        t("zones.sc_select", { del: keyDelete() }),
+      ),
+      h("p", null, t("zones.sc_drawing")),
+      list(
+        t("zones.sc_point"),
+        t("zones.sc_snap", { mod: keyMod, shift }),
+        t("zones.sc_finish", { back: keyBack() }),
+      ),
     );
   }
 

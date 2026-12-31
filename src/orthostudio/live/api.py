@@ -47,8 +47,8 @@ can include as it is the day Live comes into its window (``app.include_router``)
   by itself, the same setting for Build and Live;
 - ``GET /api/live/regions``: the regions of Live's own mesh (:meth:`LiveControl.regions`), each with
   its squares on the disk, what it downloads, its place in the queue (``queued``) and why its last
-  download failed (``failed``); ``POST /api/live/regions/{id}/download``: a region's Install or
-  Update, queued and started at once or once the download under way ends (refused at its turn, it
+  download failed (``failed``); ``POST /api/live/regions/{id}/download``: a region's
+  download, queued and started at once or once the download under way ends (refused at its turn, it
   says why in its ``failed``); ``POST /api/live/regions/cancel``: stop the download under way and
   empty the queue; ``DELETE /api/live/regions/{id}/queued``: take one out of the queue (nothing done
   where it is not in it); ``DELETE /api/live/regions/{id}``: delete its squares (409 where it may

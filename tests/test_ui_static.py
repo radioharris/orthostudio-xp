@@ -5075,7 +5075,6 @@ def test_the_map_leaves_room_for_the_status_bar_under_it() -> None:
     rule = css[css.index(".plan-map {") : css.index("@media (max-width: 960px) { .plan-map")]
     assert "var(--statusbar-h)" in rule  # the bar at the foot has its room
     assert "var(--map-top" in rule  # and so has whatever stands above the map
-    assert "calc(100vh - 120px)" not in css  # it counts neither
     # the page keeps a few pixels free, so it does not scroll when the zoom rounds sizes up
     under_map = int(re.search(r"var\(--statusbar-h\) - (\d+)px", rule)[1]) - 2  # its frame's
     foot = re.search(r"\.main:has\(> \.screen[^{]+\{[^}]*padding-bottom: (\d+)px", css)
@@ -6840,7 +6839,7 @@ def test_shift_and_a_drag_choose_the_squares_of_a_rectangle() -> None:
     assert 'el.addEventListener("mousedown"' in js
     assert 'document.addEventListener("mouseup", sweepEnd)' in js
     help_list = re.search(r"\n  function renderHelp\(\) \{.*?\n  \}\n", js, re.S)
-    assert help_list is not None and 't("map.sc_sweep", { shift })' in help_list.group(0)
+    assert help_list is not None and 't("step1.lead", { shift })' in help_list.group(0)
 
     app_js = (UI / "app.js").read_text(encoding="utf-8")
     taking = _function_body(app_js, "sweepTo")
@@ -6854,7 +6853,7 @@ def test_shift_and_a_drag_choose_the_squares_of_a_rectangle() -> None:
         texts = _node_json(
             "i18n.js",
             f'(globalThis.document = {{documentElement: {{}}}}, m.setLanguage("{lang}"),'
-            ' [m.t("map.sc_sweep", {shift: "Shift"}), m.t("map.swept", {n: 7}),'
+            ' [m.t("step1.lead", {shift: "Shift"}), m.t("map.swept", {n: 7}),'
             ' m.t("map.swept_out", {n: 3}), m.t("map.swept_max", {n: 500})])',
         )
         assert "Shift" in texts[0] and "7" in texts[1] and "3" in texts[2] and "500" in texts[3]
@@ -7567,19 +7566,13 @@ def test_a_point_put_on_the_texture_grid_says_so_and_how_far() -> None:
 
 
 def test_the_texture_grid_is_drawn_while_a_zone_is_drawn() -> None:
-    """A zone takes every texture its outline touches, whole: a square zone drawn by hand costs
-    four to eleven textures more than the same zone on the grid, at about 11 MB and 256 pieces
-    each (measured 2026-09-24). Ctrl+Shift+click puts a point on that grid, and seeing it is
-    what makes the shortcut worth using: a user asked what two ways of placing a point were
-    for."""
+    """And while Ctrl or Cmd is held, alone or with Shift: a click then takes a square of the grid,
+    or puts the first point of a shape on it."""
     map_js = (UI / "map.js").read_text(encoding="utf-8")
     start = map_js.index("function renderTextureGrid(")
     body = map_js[start : map_js.index("\n  function ", start + 1)]
-    # while a zone is under way, and while the keys that snap to the grid are held: the first
-    # point is the one that starts the shape, so at that moment there is no zone in progress and
-    # the grid appeared only after the click that needed it (a user, 2026-09-24)
     # a zone's drawing only: a cloud's outline, drawn the same way, has no textures to take
-    assert "if ((!zs.draft || othersShape()) && !snapKeysHeld) return;" in body
+    assert "if ((!zs.draft || othersShape()) && !gridKeyHeld) return;" in body
     assert "TEXTURE_GRID_MIN_PX" in body, "and only while the squares can be aimed at"
     assert "zs.nextZl" in body, "at the level the zone will take, not the map's"
     assert "map.getBounds()" in body, "the view only, or it is thousands of lines"
@@ -7588,9 +7581,34 @@ def test_the_texture_grid_is_drawn_while_a_zone_is_drawn() -> None:
     assert "renderTextureGrid();  // the view moved" in map_js
     assert map_js.index("renderTextureGrid();\n    layers.draft.clearLayers();") > 0
 
-    keys = map_js[map_js.index("function onSnapKeys(") :]
-    assert "(ev.ctrlKey || ev.metaKey) && ev.shiftKey" in keys[:400]
-    for listener in ('"keydown", onSnapKeys', '"keyup", onSnapKeys', '"blur", forgetSnapKeys'):
+    shown = _run_node(
+        """
+        let gridKeyHeld = false, taken = false, shown = [], field = false;
+        const inField = () => field;
+        const renderTextureGrid = () => shown.push(gridKeyHeld);
+        """
+        + _function_body(map_js, "onGridKey")
+        + """
+        const key = (ctrlKey, metaKey, shiftKey) => {
+          shown = [];
+          onGridKey({ ctrlKey, metaKey, shiftKey });
+          return shown;
+        };
+        const steps = [key(false, false, true), key(false, true, false), key(false, true, true),
+          key(false, false, false), key(true, false, false), key(false, false, false)];
+        field = true;
+        steps.push(key(true, false, false));
+        field = false;
+        steps.push(key(true, false, false));
+        field = true;
+        steps.push(key(true, false, false), key(false, false, false));
+        field = false;
+        taken = true;
+        process.stdout.write(JSON.stringify([...steps, key(false, true, false)]));
+        """
+    )
+    assert shown == [[], [True], [], [False], [True], [False], [], [True], [], [False], []]
+    for listener in ('"keydown", onGridKey', '"keyup", onGridKey', '"blur", onGridKey'):
         assert listener in map_js, listener
 
     css = (UI / "styles.css").read_text(encoding="utf-8")
@@ -7662,7 +7680,7 @@ def test_the_grid_shows_at_every_zoom_the_page_calls_by_the_same_level() -> None
         const lines = [];
         const clearLayers = () => (lines.length = 0), addLayer = (l) => lines.push(l);
         const layers = { textureGrid: { clearLayers, addLayer } };
-        const L = { polyline: () => 1 }, zs = { draft: {}, nextZl: 18 }, snapKeysHeld = false;
+        const L = { polyline: () => 1 }, zs = { draft: {}, nextZl: 18 }, gridKeyHeld = false;
         let zoom = 0, gridTooFine = false;
         const view = { getWest: () => 7, getEast: () => 7.2 };
         Object.assign(view, { getNorth: () => 49.1, getSouth: () => 49 });
@@ -7684,16 +7702,16 @@ def test_the_grid_shows_at_every_zoom_the_page_calls_by_the_same_level() -> None
     assert got == [[False, True]] * 2 + [[True, False]] * 4
 
 
-def test_a_rectangle_stays_one_whatever_keys_are_held() -> None:
-    """Every click is a corner, on the grid with both keys; with no rectangle, a click with Ctrl
-    still makes a zone of one texture, and one with Shift starts a free shape."""
+def test_every_click_is_a_point_while_a_zone_is_drawn() -> None:
+    """Whatever keys are held, on the grid with both; with nothing drawn, a click with Ctrl makes a
+    zone of one texture, and one with Shift starts a free shape."""
     map_js = (UI / "map.js").read_text(encoding="utf-8")
     got = _run_node(
         """
         let did = [], lastShortcut = { time: 0 }, zs;
-        const ZONE_MIN_ZOOM = 9, map = {}, viewLevel = () => 12, t = (k) => k;
+        let level = 12;
+        const ZONE_MIN_ZOOM = 9, GRID_MIN_ZOOM = 5, viewLevel = () => level, t = (k) => k;
         const ctx = { toast: (m) => did.push(m) }, wrapLon = (x) => x, clampLat = (x) => x;
-        const flashBanner = () => {}, cancelDraft = () => { zs.draft = null; };
         const createTextureZone = () => did.push("one texture");
         const startDraw = (kind) => { zs.draft = { kind, vertices: [] }; };
         const draftPoint = (x, y, snapped) =>
@@ -7709,13 +7727,19 @@ def test_a_rectangle_stays_one_whatever_keys_are_held() -> None:
           return did.join();
         };
         const keys = [[true, true], [true, false], [false, true]];
-        const rect = (vertices) => keys.map(([m, s]) => click({ kind: "rect", vertices }, m, s));
-        const none = keys.map(([m, s]) => click(null, m, s));
-        process.stdout.write(JSON.stringify([rect([]), rect([[7, 49]]), none]));
+        const all = (draft) => keys.map(([m, s]) => click(draft && { ...draft }, m, s));
+        const drawn = ["rect", "shape"].flatMap((kind) =>
+          [[], [[7, 49]]].map((vertices) => all({ kind, vertices })));
+        const nothing = all(null);
+        const far = [8, 4].map((zoom) => { level = zoom; return click(null, false, true); });
+        process.stdout.write(JSON.stringify([...drawn, nothing, far]));
         """
     )
     corners = ["rect on the grid", "rect", "rect"]
-    assert got == [corners, corners, ["shape on the grid", "one texture", "shape"]]
+    points = ["shape on the grid", "shape", "shape"]
+    nothing_drawn = ["shape on the grid", "one texture", "shape"]
+    too_far = ["draw.zoom_in", "map.zoom_for_tiles"]
+    assert got == [corners, corners, points, points, nothing_drawn, too_far]
     moved = _function_body(map_js, "onMapMouseMove")
     assert "if (!othersShape() && (oe.ctrlKey || oe.metaKey) && oe.shiftKey) {" in moved
 

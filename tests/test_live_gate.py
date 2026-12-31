@@ -1654,7 +1654,8 @@ def mac_xplane(root: Path) -> Path:
     """A stand-in X-Plane laid out as X-Plane is on a Mac (tests/data/live/xpl_host.c): its program
     in ``X-Plane.app/Contents/MacOS``, linked to a stand-in XPLM framework (fake_xplm.c) in
     ``Resources/plugins`` that answers to the name of X-Plane's own. A plugin it loads finds its
-    XPLM functions there, as in X-Plane. Both halves, Apple Silicon and Intel."""
+    XPLM functions there, as in X-Plane. Both halves, Apple Silicon and Intel. The program has
+    another name than X-Plane's, so that Live open on this Mac does not take it for X-Plane."""
     data = HERE / "data" / "live"
     both = ["-arch", "arm64", "-arch", "x86_64"]
     xplm = root / "Resources" / "plugins" / "XPLM.framework" / "XPLM"
@@ -1664,7 +1665,7 @@ def mac_xplane(root: Path) -> Path:
          "-o", str(xplm), str(data / "fake_xplm.c")],
         check=True,
     )  # fmt: skip
-    exe = root / "X-Plane.app" / "Contents" / "MacOS" / "X-Plane"
+    exe = root / "X-Plane.app" / "Contents" / "MacOS" / "stand-in"
     exe.parent.mkdir(parents=True)
     subprocess.run([CLANG, *both, "-o", str(exe), str(data / "xpl_host.c"), str(xplm)], check=True)
     return exe

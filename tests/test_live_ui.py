@@ -759,8 +759,8 @@ async def test_a_source_is_tested_while_live_is_stopped(
 def test_a_departure_prepared_before_x_plane_loads_it(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The window's "Preload" (the user's choice, 2026-09-30): Live started for it where idle, as
-    --from; told of it while it streams, once; an airport X-Plane does not know said so."""
+    """The window's "Preload" starts Live when it is idle, tells it once while it streams, and says
+    when X-Plane does not know the airport."""
     monkeypatch.setattr(control_module, "xplane_running", lambda: False)
     stream = FakeStream()
     c = control_for(stream)
@@ -3268,15 +3268,15 @@ def _page(call: str, cases: list) -> list:
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
 def test_a_region_s_row() -> None:
-    """A region's row: Install while it lacks something, Update while it has every file and some
-    from a world before (``update`` all of ``download``), its state saying
-    how much for the whole region up to date; none once the whole region is there and current.
-    Queued: no Install nor Update, its Delete greyed with why, its place and its Cancel on its line,
-    before any failure. Install or Update stays offered while another download runs, Delete greyed
-    then; the running one's Stop says it empties the queue, and where no download shows one, the
-    first queued row has it. A failure is the region's own word, never the download's. Sizes under
-    a gigabyte in megabytes; newer files waiting for Live's next start: « Update ready » alone on
-    its line, no « Up to date » beside it."""
+    """A region's row: Install while it is not on the disk, Download while it lacks something,
+    Update while it has every file and some from a world before (``update`` all of ``download``),
+    its state saying how much is left, or that its soft banks alone are missing; no button once
+    the whole region is there and current. Queued: no download offered, its Delete greyed with
+    why, its place and its Cancel on its line, before any failure. The download stays offered
+    while another download runs, Delete greyed then; the running one's Stop says it empties the
+    queue, and where no download shows one, the first queued row has it. A failure is the region's
+    own word, never the download's. Sizes under a gigabyte in megabytes; newer files waiting for
+    Live's next start: « Update ready » alone on its line, no « Up to date » beside it."""
     eur = {"region": "eur", "phase": "downloading"}
     na = {"id": "na", "download": 1e9}
     mine = {"id": "na", "squares": 3, "size": 1e9}
@@ -3298,11 +3298,13 @@ def test_a_region_s_row() -> None:
         args("na", mine, na, None, False),
         args("afr", None, {"id": "afr", "download": 1e9}, None, False),
         args("na", mine, {**na, "update": 1e9}, None, False),  # whole, some squares made again
-        args("na", mine, {**na, "update": 4e8}, None, False),  # short of squares too: Install
+        args("na", mine, {**na, "update": 4e8}, None, False),  # short of squares too
         args("na", {**mine, "squares": 50, "size": 4e8}, {**na, "download": 3e8}, None, False),
         args("na", mine, {**na, "download": 0, "waiting": True}, None, False),
         args("afr", None, {"id": "afr", "download": 5e8}, None, False),
         args("na", mine, {**na, "download": 3e5}, None, False),  # a few kilobytes left
+        args("na", mine, {**na, "rivers_bytes": 1e9}, None, False),
+        args("na", mine, {**na, "rivers_bytes": 4e8}, None, False),  # squares lacking too
     ]
     rows = [
         {
@@ -3347,12 +3349,12 @@ def test_a_region_s_row() -> None:
     assert rows[5]["acts"] == ["cancel", "arm"] and rows[5]["why"] == [True, True]
     assert rows[6]["acts"] == ["arm"] and rows[6]["greyed"] == [False]
     assert rows[6]["state"] == "Up to date"
-    assert rows[7]["acts"] == ["download", "arm"] and rows[7]["labels"][0] == "Install"
+    assert rows[7]["acts"] == ["download", "arm"] and rows[7]["labels"][0] == "Download"
     assert rows[7]["state"] == "1.00 GB left for the whole region"
     assert rows[8]["acts"] == ["download"] and rows[8]["state"] == ""
     assert rows[8]["labels"] == ["Install"]  # a region not on the disk
     assert rows[9]["labels"][0] == "Update" and rows[9]["state"] == "Update: 1.00 GB"
-    assert rows[10]["labels"][0] == "Install"  # squares lacking: the same download, Install
+    assert rows[10]["labels"][0] == "Download"
     assert rows[11]["size"] == "50 squares on the disk, 400 MB"
     assert rows[11]["state"] == "300 MB left for the whole region"
     assert rows[12]["state"] == ""
@@ -3361,6 +3363,45 @@ def test_a_region_s_row() -> None:
     )
     assert rows[13]["size"] == "500 MB"
     assert rows[14]["state"] == "< 1 MB left for the whole region"
+    assert rows[15]["labels"][0] == "Download"
+    assert rows[15]["state"] == "Soft banks missing: 1.00 GB"
+    assert rows[16]["state"] == "1.00 GB left for the whole region"
+
+
+@pytest.mark.skipif(NODE is None, reason="needs node")
+def test_saving_soft_banks_offers_the_masks_the_regions_lack() -> None:
+    """At each save that uses them, until « Not now ». The size is the whole download, and the
+    question says so where a region is short of more than its masks."""
+    settings = [
+        [{"mesh": "live", "rivers_fade": True}],
+        [{"mesh": "folder", "rivers_fade": True}],
+        [{"mesh": "live", "rivers_fade": False}],
+        [{"mesh": "xplane", "rivers_fade": True}],
+        [None],
+    ]
+    assert _page("regionBanks", settings) == [True, True, False, False, False]
+
+    eur = {"id": "eur", "download": 3e9, "rivers_bytes": 3e9}
+    na = {"id": "na", "download": 9e9, "rivers_bytes": 1e9}
+    whole = {"id": "sa", "download": 0, "rivers_bytes": 0}
+    absent = {"id": "afr", "download": 5e9, "rivers_bytes": 0}
+    running = {"region": "eur", "phase": "downloading"}
+    cases = [
+        [{"list": [eur, na, whole, absent], "progress": None}],
+        [{"list": [eur, whole, absent], "progress": None}],
+        [{"list": [eur, {**na, "queued": 1}], "progress": running}],
+        [{"list": [whole, absent], "progress": None}],
+        [None],
+    ]
+    nothing = {"ids": [], "size": 0, "more": False}
+    got = _page("banksMissing", cases)
+    both = {"ids": ["eur", "na"], "size": 12e9, "more": True}
+    banks_alone = {"ids": ["eur"], "size": 3e9, "more": False}
+    assert got == [both, banks_alone, nothing, nothing, nothing]
+
+    js = (UI_DIR / "live.js").read_text(encoding="utf-8")
+    assert "if (regionBanks(saved) && !banksLater) offerBanks();" in js
+    assert "if (!regionBanks(before)) banksLater = false;" in js
 
 
 @pytest.mark.skipif(NODE is None, reason="needs node")
