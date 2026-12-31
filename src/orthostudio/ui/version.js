@@ -3,8 +3,8 @@
 
 /**
  * The version beside the app's name (index.html .brand), a button that checks for a newer one, turns
- * blue when there is one, and grey while it installs. The app's frame draws it, and Build's page
- * when it is on its own.
+ * blue when there is one, and grey while it installs. The app's frame draws it, and so does each
+ * page when it is on its own.
  */
 
 import { h } from "./dom.js";

@@ -2755,6 +2755,7 @@ function toast(message) {
 
 let osxpWords = null; // OrthoStudio XP's words (static/i18n.js), which its find bar and zoom speak
 let updateBanner = null; // the new version's banner (static/update.js), once loaded
+let versionTools = null; // the version beside the app's name (static/version.js), once loaded
 let textSizeTools = null; // its text size (static/textsize.js), once loaded
 let themeTools = null; // its theme and its button (static/theme.js), once loaded
 let findTools = null; // its find bar (static/find.js), once loaded
@@ -2786,7 +2787,7 @@ async function bindDom() {
  */
 async function bindPageTools() {
   try {
-    const [words, find, foot, zoom, textSize, theme, embed, update] = await Promise.all([
+    const [words, find, foot, zoom, textSize, theme, embed, update, version] = await Promise.all([
       import("../static/i18n.js"),
       import("../static/find.js"),
       import("../static/foot.js"),
@@ -2795,6 +2796,7 @@ async function bindPageTools() {
       import("../static/theme.js"),
       import("../static/embed.js"),
       import("../static/update.js"),
+      import("../static/version.js"),
       loadShared(),
     ]);
     osxpWords = words;
@@ -2812,10 +2814,14 @@ async function bindPageTools() {
       place: $("main"),
       resized: measureMapTop,
       failed: (err) => toast(err.message),
-      changed: () => tellFrame?.(), // the app's frame shows the version
+      changed: () => {
+        drawVersion();
+        tellFrame?.(); // the app's frame shows the version instead of this page's bar
+      },
     });
+    versionTools = version;
+    version.bindVersion(() => updateBanner.check(), () => updateBanner.forget());
     updateBanner.load(); // not awaited: a slow GitHub must never hold the page back
-    document.addEventListener("pointerdown", () => updateBanner.forget(), true); // the map keeps its clicks to itself
     textSizeRefresh = textSize.bindTextSize($("text-size"));
     import("../static/credits.js").then((credits) => credits.bindCredits($("status-credits")), () => {});
     find.bindFind();
@@ -2848,6 +2854,13 @@ async function bindPageTools() {
   } catch (_e) {
     // not there: the page works without them
   }
+}
+
+/** Draw the version beside the app's name (static/version.js), shown where the page is on its own. */
+function drawVersion() {
+  if (!versionTools) return;
+  const update = updateBanner.version();
+  versionTools.drawVersion(update.current ? `v${update.current}` : "", update);
 }
 
 /** Whether this page is shown in the app's frame (static/embed.js frameOrigin, which comes with
@@ -3199,6 +3212,7 @@ let tellFrame = null; // gives the app's frame these screens again, in it (embed
 function languageChanged() {
   osxpWords?.setLanguage(language());
   updateBanner?.render();
+  drawVersion();
   tellLanguage();
   liveMap?.languageChanged();
   applyStatic(document);

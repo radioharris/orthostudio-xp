@@ -5903,6 +5903,19 @@ def test_the_version_beside_the_name_checks_and_says_a_new_one() -> None:
     assert got["stopped"] == [new, have, True, 1, ""] and got["blue"] is True
 
 
+def test_live_s_page_shows_the_version_as_build_s_does() -> None:
+    """Each page has the version in its own bar, for the browser, where there is no app's frame."""
+    live = UI.parent / "live" / "ui"
+    button = re.compile(r'<span class="brand-about">.*?</span>\s*</span>', re.S)
+    build_page = button.search((UI / "index.html").read_text(encoding="utf-8"))
+    live_page = button.search((live / "index.html").read_text(encoding="utf-8"))
+    assert build_page and live_page and build_page[0] == live_page[0]
+    live_js = (live / "live.js").read_text(encoding="utf-8")
+    tools = _function_body(live_js, "bindPageTools")
+    assert "drawVersion();" in tools and "version.bindVersion(" in tools
+    assert "drawVersion();" in _function_body(live_js, "languageChanged")
+
+
 def test_a_setting_this_computer_cannot_follow_is_left_out() -> None:
     """The clouds' half of the processor, in the app's own group, named in both languages; left
     out where the engine's status says this computer cannot follow it (a Mac)."""

@@ -523,8 +523,9 @@ Mac that is not an administrator's, the Windows zip, a Linux folder you cannot w
 links to the release page instead, where you download the installer. *What's new* opens that page
 too. *Not now* hides the line in Build and in Live until the next version. The app checks when it
 opens, then every hour while it stays open, and *Say when a new version is out*, in the Settings of
-Build and of Live, turns that off. The version number beside the app's name (on Linux, on Build's
-page) is a button: click it to check at once. When a new version is out it says so in blue, and a click brings the line back.
+Build and of Live, turns that off. The version number beside the app's name is a
+button: click it to check at once. When a new version is out it says so in blue, and a click brings
+the line back.
 
 **Messages.** On macOS and Windows, the bell in the window's top bar opens the author's messages to OrthoStudio XP's
 users, newest first, each with its date, its title, its text and a link where it has one, opened in
