@@ -25,7 +25,7 @@
 .live-state > .error-inline, .live-state > .question-help { margin: 0 0 var(--gap); }
 
 /* short names, so the controls start further left than the Plan's */
-.live-state .plan-line { grid-template-columns: 9.4em minmax(0, 1fr); }
+.live-state .plan-line { grid-template-columns: 7.6em minmax(0, 1fr); }
 /* a message stands closer to the controls it is about than to the next line */
 .live .plan-line > :not(:first-child, .plan-line-control) { margin: var(--gap) 0 calc(var(--gap) - 5px); }
 .live .plan-line:has(+ .live-actions) > :not(:first-child, .plan-line-control) { margin-bottom: 0; }
