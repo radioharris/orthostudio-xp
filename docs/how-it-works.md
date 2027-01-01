@@ -495,15 +495,16 @@ estimate, and its button opens the Settings question *Where is X-Plane 12 instal
 or built until the folder is known. Live works with the same folder, and its Settings ask the same
 question: one answer for both.
 
-**Starting and stopping.** OrthoStudio XP is a program that runs on your computer; nothing leaves
-your computer except the downloads of imagery and map data. Open the OrthoStudio XP app to start it:
+**Starting and stopping.** OrthoStudio XP is a program that runs on your computer. It downloads
+imagery, map data and relief, and asks GitHub for new versions. All it sends about you is your
+SimBrief name, to simbrief.com, if you give one. Open the OrthoStudio XP app to start it:
 a window opens saying "Opening OrthoStudio XP…", then shows the page as soon as it is ready. Opened
 again while it runs, the app brings its window back rather than opening a second one. *Quit*, at the
 top right of the page, stops it, after asking when a build is running. The button beside it
 chooses the theme: light, dark, or Auto, which follows your system. Closing the window does not
 stop OrthoStudio XP: the window goes out of sight, its icon stays in the Dock, a build goes on, and
 a click on the icon brings the window back where you left it, as does *OrthoStudio XP* in the
-*Window* menu, or Cmd+0. **Nothing closes the app but you**:
+*Window* menu, or Cmd+1. **Nothing closes the app but you**:
 *Quit* in the page, or *Quit OrthoStudio XP* in its menu, in the Dock's menu or with Cmd+Q, which
 all bring the window back in front and ask the same question, telling you when a build is running. Opened in a browser instead of a window,
 where there is no icon to show that it runs, it still stops by itself five minutes after its last
@@ -560,8 +561,8 @@ Triangle4XP and DSFTool; removing the app leaves your tiles, cache and settings 
 
 OrthoStudio XP keeps your settings and its lists in `~/.orthostudio` (or `$OSXP_HOME`), and what
 takes space in its **data folder**: `~/.orthostudio` too, unless Settings name another folder under
-*Where should the tiles and the downloaded imagery go?*, on an external disk for instance.
-The status bar names that folder at its right end, and the button beside it shows it in the
+*Folder of the tiles and photos*, on an external disk for instance.
+The status bar names that folder on its right side, and the button beside it shows it in the
 Finder, the Windows File Explorer or the Linux file manager: `.orthostudio` starts with a dot,
 which hides it in the Finder.
 `~/.orthostudio` may itself be a link to another disk: the Library knows each tile by the folder
@@ -826,6 +827,11 @@ the list deletes every zone of the list, on all its pages. Those the list leaves
 
 Draw as many zones as you like, up to 254 on one tile. A long list comes a hundred zones at a time:
 the two arrows under it turn its pages.
+
+**The grid.** The photos come in squares, and a zone takes every square it touches, whole. Zoom in
+and hold Cmd or Ctrl to see them. Cmd+click or Ctrl+click makes a zone of one square. While you
+draw, Cmd+Shift+click or Ctrl+Shift+click puts a point on the grid, so that the zone takes no more
+than you see.
 
 **Your own elevation files.** Many countries publish lidar surveys far finer than the worldwide
 data, and enthusiasts republish them square by square (Sonny's models of Europe, for instance).
@@ -1128,7 +1134,7 @@ from the data folder:
 ~/.orthostudio/live/
   pack/            the scenery X-Plane reads while Live runs (z_osxp_live in Custom Scenery)
   chunks.sqlite    the imagery downloaded, kept so as not to download it twice
-  regions/         Live's own mesh, by region: the squares downloaded, 4 to 42 GB a whole region
+  regions/         Live's own mesh, by region: the squares downloaded, 4 to 48 GB a whole region
   overlays/        the roads, forests and buildings of Live's squares
 ```
 

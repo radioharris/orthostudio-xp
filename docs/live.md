@@ -467,8 +467,8 @@ so that the ground does not stay the plain green-grey in flight. Live goes back 
 soon as it answers; a texture built with Bing's photos shows Bing's colours until Live builds it
 again from your source. Bing's photos are never kept. Where a source of the whole world has no photo
 (the sea, a zoom it does not have), its own coarser photos stand in, not Bing's. Bing Maps itself
-has no backup. Textures already built keep their photos: deleting them (the trash after Live's
-buttons, the photos kept) builds them all again with a new source.
+has no backup. Textures already built keep their photos: deleting them (the trash over the photo
+source, the photos kept) builds them all again with a new source.
 
 **Test the sources.** The gauge button beside the photo source downloads real photos from it for a
 few seconds, around the place Live's map shows, and says in one line how it answers: Fast, Slow, No
@@ -569,8 +569,8 @@ when something needs you (a download running, stopped or failed, the list not co
 follows the mesh, open on Live's and folded on X-Plane's, as the page opens and as you choose, then
 stays as you left it; a search in the Settings opens it while you type. With another mesh than
 Live's, the title says, by subject, that they serve only where it has no ground. The panel lists the
-six, each with what it downloads (Europe: 16.30 GB), or, for one with squares on the disk, how many
-and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A region not
+six, each with what it downloads (about 14 GB for Europe, 17 with soft banks), or, for one with
+squares on the disk, how many and their size (« 212 squares on the disk, 1.90 GB », in megabytes under a gigabyte). A region not
 there says how much it takes, with **Install**; one short of squares (a download stopped) or of its
 soft banks says how much is left, with **Download**; a region whole but some of whose squares were
 made again on the server says « Update: 800 MB », with **Update**, and the folded list says how many

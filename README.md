@@ -87,7 +87,7 @@ Python inside.
 Opening OrthoStudio XP shows its page in a window of its own, which works like any window on your
 system; opening it again brings that window back. It keeps a browser's habits: Cmd+F or Ctrl+F
 finds text on the page, Cmd+R or Ctrl+R loads the page again, and Cmd or Ctrl with `+`, `-` and `0`
-changes the text size, which it remembers. When a newer version is out, a line at the top of the
+zooms the whole page, which it remembers. When a newer version is out, a line at the top of the
 page says so, in Build and in Live alike. On macOS, Windows and Linux, *Install and relaunch*
 downloads it and installs it: OrthoStudio XP quits, then opens again in its new version, your tiles
 and settings kept; it asks first while a build or Live runs.
@@ -139,9 +139,10 @@ Live's photos). The steps are in
 [docs/live.md](docs/live.md#a-flight-step-by-step).
 
 OrthoStudio XP runs entirely on your computer: its screens are a page it serves itself, at
-127.0.0.1, shown in a window of its own. Nothing goes through a server of ours, and its downloads
-from the imagery, map and elevation services go over HTTPS, except a source you add yourself with
-an `http://` address. Opened in a browser instead, the page may be called "not secure" because it
+127.0.0.1, shown in a window of its own. The photos come straight from the imagery services. Only
+Live's mesh, part of the map data and the author's messages come from OrthoStudio XP's own server.
+Downloads go over HTTPS, except the relief of viewfinderpanoramas.org and a source you add yourself
+with an `http://` address. Opened in a browser instead, the page may be called "not secure" because it
 is not HTTPS, which is harmless here: it never leaves your computer.
 
 ### From the source
