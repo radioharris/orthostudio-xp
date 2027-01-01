@@ -40,6 +40,12 @@ Stream them as you fly, or build tiles to keep.
 <td width="50%"><img src="docs/images/live/mer-de-glace.jpg" alt="A small aircraft over the Mer de Glace near Chamonix at the end of the day, the glacier winding between the Aiguilles, all the ground in aerial photos streamed by Live" width="100%"></td>
 <td width="50%"><img src="docs/images/live/paris-eiffel-tower-night.jpg" alt="Paris at night with Live's night lights: the Eiffel Tower lit beside the Seine, the streets and bridges in orange and white light as far as the horizon" width="100%"></td>
 </tr>
+<tr>
+<th colspan="2">Live by night over Los Angeles</th>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/live/los-angeles-night.jpg" alt="Los Angeles at night with Live's night lights, seen from above the sea: the coast, the streets and the freeways in orange and white light as far as the horizon" width="100%"></td>
+</tr>
 </table>
 
 **Keep your favourite regions. Stream the rest.** Build your tiles where you want them, your
