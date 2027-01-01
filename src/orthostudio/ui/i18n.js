@@ -188,7 +188,7 @@ const STRINGS = {
     "plan.started": "Construction lancée.",
 
     "step1.title": "Choisir les tuiles et leurs photos",
-    "step1.lead": "Cliquez sur la carte pour choisir des tuiles (carrés d'un degré), ou {shift}+glisser pour en choisir plusieurs.",
+    "step1.lead": "Cliquez sur la carte pour choisir des tuiles, ou {shift}+glisser pour plusieurs.",
     "step1.size": "Environ {total} d'imagerie pour ces tuiles.",
     "step1.size_extra": "Environ {total} d'imagerie, dont {extra} de détail supplémentaire.",
     "step2.title": "Ajouter du détail où vous le voulez",
@@ -1708,7 +1708,7 @@ const STRINGS = {
     "plan.started": "Build started.",
 
     "step1.title": "Choose the tiles and their photos",
-    "step1.lead": "Click the map to choose tiles (one-degree squares), or {shift}+drag to choose several.",
+    "step1.lead": "Click the map to choose tiles, or {shift}+drag to choose several.",
     "step1.size": "About {total} of imagery for these tiles.",
     "step1.size_extra": "About {total} of imagery, including {extra} of extra detail.",
     "step2.title": "Add more detail where you want it",

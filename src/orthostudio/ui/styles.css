@@ -745,7 +745,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .zl-19 { --zl: var(--zl-19); }
 .zl-20 { --zl: var(--zl-20); }
 
-.plan-steps { --line-w: 21.6em; --control-w: var(--line-w); display: flex; flex-direction: column; gap: var(--block-gap); min-width: 0; }
+.plan-steps { --step-name-w: 12.6em; --name-w: var(--step-name-w); display: flex; flex-direction: column; gap: var(--block-gap); min-width: 0; }
 /* beside the map, the column starts where the map does, under the height of its title */
 @media (min-width: 961px) {
   .plan-steps { --over: calc(var(--map-head, 42px) + 16px); margin-top: var(--map-head, 42px); }
@@ -898,24 +898,21 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .tile-count-row { margin: 6px 0 10px; }
 #selection-size:not(:empty)::before { content: "· "; }
 /* A line of the Plan: a name, its control, then what there is to say about it. Every control
-   starts and ends at the same place. */
-.plan-line {
-  display: grid; grid-template-columns: minmax(0, 1fr) var(--control-w); align-items: center; column-gap: 10px;
-  padding: 5px 0;
-}
+   starts at the same place and takes the rest of the line, so that long source names fit. */
+.plan-line, .zone-line { display: grid; grid-template-columns: var(--name-w) minmax(0, 1fr); align-items: center; column-gap: 10px; }
+.plan-line { padding: 5px 0; }
 .plan-line > :not(:first-child, .plan-line-control) { grid-column: 1 / -1; margin: var(--help-gap) 0; }
 /* the flight plan's box and the photo colours' sliders stand clear of the controls above them */
 .plan-line > .flightplan-found, .plan-line > .tile-colours { margin: var(--block-gap) 0 var(--help-gap); }
-/* the sliders start where the other controls do; 10px is the gap of their row */
-@media (min-width: 561px) { .plan-steps .colour-row { grid-template-columns: minmax(0, 1fr) calc(var(--control-w) - 3.2em - 10px) 3.2em; } }
+/* the sliders start where the other controls do */
+@media (min-width: 561px) { .plan-steps .colour-row { grid-template-columns: var(--name-w) minmax(0, 1fr) 3.2em; } }
 .plan-line-name { display: flex; align-items: center; gap: 6px; }
 .plan-line-control { display: flex; align-items: center; gap: var(--gap); min-width: 0; min-height: var(--control-h); }
-.plan-line-control > select, .plan-line-control > input[type="text"], .plan-line-control > .field-combo { flex: 1 1 0; min-width: 0; }
+.plan-line-control > select, .plan-line-control > input[type="text"] { flex: 1 1 0; min-width: 0; }
 .plan-line-control > .with-unit { flex: 0 0 6.4em; }
 .plan-line-control > .btn { flex: none; }
 .plan-line-control.is-even > .btn { flex: 1 1 0; padding: 0 6px; }
 .plan-line-control > .switch input { width: 16px; }
-.plan-line .combo-list { right: auto; width: var(--control-w); }
 /* the "?" beside a name: it opens the words under the line (dom.js bindHelp) */
 .help-toggle {
   appearance: none; flex: none; width: 16px; height: 16px; padding: 0; cursor: pointer;
@@ -992,12 +989,11 @@ body:has(.main > .screen:not([hidden]) > .is-build) .toast { bottom: calc(var(--
 .zone-item > .zl-swatch { width: 8px; border-radius: 3px; background: var(--zl); }
 .zone-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .zone-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
-/* The Plan's zones, spaced as its other settings: their lists start where the step's do, the
-   card's own edge taken off their width. */
-.plan-zones .zone-item { --control-w: calc(var(--line-w) - var(--gap) - 1px); padding: var(--gap); }
+/* The Plan's zones, spaced as its other settings. The names are narrower by the card's border,
+   padding, colour and gap, so that the controls start where the step's do. */
+.plan-zones .zone-item { --name-w: calc(var(--step-name-w) - 1px - var(--gap) - 16px); padding: var(--gap); }
 .plan-zones :is(.zone-list, .zone-main, .zone-row) { gap: var(--gap); }
-.zone-line { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, var(--control-w)); align-items: center; column-gap: 10px; }
-.zone-line > * { font-size: var(--fs-2); } /* the longest level fits */
+.zone-line > * { font-size: var(--fs-2); } /* smaller, for the longest levels */
 .zone-row > .zone-notes { flex: 1 1 0; min-width: 0; }
 .zone-row > .btn-accent { flex: none; }
 .zone-row .zone-name { flex: 1 1 auto; font-weight: 600; }

@@ -7008,14 +7008,16 @@ def test_a_field_stands_out_from_its_ground_and_a_button_takes_it() -> None:
 
 
 def test_a_zones_settings_are_lined_up_with_the_steps() -> None:
-    """A zone's lists have a name on the left and start where the step's own lists do."""
+    """A zone's lists and sliders have a name on the left and start where the step's own do."""
     app_map = (UI / "map.js").read_text(encoding="utf-8")
     for name, control in (("quality", "detail"), ("provider", "imagery"), ("colours", "colours")):
         assert f'line(t("plan.{name}"), {control}),' in app_map
     css = (UI / "styles.css").read_text(encoding="utf-8")
-    for selector in (".plan-line", ".zone-line"):
+    for selector in (".plan-line, .zone-line", ".plan-steps .colour-row"):
         rule = re.search(re.escape(selector) + r" \{[^}]*\}", css)
-        assert rule and "var(--control-w)" in rule.group(0), selector
+        assert rule and "grid-template-columns: var(--name-w) " in rule.group(0), selector
+    # the names are narrower in a card, for its lists and its sliders
+    assert re.search(r"\.plan-zones \.zone-item \{ --name-w: calc\(var\(--step-name-w\) - ", css)
 
 
 def test_every_button_has_the_text_of_a_field() -> None:
