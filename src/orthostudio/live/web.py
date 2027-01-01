@@ -81,24 +81,28 @@ def _map_router(fetch: Any = None) -> Any:
 
 
 def _airports_router() -> Any:
-    """``GET /api/airports/in``, as OrthoStudio XP's engine answers it, for the map's airports:
-    from the index OrthoStudio XP keeps, only if it is there (building it takes minutes)."""
+    """``GET /api/airports/in``, as OrthoStudio XP's engine answers it, for the map's airports.
+    The index is made from X-Plane's files if it is missing or out of date."""
     from fastapi import APIRouter, HTTPException
 
-    from orthostudio.airports import AirportIndex, default_index_path
+    from orthostudio.airports import AirportIndex
+    from orthostudio.live import session, xpsquares
 
     router = APIRouter()
-    index: dict[str, Any] = {}
+    index: dict[str, AirportIndex] = {}
+    making = threading.Lock()
 
     @router.get("/api/airports/in")
     def airports_in(
         west: float, south: float, east: float, north: float, limit: int = 400
     ) -> list[dict[str, Any]]:
-        path = default_index_path()
-        if "index" not in index:
-            index["index"] = AirportIndex(path) if path.exists() else None
-        if index["index"] is None:
-            raise HTTPException(404, "no airport index: OrthoStudio XP builds it")
+        with making:
+            if "index" not in index:
+                said: list[str] = []
+                path = xpsquares.airport_list(session.xplane_or_none(), said.append)
+                if path is None:
+                    raise HTTPException(404, said[-1])
+                index["index"] = AirportIndex(path)
         rows = index["index"].in_bounds(west, south, east, north, limit=max(1, min(2000, limit)))
         return [
             {"icao": a.icao, "name": a.name, "lat": a.lat, "lon": a.lon, "kind": a.kind}

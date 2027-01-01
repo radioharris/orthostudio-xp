@@ -20,13 +20,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from live_helpers import FakeDownloader, MeshHost, make_xplane, put, zipped
+from live_helpers import FakeDownloader, MeshHost, make_xplane, put, put_airports, zipped
 from orthostudio.live import aoregions, meshstore, overlays, scenery, session, xpsquares
 from orthostudio.live import names as live_names
 from orthostudio.live.aoregions import lists_dir, regions_dir
 from orthostudio.live.cache import ChunkCache
 from orthostudio.live.flightplan import FlightPlan
-from orthostudio.live.geo import dsf_rel_path
+from orthostudio.live.geo import dsf_rel_path, parse_texture_name
 from orthostudio.live.names import (
     SquareWaitError,
     holds_square,
@@ -857,6 +857,105 @@ def test_a_square_is_made_again_once_its_masks_came_never_for_them_missing(
     assert kept(True, soft)
     assert folder.is_dir() and not orphan.exists() and not aside.exists()
     assert not kept(False, soft) and not list((mesh / xpsquares.MASKS).iterdir())
+
+
+def test_a_start_makes_x_plane_s_airport_list_for_the_airports_textures(
+    tmp_path: Path, home: Path, square: bytes
+) -> None:
+    """A pilot who never opened Build has no airport list. The start makes it, and a square made
+    with it has textures at the airports' zoom."""
+    xp = xplane_with(tmp_path, {SQ: square})
+    source = xp / "Global Scenery" / "X-Plane 12 Global Scenery" / dsf_rel_path(*SQ)
+    put_airports(xp, ("LOWI", SQ[0] + 0.5, SQ[1] + 0.5))
+    assert xpsquares.kept_airport_list() is None
+    choose(home)
+    pack = tmp_path / "pack"
+    xpsquares.settle(home, xp, quiet, running=True, soft_banks=False, pack=pack)
+    airports = xpsquares.kept_airport_list()
+    assert airports is not None
+
+    def zooms(name: str, airports: Path | None) -> set[int]:
+        made = xpsquares.make(TILE, source, tmp_path / name, None, airports)
+        names = made.terrain_list.read_text(encoding="ascii").split()
+        return {tex.zoom for n in names if (tex := parse_texture_name(n)) is not None}
+
+    assert zooms("with", airports) == {16, 18}
+    assert zooms("without", None) == {16}
+
+
+def test_a_square_made_without_the_airport_list_is_made_again_once(
+    tmp_path: Path, home: Path, square: bytes
+) -> None:
+    """A square made without X-Plane's airport list is made again at a start with X-Plane closed,
+    once the list can be made. A square made with it stays, even with no airport in it."""
+    xp = xplane_with(tmp_path, {SQ: square})
+    source = xp / "Global Scenery" / "X-Plane 12 Global Scenery" / dsf_rel_path(*SQ)
+    mesh = xpsquares.mesh_dir(home)
+    plain = {"mesh": xpsquares.made_from(source)}
+
+    def kept(record: dict, textures: str, running: bool = False) -> bool:
+        meshstore.write_marker(mesh, {"squares": {"+47+011": record}})
+        listed = mesh / meshstore.TERRAIN_LISTS / "+47+011.txt"
+        listed.parent.mkdir(parents=True, exist_ok=True)
+        listed.write_text(textures, encoding="ascii")
+        xpsquares._settle(mesh, xp, quiet, running, False, tmp_path / "pack")
+        return "+47+011" in meshstore.squares_of(mesh)
+
+    far, near = "22912_34784_BI16.ter\n", "91648_139136_BI18.ter\n"
+    assert kept(plain, far)  # no airport file in X-Plane: nothing better to make
+    from orthostudio.airports import default_index_path
+
+    default_index_path().write_bytes(b"not a list")
+    assert xpsquares.airport_list(xp, quiet) is None and kept(plain, far)
+    put_airports(xp, ("LOWI", SQ[0] + 0.5, SQ[1] + 0.5))
+    assert kept(plain, far, running=True)  # X-Plane may be reading it
+    assert not kept(plain, far)
+    assert kept(plain, far + near)  # an older record, made with the list
+    assert kept({**plain, xpsquares.AIRPORTS: "yes"}, far)
+
+
+def test_a_square_made_again_with_its_airports_does_not_set_the_pack_up_again(
+    tmp_path: Path, home: Path, square: bytes
+) -> None:
+    """A square made without the airport list goes to free space, then is made again with it in
+    flight. The pack stays as it is: Live can start again while X-Plane runs."""
+    xp = xplane_with(tmp_path, {SQ: square})
+    choose(home)
+    options = session.Options(xplane=xp, pack=tmp_path / "pack", no_plugin=True)
+    mesh = xpsquares.mesh_dir(home)
+
+    def fly() -> dict:
+        session.prepare(options, log=quiet)
+        st = stream(options.pack, tmp_path, [])
+        try:
+            made(st)
+        finally:
+            close(st)
+        return meshstore.squares_of(mesh)["+47+011"]
+
+    assert xpsquares.AIRPORTS not in fly()
+    session.prepare(options, log=quiet)  # the pack's fingerprint has the square now
+    (options.pack / dsf_rel_path(*SQ)).unlink()
+    xpsquares.drop_files(mesh, SQ)
+    put_airports(xp, ("LOWI", SQ[0] + 0.5, SQ[1] + 0.5))
+    assert xpsquares.AIRPORTS in fly()
+    assert not changed_regions([mesh], options.pack)
+
+
+def test_a_square_s_record_says_it_was_made_with_the_airport_list(
+    tmp_path: Path, home: Path
+) -> None:
+    for airports in (None, tmp_path / "airports.sqlite"):
+        maker = maker_at_once(tmp_path, [0, 0])
+        maker.airports = airports
+        made = SquareMade(
+            dsf=tmp_path, terrain_list=tmp_path, overlay=None, overlay_error="",
+            stats={"total_s": 0.0, "textures": 0},
+        )  # fmt: skip
+        maker._record(SQ, ("1 2 3", made))
+        record = meshstore.squares_of(maker.mesh)["+47+011"]
+        assert (xpsquares.AIRPORTS in record) == (airports is not None)
+        assert record["mesh"] == "1 2 3"
 
 
 def test_a_square_waits_for_its_masks_until_the_limit(

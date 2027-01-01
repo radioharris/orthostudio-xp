@@ -8,7 +8,7 @@ Its folder, ``regions/z_xplane_mesh`` (:func:`mesh_dir`), is laid out as a regio
 (``names.own_mesh``: each square's DSF, its terrain list, ``textures/water_transition.png``). Its
 marker (``aoregions.MARKER``) names the Global Scenery it is made from and, for each square made,
 what it was made from (:func:`made_from`): ``{"global_scenery": ..., "squares": {"+47+011":
-{"mesh": ...}}}``, which a start's fingerprints read as a region's squares
+{"mesh": ..., "airports": "yes"}}}``, which a start's fingerprints read as a region's squares
 (``region._fingerprints``): a square made adds, never sets the pack up again. Each square's roads,
 forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions, go to
 ``regions/y_xplane_overlays`` (:func:`overlays_of`).
@@ -27,9 +27,10 @@ forests and buildings, X-Plane's own cut out of its DSF with Build's exclusions,
   (:meth:`Maker.come`). Made once, kept.
 - *Made again.* At a start with X-Plane not running, a square whose X-Plane DSF changed since it
   was made (an update of X-Plane's scenery), made by another version of the engine
-  (:data:`ENGINE`, :data:`MASKED_ENGINE`), with soft banks the other way, or whose masks came, or
-  newer ones, since it was made (:func:`settle`), is taken away: made again as X-Plane comes. Never
-  because its masks are missing: a host that does not answer changes nothing.
+  (:data:`ENGINE`, :data:`MASKED_ENGINE`), without X-Plane's airport list (:func:`airport_list`),
+  with soft banks the other way, or whose masks came, or newer ones, since it was made
+  (:func:`settle`), is taken away: made again as X-Plane comes. Never because its masks are
+  missing: a host that does not answer changes nothing.
 - *Soft banks.* Its water fades into the photo by the shores of each texture it has a mask of
   (``xpmesh.masks_in``), the mask linked beside it (``xpmesh.write_masks``), or made there from
   the mask around it for an airport's texture. Its masks are the host's file of the square,
@@ -59,9 +60,10 @@ from orthostudio.model import TileRef
 
 from . import meshstore
 from .aoregions import regions_dir
-from .geo import dsf_rel_path, tile_name
+from .geo import dsf_rel_path, parse_texture_name, tile_name
 from .meshstore import TERRAIN_LISTS, read_marker, recorded, write_marker
 from .names import SquareError, SquareWaitError, square_list
+from .rings import AIRPORT_ZOOM
 
 if TYPE_CHECKING:
     from .pools import RenewingPool
@@ -235,6 +237,23 @@ def lacks_masks(mesh: Path, square: Square, kinds: object) -> bool:
     return record_stamp(kinds) is None and not none_offered
 
 
+AIRPORTS = "airports"
+"""The key a square's record has when the square was made with X-Plane's airport list."""
+
+
+def lacks_airports(mesh: Path, square: Square, kinds: dict) -> bool:
+    """Return whether ``square`` was made without X-Plane's airport list. An older record does not
+    say it, so look for a texture at the airports' zoom."""
+    if AIRPORTS in kinds:
+        return False
+    try:
+        names = square_list(mesh, square).read_text(encoding="ascii").split()
+    except OSError:
+        return False
+    textures = (parse_texture_name(name) for name in names)
+    return not any(tex is not None and tex.zoom == AIRPORT_ZOOM for tex in textures)
+
+
 def source_of(scenery: Path, square: Square) -> Path:
     """X-Plane's DSF of ``square``: in its Global Scenery ``scenery``, else its demo areas."""
     from orthostudio.dsf.xp12 import global_scenery_dsf
@@ -248,7 +267,8 @@ def settle(
     """X-Plane's mesh ready for a start on ``xplane`` (``scenery.start_meshes``) where it is
     chosen (``scenery.own_sources``): its folder there, naming X-Plane's Global Scenery; with
     X-Plane not running (``running`` False), each square made from another DSF or engine than now,
-    with ``soft_banks`` the other way, or whose masks came, or newer ones, since (its masks folder
+    without X-Plane's airport list, brought up to date first (:func:`airport_list`), with
+    ``soft_banks`` the other way, or whose masks came, or newer ones, since (its masks folder
     whole with another stamp than its record's: never because they are missing), taken away, its
     copy in the ``pack`` first (one whose copy cannot go kept, said, found again at the next start),
     then its record: made again as X-Plane comes and placed again. One made with masks is noted
@@ -280,6 +300,7 @@ def _settle(
 
     (mesh / TERRAIN_LISTS).mkdir(parents=True, exist_ok=True)
     scenery = global_scenery_dir(xplane)
+    airports = airport_list(xplane, log)
     marker = read_marker(mesh)
     squares = recorded(marker)
     on_record = set(squares)  # a square made again keeps its masks folder for it
@@ -303,6 +324,7 @@ def _settle(
             if (tile := tile_from_name(name)) is None
             or not isinstance(kinds, dict)
             or kinds.get("mesh") != now_from((tile.lat, tile.lon), kinds)
+            or (airports is not None and lacks_airports(mesh, (tile.lat, tile.lon), kinds))
         ]
     )
     # the pack's copy first: one placed since the pack was set up stays there otherwise
@@ -334,7 +356,8 @@ def _settle(
     if stale:
         log(
             f"X-Plane's mesh: {len(stale)} square{'' if len(stale) == 1 else 's'} made again as "
-            "X-Plane comes, X-Plane's scenery, the engine, soft banks or its masks changed since "
+            "X-Plane comes, X-Plane's scenery, its airport list, the engine, soft banks or its "
+            "masks changed since "
             f"({', '.join(stale[:3])}" + (f" and {len(stale) - 3} more)" if len(stale) > 3 else ")")
         )
 
@@ -459,19 +482,36 @@ def forget(root: Path, holds: Callable[[Square], bool]) -> int:
     return freed
 
 
-def airport_list(log: Log) -> Path | None:
-    """X-Plane's airport list where the app keeps it (``airports.default_index_path``), which the
-    airports' textures of a square need (:func:`make`); its absence said."""
-    from orthostudio.airports import default_index_path
+def airport_list(xplane: Path | None, log: Log) -> Path | None:
+    """Return X-Plane's airport list, which the airports' textures of a square need
+    (:func:`make`). Make it first from the files of ``xplane`` if it is missing or out of date.
+    If that fails, return the one on the disk, or None and say why."""
+    import sqlite3
 
-    airports = default_index_path()
-    if airports.is_file():
-        return airports
-    log(
-        f"X-Plane's mesh: no airport list ({airports}), its squares have no texture at the "
-        "airports' zoom"
-    )
-    return None
+    from orthostudio.airports import default_index
+    from orthostudio.errors import OsxpError
+
+    why = "X-Plane not found"
+    if xplane is not None:
+        try:
+            return default_index(xplane).db
+        except (OsxpError, OSError, sqlite3.Error) as e:
+            why = str(e)
+    airports = kept_airport_list()
+    if airports is None:
+        log(
+            f"X-Plane's mesh: no airport list ({why}), its squares have no texture at the "
+            "airports' zoom"
+        )
+    return airports
+
+
+def kept_airport_list() -> Path | None:
+    """Return X-Plane's airport list if it is on the disk and this version can read it."""
+    from orthostudio.airports import SCHEMA_VERSION, AirportIndex, default_index_path
+
+    index = AirportIndex(default_index_path())
+    return index.db if index.stats().get("schema_version") == str(SCHEMA_VERSION) else None
 
 
 def make(
@@ -606,7 +646,7 @@ class Maker:
         one of the pack's ``sources``; ``added_to(square, index)``: a square's terrain list into
         the regions' textures; with ``soft_banks``, their water faded through their masks
         downloaded ahead (:class:`Masks`), waited for until ``wait_until()``. ``at_once`` is
-        :class:`Maker`'s. X-Plane's airport list where it is, its absence said once."""
+        :class:`Maker`'s. X-Plane's airport list as the start left it (:func:`settle`)."""
         index = next((i for i, source in enumerate(sources) if is_mesh(source)), None)
         if index is None:
             return cls(mesh_dir(root), None, owner, lambda square: None, log, plans=plans)
@@ -617,7 +657,7 @@ class Maker:
             lambda square: added_to(square, index),
             log,
             plans=plans,
-            airports=airport_list(log),
+            airports=kept_airport_list(),
             masks=Masks(sources[index], root, log) if soft_banks else None,
             wait_until=wait_until,
             early=early,
@@ -781,7 +821,10 @@ class Maker:
         fingerprint, made = result
         name = tile_name(*square)
         marker = read_marker(self.mesh)
-        squares = {**recorded(marker), name: {"mesh": fingerprint}}
+        record = {"mesh": fingerprint}
+        if self.airports is not None:
+            record[AIRPORTS] = "yes"
+        squares = {**recorded(marker), name: record}
         write_marker(self.mesh, {**marker, "squares": squares})
         self.made.add(square)
         self._kept[square] = (_size(self.mesh, square), time.time())

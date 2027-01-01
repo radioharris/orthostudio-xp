@@ -334,7 +334,7 @@ def test_build_is_atomic_and_cleans_tmp(tmp_path: Path, apt_dat: Path) -> None:
     with pytest.raises(FileNotFoundError):
         idx.build(tmp_path / "absent.dat")
     assert idx.db.read_bytes() == before
-    assert not idx.db.with_name("airports.sqlite.tmp").exists()
+    assert not list(tmp_path.glob("airports.sqlite.tmp*"))
     assert idx.get("LFML") is not None
 
 

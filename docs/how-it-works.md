@@ -573,7 +573,8 @@ the link leads to, and lists it once whether it was built alone or added to X-Pl
   library.sqlite   the tiles OrthoStudio XP knows (the Library screen)
   jobs/            build journals
   airports.sqlite  X-Plane's airports and the box of their runways, for the Plan's search, its map
-                   and its count of the airports made sharper
+                   and its count of the airports made sharper, and for Live's map and its sharper
+                   airports on X-Plane's mesh; read again when X-Plane's own file changes
   update.json      the latest version GitHub named, when it was asked,
                    and the version *Not now* was said to
   update/          the installer of a new version while *Install and relaunch* installs it, and
@@ -773,7 +774,7 @@ not before.
 aerodromes and draws those of the view, with their ICAO code, over the photo. Only the fields that
 have a real code are drawn; the rest carry an identifier of X-Plane's own, which says nothing to a
 pilot. It costs no download, the
-list travels with the app, and it answers the question the aerial imagery often does not: is the
+list comes from your X-Plane, and it answers the question the aerial imagery often does not: is the
 field I want inside this square? They appear from zoom 8 in, where there are few enough to read.
 
 **The tiles of a flight plan.** With your SimBrief name in Settings, one button in step 1 reads your

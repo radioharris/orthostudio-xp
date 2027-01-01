@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import contextlib
 import math
-import os
 import re
 import sqlite3
 import time
@@ -26,6 +25,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from orthostudio.errors import OsxpError
+from orthostudio.fsutil import replace, temp_name
 from orthostudio.home import osxp_home
 from orthostudio.install.xplane import detect_xplane, global_scenery_dir, is_xplane_dir
 from orthostudio.model import TileRef
@@ -438,9 +438,7 @@ class AirportIndex:
         stats = BuildStats(source_size=st.st_size, source_mtime_ns=st.st_mtime_ns)
         t0 = time.perf_counter()
         self.db.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.db.with_name(self.db.name + ".tmp")
-        if tmp.exists():
-            tmp.unlink()
+        tmp = temp_name(self.db)  # Build and Live may both be making it
         try:
             con = sqlite3.connect(tmp)
             try:
@@ -498,7 +496,7 @@ class AirportIndex:
                 con.execute("COMMIT")
             finally:
                 con.close()
-            os.replace(tmp, self.db)
+            replace(tmp, self.db)
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise

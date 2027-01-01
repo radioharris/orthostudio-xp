@@ -327,7 +327,7 @@ def cold_mesh(home: Path) -> None:
     xplane``), its folder holding no square of it, each made in flight as X-Plane comes, the user's
     list of X-Plane's airports copied in (``airports.sqlite``, read from X-Plane's own airports,
     nothing built nor downloaded), which says where its squares' textures are at the airports'
-    zoom."""
+    zoom: a Live that does not make the list itself flies with the same textures."""
     import tomllib
 
     from orthostudio.airports import default_index_path

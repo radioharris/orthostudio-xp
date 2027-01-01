@@ -128,9 +128,9 @@ def test_the_regions_installed_and_a_route(tmp_path: Path) -> None:
 
 
 @pytest.mark.anyio
-async def test_the_map_s_api(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from live_helpers import save_settings
-    from orthostudio.live import flightplan
+async def test_the_map_s_api(home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from live_helpers import make_xplane, put_airports, save_settings
+    from orthostudio.live import flightplan, session
     from orthostudio.live.pack import default_pack_dir
     from orthostudio.live.settings import LiveSettings
 
@@ -170,10 +170,14 @@ async def test_the_map_s_api(home: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         # OrthoStudio XP's base map, served beside Live's page
         tile = await client.get("/api/map/BI/6/33/22")
         assert tile.status_code == 204 and tiles  # asked upstream, "no imagery" passed on
-        # airports: from OrthoStudio XP's index only if it is there
-        assert (
-            await client.get("/api/airports/in?west=5&south=45&east=6&north=46")
-        ).status_code == 404
+        # airports: from X-Plane's own file, once X-Plane is found
+        found: list[Path | None] = [None]
+        monkeypatch.setattr(session, "xplane_or_none", lambda: found[0])
+        view = "/api/airports/in?west=5&south=45&east=6&north=46"
+        assert (await client.get(view)).status_code == 404
+        found[0] = make_xplane(tmp_path)
+        put_airports(found[0], ("LFLL", 45.72, 5.08))
+        assert [a["icao"] for a in (await client.get(view)).json()] == ["LFLL"]
         page = (await client.get("/")).text
         assert "static/vendor/leaflet/leaflet.js" in page and 'id="live-map"' in page
 

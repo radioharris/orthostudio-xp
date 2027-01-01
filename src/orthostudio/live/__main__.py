@@ -435,7 +435,7 @@ def xplane_mesh(
             src,
             out / "region",
             out / "overlays" if overlays else None,
-            xpsquares.airport_list(typer.echo),
+            xpsquares.airport_list(xp, typer.echo),
             masks=masks,
         )
     except (OsxpError, ValueError) as exc:
