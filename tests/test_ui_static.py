@@ -6575,6 +6575,8 @@ def test_the_plan_folds_its_long_words_and_keeps_build_in_reach() -> None:
     rules = _css_rules((UI / "styles.css").read_text(encoding="utf-8"))
     bar = next(body for selector, body in rules if selector == ".plan-build")
     assert "position: sticky; bottom: var(--statusbar-h);" in bar
+    shadow = next(body for selector, body in rules if selector == ".plan-build, .settings-actions")
+    assert "box-shadow: 0 2px 0 var(--bg);" in shadow  # no line of the page shows under it
 
 
 def test_one_field_takes_tile_names_or_the_coordinates_of_a_point() -> None:

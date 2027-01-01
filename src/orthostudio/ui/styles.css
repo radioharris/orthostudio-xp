@@ -933,6 +933,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }  /* 
 .plan-zones > :first-child { margin-top: 0; }
 /* Keep the build's buttons and its cost in reach at the foot of the window. */
 .plan-build { position: sticky; bottom: var(--statusbar-h); z-index: 5; margin-top: calc(-1 * var(--block-gap)); padding: 12px 0; background: var(--bg); }
+/* cover the thin gap some screen scales leave between these bars and the status bar */
+.plan-build, .settings-actions { box-shadow: 0 2px 0 var(--bg); }
 .plan-build > .help { margin: 0 0 var(--gap); text-align: right; }
 .plan-build > .actions-build { justify-content: flex-end; margin-top: 0; }
 .plan-build .btn { min-height: 38px; padding: 0 18px; }
