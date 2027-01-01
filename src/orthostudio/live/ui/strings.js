@@ -556,7 +556,7 @@ export const STRINGS = {
     "welcome.live_1": "The ortho is built as you fly, ahead of the aircraft.",
     "welcome.live_2":
       "Choose your departure in X-Plane and take off; or preload it in Live, and X-Plane starts at once.",
-    "welcome.live_3": "Needs the internet in flight, and a ready-made mesh for now (Europe, North America…).",
+    "welcome.live_3": "Needs the internet in flight.",
     "welcome.live_choose": "Choose Live",
     "welcome.build_title": "Build my tiles",
     "welcome.build_1": "Prepare the regions you fly over in advance, at the best quality.",
@@ -1261,8 +1261,7 @@ export const STRINGS = {
     "welcome.live_1": "L'ortho se construit pendant que vous volez, devant l'avion.",
     "welcome.live_2":
       "Choisissez votre départ dans X-Plane et décollez ; ou préchargez-le dans Live, et X-Plane démarre aussitôt.",
-    "welcome.live_3":
-      "Il faut internet pendant le vol, et un mesh déjà prêt pour l'instant (Europe, Amérique du Nord…).",
+    "welcome.live_3": "Il faut internet pendant le vol.",
     "welcome.live_choose": "Choisir Live",
     "welcome.build_title": "Construire mes tuiles",
     "welcome.build_1": "Préparez à l'avance les régions que vous survolez, à la qualité maximale.",
