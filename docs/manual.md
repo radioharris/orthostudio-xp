@@ -23,7 +23,7 @@ its tooltip says them in words. The Plan's map comes over the tile, drawn as X-P
 the tile's own files: nothing is downloaded. Any tile built by OrthoStudio XP can have its clouds
 replaced, whatever version built it.
 
-![The Library: the tile +24-102 with its cloud's badges, 3 replaced and 1 waiting for Apply, and the bin in its Clouds column](images/manual/clouds-library.png)
+![The Library: the tile +24-102 with its cloud's badges, 3 replaced, 1 waiting for Apply and 17 found, and the bin in its Clouds column](images/manual/clouds-library.png)
 
 ### 2. Look for the clouds
 
@@ -181,7 +181,7 @@ dimmed and one at work a spinner; a badge counts the clouds found that wait for 
 a search found none, no badge when the tile was never searched), and the tooltip says the last
 failure, if any. The rest of the app can be used meanwhile.
 
-![The Library: four Amazon tiles ticked, the line "Clouds: -03-051 search 28 % · -03-050 images (54) · …" with Stop, the yellow note, a spinner in each tile's Clouds cell](images/manual/clouds-batch.png)
+![The Library during a search of four Amazon tiles: the line "Clouds: -03-051 search 62 % · -02-051 search 57 % · …" with Stop, the yellow note, a spinner in the Clouds cell of each tile at work, and the 200 clouds found in the tile already searched](images/manual/clouds-batch.png)
 
 **Stop**, or quitting the app, ends them all: a tile searched keeps its clouds, one still searching
 or waiting is not searched, and one stopped before its Apply is left as it was, nothing ticked.

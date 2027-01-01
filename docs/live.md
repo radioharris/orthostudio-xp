@@ -3,7 +3,7 @@
 Aerial imagery under your aircraft wherever you fly, downloaded while you fly, with no tiles to
 build first. OrthoStudio XP Live comes with OrthoStudio XP.
 
-![Live's window in flight near Toulouse: on the left the map, the aircraft at its centre and the textures built around it coloured by how sharp they are, sharper still around the airports; on the right Live's state, the photo source and its zoom, the flight's altitude, speed and position, and the textures being built](images/live/flight.png)
+![Live's window in flight after leaving Nice: on the left the map, the aircraft at its centre on its route and the textures built around it coloured by how sharp they are, sharper still around the airports; on the right Live's state, the photo source and its zoom, the flight's altitude, speed and position, and the textures being built](images/live/flight.png)
 
 This guide is for pilots: what Live does, what you do, and why it asks for so few settings.
 
@@ -144,7 +144,6 @@ are deleted then, freeing their room: Live always flies the server's latest mesh
    edge*, both may then say « Preparing the ground: 36 squares » for a few seconds at the
    first flight, while the files X-Plane reads for the squares round you are made. X-Plane's own
    window looks frozen meanwhile: it is waiting, it has not crashed.
-   ![Live preparing a departure from Munich: its state says it builds the ortho around EDDM, with a bar, the textures left, the seconds gone by and the download rate](images/live/departure.png)
 
 4. **Fly**, anywhere. Another flight started from X-Plane's menu waits the same way. A new location
    chosen in flight from the Flight Configuration screen waits too: X-Plane stays paused on that
@@ -311,7 +310,7 @@ to. The subjects:
 The search looks in every subject. The settings apply with Save, at the next start. *Old layout*
 brings back every card on one page, with the same settings.
 
-![Live's Settings: the list of subjects, then the mesh by region with what each downloads and an Install button](images/live/settings.png)
+![Live's Settings: the list of subjects, then the choice of the mesh, the roads, forests and buildings, and your own tiles](images/live/settings.png)
 
 ## The zoom
 

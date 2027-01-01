@@ -21,8 +21,8 @@ Stream them as you fly, or build tiles to keep.
 <th width="50%"><b>Build</b>, tiles to keep</th>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/live/flight.png" alt="Live's window in flight near Toulouse: the map with the aircraft and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures" width="100%"></td>
-<td width="50%"><img src="docs/images/plan.png" alt="The Plan page: the map of Europe, the tiles already in X-Plane outlined in green over the Alps, three tiles chosen in blue near Paris with a sharper zone drawn over them in orange, and beside it the steps of a build" width="100%"></td>
+<td width="50%"><img src="docs/images/live/flight.png" alt="Live's window in flight after leaving Nice: the map with the aircraft on its route and the textures built around it, coloured by how sharp they are; beside it the state, the flight and the textures" width="100%"></td>
+<td width="50%"><img src="docs/images/plan.png" alt="The Plan page: the map of the Alps with the tiles already in X-Plane outlined in green, four tiles chosen in blue around Milan with two sharper zones drawn over them, and beside it the steps of a build" width="100%"></td>
 </tr>
 <tr>
 <td width="50%">Real photos ready ahead of your aircraft wherever you fly, with nothing to build first. X-Plane never waits in flight. It needs the internet for the photos; the ground is X-Plane's own, nothing to install first.</td>
