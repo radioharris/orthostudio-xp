@@ -1349,7 +1349,7 @@ export async function mockApi(method, path, body, options = {}) {
   }
   if (p === "/api/flightplan" && method === "POST") {
     // A kept route computed again: the demo has one plan, the one it kept.
-    return mockFile("flightplan");
+    return { ...(await mockFile("flightplan")), radius_km: body.radius_km };
   }
   if (p === "/api/status") {
     // fail=slow-status: the status took long on users' Windows, and the page waited for it with
@@ -3047,10 +3047,11 @@ function tileLat(name) {
  */
 function keepInPlace(el, fn) {
   const top = el?.getBoundingClientRect?.().top;
-  fn();
-  if (!el || !Number.isFinite(top)) return;
+  const result = fn();
+  if (!el || !Number.isFinite(top)) return result;
   const moved = el.getBoundingClientRect().top - top;
   if (Math.abs(moved) > 1) window.scrollBy(0, moved);
+  return result;
 }
 
 let sweepBefore = null;
@@ -3350,30 +3351,27 @@ function loadSettingsPatches() {
 }
 
 /**
- * The tiles a text asks for: tile names, or the latitude and longitude of one point, with a
- * decimal point or comma. `error`: why there are none.
+ * Read step 1's *Airport or tile* field. Return `names` for tile names, `at` for a latitude and a
+ * longitude (with a decimal point or a comma), or `error` for a point off the globe or a tile name
+ * mistyped. Return null for anything else, which may be an airport.
  */
-export function tilesTyped(text) {
+export function placeTyped(text) {
   const point = /^\s*([+-]?\d+(?:[.,]\d+)?)\s*[\s,;]\s*([+-]?\d+(?:[.,]\d+)?)\s*$/.exec(text);
   if (point) {
     const [lat, lon] = point.slice(1).map((x) => Number(x.replace(",", ".")));
-    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return { names: [], error: t("plan.latlon_invalid") };
-    return { names: [tileName(lat, lon)] };
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return { error: t("plan.latlon_invalid") };
+    return { at: { lat, lon } };
   }
-  const names = text.split(/[\s,;]+/).filter(Boolean);
-  const bad = names.filter((x) => !TILE_RE.test(x));
-  if (bad.length) return { names: [], error: t("plan.tile_invalid", { value: bad.join(" ") }) };
-  return { names };
+  const words = text.split(/[\s,;]+/).filter(Boolean);
+  const others = words.filter((x) => !TILE_RE.test(x));
+  if (words.length && !others.length) return { names: words };
+  const mistyped = others.filter((x) => /^[+-]\d/.test(x)); // no airport code starts with a sign
+  return mistyped.length ? { error: t("plan.place_unknown", { value: mistyped.join(" ") }) } : null;
 }
 
-function addTilesFromText() {
-  const input = $("tiles-text");
-  const { names, error } = tilesTyped(input.value);
-  showWayError(error, "tiles-text-error");
-  if (!names.length) return;
-  showPlanError(null);
-  keepInPlace(input, () => sayTilesInBuild(addTiles(names)));
-  input.value = "";
+/** Return the radius typed in a field, in kilometres, or `otherwise` if it holds no number. */
+function radiusTyped(id, otherwise) {
+  return Math.max(1, Math.min(300, Number($(id).value) || otherwise));
 }
 
 /** Every 1° cell intersecting the bounding box of the circle. */
@@ -3461,7 +3459,7 @@ function renderPlanXplane() {
   $("plan-xplane-text").textContent = text || "";
 }
 
-// -- ICAO combobox
+// -- the airports listed under step 1's field
 
 let icaoTimer = 0;
 let icaoResults = [];
@@ -3477,37 +3475,57 @@ function renderIcaoList() {
       h("span", { class: "icao" }, a.icao), h("span", { class: "name" }, a.name || ""));
     list.append(li);
   });
+  // open the list above the field when the build's bar leaves no room under it
+  const bottom = Math.min(window.innerHeight, document.querySelector(".plan-build").getBoundingClientRect().top);
+  list.classList.toggle("is-above", bottom - input.getBoundingClientRect().bottom < list.offsetHeight);
   if (icaoActive >= 0) input.setAttribute("aria-activedescendant", `icao-opt-${icaoActive}`);
   else input.removeAttribute("aria-activedescendant");
 }
 
-function pickAirport(a) {
-  state.airport = a;
-  $("icao-input").value = a.icao;
+/** Close the list, and drop the search that would open it again. */
+function closeIcaoList() {
+  clearTimeout(icaoTimer);
+  icaoTimer = 0;
   icaoResults = [];
   icaoActive = -1;
   renderIcaoList();
+}
+
+/** Keep the airport of step 1's field, null when the text changes, and pin it on the map. */
+function setAirport(a) {
+  state.airport = a;
+  planMap?.airportChanged();
+}
+
+function pickAirport(a) {
+  setAirport(a);
+  $("icao-input").value = a.icao;
+  closeIcaoList();
   planMap?.goTo(a.lat, a.lon);
 }
 
 function onIcaoInput() {
   const q = $("icao-input").value.trim();
-  state.airport = null;
-  clearTimeout(icaoTimer);
-  if (q.length < 2) {
-    icaoResults = [];
-    renderIcaoList();
+  setAirport(null);
+  showWayError(null);
+  if (q.length < 2 || placeTyped(q)) {
+    closeIcaoList();
     return;
   }
-  icaoTimer = setTimeout(async () => {
+  clearTimeout(icaoTimer);
+  const timer = setTimeout(async () => {
+    let found = [];
     try {
-      icaoResults = await api("GET", `/api/airports?q=${encodeURIComponent(q)}`);
+      found = await api("GET", `/api/airports?q=${encodeURIComponent(q)}`);
     } catch (_e) {
-      icaoResults = [];
+      /* no list, but a code typed in full can still be added */
     }
+    if (timer !== icaoTimer) return; // the text changed, or the list was closed, while waiting
+    icaoResults = found;
     icaoActive = icaoResults.length ? 0 : -1;
     renderIcaoList();
   }, 200);
+  icaoTimer = timer;
 }
 
 function onIcaoKey(ev) {
@@ -3522,60 +3540,60 @@ function onIcaoKey(ev) {
   } else if (ev.key === "Enter") {
     ev.preventDefault();
     if (icaoActive >= 0 && icaoResults[icaoActive]) pickAirport(icaoResults[icaoActive]);
-    else addTilesFromIcao();
+    else addTilesFromPlace();
   } else if (ev.key === "Escape") {
-    icaoResults = [];
-    renderIcaoList();
+    closeIcaoList();
   }
 }
 
-/** What went wrong with one of step 1's ways to choose tiles (an airport, a flight plan, names),
- * said right under it. */
+/** Show what went wrong with an airport, a point or a flight plan right under its line. */
 function showWayError(message, id = "way-error") {
   const box = $(id);
   box.textContent = message || "";
   box.hidden = !message;
 }
 
-async function addTilesFromIcao() {
-  const code = $("icao-input").value.trim().toUpperCase();
-  if (!code) return;
-  let airport = state.airport && state.airport.icao === code ? state.airport : null;
-  if (!airport) {
-    try {
-      airport = await api("GET", `/api/airports/${encodeURIComponent(code)}`);
-    } catch (err) {
-      showWayError(airportTrouble(err, code));
-      return;
-    }
+/** Return the `airport` whose code was typed, or `error`. */
+async function airportTyped(text) {
+  const code = text.toUpperCase();
+  if (state.airport?.icao === code) return { airport: state.airport };
+  try {
+    return { airport: await api("GET", `/api/airports/${encodeURIComponent(code)}`) };
+  } catch (err) {
+    return { error: airportTrouble(err, text) };
   }
-  showWayError(null);
-  planMap?.goTo(airport.lat, airport.lon); // a code typed in full is a choice too
-  const r = Math.max(1, Number($("radius-input").value) || 15);
-  const names = tilesAround(airport.lat, airport.lon, r);
-  keepInPlace($("icao-add"), () => sayTilesInBuild(addTiles(names)));
-  toast(t("plan.icao_added", { icao: airport.icao, name: airport.name || "", n: names.length, r }));
+}
+
+/** Choose the tiles the field asks for and bring the map there. For an airport or a point, choose
+ * the tiles within the radius typed beside it. */
+async function addTilesFromPlace() {
+  const text = $("icao-input").value.trim();
+  if (!text) return;
+  closeIcaoList();
+  const { names, at, airport, error } = placeTyped(text) || (await airportTyped(text));
+  if ($("icao-input").value.trim() !== text) return; // the text changed while waiting
+  showWayError(error);
+  if (error) return;
+  showPlanError(null);
+  if (airport) setAirport(airport);
+  const first = names && parseTile(names[0]);
+  const { lat, lon } = airport || at || { lat: first.lat + 0.5, lon: first.lon + 0.5 };
+  planMap?.goTo(lat, lon);
+  const r = radiusTyped("radius-input", 15);
+  const tiles = names || tilesAround(lat, lon, r);
+  keepInPlace($("icao-add"), () => sayTilesInBuild(addTiles(tiles)));
+  if (names) return;
+  const place = airport ? `${airport.icao} ${airport.name || ""}`.trim() : text;
+  toast(t("plan.place_added", { place, n: tiles.length, r }));
+}
+
+/** Say why an airport was not found. The engine answers 404 for a code it does not know, and
+ * another error when it has no airport list, for example without X-Plane's folder. */
+function airportTrouble(err, text) {
+  return err.status === 404 ? t("plan.place_unknown", { value: text }) : errorWords(err);
 }
 
 // ------------------------------------------------------------------ Plan: the flight plan
-
-/**
- * What to say when the engine could not answer about an airport.
- *
- * It tells a code it does not hold (404) from a machine with no airport database at all (503,
- * "set the X-Plane folder in Settings"), and the page said "unknown ICAO code" to both, sending
- * a user hunting for a typo that was not there (found in review, 2026-09-23). The page keeps its
- * own words for a code that really is unknown, since they are translated and the engine's are
- * about a latitude.
- */
-function airportTrouble(err, code) {
-  if (err instanceof ApiError && err.status !== 404) {
-    const d = errorDetail(err);
-    if (d?.code) return codeWords(d).filter(Boolean).join(" ");
-    return errorMessage(err);
-  }
-  return t("plan.icao_unknown", { icao: code });
-}
 
 /** What reads a plan now: "simbrief", "file" (the dialog and the file) or "kept" (the plan kept
  * between two visits), `null` when nothing does. One at a time; each button names its own wait. */
@@ -3597,6 +3615,11 @@ function forgetFlightPlan() {
   planMap?.routeChanged();
 }
 
+/** Show the engine's error under the flight plan's buttons, in the page's own words. */
+function showFlightPlanError(err) {
+  showWayError(errorWords(err), "flightplan-error");
+}
+
 /**
  * Step 1's button: the pilot's last SimBrief plan, its squares chosen, the map brought to it.
  *
@@ -3609,12 +3632,9 @@ async function loadFlightPlan() {
   showWayError(null, "flightplan-error");
   renderFlightPlan();
   try {
-    const r = Math.max(1, Math.min(300, Number($("radius-input").value) || 15));
-    const plan = await api("GET", `/api/flightplan/simbrief?radius_km=${r}`);
-    replaceFlightPlan(plan);
+    replaceFlightPlan(await api("GET", "/api/flightplan/simbrief"));
   } catch (err) {
-    const d = errorDetail(err);
-    showWayError(d?.code ? codeWords(d).filter(Boolean).join(" ") : errorMessage(err), "flightplan-error");
+    showFlightPlanError(err);
   } finally {
     flightPlanLoading = null;
     renderFlightPlan();
@@ -3635,34 +3655,78 @@ async function openFlightPlanFile() {
   showWayError(null, "flightplan-error");
   renderFlightPlan();
   try {
-    const r = Math.max(1, Math.min(300, Number($("radius-input").value) || 15));
     const start = pageKept(PLAN_FOLDER_KEY); // none yet: the engine chooses the folder
-    const plan = await api("POST", "/api/flightplan/file", { radius_km: r, prompt: t("flightplan.open_prompt"), start });
+    const plan = await api("POST", "/api/flightplan/file", { prompt: t("flightplan.open_prompt"), start });
     if (!plan?.chosen) return;
     pageKeep(PLAN_FOLDER_KEY, plan.folder);
     replaceFlightPlan(plan);
   } catch (err) {
-    const d = errorDetail(err);
-    showWayError(d?.code ? codeWords(d).filter(Boolean).join(" ") : errorMessage(err), "flightplan-error");
+    showFlightPlanError(err);
   } finally {
     flightPlanLoading = null;
     renderFlightPlan();
   }
 }
 
-/** A plan in place of the one before: its squares chosen, its levels at their defaults. */
+/** Choose the tiles of `fp` and drop those of the plan before, except the ones chosen by hand. */
+function chooseFlightPlan(fp) {
+  const before = state.flightPlan ? withoutPlan(state.tiles, state.flightPlan, state.byHand) : state.tiles;
+  const added = withPlan(before, fp, { cap: MAX_BUILD_TILES, building: tilesInBuilds(activeJobs()) });
+  state.tiles = added.tiles;
+  setFlightPlanState({ ...fp, cut: added.cut, lastKept: added.lastKept });
+  selectionChanged();
+  return added;
+}
+
+/** Replace the flight plan with one just read, with its levels and its radius at their defaults. */
 function replaceFlightPlan(plan) {
-  if (state.flightPlan) state.tiles = withoutPlan(state.tiles, state.flightPlan, state.byHand);
   const fp = newFlightPlan(plan, defaultLevels(planZl(), sourceMaxZl()));
-  const added = withPlan(state.tiles, fp, { cap: MAX_BUILD_TILES, building: tilesInBuilds(activeJobs()) });
-  keepInPlace($("flightplan-load"), () => {
-    state.tiles = added.tiles;
-    setFlightPlanState({ ...fp, cut: added.cut, lastKept: added.lastKept });
-    selectionChanged();
-  });
+  const added = keepInPlace($("flightplan-load"), () => chooseFlightPlan(fp));
   planMap?.routeChanged(true);
-  sayTilesInBuild({ skipped: added.skipped });
+  sayTilesInBuild(added);
   toast(t("flightplan.loaded", { from: plan.from, to: plan.to, n: planGroups().size - added.cut - added.skipped.length }));
+}
+
+/** The radius just typed for the flight plan, `{ km, answer }`, until the engine has answered.
+ * `answer` is a promise, false when the engine refused the radius. */
+let newRadius = null;
+
+/** Choose the tiles of the same route again with the radius typed in the plan's box. Keep the
+ * levels, the tiles taken out and the tick beside the route. */
+function setFlightPlanRadius() {
+  if (!state.flightPlan) return; // the box closed while its field had the focus
+  const { plan } = state.flightPlan;
+  const asked = { km: radiusTyped("flightplan-radius", plan.radius_km) };
+  // the plan was deleted or replaced, or another radius typed, while waiting
+  const late = () => newRadius !== asked || state.flightPlan?.plan !== plan;
+  const choose = async () => {
+    try {
+      const { from, to, points } = plan;
+      const wanted = await api("POST", "/api/flightplan", { from, to, points, radius_km: asked.km });
+      if (late()) return true;
+      const fp = restoredPlan(wanted, state.flightPlan);
+      const added = keepInPlace($("flightplan-radius"), () => chooseFlightPlan(fp));
+      planMap?.routeChanged();
+      sayTilesInBuild(added);
+      return true;
+    } catch (err) {
+      if (late()) return true;
+      showFlightPlanError(err);
+      return false;
+    } finally {
+      if (newRadius === asked) newRadius = null;
+      renderFlightPlan();
+    }
+  };
+  showWayError(null, "flightplan-error");
+  newRadius = asked;
+  asked.answer = choose();
+}
+
+/** Wait for the tiles of the radius just typed. Return false when the engine refused it. */
+async function radiusSettled() {
+  while (newRadius) if (!(await newRadius.answer)) return false;
+  return true;
 }
 
 /** The flight plan's own button: the plan and its squares go, those chosen by hand stay. */
@@ -3691,18 +3755,7 @@ function setFlightPlanLevel(group, value) {
 function setFlightPlanAlong(on) {
   const fp = state.flightPlan;
   if (!fp || (fp.along !== false) === on) return;
-  if (on) {
-    const wanted = { ...fp, along: true };
-    const added = withPlan(state.tiles, wanted, { cap: MAX_BUILD_TILES, building: tilesInBuilds(activeJobs()) });
-    state.tiles = added.tiles;
-    setFlightPlanState({ ...wanted, cut: added.cut, lastKept: added.lastKept });
-    sayTilesInBuild({ skipped: added.skipped });
-  } else {
-    state.tiles = withoutPlan(state.tiles, fp, state.byHand, "along");
-    setFlightPlanState({ ...fp, along: false, cut: 0, lastKept: null });
-  }
-  selectionChanged();
-  renderTilesBuilt();
+  sayTilesInBuild(chooseFlightPlan({ ...fp, along: on }));
   planMap?.planChanged();
 }
 
@@ -3729,11 +3782,7 @@ async function restoreFlightPlan() {
   try {
     const plan = await api("POST", "/api/flightplan", saved.route);
     if (pageKept(PLAN_KEY) !== text) return; // forgotten, or replaced, meanwhile
-    const fp = restoredPlan(plan, saved);
-    const added = withPlan(state.tiles, fp, { cap: MAX_BUILD_TILES, building: tilesInBuilds(activeJobs()) });
-    state.tiles = added.tiles;
-    setFlightPlanState({ ...fp, cut: added.cut, lastKept: added.lastKept });
-    selectionChanged();
+    chooseFlightPlan(restoredPlan(plan, saved));
     planMap?.routeChanged();
   } catch {
     /* kept as it is: the next visit asks again */
@@ -3780,6 +3829,7 @@ function renderFlightPlan() {
   }
   $("flightplan-along-on").checked = alongOn;
   $("flightplan-along-zl").disabled = !alongOn;
+  $("flightplan-radius").value = String(newRadius?.km ?? fp.plan.radius_km);
   const notes = [];
   if (fp.cut) notes.push(t("flightplan.cut", { tile: fp.lastKept || fp.plan.from, n: fp.cut, max: MAX_BUILD_TILES }));
   if (fp.plan.left_out) notes.push(t("flightplan.left_out", { n: fp.plan.left_out }));
@@ -4163,6 +4213,10 @@ async function build(install) {
   if (state.planError?.from !== "estimate") showPlanError(null);
   renderBuildActions();
   try {
+    if (!(await radiusSettled())) {
+      $("flightplan-error").scrollIntoView({ block: "center" }); // step 1 may be out of sight
+      return;
+    }
     // The cost of the last change first: a build refused by the estimate does not start (the
     // note over the buttons says why). A disk that may run short is said, not a reason to refuse:
     // the figure is an estimate, and a disk that fills up stops a build cleanly.
@@ -8092,7 +8146,7 @@ function showSettingsError(e) {
   const d = errorDetail(e);
   // a number out of its range: the field's name and the values it takes, not the setting's key
   const refused = d?.code === "CFG_VALUE_INVALID" ? refusedValueText(d.context, state.schema) : null;
-  const detail = refused || (d?.code ? codeWords(d).filter(Boolean).join(" ") : errorMessage(e));
+  const detail = refused || errorWords(e);
   err.textContent = t("settings.invalid", { detail });
 }
 
@@ -8131,12 +8185,12 @@ async function loadProfiles() {
     state.profiles = null;
     // an engine from before the profiles has no route, which its banner says; a file it cannot
     // read is said at the top of Settings
-    state.profilesError = e instanceof ApiError && e.status === 404 ? null : profileErrorText(e);
+    state.profilesError = e instanceof ApiError && e.status === 404 ? null : errorWords(e);
   }
 }
 
-/** An error about the profiles in the page's words, without its code. */
-function profileErrorText(e) {
+/** Say an error in the page's words, without its code. */
+function errorWords(e) {
   const d = errorDetail(e);
   return d?.code ? codeWords(d).filter(Boolean).join(" ") : errorMessage(e);
 }
@@ -8336,7 +8390,7 @@ async function switchProfile(name) {
     renderSettings(t("settings.profile_switched", { name: state.profiles.current }));
     renderPlanSettings();
   } catch (e) {
-    toast(profileErrorText(e), "fail");
+    toast(errorWords(e), "fail");
     await loadProfiles();
   } finally {
     state.profileBusy = false;
@@ -8366,7 +8420,7 @@ async function renameProfile(value) {
     renderPlanSettings();
     queueMicrotask(() => $("settings-profile-select")?.focus());
   } catch (e) {
-    state.profileError = profileErrorText(e);
+    state.profileError = errorWords(e);
   } finally {
     state.profileBusy = false;
     renderProfiles();
@@ -8389,7 +8443,7 @@ async function deleteProfile() {
     renderPlanSettings();
     toast(message);
   } catch (e) {
-    state.profileError = profileErrorText(e);
+    state.profileError = errorWords(e);
   } finally {
     state.profileBusy = false;
     renderProfiles();
@@ -8586,22 +8640,11 @@ async function boot() {
   });
   $("theme-btn").addEventListener("click", () => applyTheme(themeAsked()));
 
-  $("tiles-text").addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-      addTilesFromText();
-    }
-  });
-  $("tiles-text").addEventListener("change", addTilesFromText);
-  $("tiles-text-add").addEventListener("click", addTilesFromText);
   $("tiles-clear").addEventListener("click", clearTiles);
   $("icao-input").addEventListener("input", onIcaoInput);
   $("icao-input").addEventListener("keydown", onIcaoKey);
-  $("icao-input").addEventListener("blur", () => {
-    icaoResults = [];
-    renderIcaoList();
-  });
-  $("icao-add").addEventListener("click", addTilesFromIcao);
+  $("icao-input").addEventListener("blur", closeIcaoList);
+  $("icao-add").addEventListener("click", addTilesFromPlace);
   $("sources-open").addEventListener("click", openSources);
   $("sources-close").addEventListener("click", () => $("sources-dialog").close());
   $("source-try").addEventListener("click", trySource);
@@ -8630,6 +8673,7 @@ async function boot() {
     $(`flightplan-${group}-zl`).addEventListener("change", (ev) => setFlightPlanLevel(group, ev.target.value));
   }
   $("flightplan-along-on").addEventListener("change", (ev) => setFlightPlanAlong(ev.target.checked));
+  $("flightplan-radius").addEventListener("change", setFlightPlanRadius);
   // the night textures: the Plan's own choice, kept from one visit to the next
   const night = $("night-check");
   night.checked = pageKept("osxp.night") === "on";
@@ -8794,6 +8838,7 @@ async function boot() {
     clear,
     tiles: () => state.tiles,
     route: () => state.flightPlan?.plan ?? null,
+    airport: () => state.airport,
     toggleTile,
     // a zone drawn outside the chosen tiles offers to add its own (a user, 2026-09-18)
     chooseTiles: (names) => sayTilesInBuild(addTiles(names)),

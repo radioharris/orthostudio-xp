@@ -8,7 +8,7 @@ sphere: three routes that parted on a long leg, KJFK to EGLL counting 84 squares
 circle crosses 89, 83 of them others (review of 2026-09-23). Here the plan's points are joined by
 great circles, cut into steps of :data:`STEP_KM`, and that one path is what the page draws and what
 the squares are counted on: every square the path enters, corners included, and every square within
-the airport field's radius of it, since a square seven kilometres beside the route is seen from the
+the given radius, since a square seven kilometres beside the route is seen from the
 aircraft (a user, 2026-09-25).
 
 Nothing here reads a file or the network but :func:`has_scenery`, which asks whether X-Plane has a
@@ -197,7 +197,7 @@ def squares_near(
 
     The squares the path enters are always there, found exactly; with a radius, so is every square
     whose nearest point lies within it of a point of the path, sampled every ``step_km`` (the rule
-    of the airport field, ``airports.tiles_within``, along the whole flight). The route passed seven
+    of ``airports.tiles_within``, along the whole flight). The route passed seven
     kilometres from the corner of +46+011 without choosing it, and that square is seen from the
     aircraft (a user, 2026-09-25).
     """
@@ -244,7 +244,7 @@ def plan_of(
     """The squares of a flight plan and the line that shows them.
 
     ``ends``: the squares within ``radius_km`` of the departure, then of the arrival (the same
-    rule as the airport field). ``along``: every other square within ``radius_km`` of the path
+    rule as a point on the map). ``along``: every other square within ``radius_km`` of the path
     (:func:`squares_near`), in the order it is flown, which is the order a plan too long for one
     build is cut in. ``has_land``, when given, leaves out the squares X-Plane has no scenery for and
     counts them in ``left_out``.

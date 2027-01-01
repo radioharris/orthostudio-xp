@@ -38,10 +38,10 @@ changes it.
 
 ## What you get
 
-- **A map to choose from.** Click the squares you want or draw a rectangle over them, and draw
-  sharper zones around airports or where you fly low. It shows the aerial imagery or the street
-  map, the airports with their ICAO codes, the tiles you already have, and what the view is worth
-  on the ground in the zoom levels a build works in.
+- **A map to choose from.** Click the squares you want or draw a rectangle over them, or type an
+  airport or a tile's name, and draw sharper zones around airports or where you fly low. It shows
+  the aerial imagery or the street map, the airports with their ICAO codes, the tiles you already
+  have, and what the view is worth on the ground in the zoom levels a build works in.
 - **The cost before you build**: disk space, download and time, then build and install in one
   click. Squares of open sea are left out and said, as there is nothing to build there.
 - **Works, as it happens.** A bar for every step of every tile, the time left, errors that say what
@@ -123,8 +123,8 @@ changes it.
     it would hide them. Unchecked in that list, it stays unchecked. If you turn the lights off while
     X-Plane runs, the floodlights stay until you quit X-Plane, or until OrthoStudio XP next opens.
 - **The tiles of a flight plan.** Your last SimBrief plan, or a plan file from Little Navmap
-  (`.lnmpln`) or exported for X-Plane (`.fms`), chooses the tiles along its route, within the
-  radius you set.
+  (`.lnmpln`) or exported for X-Plane (`.fms`), chooses the tiles along its route, within 15 km or
+  the radius you set in its box.
 - **Hand-made mesh patches**, those published for Ortho4XP included, read as they come.
 - **Airports out of the water.** Water OpenStreetMap draws inside an aerodrome, under or against
   its runways, taxiways and aprons, becomes land, so taxiway bridges, piers and aerodromes in a

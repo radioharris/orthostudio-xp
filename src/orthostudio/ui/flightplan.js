@@ -107,12 +107,10 @@ export function withPlan(tiles, fp, { cap, building = new Set() }) {
   return { tiles: out, skipped, cut, lastKept };
 }
 
-/** The selection without the plan, or without one group of it: those squares go, except the ones
- * also chosen by hand. */
-export function withoutPlan(tiles, fp, byHand, group = null) {
+/** The selection without the plan: its squares go, except the ones also chosen by hand. */
+export function withoutPlan(tiles, fp, byHand) {
   const groups = groupsOf(fp);
-  const gone = (name) => groups.has(name) && (group === null || groups.get(name) === group);
-  return tiles.filter((name) => byHand.has(name) || !gone(name));
+  return tiles.filter((name) => byHand.has(name) || !groups.has(name));
 }
 
 /** The plan with one more square taken out of it by the pilot (a chip's ×, a click, a sweep). */
@@ -182,7 +180,7 @@ export function readSaved(text) {
   };
 }
 
-/** A saved plan brought back: the engine's answer for its route, computed again, with the levels,
+/** The same route computed again by the engine, for a saved plan or a new radius, with the levels,
  * the squares taken out and the tick the pilot left. */
 export function restoredPlan(plan, saved) {
   return { ...newFlightPlan(plan, saved.levels), excluded: [...saved.excluded], along: saved.along };

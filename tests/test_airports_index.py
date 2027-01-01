@@ -217,12 +217,14 @@ def test_search_ranking_exact_then_prefix_then_name(tmp_path: Path) -> None:
         "1 0 0 0 LFM Lfml lookalike\n1302 datum_lat 1\n1302 datum_lon 1\n"
         "1 0 0 0 LFMN Nice\n1302 datum_lat 2\n1302 datum_lon 2\n"
         "1 0 0 0 ZZZZ Contains lfm in name\n1302 datum_lat 3\n1302 datum_lon 3\n"
+        "1 0 0 0 AAAA Venice\n1302 datum_lat 4\n1302 datum_lon 4\n"
         "99\n",
         encoding="utf-8",
     )
     idx = AirportIndex(tmp_path / "db.sqlite")
     idx.build(apt)
     assert [a.icao for a in idx.search("LFM")] == ["LFM", "LFMN", "ZZZZ"]
+    assert [a.icao for a in idx.search("nice")] == ["LFMN", "AAAA"]  # a name's start first
 
 
 def test_search_limit_empty_and_kinds(index: AirportIndex) -> None:

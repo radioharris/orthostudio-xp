@@ -619,7 +619,8 @@ class AirportIndex:
     def search(
         self, q: str, limit: int = 10, *, kinds: Iterable[str] | None = None
     ) -> list[Airport]:
-        """Identifier prefix or name substring, case-insensitive, ranked."""
+        """Identifier prefix or name substring, case-insensitive: the identifiers first, then the
+        names that start with the text, then those that hold it."""
         text = q.strip()
         if not text or limit <= 0 or not self.db.exists():
             return []
@@ -637,7 +638,8 @@ class AirportIndex:
             f"SELECT {_COLUMNS}, "
             "CASE WHEN icao = ?1 OR ident = ?1 THEN 0 "
             "     WHEN (icao >= ?2 AND icao < ?3) OR (ident >= ?4 AND ident < ?5) THEN 1 "
-            "     ELSE 2 END AS rank "
+            "     WHEN instr(name_lc, ?6) = 1 THEN 2 "
+            "     ELSE 3 END AS rank "
             "FROM airports "
             "WHERE ((icao >= ?2 AND icao < ?3) OR (ident >= ?4 AND ident < ?5) "
             "       OR instr(name_lc, ?6) > 0)"

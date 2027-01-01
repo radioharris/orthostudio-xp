@@ -771,6 +771,11 @@ through its own engine, so nothing on the page talks to another site, and what i
 kept in the map cache. The renderer it needs is loaded the first time you ask for the street map,
 not before.
 
+**Adding an airport or a tile.** *Airport or tile*, in step 1, takes an airport's code, its name
+picked in the list, the names of tiles (`+43+005 +43+006`), or the latitude and longitude of a
+point. An airport picked in the list is pinned on the map at once. *Add* then chooses the tiles
+within the radius beside it, 15 km unless you change it; tiles given by name are chosen as they are.
+
 **Airports on the map.** The legend has a box for them: OrthoStudio XP knows about 39 000
 aerodromes and draws those of the view, with their ICAO code, over the photo. Only the fields that
 have a real code are drawn; the rest carry an identifier of X-Plane's own, which says nothing to a
@@ -780,9 +785,9 @@ field I want inside this square? They appear from zoom 8 in, where there are few
 
 **The tiles of a flight plan.** With your SimBrief name in Settings, one button in step 1 reads your
 last flight plan, with the departure and arrival procedures it holds, so the line is the one you
-will fly. The engine joins its points by great circles and chooses at once every tile within the
-airport field's radius (15 km unless you change it) of the departure, of the arrival and of the
-whole route: a tile seven kilometres beside the route is seen from the aircraft. The map is brought
+will fly. The engine joins its points by great circles and chooses at once every tile within 15 km
+of the departure, of the arrival and of the whole route, a radius you can change in the plan's box:
+a tile seven kilometres beside the route is seen from the aircraft. The map is brought
 to the route and draws the very line the tiles were counted on; *Recenter* brings it back there once
 you have moved away. The departure and arrival start at the level of step 1 and the route at ZL14,
 the ground you fly over rather than land on; each has its own list, and a tick before the route

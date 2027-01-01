@@ -61,7 +61,7 @@ MAX_POINTS = 400
 """A navigation log holds one line per fix; a long-haul plan stays well under this."""
 
 RADIUS_KM = 15.0
-"""Around the departure and the arrival, when the page does not say: the airport field's own."""
+"""Around the departure, the arrival and the route, when the page does not say."""
 
 MAX_USER = 64
 """A SimBrief name or pilot ID is short; the Settings field takes no more."""

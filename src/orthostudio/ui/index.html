@@ -102,54 +102,6 @@
           <div class="tiles-patched" id="tiles-patched" aria-live="polite"></div>
           <p class="help tile-count-row"><span id="tile-count"></span> <span id="selection-size" aria-live="polite"></span></p>
 
-          <div class="plan-line">
-            <label for="icao-input" data-i18n="plan.icao">Around an airport</label>
-            <div class="plan-line-control">
-              <div class="field-combo">
-                <input id="icao-input" type="text" autocomplete="off" spellcheck="false" maxlength="24" placeholder="LFML" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="icao-list">
-                <ul id="icao-list" class="combo-list" role="listbox" hidden></ul>
-              </div>
-              <label class="sr-only" for="radius-input" data-i18n="plan.radius">Radius</label>
-              <div class="with-unit" data-i18n-title="plan.radius" title="Radius">
-                <input id="radius-input" type="number" min="1" max="300" step="1" value="15" inputmode="numeric">
-                <span class="unit">km</span>
-              </div>
-              <button type="button" class="btn" id="icao-add" data-i18n="plan.add">Add</button>
-            </div>
-            <p class="help way-error" id="way-error" role="status" hidden></p>
-          </div>
-          <div class="plan-line" id="flightplan">
-            <div class="plan-line-name"><span data-i18n="flightplan.title">Along my flight</span> <button type="button" class="help-toggle" aria-controls="flightplan-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
-            <div class="plan-line-control is-even">
-              <button type="button" class="btn" id="flightplan-load" data-i18n="flightplan.load">My SimBrief</button>
-              <button type="button" class="btn" id="flightplan-open" data-i18n="flightplan.open">Open a plan…</button>
-            </div>
-            <p class="help" id="flightplan-help" data-i18n="flightplan.help" hidden>The departure, the arrival and the squares along your route, within the radius above. Your SimBrief name is set in Settings.</p>
-            <p class="help way-error" id="flightplan-error" role="status" hidden></p>
-            <div class="flightplan-found" id="flightplan-found" hidden>
-              <p class="flightplan-what" id="flightplan-what"></p>
-              <div class="flightplan-groups">
-                <label for="flightplan-ends-zl" id="flightplan-ends-n"></label>
-                <select id="flightplan-ends-zl" class="flightplan-zl"></select>
-                <label class="flightplan-along"><input type="checkbox" id="flightplan-along-on" checked> <span id="flightplan-along-n"></span></label>
-                <select id="flightplan-along-zl" class="flightplan-zl" aria-labelledby="flightplan-along-n"></select>
-              </div>
-              <p class="help flightplan-note" id="flightplan-note" hidden></p>
-              <div class="flightplan-actions">
-                <button type="button" class="btn" id="flightplan-recenter" data-i18n="flightplan.recenter" data-i18n-title="flightplan.recenter_help" title="Bring the map back to the route">Recenter</button>
-                <button type="button" class="btn" id="flightplan-delete" data-i18n="flightplan.delete">Delete the flight plan</button>
-              </div>
-            </div>
-          </div>
-          <div class="plan-line">
-            <div class="plan-line-name"><label for="tiles-text" data-i18n="plan.tiles_text">By coordinates</label> <button type="button" class="help-toggle" aria-controls="tiles-text-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
-            <div class="plan-line-control">
-              <input id="tiles-text" type="text" autocomplete="off" spellcheck="false" placeholder="+43+005 +43+006" data-i18n-placeholder="plan.tiles_text_ph">
-              <button type="button" class="btn" id="tiles-text-add" data-i18n="plan.add">Add</button>
-            </div>
-            <p class="help" id="tiles-text-help" data-i18n="plan.tiles_text_help" hidden>Tile names separated by spaces, commas or new lines, or the latitude and longitude of a point. Enter adds.</p>
-            <p class="help way-error" id="tiles-text-error" role="status" hidden></p>
-          </div>
           <!-- The settings profile the build takes, from the second one on: its source and level come
                with it (app.js renderPlanProfile). -->
           <div class="plan-line" id="plan-profile" hidden>
@@ -186,6 +138,51 @@
             <div class="plan-line-name"><label for="night-check" data-i18n="plan.night">Night textures</label> <button type="button" class="help-toggle" aria-controls="night-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
             <div class="plan-line-control"><label class="switch"><input type="checkbox" id="night-check"><span class="help" data-i18n="settings.x.on">On</span></label></div>
             <p class="help" id="night-help" data-i18n="plan.night_help" hidden>The towns light up at night, as in Live and as bright as its night lights are set. A little more disk space a tile.</p>
+          </div>
+          <div class="plan-line" id="flightplan">
+            <div class="plan-line-name"><span data-i18n="flightplan.title">Along my flight</span> <button type="button" class="help-toggle" aria-controls="flightplan-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
+            <div class="plan-line-control is-even">
+              <button type="button" class="btn" id="flightplan-load" data-i18n="flightplan.load">My SimBrief</button>
+              <button type="button" class="btn" id="flightplan-open" data-i18n="flightplan.open">Open a plan…</button>
+            </div>
+            <p class="help" id="flightplan-help" data-i18n="flightplan.help" hidden>The departure, the arrival and the tiles along your route. Your SimBrief name is set in Settings.</p>
+            <p class="help way-error" id="flightplan-error" role="status" hidden></p>
+            <div class="flightplan-found" id="flightplan-found" hidden>
+              <p class="flightplan-what" id="flightplan-what"></p>
+              <div class="flightplan-groups">
+                <label for="flightplan-ends-zl" id="flightplan-ends-n"></label>
+                <select id="flightplan-ends-zl" class="flightplan-zl"></select>
+                <label class="flightplan-along"><input type="checkbox" id="flightplan-along-on" checked> <span id="flightplan-along-n"></span></label>
+                <select id="flightplan-along-zl" class="flightplan-zl" aria-labelledby="flightplan-along-n"></select>
+                <label for="flightplan-radius" data-i18n="flightplan.radius">Radius around the route</label>
+                <div class="with-unit">
+                  <input id="flightplan-radius" type="number" min="1" max="300" step="1" inputmode="numeric">
+                  <span class="unit">km</span>
+                </div>
+              </div>
+              <p class="help flightplan-note" id="flightplan-note" hidden></p>
+              <div class="flightplan-actions">
+                <button type="button" class="btn" id="flightplan-recenter" data-i18n="flightplan.recenter" data-i18n-title="flightplan.recenter_help" title="Bring the map back to the route">Recenter</button>
+                <button type="button" class="btn" id="flightplan-delete" data-i18n="flightplan.delete">Delete the flight plan</button>
+              </div>
+            </div>
+          </div>
+          <div class="plan-line">
+            <div class="plan-line-name"><label for="icao-input" data-i18n="plan.place">Airport or tile</label> <button type="button" class="help-toggle" aria-controls="place-help" aria-expanded="false" data-i18n-aria-label="plan.explain" aria-label="Explain">?</button></div>
+            <div class="plan-line-control">
+              <div class="field-combo">
+                <input id="icao-input" type="text" autocomplete="off" spellcheck="false" placeholder="LFMN or +46+007" data-i18n-placeholder="plan.place_ph" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="icao-list">
+                <ul id="icao-list" class="combo-list" role="listbox" hidden></ul>
+              </div>
+              <label class="sr-only" for="radius-input" data-i18n="plan.radius">Radius</label>
+              <div class="with-unit" data-i18n-title="plan.radius" title="Radius">
+                <input id="radius-input" type="number" min="1" max="300" step="1" value="15" inputmode="numeric">
+                <span class="unit">km</span>
+              </div>
+              <button type="button" class="btn" id="icao-add" data-i18n="plan.add">Add</button>
+            </div>
+            <p class="help" id="place-help" data-i18n="plan.place_help" hidden>Adds the tiles within the radius of an airport (its code, or its name picked in the list), or tiles by their names (+46+007 +46+008). A latitude and a longitude work too: 43.7, 7.2.</p>
+            <p class="help way-error" id="way-error" role="status" hidden></p>
           </div>
         </section>
 

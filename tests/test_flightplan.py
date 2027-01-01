@@ -160,7 +160,7 @@ def _within(points: list[tuple[float, float]], radius_km: float) -> set[TileRef]
 def test_the_corridor_is_every_square_within_the_radius_of_the_route(
     points: list[tuple[float, float]],
 ) -> None:
-    """A square seen from the aircraft is chosen: every square within the airport field's radius
+    """A square seen from the aircraft is chosen: every square within the radius
     of the route, not only those the line enters (a user, 2026-09-25). Sampled every kilometre,
     it finds every square nearer than the radius less half a kilometre, and none beyond it."""
     got = set(squares_near(points, 15.0))

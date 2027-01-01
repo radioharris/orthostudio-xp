@@ -285,6 +285,7 @@ export function readZonesDocument(doc) {
  * ctx: {mock, api(method, path, body, {headers, keepalive}), toast, errorMessage, errorDetail,
  * clear, tiles(), toggleTile(name), providers(), planProvider(), planZl(), tileZl(name),
  * route() (the flight plan as the engine gave it, or null), routeEnds(),
+ * airport() (the one picked in step 1, or null),
  * library(),
  * onZonesChanged()}. api() rejects with an error carrying the HTTP `status` when the engine
  * answered, without one when it could not be reached.
@@ -1377,6 +1378,7 @@ export function createPlanMap(ctx) {
     layers.borders = L.layerGroup();
     layers.airports = L.layerGroup();
     layers.route = L.layerGroup().addTo(m);
+    layers.pickedAirport = L.layerGroup().addTo(m);
     layers.grid = L.layerGroup().addTo(m);
     layers.tiles = L.layerGroup().addTo(m);
     layers.labels = L.layerGroup().addTo(m);
@@ -1524,6 +1526,27 @@ export function createPlanMap(ctx) {
         .bindTooltip(p.name ? `${p.ident} ${p.name}` : p.ident, { direction: "top", opacity: 0.9 })
         .addTo(layers.route);
     });
+  }
+
+  /** Pin the airport picked in step 1, so that the pilot sees where it is before adding its tiles. */
+  function drawPickedAirport() {
+    if (!map || !layers.pickedAirport) return;
+    layers.pickedAirport.clearLayers();
+    const a = ctx.airport?.();
+    if (!a) return;
+    L.marker([a.lat, a.lon], {
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({
+        className: "osxp-pin",
+        html: '<svg viewBox="0 0 24 32"><path d="M12 1a11 11 0 0 0-11 11c0 8 11 19 11 19s11-11 11-19A11 11 0 0 0 12 1z"/><circle cx="12" cy="12" r="4"/></svg>',
+        iconSize: [24, 32],
+        iconAnchor: [12, 31],
+        tooltipAnchor: [0, -30],
+      }),
+    })
+      .bindTooltip(escapeHtml(`${a.icao} ${a.name || ""}`.trim()), { permanent: true, direction: "top" })
+      .addTo(layers.pickedAirport);
   }
 
   /** The markers: a small circle and the code, in the airports pane. */
@@ -2461,6 +2484,7 @@ export function createPlanMap(ctx) {
     renderSizes();
     renderHint();
     drawRoute();
+    drawPickedAirport();
   }
 
   /** The banner over the map says what to do next while drawing. */
@@ -3074,9 +3098,7 @@ export function createPlanMap(ctx) {
     /** The map centre `{lat, lon}`, or null before the map exists. */
     mapCenter: () => (map ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : null),
     /**
-     * Bring the map over a point the user named, the airport of step 1's code. A code says
-     * nothing about where its airport is, and the map stayed where it was, so the squares just
-     * chosen were somewhere off the screen (a user, 2026-09-24).
+     * Bring the map over what step 1's field named: an airport, a point or a tile.
      *
      * The zoom is kept, so someone looking closely at one airfield stays that close over the
      * next, but never so far out that neither the airport nor the squares around it are drawn.
@@ -3085,6 +3107,8 @@ export function createPlanMap(ctx) {
       if (!map || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
       map.setView([lat, lon], Math.max(map.getZoom(), AIRPORTS_MIN_ZOOM));
     },
+    /** The airport picked in step 1 changed, or went. */
+    airportChanged: drawPickedAirport,
     /** The colours the squares given share: `{mixed, photo}` (the Plan's colour control). */
     tilesPhoto,
     /** Set the colours of the squares given; `null` gives them back to Settings. */

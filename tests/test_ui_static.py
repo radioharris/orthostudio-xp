@@ -3395,11 +3395,12 @@ def test_a_tile_in_a_build_cannot_be_chosen_again() -> None:
     # the cap lived in the mouse sweep alone, so a flight plan added nine hundred squares and the
     # estimate then refused the whole selection (found in review, 2026-09-23)
     assert "state.tiles.length >= MAX_BUILD_TILES" in add, "every way of adding squares is capped"
-    replace = _function_body(app_js, "replaceFlightPlan")
-    assert "building: tilesInBuilds(activeJobs())" in replace and "cap: MAX_BUILD_TILES" in replace
-    assert "sayTilesInBuild({ skipped: added.skipped });" in replace
-    for name in ("addTilesFromText", "addTilesFromIcao"):
-        assert "sayTilesInBuild(addTiles(" in _function_body(app_js, name), name
+    chosen = _function_body(app_js, "chooseFlightPlan")
+    assert "building: tilesInBuilds(activeJobs())" in chosen and "cap: MAX_BUILD_TILES" in chosen
+    for name in ("replaceFlightPlan", "setFlightPlanRadius"):
+        body = _function_body(app_js, name)
+        assert "sayTilesInBuild(added);" in body, name
+    assert "sayTilesInBuild(addTiles(" in _function_body(app_js, "addTilesFromPlace")
     row = _function_body(app_js, "libraryRow")
     # Add, Remove and Find again (a moved tile in a build waits for the build's end as well)
     assert row.count("disabled: busy || inBuild") == 3 and "disabled: busy || building" in row
@@ -4047,7 +4048,7 @@ def test_step_3_says_when_x_plane_is_not_found() -> None:
     assert "showPlanError(null, err);" in body and "xplaneRefused(err);" in body
     # the reason of a refusal is brought into view, and goes once the tiles change
     assert 'if (state.planError) $("plan-error").scrollIntoView' in body
-    assert "showPlanError(null);" in _function_body(app_js, "addTilesFromText")
+    assert "showPlanError(null);" in _function_body(app_js, "addTilesFromPlace")
     for name in ("estimate", "build"):
         assert "errorMessage(" not in _function_body(app_js, name), name
     assert "errorCard(" in _function_body(app_js, "renderPlanError")
@@ -6579,8 +6580,9 @@ def test_the_plan_folds_its_long_words_and_keeps_build_in_reach() -> None:
     assert "box-shadow: 0 2px 0 var(--bg);" in shadow  # no line of the page shows under it
 
 
-def test_one_field_takes_tile_names_or_the_coordinates_of_a_point() -> None:
-    """The field reads names and coordinates alike, and says what it could not read."""
+def test_one_field_takes_an_airport_a_point_or_tile_names() -> None:
+    """Step 1's field reads two numbers as a point and tile names as tiles; the rest is
+    an airport, its code made of digits alone included."""
     texts = [
         "+43+005 +43+006",
         "+43+005,-13-073",
@@ -6588,23 +6590,138 @@ def test_one_field_takes_tile_names_or_the_coordinates_of_a_point() -> None:
         "43,4 5,2",
         "-12.02;-77.11",
         "43 5",
-        " ",
         "95, 5",
         "Nice",
+        "XC00DD",
+        "1651",
+        "Lyon -Bron",
     ]
-    read = _node_json("app.js", f"{json.dumps(texts)}.map((x) => m.tilesTyped(x))")
-    assert [each["names"] for each in read] == [
-        ["+43+005", "+43+006"],
-        ["+43+005", "-13-073"],
-        ["+43+005"],
-        ["+43+005"],
-        ["-13-078"],
-        ["+43+005"],
-        [],
-        [],
-        [],
+    read = _node_json("app.js", f"{json.dumps(texts)}.map((x) => m.placeTyped(x))")
+    assert read[:6] == [
+        {"names": ["+43+005", "+43+006"]},
+        {"names": ["+43+005", "-13-073"]},
+        {"at": {"lat": 43.4, "lon": 5.2}},
+        {"at": {"lat": 43.4, "lon": 5.2}},
+        {"at": {"lat": -12.02, "lon": -77.11}},
+        {"at": {"lat": 43, "lon": 5}},
     ]
-    assert [bool(each.get("error")) for each in read] == [False] * 7 + [True] * 2
+    assert list(read[6]) == ["error"]
+    assert read[7:] == [None] * 4
+    typo = _node_json("app.js", 'm.placeTyped("+43+005 +43+06")["error"]')
+    assert typo.endswith(" +43+06")  # the name mistyped alone, without asking for an airport
+
+
+def test_step_1_starts_with_the_photos_and_each_radius_is_its_own() -> None:
+    """Step 1 asks for the photos, then the flight, then an airport or a point, whose radius is
+    not the flight's: the flight has its own in the plan's box."""
+    html = (UI / INDEX_FILE).read_text(encoding="utf-8")
+    step = html[html.index('id="tiles-panel"') : html.index('id="zones-panel"')]
+    order = [
+        'id="plan-profile"',
+        'id="provider-select"',
+        'id="zl-select"',
+        'id="tile-colours-select"',
+        'id="night-check"',
+        'id="flightplan"',
+        'id="flightplan-radius"',
+        'id="icao-input"',
+        'id="radius-input"',
+        'id="way-error"',
+    ]
+    assert [step.index(part) for part in order] == sorted(step.index(part) for part in order)
+    app_js = (UI / "app.js").read_text(encoding="utf-8")
+    assert app_js.count('"radius-input"') == 1  # the field beside it alone reads it
+
+
+def test_the_airport_of_step_1_is_pinned_on_the_map() -> None:
+    """The pin comes with the airport, picked in the list or typed in full, before its tiles are
+    added, and goes when the text changes."""
+    app_js = (UI / "app.js").read_text(encoding="utf-8")
+    assert "planMap?.airportChanged();" in _function_body(app_js, "setAirport")
+    assert app_js.count("state.airport = ") == 1  # set there alone, so the map always follows
+    assert "setAirport(a);" in _function_body(app_js, "pickAirport")
+    assert "setAirport(null);" in _function_body(app_js, "onIcaoInput")
+    add = _function_body(app_js, "addTilesFromPlace")
+    assert add.index("the text changed while waiting") < add.index("setAirport(airport);")
+    map_js = (UI / "map.js").read_text(encoding="utf-8")
+    pin = _function_body(map_js, "drawPickedAirport")
+    assert pin.index("clearLayers()") < pin.index("if (!a) return;")
+    assert "escapeHtml(" in pin  # a Leaflet tooltip reads its text as HTML
+
+
+def test_a_new_radius_keeps_the_plan_and_a_build_waits_for_it() -> None:
+    """The box's radius computes the tiles of the same route again: the levels and the tiles taken
+    out stay, an answer that comes after another change is dropped, and a build started meanwhile
+    waits for the new tiles."""
+    got = _node_json(
+        "flightplan.js",
+        "(() => {"
+        + _FP
+        + """
+        const chosen = { ...m.excluding(fp, ["+44+007"]), levels: { ends: 18, along: 13 } };
+        const wide = { ...fp.plan, radius_km: 60,
+          squares: { ends: [...fp.plan.squares.ends, "+46+005"], along: fp.plan.squares.along } };
+        const next = m.restoredPlan(wide, chosen);
+        return { levels: next.levels, groups: [...m.groupsOf(next).keys()],
+                 kept: m.readSaved(m.toSaved(next)).route.radius_km };
+        })()""",
+    )
+    assert got["levels"] == {"ends": 18, "along": 13} and got["kept"] == 60
+    assert "+46+005" in got["groups"] and "+44+007" not in got["groups"]
+    app_js = (UI / "app.js").read_text(encoding="utf-8")
+    boot = _function_body(app_js, "boot")
+    assert '$("flightplan-radius").addEventListener("change", setFlightPlanRadius);' in boot
+    build = _function_body(app_js, "build")
+    assert build.index("await radiusSettled()") < build.index("state.planStale")
+    got = _run_node(
+        """
+        let newRadius = null, typed = 0, asked = [], errors = [];
+        const state = { flightPlan: null }, planMap = null, $ = () => null;
+        const radiusTyped = () => typed, keepInPlace = (el, fn) => fn();
+        const api = (method, path, body) =>
+          new Promise((yes, no) => asked.push({ yes: () => yes(body), no: () => no("refused") }));
+        const restoredPlan = (plan) => ({ plan });
+        const chooseFlightPlan = (fp) => (state.flightPlan = fp);
+        const showFlightPlanError = (err) => errors.push(err);
+        const sayTilesInBuild = () => {}, showWayError = () => {}, renderFlightPlan = () => {};
+        """
+        + _function_body(app_js, "setFlightPlanRadius")
+        + _function_body(app_js, "radiusSettled")
+        + """
+        const type = (km) => { typed = km; setFlightPlanRadius(); };
+        const load = () => (state.flightPlan = { plan: { from: "A", to: "B", points: [] } });
+        const out = {};
+        const run = async (name, steps) => {
+          newRadius = null; asked = []; errors = []; load();
+          const late = new Promise((done) => setTimeout(done, 200, "waits for ever"));
+          const built = await Promise.race([steps(), late]);
+          out[name] = [built, state.flightPlan?.plan.radius_km ?? null, errors.length];
+        };
+        const answer = (...turns) => turns.forEach(([n, how]) => setTimeout(() => asked[n][how]()));
+        await run("none", () => radiusSettled());
+        await run("one", () => { type(60); answer([0, "yes"]); return radiusSettled(); });
+        await run("refused", () => { type(60); answer([0, "no"]); return radiusSettled(); });
+        await run("again", () => {
+          type(60); const built = radiusSettled(); type(90); answer([0, "no"], [1, "yes"]);
+          return built;
+        });
+        await run("same on a new plan", () => {
+          type(60); load(); type(60); answer([0, "yes"], [1, "yes"]); return radiusSettled();
+        });
+        await run("plan gone", () => {
+          type(60); state.flightPlan = null; type(90); answer([0, "yes"]); return radiusSettled();
+        });
+        process.stdout.write(JSON.stringify(out));
+        """
+    )
+    assert got == {
+        "none": [True, None, 0],
+        "one": [True, 60, 0],
+        "refused": [False, None, 1],
+        "again": [True, 90, 0],
+        "same on a new plan": [True, 60, 0],
+        "plan gone": [True, None, 0],
+    }
 
 
 def test_a_list_draws_the_same_arrows_in_every_engine() -> None:
@@ -7597,7 +7714,7 @@ def test_the_map_goes_to_the_airport_chosen() -> None:
     # a floor, never a setting: someone close over one airfield stays that close over the next
     assert "map.setView([lat, lon], Math.max(map.getZoom(), AIRPORTS_MIN_ZOOM));" in go
     js = (UI / "app.js").read_text(encoding="utf-8")
-    for name in ("pickAirport", "addTilesFromIcao"):
+    for name in ("pickAirport", "addTilesFromPlace"):
         assert "planMap?.goTo(" in _function_body(js, name), name
 
 
@@ -8108,7 +8225,7 @@ def test_a_flight_plan_is_read_one_at_a_time_and_its_levels_are_its_own() -> Non
     app_js = (UI / "app.js").read_text(encoding="utf-8")
     load = _function_body(app_js, "loadFlightPlan")
     assert load.index("if (flightPlanLoading) return;") < load.index('api("GET"')
-    assert "/api/flightplan/simbrief?radius_km=" in load
+    assert '"/api/flightplan/simbrief"' in load  # the engine's own radius, until the box's changes
     assert "load.disabled = Boolean(flightPlanLoading);" in _function_body(
         app_js, "renderFlightPlan"
     )
@@ -8173,18 +8290,19 @@ def test_the_route_can_be_left_unchosen() -> None:
         + """
         const off = {...fp, along: false};
         const tiles = m.withPlan(["+40+000"], fp, {cap: 500}).tiles;
+        const hand = m.withoutPlan(tiles, fp, new Set(["+40+000", "+44+006"]));
         return {
           ends: m.withPlan([], off, {cap: 500}).tiles,
           groups: [...m.groupsOf(off).keys()],
           counted: m.squaresOf(off, "along"),
-          untick: m.withoutPlan(tiles, fp, new Set(["+40+000", "+44+006"]), "along"),
+          untick: m.withPlan(hand, off, {cap: 500}).tiles,
           kept: m.readSaved(m.toSaved(off)).along,
         };
         })()""",
     )
     assert got["ends"] == ["+46+006", "+43+007"] and got["groups"] == ["+46+006", "+43+007"]
     assert got["counted"] == ["+45+006", "+44+006", "+44+007"]
-    assert got["untick"] == ["+40+000", "+46+006", "+43+007", "+44+006"]
+    assert got["untick"] == ["+40+000", "+44+006", "+46+006", "+43+007"]
     assert got["kept"] is False
     html = (UI / INDEX_FILE).read_text(encoding="utf-8")
     assert '<input type="checkbox" id="flightplan-along-on" checked>' in html
@@ -8193,8 +8311,7 @@ def test_the_route_can_be_left_unchosen() -> None:
         '$("flightplan-along-on").addEventListener("change", (ev) => setFlightPlanAlong(' in app_js
     )
     along = _function_body(app_js, "setFlightPlanAlong")
-    assert 'withoutPlan(state.tiles, fp, state.byHand, "along")' in along
-    assert "cap: MAX_BUILD_TILES" in along and "sayTilesInBuild(" in along
+    assert "chooseFlightPlan({ ...fp, along: on })" in along and "sayTilesInBuild(" in along
 
 
 # -- the atelier, step 1: where each tile is (2026-10-05) -----------------------------------------
@@ -9048,8 +9165,10 @@ def test_three_plans_in_a_row_keep_only_the_last() -> None:
     code = (UI / "app.js").read_text(encoding="utf-8")
     replace = code[code.index("function replaceFlightPlan(") :]
     replace = replace[: replace.index("\n}\n")]
-    assert "withoutPlan(state.tiles, state.flightPlan, state.byHand)" in replace
-    assert "setFlightPlanState(" in replace, "the plan kept is the new one, not one more"
+    assert "newFlightPlan(plan," in replace and "chooseFlightPlan(fp)" in replace
+    chosen = _function_body(code, "chooseFlightPlan")
+    assert "withoutPlan(state.tiles, state.flightPlan, state.byHand)" in chosen
+    assert "setFlightPlanState(" in chosen, "the plan kept is the new one, not one more"
 
 
 def test_only_the_pressed_flight_plan_button_says_it_reads() -> None:
