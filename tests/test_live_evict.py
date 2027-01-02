@@ -55,6 +55,23 @@ class PickTest(unittest.TestCase):
         picked = pick(built, seen, lambda n: True, budget, behind=lambda n: n.startswith("behind"))
         self.assertEqual(picked[0], ("behind_new", 4))
 
+    def test_another_season_s_sharp_ones_first_and_the_small_ones_last(self):
+        """Small ones free little: first, they would keep Live over its limit for a long time."""
+        built = {"small_now": 4, "small_other": 4, "sharp_now": 0, "sharp_other": 0}
+        seen = {"small_now": 1.0, "small_other": 2.0, "sharp_now": 3.0, "sharp_other": 4.0}
+        picked = pick(
+            built, seen, lambda n: True, 1, other_season=["small_other", "sharp_other", "gone"]
+        )
+        self.assertEqual(
+            picked,
+            [
+                ("sharp_other", NEUTRAL_LEVEL),
+                ("sharp_now", 4),
+                ("small_other", NEUTRAL_LEVEL),
+                ("small_now", NEUTRAL_LEVEL),
+            ],
+        )
+
     def test_squares_of_x_plane_s_mesh_count_and_the_least_used_go_first(self):
         """The squares of X-Plane's mesh made here count with the textures; over the budget, those
         ``drop`` allows go whole, by the textures' one rule: the least recently used first, one

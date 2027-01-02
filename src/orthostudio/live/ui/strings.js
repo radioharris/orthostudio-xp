@@ -607,7 +607,7 @@ export const STRINGS = {
     "season.place": "Another place",
     "season.default": "Live's values for this season",
     "season.change":
-      "Changing the season downloads the sharpest photos again.",
+      "Changing the season downloads the sharpest photos again. Textures from other seasons are kept for when their season comes back.",
 
     "state.tint_on":
       "Test on: the 8192 px textures are pink where X-Plane shows them; on the map, green (ZL17) away from airports, violet (ZL19) around them.",
@@ -1312,7 +1312,7 @@ export const STRINGS = {
     "season.place": "Un autre endroit",
     "season.default": "Valeurs de Live pour cette saison",
     "season.change":
-      "Changer de saison retélécharge les photos les plus nettes.",
+      "Changer de saison retélécharge les photos les plus nettes. Les textures des autres saisons sont gardées pour le retour de leur saison.",
 
     "state.tint_on":
       "Test en cours : les textures 8192 px sont roses là où X-Plane les affiche ; sur la carte, vertes (ZL17) hors des aéroports, violettes (ZL19) autour.",

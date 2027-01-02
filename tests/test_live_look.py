@@ -37,9 +37,10 @@ from orthostudio.live.look import (
     sample_photo,
     season_on,
 )
-from orthostudio.live.region import NEUTRAL_LEVEL
+from orthostudio.live.region import NEUTRAL_FILE, NEUTRAL_LEVEL
 from orthostudio.live.settings import LiveSettings
 from orthostudio.live.streamer import Fix, Streamer
+from orthostudio.live.texture import downgrade
 from orthostudio.textures.bcdecode import decode_blocks
 
 UI = Path(__file__).resolve().parents[1] / "src" / "orthostudio" / "live" / "ui"
@@ -420,6 +421,28 @@ def test_a_new_season_builds_again(tmp_path: Path) -> None:
     cache.close()
 
 
+def test_a_sharper_build_in_a_new_season_changes_every_level(tmp_path: Path) -> None:
+    """Its smaller levels are not kept: they are in the other season's colours."""
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    name = f"{NAMES[0]}.dds"
+    path = pack / "textures" / name
+    build(streamer(pack, cache, "summer"), name)
+    summer = path.read_bytes()
+    s = streamer(pack, cache, "winter")
+    build(s, name)
+    assert path.read_bytes() != summer
+    downgrade(path, 2, pack / NEUTRAL_FILE)
+    s.built[name] = 2
+    s.save(closed=True)
+
+    s = streamer(pack, cache, "summer")
+    assert s.built[name] == 2 and s.other_look[name] == DEFAULT_LOOKS["winter"]
+    build(s, name)
+    assert path.read_bytes() == summer
+    cache.close()
+
+
 def test_a_season_s_textures_are_kept_and_used_again_when_it_comes_back(tmp_path: Path) -> None:
     """Winter textures, a start in summer, one built again there, then winter again: only that one
     is to build again."""
@@ -525,6 +548,7 @@ def test_a_texture_being_rebuilt_as_the_record_is_saved_has_unknown_colours(tmp_
     pack = region(tmp_path)
     cache = ChunkCache(tmp_path / "c.sqlite")
     name = f"{NAMES[0]}.dds"
+    os.utime(pack / "textures" / name, (1e9, 1e9))  # older than the record: not taken for a crash
     s = streamer(pack, cache, "winter")
     s.built[name] = 0
     s.choose_season("summer", "test")

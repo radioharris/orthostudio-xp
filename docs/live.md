@@ -373,7 +373,8 @@ The date is read when a flight starts, and a texture's colours never change in f
 each texture once. When the season changes, Live builds the textures again where you fly: the far
 ones from the photos it keeps, the sharpest ones (4096 and 8192 px) downloaded again, as on a first
 flight there, since Live does not keep their photos. That start takes as long as a first one.
-Your own scenery keeps its colours.
+Textures from other seasons are kept, and used again when their season comes back. Your own scenery
+keeps its colours.
 
 ## Ground grain up close (decals)
 
