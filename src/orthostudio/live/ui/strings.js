@@ -582,7 +582,7 @@ export const STRINGS = {
       "Gives the photos, mostly taken in summer, the colours of another season. Your own scenery keeps its own.",
     "season.short_help": "Gives the photos, mostly taken in summer, the colours of another season.",
     "season.auto": "Follow the date of the flight in X-Plane",
-    "season.auto_help": "The season of the flight's date in X-Plane, by hemisphere.",
+    "season.auto_help": "Each place has the season of the flight's date in X-Plane.",
     "season.fixed": "Otherwise, always",
     "season.spring": "Spring",
     "season.summer": "Summer",
@@ -607,7 +607,7 @@ export const STRINGS = {
     "season.place": "Another place",
     "season.default": "Live's values for this season",
     "season.change":
-      "Changing the season downloads the sharpest photos again: the next flight starts like a first one.",
+      "Changing the season downloads the sharpest photos again. Textures from other seasons are kept for when their season comes back.",
 
     "state.tint_on":
       "Test on: the 8192 px textures are pink where X-Plane shows them; on the map, green (ZL17) away from airports, violet (ZL19) around them.",
@@ -1287,7 +1287,7 @@ export const STRINGS = {
       "Donne aux photos, prises surtout en été, les couleurs d'une autre saison. Vos propres scènes gardent les leurs.",
     "season.short_help": "Donne aux photos, prises surtout en été, les couleurs d'une autre saison.",
     "season.auto": "Suivre la date du vol dans X-Plane",
-    "season.auto_help": "La saison de la date du vol dans X-Plane, selon l'hémisphère.",
+    "season.auto_help": "Chaque lieu a la saison de la date du vol dans X-Plane.",
     "season.fixed": "Sinon, toujours",
     "season.spring": "Printemps",
     "season.summer": "Été",
@@ -1312,7 +1312,7 @@ export const STRINGS = {
     "season.place": "Un autre endroit",
     "season.default": "Valeurs de Live pour cette saison",
     "season.change":
-      "Changer de saison retélécharge les photos les plus nettes : le vol suivant démarre comme un premier vol.",
+      "Changer de saison retélécharge les photos les plus nettes. Les textures des autres saisons sont gardées pour le retour de leur saison.",
 
     "state.tint_on":
       "Test en cours : les textures 8192 px sont roses là où X-Plane les affiche ; sur la carte, vertes (ZL17) hors des aéroports, violettes (ZL19) autour.",

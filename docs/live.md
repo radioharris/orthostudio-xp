@@ -358,11 +358,10 @@ The changes are discreet because the real ones are: most of a season's change is
 is the driest season. The light of the season, a lower sun in winter, is X-Plane's own. The
 sliders go further for those who want more.
 
-**Follow the date of the flight in X-Plane** (the default): Live reads the date you chose in
-X-Plane when you click Start Flight, and takes its astronomical season there: spring from 20
-March, summer from 21 June, autumn from 23 September, winter from 21 December. South of the equator
-the seasons are the other way round, and between the tropics the photos stay as delivered (summer).
-Untick it to have always the season you choose.
+**Follow the date of the flight in X-Plane** (the default): When you start a flight, Live uses the
+date set in X-Plane to determine the season of each area. On a long flight north or south, the
+colours change gradually along the way. The tropics always keep their summer colours. Untick it to
+have always the season you choose.
 
 Each season has five sliders: brightness, contrast, saturation, temperature (colder or warmer) and
 vegetation (greener, or yellow and russet: only what is green in the photo, never fields, roofs,
@@ -370,10 +369,11 @@ roads or water). A preview shows a place you flew over, from the photos Live kee
 and in the season; "Another place" shows another one, "Live's values" sets the season back. Before
 your first flight, it shows an example (not in the old layout).
 
-The season is chosen when a flight starts and never changes in flight: X-Plane reads each texture
-once. When the season changes, Live builds the textures again as you fly: the far ones from the
-photos it keeps, the sharpest ones (4096 and 8192 px) downloaded again, as on a first flight there,
-since Live does not keep their photos. That start takes as long as a first one. Your own scenery
+The date is read when a flight starts, and a texture's colours never change in flight: X-Plane reads
+each texture once. When the season changes, Live builds the textures again where you fly: the far
+ones from the photos it keeps, the sharpest ones (4096 and 8192 px) downloaded again, as on a first
+flight there, since Live does not keep their photos. That start takes as long as a first one.
+Textures from other seasons are kept, and used again when their season comes back. Your own scenery
 keeps its colours.
 
 ## Ground grain up close (decals)

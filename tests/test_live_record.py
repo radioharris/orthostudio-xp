@@ -86,9 +86,9 @@ def test_the_record_is_on_the_disk_before_it_takes_its_name(
 def test_the_streamer_starts_on_a_record_found_empty_and_frees_what_it_named(
     tmp_path: Path,
 ) -> None:
-    """The textures the lost record named stay on the disk: counted stale, as after a season's
-    change, they are made neutral again (or built again where X-Plane needs them); otherwise
-    nothing counted them nor took them away (the review of 2026-11-17)."""
+    """The textures the lost record named stay on the disk: counted stale, they are made
+    neutral again (or built again where X-Plane needs them); otherwise nothing counted them nor
+    took them away (the review of 2026-11-17)."""
     names = ("23296_33152_BI16", "23296_33168_BI16")
     pack = tmp_path / "pack"
     set_up(make_source(tmp_path, tile=(45, 6), textures=names), pack, log=lambda _: None)

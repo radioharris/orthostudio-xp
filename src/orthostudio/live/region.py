@@ -1406,7 +1406,7 @@ def reset_built(pack_dir: Path, log: Callable[[str], None] = print) -> int:
     """Every built texture back to the neutral one, and forgotten: the pack as the first time.
 
     Only the textures the streamer recorded as built are touched (``_live/ortho.json``), so a reset
-    takes seconds; those built in another season and not made neutral yet too (``stale``). Their
+    takes seconds; those waiting to be made neutral too (``stale``). Their
     night textures are black again too: one made before stayed over the neutral texture until its
     texture was built again at night. Their water photos are back to X-Plane's water alone, made
     again from them once built (orthostudio.live.waterphoto)."""

@@ -8,7 +8,8 @@ recently needed at their sharpness, and only where nothing can show it. A textur
 while X-Plane will read it as sharp as it is built (``Streamer.plan``); until 2026-09-30 every
 texture within 300 km counted, so the oldest built went first, which on a flight's way back were
 those ahead of the aircraft (the Norway flight of 2026-09-29, found by the review of 2026-09-30).
-The pack may also take the room the imagery cache leaves (``Streamer.texture_budget``).
+The pack may also take the room the imagery cache leaves (``Streamer.texture_budget``). Sharp
+textures built in another season go first, whole, beyond 300 km: X-Plane needs none of them now.
 
 X-Plane 12 holds a window of DSF tiles round the aircraft: 4 columns of longitude by 3 rows of
 latitude, its columns centred on the tile boundary nearest the aircraft, its rows on the aircraft's
@@ -255,17 +256,26 @@ def pick(
     night_block: int = ALLOC_BLOCK,
     squares: Mapping[str, int] | None = None,
     drop: Callable[[str], bool] = lambda _: False,
+    other_season: Collection[str] = (),
 ) -> list[tuple[str, int]]:
-    """[(texture, new level)] bringing ``built`` to 90 % of ``budget``, or as close as it can:
-    sharp textures ``coarsen`` allows back to 256 px, and the squares of X-Plane's mesh made on
-    this computer ``drop`` allows taken off the disk whole (``squares``: their bytes, by name;
-    one picked comes as (its name, NEUTRAL_LEVEL)); then 256 px textures ``neutral`` allows (the
-    same when not given) back to the neutral clone, and the night textures ``lit`` counts on their
-    own (made black, NEUTRAL_LEVEL); those ``behind`` the aircraft first, then the least recently
-    seen (``seen``, the squares' last use with the textures'). ``top_of``, ``lit``, ``copied``,
-    ``water``, ``night_block``: what each file holds, as :func:`usage` takes them; a texture made
-    coarser has its night black, its copy gone and its water photo made from its new level
-    (orthostudio.live.waterphoto.follow)."""
+    """[(texture, new level)] bringing ``built`` to 90 % of ``budget``, or as close as it can.
+    In this order:
+
+    1. The sharp textures in another season's colours (``other_season``) that ``neutral`` allows
+       to be removed, each replaced by the neutral clone.
+    2. The sharp textures ``coarsen`` allows, back to 256 px, and the squares of X-Plane's mesh
+       made on this computer that ``drop`` allows, taken off the disk whole (``squares``: their
+       bytes, by name; one picked comes as (its name, NEUTRAL_LEVEL)).
+    3. The 256 px textures ``neutral`` allows (``coarsen`` when not given), back to the neutral
+       clone, and the night textures ``lit`` counts on their own (made black, NEUTRAL_LEVEL).
+       Textures in another season's colours go first.
+
+    In each, those ``behind`` the aircraft first, then the least recently seen (``seen``, the
+    squares' last use with the textures').
+
+    ``top_of``, ``lit``, ``copied``, ``water``, ``night_block``: what each file holds, as
+    :func:`usage` takes them. A texture made coarser has its night black, its copy gone and its
+    water photo made from its new level (orthostudio.live.waterphoto.follow)."""
     lit, copied, water, squares = lit or {}, frozenset(copied), water or {}, squares or {}
     total = usage(built, top_of, lit, copied, water, night_block, squares)
     if total <= budget:
@@ -277,7 +287,15 @@ def pick(
     def first(name: str) -> tuple[bool, float]:
         return not behind(name), seen.get(name, 0.0)
 
-    sharp = [n for n, lv in built.items() if lv < 4 and coarsen(n)]
+    other = {n for n in other_season if n in built}
+    gone = set()
+    for name in sorted((n for n in other if built[n] < 4 and neutral(n)), key=first):
+        total -= held_bytes(name, built[name], top_of(name), lit, copied, water, night_block)
+        out.append((name, NEUTRAL_LEVEL))
+        gone.add(name)
+        if total <= target:
+            return out
+    sharp = [n for n, lv in built.items() if lv < 4 and n not in gone and coarsen(n)]
     for name in sorted(sharp + [n for n in squares if drop(n)], key=first):
         if name in squares:
             total -= squares[name]
@@ -293,7 +311,7 @@ def pick(
             return out
     small = [n for n, lv in built.items() if lv == 4]
     small += [n for n in lit if n not in built]
-    for name in sorted((n for n in small if neutral(n)), key=first):
+    for name in sorted((n for n in small if neutral(n)), key=lambda n: (n not in other, first(n))):
         if name in built:
             total -= held_bytes(name, 4, top_of(name), lit, copied, water, night_block)
         else:

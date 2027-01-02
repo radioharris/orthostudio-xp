@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
 import time
+from concurrent.futures import Future
 from dataclasses import asdict
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -29,12 +32,15 @@ from orthostudio.live.look import (
     DEFAULT_LOOKS,
     Look,
     apply_look,
+    look_at,
     look_blocks,
     sample_photo,
     season_on,
 )
+from orthostudio.live.region import NEUTRAL_FILE, NEUTRAL_LEVEL
 from orthostudio.live.settings import LiveSettings
 from orthostudio.live.streamer import Fix, Streamer
+from orthostudio.live.texture import downgrade
 from orthostudio.textures.bcdecode import decode_blocks
 
 UI = Path(__file__).resolve().parents[1] / "src" / "orthostudio" / "live" / "ui"
@@ -161,6 +167,29 @@ def test_the_seasons_the_other_way_round_south_of_the_equator() -> None:
 def test_no_season_between_the_tropics() -> None:
     assert season_on(day(12, 25), 18.5, year=2026) == "summer"
     assert season_on(day(7, 1), -10.0, year=2026) == "summer"
+
+
+def test_the_colours_fade_from_the_tropics_to_the_season() -> None:
+    winter = DEFAULT_LOOKS["winter"]
+    assert look_at(DEFAULT_LOOKS, "winter", 18.0) == Look()  # Jamaica
+    assert look_at(DEFAULT_LOOKS, "winter", 23.5) == Look()  # no jump at the tropic
+    assert look_at(DEFAULT_LOOKS, "winter", 30.0) == look_at(DEFAULT_LOOKS, "winter", 60) == winter
+    greens = [look_at(DEFAULT_LOOKS, "winter", 23 + i / 100).vegetation for i in range(800)]
+    assert greens == sorted(greens) and len(set(greens)) == 9
+    assert max(b - a for a, b in pairwise(greens)) < 0.08
+
+
+def test_the_fade_south_of_the_equator_is_the_opposite_season_s() -> None:
+    for lat in (24, 26, 28, 40):
+        assert look_at(DEFAULT_LOOKS, "summer", -lat) == look_at(DEFAULT_LOOKS, "winter", lat)
+        assert look_at(DEFAULT_LOOKS, "winter", -lat) == Look()
+
+
+def test_the_fade_starts_from_the_pilot_s_own_summer() -> None:
+    looks = {**DEFAULT_LOOKS, "summer": Look(brightness=0.2)}
+    assert look_at(looks, "winter", 0) == look_at(looks, "winter", -50) == Look(brightness=0.2)
+    middle = look_at(looks, "winter", 26.72)
+    assert middle == Look(brightness=0.1, saturation=-0.075, vegetation=0.3)
 
 
 def test_x_planes_date_from_its_preferences(tmp_path: Path) -> None:
@@ -320,7 +349,13 @@ def region(root: Path) -> Path:
     return pack
 
 
-def streamer(pack: Path, cache: ChunkCache, season: str, logs: list[str] | None = None) -> Streamer:
+def streamer(
+    pack: Path,
+    cache: ChunkCache,
+    season: str,
+    logs: list[str] | None = None,
+    north: str | None = None,
+) -> Streamer:
     return Streamer(
         pack,
         cache,
@@ -329,6 +364,7 @@ def streamer(pack: Path, cache: ChunkCache, season: str, logs: list[str] | None 
         reach_km=0.0,
         log=(logs.append if logs is not None else quiet),
         season=season,
+        north=north,
     )
 
 
@@ -337,11 +373,18 @@ def build(s: Streamer, name: str) -> None:
     s.plan(Fix(lat, lon), x_plane_there=False, starting=True)
     s.start()
     deadline = time.time() + 120
-    while s.built.get(name) != 0 and time.time() < deadline:
+    while s.level_of(name) != 0 and time.time() < deadline:
         s.plan(Fix(lat, lon), x_plane_there=False, starting=True)
         time.sleep(0.1)
     s.close()
-    assert s.built.get(name) == 0
+    assert s.level_of(name) == 0
+
+
+def finish(s: Streamer, name: str, look: Look | None = None) -> None:
+    """A build of ``name`` at 4096 px ends."""
+    done: Future = Future()
+    done.set_result(None)
+    s._finished(done, name, 0, look=look)
 
 
 def top_colour(path: Path) -> tuple[int, int, int]:
@@ -352,7 +395,7 @@ def top_colour(path: Path) -> tuple[int, int, int]:
 
 
 def test_a_new_season_builds_again(tmp_path: Path) -> None:
-    """Built in summer, then a start in autumn: the texture is forgotten as built, built again in
+    """Built in summer, then a start in autumn: the texture counts as not built, built again in
     autumn's colours, its far levels from the imagery kept and its 4096 px photos downloaded again
     (UNCACHED_FROM: they are not kept); the record says which season."""
     pack = region(tmp_path)
@@ -366,60 +409,303 @@ def test_a_new_season_builds_again(tmp_path: Path) -> None:
 
     logs: list[str] = []
     s = streamer(pack, cache, "autumn", logs)
-    assert name not in s.built and name in s.stale  # its file the old season's until built again
+    assert s.level_of(name) == NEUTRAL_LEVEL and s.other_look[name] == Look()
     assert any("another season" in line for line in logs)
     build(s, name)
     assert {z for z, _, _ in s.downloader.asked} == {16}  # the 4096 px level's photos alone
     assert top_colour(pack / "textures" / name) != summer
     meta = json.loads((pack / "_live" / "ortho.json").read_text())
     assert meta["season"] == "autumn" and meta["look"] == list(DEFAULT_LOOKS["autumn"].values())
-    assert name not in meta["stale"]
+    assert meta["textures"][name] == 0
+    assert all(name not in names for _, names in meta["other_looks"])
     cache.close()
 
 
-def test_a_start_in_another_season_forgets_what_was_built(tmp_path: Path) -> None:
+def test_a_sharper_build_in_a_new_season_changes_every_level(tmp_path: Path) -> None:
+    """Its smaller levels are not kept: they are in the other season's colours."""
     pack = region(tmp_path)
     cache = ChunkCache(tmp_path / "c.sqlite")
+    name = f"{NAMES[0]}.dds"
+    path = pack / "textures" / name
+    build(streamer(pack, cache, "summer"), name)
+    summer = path.read_bytes()
+    s = streamer(pack, cache, "winter")
+    build(s, name)
+    assert path.read_bytes() != summer
+    downgrade(path, 2, pack / NEUTRAL_FILE)
+    s.built[name] = 2
+    s.save(closed=True)
+
     s = streamer(pack, cache, "summer")
-    s.built.update({f"{NAMES[0]}.dds": 0, f"{NAMES[1]}.dds": 2})
-    assert not s.choose_season("summer", "test")  # the same look: nothing changes
+    assert s.built[name] == 2 and s.other_look[name] == DEFAULT_LOOKS["winter"]
+    build(s, name)
+    assert path.read_bytes() == summer
+    cache.close()
+
+
+def test_a_season_s_textures_are_kept_and_used_again_when_it_comes_back(tmp_path: Path) -> None:
+    """Winter textures, a start in summer, one built again there, then winter again: only that one
+    is to build again."""
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    again, far = f"{NAMES[0]}.dds", f"{NAMES[1]}.dds"
+    logs: list[str] = []
+    s = streamer(pack, cache, "winter", logs)
+    s.built.update({again: 0, far: 2})
+    s.seen[far] = 5.0
+    used = s.disk_used()
+    assert not s.choose_season("winter", "test")  # the same look: nothing changes
+    assert s.choose_season("summer", "X-Plane's date")
+    assert s.season == "summer" and s.look_of(far) == Look()
+    assert s.built == {again: 0, far: 2} and s.stale == {}
+    assert s.level_of(again) == s.level_of(far) == NEUTRAL_LEVEL  # neither shown as built
+    assert s.disk_used() == used  # on the disk, so counted
+    assert s.drop_stale() == 0
+    assert "2 textures built in another season kept" in logs[-1]
+
+    finish(s, again)
+    assert s.level_of(again) == 0 and set(s.other_look) == {far}
     assert s.choose_season("winter", "X-Plane's date")
-    assert s.built == {} and s.stale == {f"{NAMES[0]}.dds": 0, f"{NAMES[1]}.dds": 2}
-    assert s.season == "winter" and s.look == DEFAULT_LOOKS["winter"]
+    assert s.level_of(far) == 2 and s.seen[far] == 5.0
+    assert s.other_look == {again: Look()}
+    assert "1 built in this one before used again" in logs[-1]
+    cache.close()
+
+
+def test_the_record_says_which_season_each_texture_is_in(tmp_path: Path) -> None:
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    old, new, too = f"{NAMES[0]}.dds", f"{NAMES[1]}.dds", NEW_YORK
+    for name in (old, new, too):  # written well before the record
+        path = pack / "textures" / name
+        path.unlink(missing_ok=True)
+        path.write_bytes(b"built")
+        os.utime(path, (1e9, 1e9))
+    s = streamer(pack, cache, "winter")
+    s.built[old] = 0
+    s.choose_season("summer", "test")
+    s.built.update({new: 1, too: 1})
+    s.save()
+    s = streamer(pack, cache, "summer")
+    assert s.built == {old: 0, new: 1, too: 1} and s.other_look == {old: DEFAULT_LOOKS["winter"]}
+    s = streamer(pack, cache, "winter")  # chosen in the settings since
+    assert s.level_of(old) == 0 and s.other_look == {new: Look(), too: Look()}
+
+    # saved since by an older Live, which may have built it again: its colours are unknown
+    path = pack / "_live" / "ortho.json"
+    meta = json.loads(path.read_text()) | {"updated": "2026-01-01T00:00:00+0000"}
+    path.write_text(json.dumps(meta))
+    s = streamer(pack, cache, "winter")
+    assert s.level_of(old) == NEUTRAL_LEVEL and s.other_look == {
+        old: None,
+        new: Look(),
+        too: Look(),
+    }
+    s.save()
+    assert streamer(pack, cache, "winter").other_look == {old: None, new: Look(), too: Look()}
+    cache.close()
+
+
+def test_a_texture_rebuilt_just_before_a_crash_is_not_taken_for_the_old_one(tmp_path: Path) -> None:
+    """Winter textures, one rebuilt in summer, then a crash before the record was saved: back in
+    winter, that one is built again and the other is used as it is."""
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    rebuilt, kept = f"{NAMES[0]}.dds", f"{NAMES[1]}.dds"
+    s = streamer(pack, cache, "winter")
+    an_hour_ago = time.time() - 3600
+    for name in (rebuilt, kept):
+        path = pack / "textures" / name
+        path.unlink(missing_ok=True)
+        path.write_bytes(b"winter")
+        os.utime(path, (an_hour_ago, an_hour_ago))
+        s.built[name] = 0
+    s.save(closed=True)
+
+    s = streamer(pack, cache, "winter")
+    s.start()  # no longer a record of a Live that closed
+    s.stop.set()
+    s._thread.join()
+    s.choose_season("summer", "test")
+    (pack / "textures" / rebuilt).write_bytes(b"summer")  # and no save: the crash
+
+    logs: list[str] = []
+    s = streamer(pack, cache, "winter", logs)
+    assert s.level_of(rebuilt) == NEUTRAL_LEVEL and s.other_look == {rebuilt: None}
+    assert s.level_of(kept) == 0
+    assert any("Live did not close properly" in line for line in logs)
+
+    # closed as it should be: the files' dates are not looked at
+    s.other_look.clear()
+    s.save(closed=True)
+    os.utime(pack / "textures" / kept)
+    assert streamer(pack, cache, "winter").other_look == {}
+    cache.close()
+
+
+def test_a_texture_being_rebuilt_as_the_record_is_saved_has_unknown_colours(tmp_path: Path) -> None:
+    """Its file may be written already, its label not changed yet."""
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    name = f"{NAMES[0]}.dds"
+    os.utime(pack / "textures" / name, (1e9, 1e9))  # older than the record: not taken for a crash
+    s = streamer(pack, cache, "winter")
+    s.built[name] = 0
+    s.choose_season("summer", "test")
+    s.in_flight[name] = (0.0, 0)
+    s.save()
+    assert s.other_look == {name: DEFAULT_LOOKS["winter"]}
+    assert streamer(pack, cache, "winter").other_look == {name: None}
+    cache.close()
+
+
+def test_a_pack_set_up_again_keeps_the_other_seasons_textures(tmp_path: Path) -> None:
+    from orthostudio.live.region import _to_squares
+
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    name = f"{NAMES[0]}.dds"
+    s = streamer(pack, cache, "winter")
+    path = pack / "textures" / name
+    path.unlink(missing_ok=True)
+    path.write_bytes(b"winter")
+    s.built[name] = 0
+    s.choose_season("summer", "test")
+    s.save()
+    _to_squares(pack, quiet)
+    assert path.read_bytes() == b"winter"
+    cache.close()
+
+
+def test_the_disk_budget_removes_the_other_seasons_textures_first(tmp_path: Path) -> None:
+    """Even the most recently used; never one within 300 km of the aircraft."""
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    old, new = f"{NAMES[0]}.dds", f"{NAMES[1]}.dds"
+    logs: list[str] = []
+    s = streamer(pack, cache, "winter", logs)
+    build(s, old)
+    s = streamer(pack, cache, "summer", logs)
+    s.built, s.other_look = {old: 0, new: 0}, {old: DEFAULT_LOOKS["winter"]}
+    s.seen.update({old: 2.0, new: 1.0})
+    s.cache_budget = 0
+    s.disk_budget = int(s.disk_used() * 0.9)
+    lat, lon = parse_texture_name(old).center
+    s.last_fix = Fix(lat, lon)
+    assert s.evict() == 0
+    s.last_fix = Fix(lat + 5, lon)
+    assert s.evict() == 1
+    assert s.built == {new: 0} and s.other_look == {}
+    path = pack / "textures" / old
+    assert not path.exists() or s.names.leads_to_neutral(old)
+    assert any("1 textures made coarser (1 of another season)" in line for line in logs)
     cache.close()
 
 
 def test_a_texture_encoded_in_the_season_before_is_not_counted_as_built(tmp_path: Path) -> None:
-    from concurrent.futures import Future
-
     pack = region(tmp_path)
     cache = ChunkCache(tmp_path / "c.sqlite")
     s = streamer(pack, cache, "summer")
     name = f"{NAMES[0]}.dds"
-    gen = s.look_gen
+    summer = s.look_of(name)
     s.choose_season("autumn", "test")  # while it was being encoded
-    done: Future = Future()
-    done.set_result(None)
     s.in_flight[name] = (0.0, 0)
-    s._finished(done, name, 0, gen=gen)
-    assert name not in s.built and s.stale[name] == 0 and name not in s.in_flight
-    s._finished(done, name, 0, gen=s.look_gen)
-    assert s.built[name] == 0 and name not in s.stale
+    finish(s, name, look=summer)
+    assert s.level_of(name) == NEUTRAL_LEVEL and s.other_look == {name: summer}
+    assert name not in s.in_flight
+    finish(s, name, look=s.look_of(name))
+    assert s.level_of(name) == 0 and s.other_look == {}
     cache.close()
 
 
-def test_textures_of_another_season_are_made_neutral_again(tmp_path: Path) -> None:
+def test_stale_textures_are_made_neutral_again(tmp_path: Path) -> None:
     """Not one the planner wants: its new file is on its way."""
     pack = region(tmp_path)
     cache = ChunkCache(tmp_path / "c.sqlite")
     name, wanted = f"{NAMES[0]}.dds", f"{NAMES[1]}.dds"
     s = streamer(pack, cache, "summer")
     build(s, name)
-    s = streamer(pack, cache, "spring")
-    s.stale[wanted] = 0
+    s._make_stale({name: 0, wanted: 0})
     s.queue[wanted] = (0.0, 0)
     assert s.drop_stale() == 1
     assert s.stale == {wanted: 0}
     path = pack / "textures" / name
     assert not path.exists() or s.names.leads_to_neutral(name)
     cache.close()
+
+
+JAMAICA, FLORIDA, NEW_YORK = "29376_19040_BI16.dds", "27936_18176_BI16.dds", "24624_19296_BI16.dds"
+
+
+def test_each_texture_is_in_the_season_of_its_own_latitude(tmp_path: Path) -> None:
+    """In December: wherever the flight starts, no texture right for its place is built again."""
+    lats = [parse_texture_name(n).center[0] for n in (JAMAICA, FLORIDA, NEW_YORK)]
+    assert lats == [pytest.approx(18, abs=1), pytest.approx(26, abs=1), pytest.approx(40.7, abs=1)]
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    s = streamer(pack, cache, "winter", north="winter")
+    assert s.look_of(JAMAICA) == Look() and s.look_of(NEW_YORK) == DEFAULT_LOOKS["winter"]
+    assert 0 < s.look_of(FLORIDA).vegetation < DEFAULT_LOOKS["winter"].vegetation
+    for name in (JAMAICA, FLORIDA, NEW_YORK):
+        finish(s, name, look=s.look_of(name))
+    assert s.other_look == {}
+    assert not s.choose_season("summer", "a start in Jamaica", north="winter")
+    assert s.other_look == {}
+    s.last_fix = Fix(18.0, -76.8)
+    assert s.season_here() == "summer"
+    s.last_fix = Fix(40.7, -74.0)
+    assert s.season_here() == "winter"
+
+    s.save(closed=True)  # and at the next start
+    back = streamer(pack, cache, "summer", north="winter")
+    assert set(back.built) == {JAMAICA, FLORIDA, NEW_YORK} and back.other_look == {}
+
+    # in July only Jamaica's is right still, and each is found again in December
+    assert s.choose_season("summer", "July", north="summer")
+    assert set(s.other_look) == {FLORIDA, NEW_YORK}
+    s.save(closed=True)
+    back = streamer(pack, cache, "winter", north="winter")
+    assert back.other_look == {} and back.level_of(NEW_YORK) == 0
+    cache.close()
+
+
+def test_the_log_says_a_start_s_season_when_no_colours_change(tmp_path: Path) -> None:
+    """From Havana to a start in California the same week: the log said summer to the end, the
+    textures rightly winter's (2026-12-31). Asked again for the same start, it says it once."""
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    logs: list[str] = []
+    s = streamer(pack, cache, "summer", logs, north="winter")
+    logs.clear()
+    for _ in range(3):
+        assert not s.choose_season("winter", "X-Plane's date, 31 Dec, at 33.7°", north="winter")
+    assert logs == [
+        "season winter (X-Plane's date, 31 Dec, at 33.7°): "
+        "the colours of each place stay as they were"
+    ]
+    assert not s.choose_season("summer", "X-Plane's date, 31 Dec, at 23.0°", north="winter")
+    assert len(logs) == 2 and logs[-1].startswith("season summer (")
+    cache.close()
+
+
+def test_a_season_chosen_in_the_settings_is_everywhere(tmp_path: Path) -> None:
+    pack = region(tmp_path)
+    cache = ChunkCache(tmp_path / "c.sqlite")
+    s = streamer(pack, cache, "winter", north="winter")
+    s.built = dict.fromkeys((JAMAICA, FLORIDA, NEW_YORK), 0)
+    s.save(closed=True)
+    s = streamer(pack, cache, "winter")
+    assert s.look_of(JAMAICA) == DEFAULT_LOOKS["winter"]
+    assert set(s.other_look) == {JAMAICA, FLORIDA}
+    s.last_fix = Fix(18.0, -76.8)
+    assert s.season_here() == "winter"
+    cache.close()
+
+
+def test_the_flight_s_date_gives_the_northern_season(tmp_path: Path) -> None:
+    from orthostudio.live.session import _season_for
+
+    season_for = _season_for(tmp_path)
+    assert season_for(-17.6, day(12, 30))[::2] == ("summer", "winter")  # Tahiti
+    assert season_for(-34.0, day(7, 14))[::2] == ("winter", "summer")  # Sydney
+    assert season_for(45.0, day(10, 13))[::2] == ("autumn", "autumn")

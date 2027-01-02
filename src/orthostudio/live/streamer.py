@@ -55,6 +55,7 @@ from collections import ChainMap, Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from . import dds, evict, machine, pools, profiler, writes, xpsquares
@@ -77,7 +78,7 @@ from .jump import (
     tod_refusal,
     too_low_for_ground,
 )
-from .look import DEFAULT_LOOKS, Look
+from .look import DEFAULT_LOOKS, FADED, Look, look_at, season_at
 from .mapdata import route_points, shown
 from .meshmap import REGION_NAMES, REGION_NAMES_FR, region_of
 from .names import (
@@ -259,7 +260,7 @@ ROADS_SHARE = 0.05
 orthostudio.live.nightwork.ROADS_KEPT_MB (the night's loop keeps them to it): a fixed share of a
 200 GB space set 10 GB aside for 1 GB of roads (the review of 2026-11-11). The night textures are
 counted each by itself (evict.usage)."""
-# textures built in another season (stale): their files made neutral again a few at a time, at
+# textures with wrong photos, or named by a record lost (stale): made neutral a few at a time, at
 # most this long every STALE_EVERY_S, those X-Plane may read built again first by the planner
 STALE_EVERY_S = 1.0
 STALE_WORK_S = 0.2
@@ -439,7 +440,7 @@ class _Job:
     lacking: bool = False  # some of them with no photo at all: the zoom below's, or none
     # good pieces not cached yet: cached only if others are missing for rebuilding the texture
     unkept: list[Key] = field(default_factory=list)
-    gen: int = 0  # the season it was encoded in (Streamer.look_gen)
+    look: Look | None = None  # the colours it was encoded in
     top: int = 0  # its file's sharpest level, and the level it held when sent (writes.py)
     built: int | None = None
     read_now: bool = False  # encoded as one X-Plane reads now (Streamer.choose_encodes)
@@ -508,6 +509,7 @@ class Streamer:
         tint_8192: bool = False,
         looks: dict[str, Look] | None = None,
         season: str = "summer",
+        north: str | None = None,
         flight_encodes: int = FLIGHT_ENCODES,
         sharp_builds: int = SHARP_WORKERS,
         memory_pressure: Callable[[], int] = machine.memory_pressure,
@@ -521,7 +523,8 @@ class Streamer:
         builder feeds: ``submit(key, priority)``, ``close()``, and its counters. ``region_lists``:
         where each region's textures are kept from one start to the next (``names.one_region``).
         ``looks``: each season's colours (``orthostudio.live.look``); ``season``: the one the
-        textures are built in, until :meth:`choose_season` changes it. ``overlay_of``: where a
+        textures are built in, until :meth:`choose_season` changes it, and ``north``: the northern
+        hemisphere's, when each texture follows its own latitude. ``overlay_of``: where a
         square of Live's own mesh has its overlay put, (its source, its place), by a start's rule
         (``session._overlay_of``); None: none. ``lights_of``: a square's night lights, (their
         source, None until its night file comes, their place), by a start's rule too
@@ -611,14 +614,17 @@ class Streamer:
         self.seen: dict[str, float] = dict(
             self.meta.get("seen", {})
         )  # when a built texture was last in reach
-        # The season's colours (orthostudio.live.look). Textures built in another season are
-        # stale: forgotten as built, so that the planner builds them again (their 4096 and 8192
-        # px photos downloaded again, UNCACHED_FROM), their files the old season's until then or
-        # until made neutral again (drop_stale).
+        # The seasons' colours (orthostudio.live.look). ``north``: the season in the northern
+        # hemisphere, each texture then in the colours of its own latitude; None: ``season``'s
+        # colours everywhere, as chosen in the settings.
         self.looks: dict[str, Look] = {**DEFAULT_LOOKS, **(looks or {})}
-        self.season = season
-        self.look = self.looks.get(season, Look())
-        self.look_gen = 0  # one more at each change of season: a texture encoded before is stale
+        self.season, self.north = season, north
+        self._season_said: tuple[str, str] | None = None  # the last start's in the log, and why
+        self._looks_of: dict[str, Look] = {}  # look_of's answers, for this season
+        # Built textures in other colours than their place's now, and which. Kept for the season
+        # they suit, but built again where X-Plane needs them now. None: colours unknown.
+        self.other_look: dict[str, Look | None] = {}
+        # Textures to build again whatever the season: their files are made neutral (drop_stale)
         self.stale: dict[str, int] = {
             n: lv for n, lv in self.meta.get("stale", {}).items() if isinstance(lv, int)
         }
@@ -628,14 +634,15 @@ class Streamer:
                 f"{lost[0]}: {n} textures built before counted stale, built again as X-Plane "
                 "needs them, the others made neutral again"
             )
-        recorded = self.meta.get("look")
-        was = Look(*recorded) if isinstance(recorded, list) and len(recorded) == 5 else Look()
-        if was != self.look and self.built:  # a pack of before the seasons: its photos as delivered
+        self._sort_looks(self._recorded_looks())
+        if self.other_look:
+            log(f"season {season}: {self._other_said()}")
+        if rewritten := self._written_since_saved():
             log(
-                f"season {season}: the {len(self.built)} textures built in another season built "
-                "again as X-Plane comes (their 4096 and 8192 px photos downloaded again)"
+                f"Live did not close properly: {len(rewritten)} textures may be in the wrong "
+                "colours, built again where X-Plane needs them"
             )
-            self._make_stale()
+            self.other_look.update(dict.fromkeys(rewritten))
         if self.meta.get("photo_floor") != PHOTO_FLOOR_RULE and self.built:
             # built before the floor (texture.MIN_PHOTO_ZL): the far ones from Bing's ZL12, of
             # other colours, built again as X-Plane comes; the sharper ones are right as they are
@@ -842,15 +849,103 @@ class Streamer:
 
     # --- the season ---------------------------------------------------------------------------
 
-    def _make_stale(self, only: dict[str, int] | None = None) -> int:
-        """Every texture built (or those of ``only``) forgotten as built, its file kept until
-        built again or made neutral (:meth:`drop_stale`): built in another season, from photos
-        below the floor, or named by a record lost. Under ``self.lock`` once the streamer runs.
-        Returns how many."""
-        names = dict(self.built) if only is None else only
+    def look_of(self, name: str) -> Look:
+        """The colours texture ``name`` is to be in this season, by its own latitude."""
+        if self.north is None:
+            return self.looks.get(self.season, Look())
+        look = self._looks_of.get(name)
+        if look is None:
+            tex = parse_texture_name(name)
+            lat = tex.center[0] if tex is not None else 0.0
+            look = self._looks_of[name] = look_at(self.looks, self.north, lat)
+        return look
+
+    def _colours_by_place(self) -> list[Look]:
+        """This season's colours from south to north, every step of the fade."""
+        if self.north is None:
+            return [self.looks.get(self.season, Look())] * (int(FADED) * 4 + 1)
+        return [look_at(self.looks, self.north, lat / 2) for lat in range(-60, 61)]
+
+    def _recorded_looks(self) -> dict[str, Look | None]:
+        """The colours each built texture is in, as the record says. A record of before the
+        seasons: as delivered. Unknown (None) for some if an older Live saved the record since: it
+        may have built them again."""
+        recorded = self.meta.get("look")
+        most = Look(*recorded) if isinstance(recorded, list) and len(recorded) == 5 else Look()
+        looks: dict[str, Look | None] = dict.fromkeys(self.built, most)
+        known = self.meta.get("other_looks_with") == self.meta.get("updated")
+        for values, names in self.meta.get("other_looks", []):
+            look = Look(*values) if known and values is not None else None
+            looks.update((name, look) for name in names if name in self.built)
+        return looks
+
+    def _looks_now(self) -> dict[str, Look | None]:
+        """The colours each built texture is in. Under ``self.lock``."""
+        return {
+            n: self.other_look[n] if n in self.other_look else self.look_of(n) for n in self.built
+        }
+
+    def _sort_looks(self, looks: dict[str, Look | None]) -> None:
+        """``other_look`` made from the colours each texture is in. Under ``self.lock``."""
+        self.other_look = {n: look for n, look in looks.items() if look != self.look_of(n)}
+
+    def _other_said(self) -> str:
+        return (
+            f"{len(self.other_look)} textures built in another season kept, built again only where "
+            "X-Plane needs them."
+        )
+
+    def _written_since_saved(self) -> list[str]:
+        """After a crash, the built textures whose files are newer than the record: it may give
+        them the wrong colours and level. Empty if Live closed: its last save is complete."""
+        updated = self.meta.get("updated")
+        if not self.built or not updated or self.meta.get("closed_with") == updated:
+            return []
+        try:
+            saved = datetime.strptime(updated, "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        except ValueError:
+            return []
+        newer = []
+        for name in self.built:
+            with contextlib.suppress(OSError):  # its file gone: _forget_missing
+                if os.stat(self.pack_dir / "textures" / name).st_mtime >= saved:
+                    newer.append(name)
+        return newer
+
+    def _mark_open(self) -> None:
+        """The record no longer says Live closed: a crash before the next save is then noticed."""
+        meta = load_built(self.pack_dir)
+        if meta.pop("closed_with", None) is None:
+            return
+        try:
+            save_built(self.pack_dir, meta)
+        except OSError as e:
+            self.log(f"  Live's record of its textures not saved ({e}): saved whole next time")
+
+    def _looks_record(self) -> tuple[Look, list[tuple[list[float] | None, list[str]]]]:
+        """For the record: the colours most textures are in, and the others' names by colours.
+        Unknown (None) for one being built again: its file may be written already. Under
+        ``self.lock``."""
+        groups: dict[Look | None, list[str]] = defaultdict(list)
+        for name, look in self._looks_now().items():
+            again = name in self.other_look and name in self.in_flight
+            groups[None if again else look].append(name)
+        known = [look for look in groups if look is not None]
+        most = max(known, key=lambda look: len(groups[look]), default=Look())
+        return most, [
+            (None if look is None else list(look.values()), names)
+            for look, names in groups.items()
+            if look != most
+        ]
+
+    def _make_stale(self, names: dict[str, int]) -> int:
+        """Textures ``names`` forgotten as built, their files kept until built again or made
+        neutral (:meth:`drop_stale`): built from photos below the floor, or named by a record
+        lost. Under ``self.lock`` once the streamer runs. Returns how many."""
         self.stale.update(names)
         for name in names:
             self.built.pop(name, None)
+            self.other_look.pop(name, None)
             self.seen.pop(name, None)
             self.patchy.pop(name, None)
             self.copied_up.discard(name)
@@ -858,27 +953,39 @@ class Streamer:
         self.built_version += 1
         return len(names)
 
-    def choose_season(self, season: str, why: str) -> bool:
-        """Build in ``season`` from now on: what was built in another look is built again as
-        X-Plane comes, its far levels from the imagery kept, its 4096 and 8192 px ones downloaded
-        again (``UNCACHED_FROM``: their photos are not kept). A start's season, never one in
-        flight (the user, 2026-10-13): called as a start is expected. Whether the look changed."""
-        look = self.looks.get(season, Look())
+    def choose_season(self, season: str, why: str, north: str | None = None) -> bool:
+        """Build in ``season`` from now on, or with ``north`` in the season of each texture's own
+        latitude (``season``: the start's). Textures in other colours stay on the disk, built again
+        only where X-Plane needs them: far levels from the imagery kept, 4096 and 8192 px ones
+        downloaded again (``UNCACHED_FROM``). Chosen at a start, never in flight (the user,
+        2026-10-13): called as a start is expected, more than once for some: the log says each
+        season and its reason once. Whether any colours changed."""
         with self.lock:
-            self.season = season
-            if look == self.look:
-                return False
-            self.look = look
-            self.look_gen += 1
-            n = self._make_stale()
-        self.log(
-            f"season {season} ({why}): {n} textures built in another season, built again as "
-            "X-Plane comes (their 4096 and 8192 px photos downloaded again)"
-        )
-        return True
+            before, looks = self._colours_by_place(), self._looks_now()
+            self.season, self.north = season, north
+            changed = self._colours_by_place() != before
+            if changed:
+                self._looks_of = {}
+                others = set(self.other_look)
+                self._sort_looks(looks)
+                back = len(others - set(self.other_look))
+                said = f"{self._other_said()} {back} built in this one before used again."
+            else:
+                said = "the colours of each place stay as they were"
+        if changed or self._season_said != (season, why):
+            self.log(f"season {season} ({why}): {said}")
+        self._season_said = (season, why)
+        return changed
+
+    def season_here(self) -> str:
+        """The season where the aircraft is, for the window."""
+        fix = self.last_fix
+        if self.north is None or fix is None:
+            return self.season
+        return season_at(self.north, fix.lat)
 
     def drop_stale(self, budget_s: float = STALE_WORK_S) -> int:
-        """Files of textures built in another season made neutral again, as the disk budget
+        """Files of stale textures (:meth:`_make_stale`) made neutral again, as the disk budget
         does (:meth:`evict`), for at most ``budget_s``: the disk they take is no longer counted.
         Never one queued or building: the planner wants it, and its new file is on its way.
         Builder thread. Returns how many."""
@@ -974,6 +1081,7 @@ class Streamer:
         if self.names is not None and not self.names.leads_to_neutral(name):
             return
         self.built.pop(name)
+        self.other_look.pop(name, None)
         self.seen.pop(name, None)
         self.patchy.pop(name, None)
         self.built_version += 1
@@ -1153,7 +1261,8 @@ class Streamer:
         return out
 
     def level_of(self, name: str) -> int:
-        return self.built.get(name, NEUTRAL_LEVEL)
+        """The level built in this season's colours; one in other colours counts as not built."""
+        return NEUTRAL_LEVEL if name in self.other_look else self.built.get(name, NEUTRAL_LEVEL)
 
     def encode_cap(self, held: bool | None = None) -> int:
         """Textures encoded at once: all the workers while X-Plane is away or waits on a jump, two
@@ -2025,7 +2134,7 @@ class Streamer:
             return "  audit: no position yet"
         with self.lock:
             queue, in_flight = dict(self.queue), dict(self.in_flight)
-            built = dict(self.built)
+            built = {n: lv for n, lv in self.built.items() if n not in self.other_look}
         why: Counter[str] = Counter()
         examples: list[tuple[float, str]] = []
         due = 0
@@ -2193,9 +2302,11 @@ class Streamer:
         name: str,
         level: int,
         patched: bool = False,
-        gen: int | None = None,
+        look: Look | None = None,
         lacking: bool = False,
     ) -> None:
+        """A build over, its texture recorded. ``look``: the colours it was encoded in, its
+        place's now when None."""
         missed = None  # a land built whose build found no name to make its water photo in
         try:
             got = fut.result()
@@ -2204,9 +2315,10 @@ class Streamer:
                 missed = level
             self._water_built(name, water)
             with self.lock:  # the status line and the save copy them whole, from the main thread
-                if gen is not None and gen != self.look_gen:  # encoded in the season before
-                    self.stale[name] = level
-                    return
+                if look is None or look == self.look_of(name):
+                    self.other_look.pop(name, None)
+                else:  # the season changed while it was encoded
+                    self.other_look[name] = look
                 self.stale.pop(name, None)  # its file written again, whole
                 self.built[name] = level
                 self.built_version += 1
@@ -2247,8 +2359,8 @@ class Streamer:
                 self.water[name] = water
 
     def _take(self, name: str, level: int) -> bool:
-        """``name`` taken in flight, at ``level``, the one it is made, while the disk budget or a
-        season's change writes its land (:meth:`evict`, :meth:`drop_stale`), until
+        """``name`` taken in flight, at ``level``, the one it is made, while the disk budget or the
+        stale textures' removal writes its land (:meth:`evict`, :meth:`drop_stale`), until
         :meth:`_leave_flight`: never while its square sets it (``fitting``) or a build has it, both
         tested in the same hold of the lock. A square made meanwhile leaves its water photo to that
         write, as to a build (``Names.make``): no water photo is made from a land half written, nor
@@ -2393,11 +2505,12 @@ class Streamer:
                 job.stage = "encoding"
                 top = self.top_of(job.name)
                 with self.lock:
-                    look, job.gen = self.look, self.look_gen
+                    look = job.look = self.look_of(job.name)
                     # its levels kept below a sharper build, but for a texture built without
-                    # some of its photos (patchy: the zoom below's, or the backup's): written
-                    # whole with them
-                    built = None if job.name in self.patchy else self.built.get(job.name)
+                    # some of its photos (patchy: the zoom below's, or the backup's) or in
+                    # another season's colours: written whole
+                    afresh = job.name in self.patchy or job.name in self.other_look
+                    built = None if afresh else self.built.get(job.name)
                 job.top, job.built = top, built
                 job.read_now = job.urgency <= 0
                 target = sharp_pool if job.level < 0 else urgent_pool if job.read_now else pool
@@ -2438,7 +2551,7 @@ class Streamer:
             for name in late:
                 if self._fitting(name):
                     continue  # set to the zoom's size first, copied up after
-                if name in busy or self.built.get(name) != 0:
+                if name in busy or self.level_of(name) != 0:
                     with self.lock:
                         self.to_copy.discard(name)
                     continue
@@ -2637,7 +2750,7 @@ class Streamer:
                         if not fut.cancelled() and fut.exception() is None:
                             count_written(job)
                         self._finished(
-                            fut, job.name, job.level, bool(job.patched), job.gen, job.lacking
+                            fut, job.name, job.level, bool(job.patched), job.look, job.lacking
                         )
                     submit_ready(pool)
                     self.encoding_now = len(encoding)
@@ -2764,6 +2877,7 @@ class Streamer:
             busy = set(self.in_flight) | set(self.queue)
             built = dict(self.built)
             copied = set(self.copied_up)
+            other = set(self.other_look)
         with self._cache_may_fail():
             self._cache_size = self.cache.size_bytes()
         made, sizes, used = self._made_squares()
@@ -2796,6 +2910,7 @@ class Streamer:
             night_block=self.night_block,
             squares=sizes,
             drop=lambda n: may_go(made[n], wanted),
+            other_season=other,
         )
         for name, level in picks[:EVICT_BATCH]:
             if name in made:
@@ -2835,6 +2950,7 @@ class Streamer:
                     self.copied_up.discard(name)
                     if level >= NEUTRAL_LEVEL:
                         self.built.pop(name, None)
+                        self.other_look.pop(name, None)
                         self.seen.pop(name, None)
                         self.patchy.pop(name, None)
                     else:  # its coarser levels still made without some photos: built again later
@@ -2847,6 +2963,8 @@ class Streamer:
             self.evicted += 1
         if picks:
             coarser = sum(1 for name, _ in picks[:EVICT_BATCH] if name not in made)
+            old = sum(1 for name, _ in picks[:EVICT_BATCH] if name in other)
+            seasons = f" ({old} of another season)" if old else ""
             gone = (
                 f", {dropped} square{'' if dropped == 1 else 's'} of X-Plane's mesh taken off the "
                 "disk, made again as X-Plane comes"
@@ -2854,7 +2972,7 @@ class Streamer:
                 else ""
             )
             self.log(
-                f"  disk budget: {coarser} textures made coarser{gone}, "
+                f"  disk budget: {coarser} textures made coarser{seasons}{gone}, "
                 f"{self.disk_used() / 1e9:.1f} GB of "  # after the eviction
                 f"{self.texture_budget() / 1e9:.0f} GB now"
             )
@@ -2867,6 +2985,7 @@ class Streamer:
         return len(picks)
 
     def start(self) -> None:
+        self._mark_open()
         self.profiler = profiler.from_env()  # test flights only (OSXP_LIVE_PROFILE)
         self._thread = threading.Thread(target=self.build_loop, name="live-builder", daemon=True)
         self._thread.start()
@@ -2894,7 +3013,7 @@ class Streamer:
             self.night.close()
         if self.profiler is not None:
             self.profiler.close()
-        self.save()
+        self.save(closed=True)
 
     def _lit(self) -> dict[str, int]:
         """The night textures the disk counts, by level (orthostudio.live.nightwork)."""
@@ -2922,21 +3041,24 @@ class Streamer:
             self._made_squares()[1],
         )
 
-    def save(self) -> None:
+    def save(self, closed: bool = False) -> None:
+        """The record written. ``closed``: the last save, nothing written after it."""
         with self.lock:  # the builder changes them meanwhile
             textures = dict(self.built)
             seen = {n: round(t) for n, t in self.seen.items() if n in textures}
             patchy = sorted(n for n in self.patchy if n in textures)
             lacking = [n for n in patchy if self.patchy[n][2]]
             stale = dict(self.stale)
-            look, season = self.look, self.season
+            season, north = self.season, self.north
             copied = sorted(n for n in self.copied_up if n in textures)
             water = dict(self.water)
+            look, other_looks = self._looks_record()
         lit = self._lit()  # the stale ones' too: their night is on the disk until put back black
         try:
             meta = load_built(self.pack_dir)
-            meta["look"] = list(look.values())  # what the textures recorded are built in
-            meta["season"] = season
+            meta["look"] = list(look.values())  # the season colours most textures have
+            meta["other_looks"] = other_looks  # the textures with other colours, and which
+            meta["season"], meta["north"] = season, north
             meta["stale"] = stale
             meta["photo_floor"] = PHOTO_FLOOR_RULE  # the textures recorded follow the floors
             if self.screen is not None:
@@ -2948,6 +3070,8 @@ class Streamer:
             meta["lit"], meta["copied"] = lit, copied  # what their files hold besides (evict.usage)
             meta["water"] = water
             meta["updated"] = meta["copied_with"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            meta["other_looks_with"] = meta["updated"]
+            meta["closed_with"] = meta["updated"] if closed else None
             meta["white_fill"] = [WHITE_FILL_RULE, meta["updated"]]
             if self.night is not None:  # made still at the next start (NightWork.recall)
                 meta["nights"] = self.night.record(meta["updated"])
@@ -3005,7 +3129,7 @@ class Streamer:
                 1 for name, level in built.items() if shown(level, self.top_of(name)) < 0
             ),
             "tint_8192": self.tint_8192,
-            "season": self.season,  # the textures' colours (choose_season): the window says it
+            "season": self.season_here(),
             "stale": len(self.stale),
             "flight_plan": None
             if self.flight_plan is None
@@ -3467,7 +3591,7 @@ def run(
     report: Callable[[dict], None] | None = None,
     language: Callable[[], str] = lambda: "en",
     departure: Callable[[], tuple[float, float, str] | None] = lambda: None,
-    season_for: Callable[..., tuple[str, str]] | None = None,
+    season_for: Callable[..., tuple[str, str, str]] | None = None,
     between: Callable[[], None] = lambda: None,
     pauser=None,
     jump: Callable[[], tuple[str, object] | None] = lambda: None,
@@ -3480,9 +3604,10 @@ def run(
     and holds X-Plane until everything it will read there is built. ``report`` is given every
     second what the Live window shows (:func:`progress_report`). ``departure``: a start the Live
     window asks to prepare before X-Plane loads it (lat, lon, its name), as ``--from``.
-    ``season_for(lat, day=None)``: the season of a start at that latitude and why, when it follows
-    X-Plane's date (``day``: the flight's, as the plugin gives it while X-Plane loads it; else the
-    one X-Plane saved); None: the season chosen stays. ``between``: asked every BETWEEN_S whether
+    ``season_for(lat, day=None)``: the season of a start at that latitude, why, and the northern
+    hemisphere's (each texture then follows its own latitude), when it follows X-Plane's date
+    (``day``: the flight's, as the plugin gives it while X-Plane loads it; else the one X-Plane
+    saved); None: the season chosen stays. ``between``: asked every BETWEEN_S whether
     anything changed between two flights (``session.own_ground_watch``). ``pauser``
     (``orthostudio.live.pause.Pauser``) pauses X-Plane at a new location chosen in flight, which
     the plugin cannot hold: kept paused, with Live's own loading window over it, as the plugin's

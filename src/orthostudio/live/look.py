@@ -34,7 +34,7 @@ from __future__ import annotations
 import datetime
 import functools
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import astuple, dataclass
 from itertools import chain
 
@@ -46,7 +46,9 @@ __all__ = [
     "SEASONS",
     "Look",
     "apply_look",
+    "look_at",
     "look_blocks",
+    "season_at",
     "season_on",
 ]
 
@@ -57,6 +59,8 @@ GREEN_STEPS = 12.0  # green this far above red and blue: the vegetation slider's
 TURN_DEG = 75.0  # vegetation +1: the hue of what is green turned this far, to russet
 FRESHER = 0.6  # vegetation -1: what is green this much more saturated
 TROPICS = 23.44  # latitude: nearer the equator, no season, the photo as summer has it
+FADED = 30.0  # latitude: from here to the poles, the season's full colours
+FADE_STEPS = 8  # number of colour steps between TROPICS and FADED
 _ROWS = 512  # rows converted to float at a time, as orthostudio.textures.colour
 
 
@@ -160,7 +164,7 @@ def apply_look(rgb: NDArray[np.uint8], look: Look | tuple | None) -> NDArray[np.
     return out
 
 
-@functools.lru_cache(maxsize=4)
+@functools.lru_cache(maxsize=16)  # every step of the fade, 128 KB each
 def _table_565(values: tuple[float, ...]) -> NDArray[np.uint16]:
     """Every 5:6:5 colour in the look ``values``, rounded back to 5:6:5: an encoder makes it once
     per look."""
@@ -212,12 +216,31 @@ def season_on(day: int, lat: float, year: int | None = None) -> str:
     """The season on ``day`` of the year (1 = 1 January) at latitude ``lat``: the astronomical
     seasons, the other way round south of the equator, and none between the tropics (summer: the
     photo as delivered there, unless the pilot changed summer's sliders)."""
-    if abs(lat) < TROPICS:
-        return "summer"
     year = year or datetime.date.today().year
     day = min(max(int(day), 1), 366 if _leap(year) else 365)
-    north = _astronomical(day, year)
+    return season_at(_astronomical(day, year), lat)
+
+
+def season_at(north: str, lat: float) -> str:
+    """The season at latitude ``lat`` when it is ``north`` in the northern hemisphere."""
+    if abs(lat) < TROPICS:
+        return "summer"
     return north if lat >= 0 else _OPPOSITE[north]
+
+
+def look_at(looks: Mapping[str, Look], north: str, lat: float) -> Look:
+    """The colours at latitude ``lat`` when it is ``north`` in the northern hemisphere: summer's
+    between the tropics, the season's from 30 degrees, and in small steps from one to the other
+    between them, so that no line shows on the ground."""
+    summer, season = looks["summer"], looks[season_at(north, lat)]
+    step = round((abs(lat) - TROPICS) / (FADED - TROPICS) * FADE_STEPS)
+    if step <= 0:
+        return summer
+    if step >= FADE_STEPS or season == summer:
+        return season
+    part = step / FADE_STEPS
+    pairs = zip(summer.values(), season.values(), strict=True)
+    return Look(*(round(a + (b - a) * part, 4) for a, b in pairs))
 
 
 def _leap(year: int) -> bool:
